@@ -1,0 +1,465 @@
+// Billing outside the visit screens: the Invoices list, credit notes and refunds (B03) and the day's collections with
+// reconciliation and close of day (B04). Nothing is deleted: a refund, or a credit kept as an advance, is a credit
+// note against an invoice; staff request it and a manager approves it with their 2-step code. A closed day's
+// payments are locked.
+import crypto from 'node:crypto';
+import { query, tx } from '../db.js';
+import { audit } from '../lib/audit.js';
+import { HttpError, validationError } from '../lib/http.js';
+import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
+import { checkOwnCode, clinicToday } from './staff.js';
+import { nextNumber } from './taxInvoices.js';
+
+const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+export const REFUND_REASONS = ['Cancelled within policy', 'Billing error', 'Duplicate payment', 'Treatment not done', 'Goodwill', 'Other'];
+export const REFUND_METHODS = { gateway: 'Back through the gateway', cash: 'Cash', bank: 'Bank transfer / UPI' };
+const METHOD_LABEL = { cash: 'Cash', card: 'Card (POS)', upi: 'UPI', bank: 'Bank transfer', deposit: 'Deposit (online)', online: 'Online', credit: 'Advance (credit note)' };
+export const PAYMENT_STATE = { unpaid: 'Unpaid', partially_paid: 'Partially paid', paid: 'Paid', refunded: 'Refunded', part_refunded: 'Part-refunded' };
+const RECON = { recorded_offline: 'Recorded offline', gateway_verified: 'Gateway verified', reconciled: 'Reconciled', mismatch: 'Mismatch', pending: 'Pending · not counted' };
+const GATEWAY_METHODS = ['deposit', 'online'];
+
+// ---------------------------------------------------------------- invoice money
+/** What is still to pay: the total less credit notes, less what was paid and not refunded. */
+export const dueOf = (inv) => r2(Number(inv.total) - Number(inv.credited ?? 0) - (Number(inv.paid) - Number(inv.refunded ?? 0)));
+/** Payment state, kept apart from the invoice's own state (draft / issued). */
+export function paymentStateOf(inv) {
+  const paid = Number(inv.paid);
+  const refunded = Number(inv.refunded ?? 0);
+  if (refunded > 0) return paid - refunded <= 0.005 ? 'refunded' : 'part_refunded';
+  if (paid <= 0) return 'unpaid';
+  return dueOf(inv) <= 0.005 ? 'paid' : 'partially_paid';
+}
+
+// ---------------------------------------------------------------- who may do what
+const level = (user) => user.permissions?.['billing.invoices'] ?? 'none';
+function requireView(user) {
+  if (!['view', 'full'].includes(level(user))) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include invoices and payments.');
+}
+function requireFull(user) {
+  if (level(user) !== 'full') throw new HttpError(403, 'FORBIDDEN', 'Your role can view invoices and payments only.');
+}
+const canApprove = (user) => user.permissions?.['billing.refunds'] === true;
+function requireApprover(user, what) {
+  if (!canApprove(user)) throw new HttpError(403, 'FORBIDDEN', `Your role can’t ${what}. Ask a manager.`);
+}
+
+// ---------------------------------------------------------------- the Invoices list
+const INVOICE_SELECT = `
+  SELECT i.*, p.name AS patient, p.patient_no, v.appointment_id
+    FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN visits v ON v.id = i.visit_id`;
+function invoiceRow(i) {
+  return {
+    id: i.id, number: i.number, status: i.status, statusLabel: i.status === 'draft' ? 'Draft' : i.status === 'issued' ? 'Issued' : 'Cancelled',
+    paymentState: i.payment_state, paymentStateLabel: PAYMENT_STATE[i.payment_state] ?? i.payment_state,
+    date: i.issued_at ?? i.created_at, patient: { id: i.patient_id, name: i.patient, patientNo: i.patient_no }, appointmentId: i.appointment_id,
+    total: Number(i.total), paid: Number(i.paid), refunded: Number(i.refunded), credited: Number(i.credited), due: Math.max(0, dueOf(i)),
+  };
+}
+
+/** Newest first; a search by invoice number or patient; a filter: owing, draft, paid, refunded. */
+export async function listInvoices(clinic, user, q = {}) {
+  requireView(user);
+  const text = String(q.q ?? '').trim().slice(0, 60);
+  const show = String(q.show ?? '');
+  const where = ['i.clinic_id = $1'];
+  const params = [clinic.id];
+  if (text.length >= 2) {
+    params.push(`%${text.toLowerCase()}%`);
+    where.push(`(lower(coalesce(i.number, '')) LIKE $${params.length} OR lower(p.name) LIKE $${params.length} OR lower(p.patient_no) LIKE $${params.length})`);
+  }
+  if (show === 'owing') where.push(`i.status = 'issued' AND i.payment_state IN ('unpaid', 'partially_paid')`);
+  else if (show === 'draft') where.push(`i.status = 'draft'`);
+  else if (show === 'paid') where.push(`i.status = 'issued' AND i.payment_state = 'paid'`);
+  else if (show === 'refunded') where.push(`i.payment_state IN ('refunded', 'part_refunded')`);
+  if (q.issued === '1') where.push(`i.status = 'issued'`);
+  const { rows } = await query(`${INVOICE_SELECT} WHERE ${where.join(' AND ')} ORDER BY coalesce(i.issued_at, i.created_at) DESC LIMIT 100`, params);
+  const owing = (await query(
+    `SELECT count(*)::int AS n, coalesce(sum(total - credited - (paid - refunded)), 0) AS due FROM invoices
+      WHERE clinic_id = $1 AND status = 'issued' AND payment_state IN ('unpaid', 'partially_paid')`,
+    [clinic.id],
+  )).rows[0];
+  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, canRefund: level(user) === 'full' };
+}
+
+/** A patient's balance (R05): what they owe on issued invoices, and advances (credit notes) not used yet. */
+export async function patientBalance(clinic, patientId) {
+  const [due, adv] = await Promise.all([
+    query(
+      `SELECT coalesce(sum(greatest(total - credited - (paid - refunded), 0)), 0) AS n FROM invoices
+        WHERE clinic_id = $1 AND patient_id = $2 AND status = 'issued'`,
+      [clinic.id, patientId],
+    ),
+    query(`SELECT coalesce(sum(amount - used), 0) AS n FROM credit_notes WHERE clinic_id = $1 AND patient_id = $2 AND kind = 'credit' AND status = 'credited'`, [clinic.id, patientId]),
+  ]);
+  return { due: r2(due.rows[0].n), advance: r2(adv.rows[0].n) };
+}
+
+/** Takes the patient's unused advances off a newly issued invoice, inside the issuing transaction. Returns the amount. */
+export async function applyAdvances(t, clinic, inv, upTo) {
+  const credits = (await t.query(
+    `SELECT * FROM credit_notes WHERE clinic_id = $1 AND patient_id = $2 AND kind = 'credit' AND status = 'credited' AND used < amount ORDER BY created_at FOR UPDATE`,
+    [clinic.id, inv.patient_id],
+  )).rows;
+  let applied = 0;
+  for (const c of credits) {
+    const amount = r2(Math.min(Number(c.amount) - Number(c.used), upTo - applied));
+    if (amount <= 0) break;
+    await t.query(
+      `INSERT INTO invoice_payments (clinic_id, invoice_id, credit_note_id, method, amount, reference, state) VALUES ($1, $2, $3, 'credit', $4, $5, 'reconciled')`,
+      [clinic.id, inv.id, c.id, amount, c.number],
+    );
+    await t.query('UPDATE credit_notes SET used = used + $2, updated_at = now() WHERE id = $1', [c.id, amount]);
+    applied = r2(applied + amount);
+  }
+  return applied;
+}
+
+// ---------------------------------------------------------------- B03 credit notes and refunds
+const CN_SELECT = `
+  SELECT c.*, i.number AS invoice_no, p.name AS patient, ip.method AS payment_method, ip.reference AS payment_ref,
+         rq.name AS requested_by_name, dc.name AS decided_by_name
+    FROM credit_notes c JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id
+    LEFT JOIN invoice_payments ip ON ip.id = c.payment_id
+    LEFT JOIN clinic_users rq ON rq.id = c.requested_by LEFT JOIN clinic_users dc ON dc.id = c.decided_by`;
+function cnStatus(c) {
+  if (c.status === 'pending') return 'Waiting for approval';
+  if (c.status === 'rejected') return 'Rejected';
+  if (c.status === 'credited') return 'Kept as advance';
+  if (c.status === 'approved') return 'Approved · to pay out';
+  return c.method === 'gateway' ? 'Refunded · gateway confirmed' : 'Refunded · recorded offline';
+}
+function cnJson(c) {
+  return {
+    id: c.id, number: c.number, kind: c.kind, kindLabel: c.kind === 'refund' ? 'Refund to patient' : 'Credit kept as advance',
+    invoice: { id: c.invoice_id, number: c.invoice_no }, patient: c.patient, amount: Number(c.amount), reason: c.reason, note: c.note,
+    method: c.method, methodLabel: c.method ? REFUND_METHODS[c.method] : null, payment: c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
+    status: c.status, statusLabel: cnStatus(c), requestedBy: c.requested_by_name, requestedAt: c.created_at, decidedBy: c.decided_by_name, decidedAt: c.decided_at,
+    rejectReason: c.reject_reason, paidOut: c.gateway_ref ?? (c.payout_ref ? `${REFUND_METHODS[c.method]} · ${c.payout_ref}` : null),
+  };
+}
+
+export async function refundsPage(clinic, user) {
+  requireView(user);
+  const [pending, recent] = await Promise.all([
+    query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status = 'pending' ORDER BY c.created_at`, [clinic.id]),
+    query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status <> 'pending' ORDER BY coalesce(c.decided_at, c.created_at) DESC LIMIT 30`, [clinic.id]),
+  ]);
+  return {
+    pending: pending.rows.map(cnJson), recent: recent.rows.map(cnJson), reasons: REFUND_REASONS,
+    methods: Object.entries(REFUND_METHODS).map(([key, label]) => ({ key, label })),
+    canRequest: level(user) === 'full', canApprove: canApprove(user),
+  };
+}
+
+/** Per payment of an issued invoice: how much can still be refunded or credited (pending requests count). */
+async function refundable(db, invoiceId) {
+  const { rows } = await db.query(
+    `SELECT ip.*, ip.amount - coalesce((SELECT sum(c.amount) FROM credit_notes c WHERE c.payment_id = ip.id AND c.status <> 'rejected'), 0) AS left_amount
+       FROM invoice_payments ip WHERE ip.invoice_id = $1 AND ip.method <> 'credit' ORDER BY ip.collected_at, ip.seq`,
+    [invoiceId],
+  );
+  return rows.map((p) => ({
+    id: p.id, method: p.method, label: `${METHOD_LABEL[p.method] ?? p.method} ${Number(p.amount)}${p.reference ? ` · ${p.reference}` : ''}`,
+    amount: Number(p.amount), refundable: r2(Math.max(0, Number(p.left_amount))), gateway: GATEWAY_METHODS.includes(p.method),
+  }));
+}
+
+async function loadInvoice(clinic, id, db = { query }) {
+  const inv = isUuid(id) ? (await db.query(`${INVOICE_SELECT} WHERE i.id = $1 AND i.clinic_id = $2`, [id, clinic.id])).rows[0] : null;
+  if (!inv) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that invoice.');
+  return inv;
+}
+
+/** The payments of an invoice that a credit note can go against (B03 "New request"). */
+export async function invoicePayments(clinic, user, invoiceId) {
+  requireView(user);
+  const inv = await loadInvoice(clinic, invoiceId);
+  return { invoice: invoiceRow(inv), payments: inv.status === 'issued' ? await refundable({ query }, inv.id) : [] };
+}
+
+export async function requestCreditNote({ clinic, user, ip }, body) {
+  requireFull(user);
+  return tx(async (t) => {
+    const errors = {};
+    if (!isUuid(body?.invoiceId)) throw validationError({ invoiceId: 'Choose an invoice' });
+    const inv = await loadInvoice(clinic, body.invoiceId, t);
+    await t.query('SELECT 1 FROM invoices WHERE id = $1 FOR UPDATE', [inv.id]);
+    if (inv.status !== 'issued') throw validationError({ invoiceId: 'Only an issued invoice can be refunded or credited' });
+    const kind = body?.kind;
+    if (!['refund', 'credit'].includes(kind)) errors.kind = 'Choose refund or credit';
+    const payments = await refundable(t, inv.id);
+    const pay = payments.find((p) => p.id === body?.paymentId);
+    if (!pay) errors.paymentId = 'Choose the payment';
+    const amount = r2(Number(body?.amount));
+    if (!(amount > 0)) errors.amount = 'Enter the amount';
+    else if (pay && amount > pay.refundable) errors.amount = pay.refundable > 0 ? `At most ${pay.refundable} of this payment is left` : 'This payment is already fully refunded or credited';
+    const reason = String(body?.reason ?? '');
+    if (!REFUND_REASONS.includes(reason)) errors.reason = 'Choose a reason';
+    const note = String(body?.note ?? '').trim();
+    if (note.length > 300) errors.note = 'Use at most 300 characters';
+    if (reason === 'Other' && !note) errors.note = 'Say why';
+    let method = null;
+    if (kind === 'refund') {
+      method = body?.method;
+      if (!REFUND_METHODS[method]) errors.method = 'Choose how to refund';
+      else if (method === 'gateway' && pay && !pay.gateway) errors.method = 'Only an online payment can go back through the gateway';
+    }
+    if (Object.keys(errors).length) throw validationError(errors);
+    const number = await nextNumber(t, clinic, 'credit');
+    const row = (await t.query(
+      `INSERT INTO credit_notes (clinic_id, invoice_id, payment_id, patient_id, number, kind, amount, reason, note, method, requested_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [clinic.id, inv.id, pay.id, inv.patient_id, number, kind, amount, reason, note, method, user.id],
+    )).rows[0];
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { number, invoice: inv.number, kind, amount, reason } }, t);
+    return { id: row.id, number };
+  });
+}
+
+async function loadCreditNote(t, clinic, id) {
+  const c = isUuid(id) ? (await t.query('SELECT * FROM credit_notes WHERE id = $1 AND clinic_id = $2 FOR UPDATE', [id, clinic.id])).rows[0] : null;
+  if (!c) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that request.');
+  return c;
+}
+
+/** A manager approves (with their own 2-step code) or rejects (with a reason). */
+export async function decideCreditNote({ clinic, user, ip }, id, body) {
+  requireApprover(user, 'approve refunds');
+  return tx(async (t) => {
+    const c = await loadCreditNote(t, clinic, id);
+    if (c.status !== 'pending') throw new HttpError(409, 'DECIDED', 'This request was already decided.');
+    if (body?.action === 'reject') {
+      const reason = String(body?.reason ?? '').trim();
+      if (!reason) throw validationError({ reason: 'Say why it is rejected' });
+      if (reason.length > 300) throw validationError({ reason: 'Use at most 300 characters' });
+      await t.query(`UPDATE credit_notes SET status = 'rejected', reject_reason = $2, decided_by = $3, decided_at = now(), updated_at = now() WHERE id = $1`, [c.id, reason, user.id]);
+      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.rejected', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip, meta: { number: c.number, reason } }, t);
+      return { status: 'rejected' };
+    }
+    if (body?.action !== 'approve') throw validationError({ action: 'Choose approve or reject' });
+    await checkOwnCode(t, user.id, String(body?.code ?? '').trim());
+    const inv = (await t.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [c.invoice_id])).rows[0];
+    let status;
+    let gatewayRef = null;
+    if (c.kind === 'credit') {
+      status = 'credited';
+    } else if (c.method === 'gateway') {
+      // Sent to the gateway at once (the only gateway so far is the test one, which confirms straight away).
+      status = 'refunded';
+      gatewayRef = `rfnd_${crypto.randomBytes(6).toString('hex')}`;
+      const pay = (await t.query('SELECT patient_payment_id FROM invoice_payments WHERE id = $1', [c.payment_id])).rows[0];
+      if (pay?.patient_payment_id) {
+        const pp = (await t.query('SELECT amount FROM patient_payments WHERE id = $1', [pay.patient_payment_id])).rows[0];
+        const back = Number((await t.query(
+          `SELECT coalesce(sum(c.amount), 0) AS n FROM credit_notes c JOIN invoice_payments ip ON ip.id = c.payment_id
+            WHERE ip.patient_payment_id = $1 AND c.kind = 'refund' AND (c.status IN ('refunded', 'approved') OR c.id = $2)`,
+          [pay.patient_payment_id, c.id],
+        )).rows[0].n);
+        if (back + 0.005 >= Number(pp.amount)) {
+          await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1`, [pay.patient_payment_id, `${c.number}: ${c.reason}`]);
+        }
+      }
+    } else {
+      status = 'approved'; // paid out at the desk later, with a reference
+    }
+    await t.query(
+      `UPDATE credit_notes SET status = $2, gateway_ref = $3, decided_by = $4, decided_at = now(), updated_at = now() WHERE id = $1`,
+      [c.id, status, gatewayRef, user.id],
+    );
+    const next = { ...inv, credited: r2(Number(inv.credited) + Number(c.amount)), refunded: r2(Number(inv.refunded) + (c.kind === 'refund' ? Number(c.amount) : 0)) };
+    await t.query('UPDATE invoices SET credited = $2, refunded = $3, payment_state = $4, updated_at = now() WHERE id = $1', [inv.id, next.credited, next.refunded, paymentStateOf(next)]);
+    await audit({
+      actorType: 'clinic_user', actorId: user.id, action: 'credit_note.approved', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip,
+      meta: { number: c.number, kind: c.kind, amount: Number(c.amount), method: c.method },
+    }, t);
+    return { status };
+  });
+}
+
+async function dayClosed(db, clinic, day) {
+  return (await db.query('SELECT 1 FROM clinic_day_closes WHERE clinic_id = $1 AND day = $2', [clinic.id, day])).rows.length > 0;
+}
+/** Money can't move on a closed day. */
+export async function assertDayOpen(db, clinic) {
+  if (await dayClosed(db, clinic, clinicToday(clinic))) throw new HttpError(409, 'DAY_CLOSED', 'Today’s collections are closed. Ask a manager.');
+}
+
+/** An approved offline refund, paid out at the desk with its reference (receipt number, UTR). */
+export async function payOutRefund({ clinic, user, ip }, id, body) {
+  requireFull(user);
+  return tx(async (t) => {
+    const c = await loadCreditNote(t, clinic, id);
+    if (c.status !== 'approved') throw new HttpError(409, 'WRONG_STATUS', 'Only an approved refund can be paid out.');
+    const reference = String(body?.reference ?? '').trim();
+    if (!reference) throw validationError({ reference: 'Enter the receipt number or UTR' });
+    if (reference.length > 60) throw validationError({ reference: 'Use at most 60 characters' });
+    await assertDayOpen(t, clinic);
+    await t.query(`UPDATE credit_notes SET status = 'refunded', payout_ref = $2, paid_out_at = now(), paid_out_by = $3, updated_at = now() WHERE id = $1`, [c.id, reference, user.id]);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.paid_out', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip, meta: { number: c.number, reference } }, t);
+    return { ok: true };
+  });
+}
+
+// ---------------------------------------------------------------- B04 collections and close of day
+const TOTAL_KEYS = ['cash', 'upi', 'card', 'bank', 'online'];
+/**
+ * An online payment the gateway paid back by itself (it came after the hold ended, the bill changed while paying, or
+ * a deposit refunded on cancelling), not through a credit note, which has its own refund row. SQL on patient_payments pp.
+ */
+export const DIRECT_GATEWAY_REFUND = `pp.status = 'refunded' AND pp.refunded_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM credit_notes cn JOIN invoice_payments cip ON cip.id = cn.payment_id WHERE cip.patient_payment_id = pp.id AND cn.kind = 'refund')`;
+async function dayRows(clinic, day) {
+  const tz = clinic.timezone || 'UTC';
+  const from = zonedInstant(day, '00:00', tz);
+  const to = zonedInstant(addDays(day, 1), '00:00', tz);
+  const [desk, online, refunds, gatewayRefunds] = await Promise.all([
+    query(
+      `SELECT ip.*, i.number AS invoice_no, p.name AS patient, u.name AS by_name, u.id AS by_id FROM invoice_payments ip
+         JOIN invoices i ON i.id = ip.invoice_id JOIN patients p ON p.id = i.patient_id LEFT JOIN clinic_users u ON u.id = ip.collected_by
+        WHERE ip.clinic_id = $1 AND ip.method IN ('cash', 'card', 'upi', 'bank') AND ip.collected_at >= $2 AND ip.collected_at < $3 ORDER BY ip.collected_at, ip.seq`,
+      [clinic.id, from, to],
+    ),
+    // Online deposits and bills paid in the portal: counted once the gateway confirms; pending ones are shown, not counted.
+    query(
+      `SELECT pp.*, coalesce(p.name, (SELECT s.name FROM patients s WHERE s.account_id = pp.account_id AND s.relation = 'self' LIMIT 1)) AS patient,
+              (SELECT string_agg(i.number, ', ' ORDER BY i.issued_at) FROM invoices i WHERE i.id::text IN (SELECT x->>'invoiceId' FROM jsonb_array_elements(pp.allocations) x)) AS bills
+         FROM patient_payments pp LEFT JOIN appointments a ON a.id = pp.appointment_id LEFT JOIN patients p ON p.id = a.patient_id
+        WHERE pp.clinic_id = $1 AND ((pp.status IN ('paid', 'refunded') AND pp.paid_at >= $2 AND pp.paid_at < $3) OR (pp.status = 'pending' AND pp.created_at >= $2 AND pp.created_at < $3))`,
+      [clinic.id, from, to],
+    ),
+    query(
+      `SELECT c.*, i.number AS invoice_no, p.name AS patient, u.name AS by_name, u.id AS by_id FROM credit_notes c
+         JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id LEFT JOIN clinic_users u ON u.id = coalesce(c.paid_out_by, c.decided_by)
+        WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status = 'refunded' AND coalesce(c.paid_out_at, c.decided_at) >= $2 AND coalesce(c.paid_out_at, c.decided_at) < $3`,
+      [clinic.id, from, to],
+    ),
+    query(
+      `SELECT pp.*, coalesce(p.name, (SELECT s.name FROM patients s WHERE s.account_id = pp.account_id AND s.relation = 'self' LIMIT 1)) AS patient
+         FROM patient_payments pp LEFT JOIN appointments a ON a.id = pp.appointment_id LEFT JOIN patients p ON p.id = a.patient_id
+        WHERE pp.clinic_id = $1 AND ${DIRECT_GATEWAY_REFUND} AND pp.refunded_at >= $2 AND pp.refunded_at < $3`,
+      [clinic.id, from, to],
+    ),
+  ]);
+  const time = (at) => localParts(at, tz).time;
+  const rows = [
+    ...desk.rows.map((r) => ({
+      id: r.id, kind: 'payment', at: r.collected_at, time: time(r.collected_at), patient: r.patient, what: r.invoice_no, method: r.method,
+      methodLabel: METHOD_LABEL[r.method], reference: r.reference, by: r.by_name, byId: r.by_id, amount: Number(r.amount),
+      state: r.state, stateLabel: RECON[r.state] + (r.recon_note ? ` · ${r.recon_note}` : ''), counted: true, reconcilable: true,
+    })),
+    ...online.rows.map((r) => ({
+      id: r.id, kind: 'online', at: r.paid_at ?? r.created_at, time: time(r.paid_at ?? r.created_at), patient: r.patient ?? 'Patient', what: r.kind === 'balance' ? r.bills ?? 'bill' : 'deposit', method: 'online',
+      methodLabel: 'Online', reference: r.provider_ref ?? r.receipt_no ?? '', by: 'Gateway', byId: null, amount: Number(r.amount),
+      state: r.status === 'pending' ? 'pending' : 'gateway_verified', stateLabel: r.status === 'pending' ? RECON.pending : RECON.gateway_verified,
+      counted: r.status !== 'pending', reconcilable: false,
+    })),
+    ...refunds.rows.map((r) => {
+      const at = r.paid_out_at ?? r.decided_at;
+      return {
+        id: r.id, kind: 'refund', at, time: time(at), patient: r.patient, what: `${r.invoice_no} · refund ${r.number}`, method: r.method === 'gateway' ? 'online' : r.method,
+        methodLabel: `Refund · ${REFUND_METHODS[r.method]}`, reference: r.gateway_ref ?? r.payout_ref ?? '', by: r.method === 'gateway' ? 'Gateway' : r.by_name, byId: r.by_id,
+        amount: -Number(r.amount), state: 'refund', stateLabel: r.method === 'gateway' ? 'Gateway confirmed' : 'Paid out', counted: true, reconcilable: false,
+      };
+    }),
+    ...gatewayRefunds.rows.map((r) => ({
+      id: `${r.id}-refund`, kind: 'refund', at: r.refunded_at, time: time(r.refunded_at), patient: r.patient ?? 'Patient',
+      what: `${r.kind === 'balance' ? 'bill payment' : 'deposit'} · ${r.refund_reason ?? 'refunded'}`, method: 'online',
+      methodLabel: `Refund · ${REFUND_METHODS.gateway}`, reference: r.provider_ref ?? '', by: 'Gateway', byId: null,
+      amount: -Number(r.amount), state: 'refund', stateLabel: 'Gateway confirmed', counted: true, reconcilable: false,
+    })),
+  ].sort((a, b) => new Date(a.at) - new Date(b.at));
+  return rows;
+}
+function totalsOf(rows) {
+  const totals = Object.fromEntries(TOTAL_KEYS.map((k) => [k, 0]));
+  for (const r of rows) if (r.counted && r.method in totals) totals[r.method] = r2(totals[r.method] + r.amount);
+  return totals;
+}
+
+export async function collections(clinic, user, q = {}) {
+  requireView(user);
+  const today = clinicToday(clinic);
+  const day = DATE.test(q.date ?? '') ? q.date : today;
+  if (day > today) throw validationError({ date: 'Choose today or an earlier day' });
+  let rows = await dayRows(clinic, day);
+  const staff = [...new Map(rows.filter((r) => r.byId).map((r) => [r.byId, { id: r.byId, name: r.by }])).values()];
+  if (isUuid(q.staff)) rows = rows.filter((r) => r.byId === q.staff);
+  const closed = (await query(
+    `SELECT d.*, u.name AS by_name FROM clinic_day_closes d LEFT JOIN clinic_users u ON u.id = d.closed_by WHERE d.clinic_id = $1 AND d.day = $2`,
+    [clinic.id, day],
+  )).rows[0];
+  const pendingOnline = rows.filter((r) => r.state === 'pending');
+  return {
+    date: day, today, rows, staff, totals: totalsOf(rows),
+    counts: {
+      all: rows.length, unreconciled: rows.filter((r) => r.state === 'recorded_offline').length, mismatch: rows.filter((r) => r.state === 'mismatch').length,
+      pendingOnline: pendingOnline.length,
+    },
+    closed: closed ? { by: closed.by_name, at: closed.closed_at, cashCounted: Number(closed.cash_counted) } : null,
+    canReconcile: canApprove(user),
+  };
+}
+
+async function deskPayments(t, clinic, ids) {
+  const list = (Array.isArray(ids) ? ids : []).filter(isUuid).slice(0, 500);
+  if (!list.length) throw validationError({ ids: 'Choose payments' });
+  const rows = (await t.query(`SELECT * FROM invoice_payments WHERE clinic_id = $1 AND id = ANY($2) AND method IN ('cash', 'card', 'upi', 'bank') FOR UPDATE`, [clinic.id, list])).rows;
+  if (rows.length !== list.length) throw validationError({ ids: 'Only payments taken at the desk can be reconciled' });
+  const tz = clinic.timezone || 'UTC';
+  for (const r of rows) {
+    if (await dayClosed(t, clinic, localParts(r.collected_at, tz).date)) throw new HttpError(409, 'DAY_CLOSED', 'That day is closed; its payments are locked.');
+  }
+  return rows;
+}
+
+/** Marks desk payments reconciled (they match the drawer, POS settlement or bank statement). */
+export async function reconcile({ clinic, user, ip }, body) {
+  requireApprover(user, 'reconcile payments');
+  return tx(async (t) => {
+    const rows = await deskPayments(t, clinic, body?.ids);
+    await t.query(`UPDATE invoice_payments SET state = 'reconciled', recon_note = '', reconciled_by = $2, reconciled_at = now() WHERE id = ANY($1)`, [rows.map((r) => r.id), user.id]);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'payments.reconciled', clinicId: clinic.id, ip, meta: { count: rows.length } }, t);
+    return { count: rows.length };
+  });
+}
+
+/** Flags a payment that doesn't match, with what was found. */
+export async function flagMismatch({ clinic, user, ip }, body) {
+  requireApprover(user, 'reconcile payments');
+  const note = String(body?.note ?? '').trim();
+  if (!note) throw validationError({ note: 'Say what doesn’t match (e.g. bank shows 90)' });
+  if (note.length > 120) throw validationError({ note: 'Use at most 120 characters' });
+  return tx(async (t) => {
+    const [r] = await deskPayments(t, clinic, [body?.id]);
+    await t.query(`UPDATE invoice_payments SET state = 'mismatch', recon_note = $2, reconciled_by = $3, reconciled_at = now() WHERE id = $1`, [r.id, note, user.id]);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'payment.mismatch', clinicId: clinic.id, ip, meta: { amount: Number(r.amount), method: r.method, note } }, t);
+    return { ok: true };
+  });
+}
+
+/** Closes a day: the counted cash and the totals are kept, and that day's payments are locked. */
+export async function closeDay({ clinic, user, ip }, body) {
+  requireApprover(user, 'close the day');
+  const today = clinicToday(clinic);
+  const day = String(body?.date ?? '');
+  if (!DATE.test(day) || day > today) throw validationError({ date: 'Choose today or an earlier day' });
+  const counted = Number(body?.cashCounted);
+  if (body?.cashCounted === '' || body?.cashCounted == null || !(counted >= 0)) throw validationError({ cashCounted: 'Enter the cash counted in the drawer' });
+  return tx(async (t) => {
+    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`day-close:${clinic.id}`]);
+    if (await dayClosed(t, clinic, day)) throw new HttpError(409, 'CLOSED', 'This day is already closed.');
+    const rows = await dayRows(clinic, day);
+    const open = rows.filter((r) => r.state === 'recorded_offline').length;
+    if (open) throw new HttpError(409, 'UNRECONCILED', `Reconcile or flag ${open === 1 ? 'the last payment' : `the ${open} payments`} recorded offline first.`);
+    const totals = totalsOf(rows);
+    const cashOver = r2(counted - totals.cash);
+    await t.query('INSERT INTO clinic_day_closes (clinic_id, day, cash_counted, totals, closed_by) VALUES ($1, $2, $3, $4, $5)', [
+      clinic.id, day, r2(counted), JSON.stringify({ ...totals, cashOver }), user.id,
+    ]);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'day.closed', clinicId: clinic.id, ip, meta: { day, ...totals, cashCounted: r2(counted), cashOver } }, t);
+    return { ok: true, cashOver };
+  });
+}

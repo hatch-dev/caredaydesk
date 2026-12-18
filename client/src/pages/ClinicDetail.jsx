@@ -1,0 +1,436 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useAuth } from '../auth.jsx';
+import { api } from '../api.js';
+import { useMeta } from '../meta.jsx';
+import { Badge, CopyButton, CopyField, ErrorBox, Field, Loading, Modal, noLeadingSpace } from '../components/ui.jsx';
+import Icon from '../components/Icon.jsx';
+import { initials } from '../components/AdminLayout.jsx';
+import { fmtDate, fmtDateTime, shortUrl, statusLabel } from '../format.js';
+import ClinicProfile from './ClinicProfile.jsx';
+import { InviteChannels, JourneySteps } from './ClinicReady.jsx';
+
+const TABS = [
+  ['overview', 'Overview'],
+  ['activity', 'Activity log'],
+];
+
+const ACTION_LABELS = {
+  'clinic.created': 'Clinic workspace created',
+  'clinic.invite_sent': 'Invite sent',
+  'clinic.invite_accepted': 'Invite accepted, password and 2FA set',
+  'clinic.trial_extended': 'Trial extended',
+  'clinic.plan_changed': 'Plan changed',
+  'clinic.modules_changed': 'Modules or limits changed',
+  'clinic.suspended': 'Clinic suspended',
+  'clinic.reactivated': 'Clinic reactivated',
+  'clinic.deleted': 'Clinic deleted',
+  'clinic.updated': 'Clinic details changed',
+  'support_access.requested': 'Support access requested',
+  'staff.invited': 'Staff invited',
+  'staff.role_changed': 'Staff role changed',
+  'staff.updated': 'Staff profile changed',
+  'staff.deactivated': 'Staff deactivated',
+  'staff.reactivated': 'Staff reactivated',
+  'staff.invite_cancelled': 'Staff invite cancelled',
+  'staff.signed_out': 'Staff signed out everywhere',
+  'staff.leave_added': 'Leave added',
+  'staff.leave_changed': 'Leave changed',
+  'staff.leave_removed': 'Leave removed',
+};
+
+export function InviteSentModal({ invite, onClose }) {
+  const failed = invite.status === 'failed';
+  return (
+    <Modal title={failed ? "Invite couldn't be delivered" : 'Invite sent'} onClose={onClose} actions={<button className="btn primary" onClick={onClose}>Done</button>}>
+      <p className="muted">
+        {failed
+          ? 'Email and SMS delivery failed. You can share this link with the owner directly:'
+          : `A new one-time link went to ${invite.to.name} (${invite.to.email}${invite.sms ? `, ${invite.to.mobile}` : ''}). Earlier links no longer work. It expires on ${fmtDate(invite.expiresAt)}.`}
+      </p>
+      <div className="mt-12"><CopyField value={invite.link} label="Copy link" /></div>
+      {invite.status === 'logged' && <p className="small muted mt-8">Development mode: the email and SMS were written to server/.outbox.</p>}
+    </Modal>
+  );
+}
+
+function useAction(id, reload) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const run = async (path, body, method = 'POST') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api(`/clinics/${id}/${path}`, { method, body });
+      reload();
+      return r;
+    } catch (err) {
+      setError(err);
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, setError, run };
+}
+
+function ExtendTrialModal({ clinic, onClose, reload }) {
+  const [days, setDays] = useState(7);
+  const { busy, error, run } = useAction(clinic.id, reload);
+  return (
+    <Modal
+      title="Extend trial"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy} onClick={() => run('extend-trial', { days: Number(days) }).then(onClose, () => {})}>Extend</button>
+        </>
+      }
+    >
+      <Field label="Add days" htmlFor="days" error={error?.fields?.days}>
+        <select id="days" className="select" value={days} onChange={(e) => setDays(e.target.value)}>
+          {[3, 7, 14, 30].map((d) => <option key={d} value={d}>{d} days</option>)}
+        </select>
+      </Field>
+      {error && !error.fields?.days && <div className="alert error mt-12">{error.message}</div>}
+    </Modal>
+  );
+}
+
+function ChangePlanModal({ clinic, subscription, onClose, reload }) {
+  const meta = useMeta();
+  const [planCode, setPlanCode] = useState(subscription.planCode);
+  const [seats, setSeats] = useState(subscription.seats);
+  const [billingCycle, setBillingCycle] = useState(subscription.billingCycle);
+  const { busy, error, run } = useAction(clinic.id, reload);
+  const plan = meta.plan[planCode];
+  return (
+    <Modal
+      title="Change plan"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy} onClick={() => run('change-plan', { planCode, seats: Number(seats), billingCycle }).then(onClose, () => {})}>Save</button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        <Field label="Plan" htmlFor="plan" error={error?.fields?.planCode}>
+          <select id="plan" className="select" value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
+            {meta.plans.filter((p) => p.available || p.code === subscription.planCode).map((p) => (
+              <option key={p.code} value={p.code}>{p.name} · {p.priceLabel}{p.available ? '' : ' (no longer offered)'}</option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="Practitioner seats"
+          htmlFor="seats"
+          error={error?.fields?.seats}
+          hint={`${plan.minPractitioners}${plan.maxPractitioners ? ` to ${plan.maxPractitioners}` : '+'} on ${plan.name}; ${subscription.seatsUsed} in use`}
+        >
+          <input id="seats" className="input" type="number" value={seats} onChange={(e) => setSeats(e.target.value)} />
+        </Field>
+        <Field label="Billing cycle" htmlFor="cycle">
+          <select id="cycle" className="select" value={billingCycle} onChange={(e) => setBillingCycle(e.target.value)}>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </Field>
+        {error && !Object.keys(error.fields).length && <div className="alert error">{error.message}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function SuspendModal({ clinic, onClose, reload }) {
+  const [reason, setReason] = useState('');
+  const { busy, error, run } = useAction(clinic.id, reload);
+  return (
+    <Modal
+      title={`Suspend ${clinic.name}?`}
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn danger-solid" disabled={busy || reason.trim().length < 5} onClick={() => run('suspend', { reason }).then(onClose, () => {})}>Suspend clinic</button>
+        </>
+      }
+    >
+      <p className="muted">The workspace becomes read-only for its staff and the booking page stops taking bookings. Data is kept. You can reactivate any time.</p>
+      <Field label="Reason" htmlFor="reason" className="mt-12" error={error?.fields?.reason}>
+        <textarea id="reason" className="textarea" value={reason} onChange={(e) => setReason(noLeadingSpace(e.target.value))} placeholder="e.g. Payment overdue 30 days" />
+      </Field>
+      {error && !error.fields?.reason && <div className="alert error mt-12">{error.message}</div>}
+    </Modal>
+  );
+}
+
+function DeleteModal({ clinic, onClose }) {
+  const navigate = useNavigate();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const matches = typed.trim().toLowerCase() === clinic.slug;
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/clinics/${clinic.id}`, { method: 'DELETE', body: { confirmSlug: typed } });
+      navigate('/clinics', { replace: true, state: { notice: `${clinic.name} was deleted.` } });
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={`Delete ${clinic.name}?`}
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn danger-solid" disabled={busy || !matches} onClick={remove}>Delete clinic permanently</button>
+        </>
+      }
+    >
+      <p className="muted">
+        This permanently deletes the workspace and everything in it: its users, subscription, modules, services, roles, templates
+        and forms. The owner and staff lose access straight away. This can't be undone. To keep the data, suspend the clinic instead.
+      </p>
+      <Field label={<>Type <b>{clinic.slug}</b> to confirm</>} htmlFor="confirmSlug" className="mt-12" error={error?.fields?.confirmSlug}>
+        <input id="confirmSlug" className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+      </Field>
+      {error && !error.fields?.confirmSlug && <div className="alert error mt-12">{error.message}</div>}
+    </Modal>
+  );
+}
+
+function ActivityTab({ id }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    api(`/clinics/${id}/activity`).then(setData, setError);
+  }, [id]);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  return (
+    <div className="card flush">
+      {data.entries.length ? (
+        <table className="table">
+          <thead><tr><th>When</th><th>What</th><th>Who</th><th>Details</th></tr></thead>
+          <tbody>
+            {data.entries.map((e) => (
+              <tr key={e.id}>
+                <td className="nowrap">{fmtDateTime(e.at)}</td>
+                <td>{ACTION_LABELS[e.action] ?? e.action}</td>
+                <td>{e.actor ?? (e.actorType === 'system' ? 'System' : '-')}</td>
+                <td className="small muted">
+                  {e.action === 'clinic.updated' ? `${e.meta.section}: ${e.meta.changed}` : Object.entries(e.meta ?? {})
+                    .filter(([, v]) => v != null && typeof v !== 'object')
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(' · ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="empty">No activity yet.</div>
+      )}
+    </div>
+  );
+}
+
+// S13 Clinic detail
+/** As on the "ready" page: the owner's invite (when and how it went out), then their steps, ticked as they finish them. */
+function OwnerInvite({ d }) {
+  const c = d.clinic;
+  const owner = d.users.find((u) => u.role === 'owner');
+  if (!owner) return null;
+  const item = Object.fromEntries((d.setup?.items ?? []).map((i) => [i.key, i]));
+  const accepted = owner.status === 'active' || !!owner.invite.acceptedAt;
+  const SETUP = ['profile_hours', 'rooms', 'service_prices', 'schedules'];
+  const setupDone = SETUP.filter((k) => item[k]?.done).length;
+  const progress = [
+    { done: accepted },
+    { done: accepted && owner.twoFactor },
+    { done: setupDone === SETUP.length, note: accepted ? `${setupDone} of ${SETUP.length} done` : null },
+    { done: !!item.staff_invited?.done },
+    { done: !!item.booking_published?.done },
+  ];
+  const doneCount = progress.filter((p) => p.done).length;
+  const { delivery, sentAt, expiresAt, acceptedAt } = owner.invite;
+  const channels = [['Email', delivery?.email], ['SMS', delivery?.sms]].filter(([, s]) => s).map(([l, status]) => [l, { status }]);
+  const expired = !accepted && expiresAt && new Date(expiresAt) < new Date();
+
+  return (
+    <section className="card ready-section onboarding" aria-labelledby="owner-invite-heading">
+      <div className="onboarding-head">
+        <h2 className="ready-title" id="owner-invite-heading">Owner invite</h2>
+        <span className="onboarding-count">{doneCount} of {progress.length} steps done</span>
+      </div>
+      <dl className="ready-details">
+        <div>
+          <dt><Icon name="user" size={16} /> Owner</dt>
+          <dd className="ready-invite">
+            <span><b>{owner.name}</b><span className="muted"> · {owner.email}</span></span>
+            <span className="small muted">
+              {accepted
+                ? `Accepted ${fmtDate(acceptedAt ?? owner.activatedAt)}`
+                : sentAt
+                  ? `Sent ${fmtDate(sentAt)} · ${expired ? 'link expired' : `link expires ${fmtDate(expiresAt)}`}`
+                  : 'Not sent yet'}
+            </span>
+            {!accepted && <InviteChannels channels={channels} />}
+          </dd>
+        </div>
+      </dl>
+      {!accepted && (expired || channels.some(([, r]) => r.status === 'failed')) && (
+        <div className="alert warn mt-12">
+          {expired ? 'The invite link has expired.' : "The invite couldn't be delivered everywhere."} Send a new one with "Resend owner invite" at the top.
+        </div>
+      )}
+      {!accepted && channels.some(([, r]) => r.status === 'logged') && (
+        <p className="form-note"><Icon name="info" size={15} /> Development mode: messages marked "outbox" were written to server/.outbox instead of being sent.</p>
+      )}
+      <h3 className="onboarding-sub">What the owner does next</h3>
+      <JourneySteps name={c.name} progress={progress} />
+    </section>
+  );
+}
+
+export default function ClinicDetail() {
+  const { id } = useParams();
+  const meta = useMeta();
+  const { admin } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'overview';
+  const [d, setD] = useState(null);
+  const [error, setError] = useState(null);
+  const [modal, setModal] = useState(null);
+  const [invite, setInvite] = useState(null);
+  const [version, setVersion] = useState(0);
+
+  const load = useCallback(() => {
+    api(`/clinics/${id}`).then(
+      (r) => {
+        setD(r);
+        setVersion((v) => v + 1);
+      },
+      setError,
+    );
+  }, [id]);
+  useEffect(load, [load]);
+
+  const actions = useAction(id, load);
+
+  if (error) return <div className="page"><ErrorBox error={error} /><Link to="/clinics" className="btn mt-16">Back to clinics</Link></div>;
+  if (!d) return <Loading />;
+
+  const c = d.clinic;
+  const owner = d.users.find((u) => u.role === 'owner');
+  const country = meta.worldCountry[c.country];
+  const s = d.subscription;
+
+  const resend = () => actions.run('resend-invite').then((r) => setInvite(r.invite), () => {});
+  const reactivate = () => actions.run('reactivate').catch(() => {});
+
+  return (
+    <div className="page">
+      <div className="breadcrumbs"><Link to="/clinics">Clinics</Link> / <span>{c.name}</span></div>
+      <section className="card clinic-hero" aria-label="Clinic summary">
+        <div className="clinic-hero-main">
+          <div className={`clinic-mark${c.logoUrl ? ' has-logo' : ''}`} aria-hidden="true">
+            {c.logoUrl ? <img src={c.logoUrl} alt="" /> : initials(c.name)}
+          </div>
+          <div className="clinic-hero-text">
+            <div className="row wrap">
+              <h1>{c.name}</h1>
+              <Badge tone={c.status}>{statusLabel({ status: c.status, trialEndsAt: s.trialEndsAt })}</Badge>
+              {c.isPilot && <Badge>Pilot</Badge>}
+            </div>
+            <p className="clinic-hero-meta">
+              <span><Icon name="globe" size={15} />{shortUrl(c.signInUrl)}</span>
+              <span><Icon name="mapPin" size={15} />{[c.address.city, country?.name ?? c.country].filter(Boolean).join(', ')}</span>
+              <span><Icon name="clock" size={15} />Created {fmtDate(c.createdAt)}{c.createdBy ? ` by ${c.createdBy}` : ''}</span>
+            </p>
+          </div>
+          <div className="clinic-hero-actions">
+            {owner && owner.status !== 'active' && c.status !== 'suspended' && (
+              <button className="btn" onClick={resend} disabled={actions.busy}>
+                <Icon name="send" size={16} /> {owner.invite.sentAt ? 'Resend owner invite' : 'Send owner invite'}
+              </button>
+            )}
+            {c.status === 'trial' && <button className="btn" onClick={() => setModal('trial')}>Extend trial</button>}
+            <button className="btn" onClick={() => setModal('plan')}><Icon name="card" size={16} /> Change plan</button>
+            <span className="divider" aria-hidden="true" />
+            {c.status === 'suspended' ? (
+              <button className="btn" onClick={reactivate} disabled={actions.busy}>Reactivate</button>
+            ) : (
+              <button className="btn danger" onClick={() => setModal('suspend')}><Icon name="pause" size={16} /> Suspend</button>
+            )}
+            {admin?.role === 'super_admin' && <button className="btn danger" onClick={() => setModal('delete')}>Delete</button>}
+          </div>
+        </div>
+        <dl className="clinic-facts">
+          <div>
+            <dt>Plan</dt>
+            <dd><b>{s.planName}</b><span className="small">{s.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} · renews {fmtDate(s.renewsAt)}</span></dd>
+          </div>
+          <div>
+            <dt>Practitioner seats</dt>
+            <dd>
+              <b>{s.seatsUsed} of {s.seats} in use</b>
+              <span className="mini-progress" aria-hidden="true"><span style={{ width: `${Math.min(100, (s.seatsUsed / s.seats) * 100)}%` }} /></span>
+            </dd>
+          </div>
+          <div>
+            <dt>Staff sign-in</dt>
+            <dd className="fact-link">
+              <a href={c.signInUrl} target="_blank" rel="noreferrer">{shortUrl(c.signInUrl)}</a>
+              <CopyButton value={c.signInUrl} label="Copy staff sign-in link" iconOnly className="btn sm ghost icon-only" />
+            </dd>
+          </div>
+          <div>
+            <dt>Booking page</dt>
+            <dd><b>{c.bookingPagePublished ? 'Live' : 'Not published yet'}</b><span className="small">{c.bookingUrl}</span></dd>
+          </div>
+        </dl>
+      </section>
+      {actions.error && <div className="mt-12"><ErrorBox error={actions.error} /></div>}
+      {c.status === 'suspended' && <div className="alert warn mt-12">Suspended {fmtDateTime(c.suspendedAt)}. The workspace is read-only for its staff.</div>}
+
+      <nav className="tabs" aria-label="Clinic sections">
+        {TABS.map(([key, label]) => (
+          <a
+            key={key}
+            href={`?tab=${key}`}
+            className={tab === key ? 'on' : ''}
+            onClick={(e) => {
+              e.preventDefault();
+              setParams(key === 'overview' ? {} : { tab: key });
+            }}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      {tab === 'overview' && (
+        <>
+          <ClinicProfile d={d} reload={load} />
+          <OwnerInvite d={d} />
+        </>
+      )}
+      {tab === 'activity' && <ActivityTab key={version} id={id} />}
+
+      {modal === 'trial' && <ExtendTrialModal clinic={c} onClose={() => setModal(null)} reload={load} />}
+      {modal === 'plan' && <ChangePlanModal clinic={c} subscription={d.subscription} onClose={() => setModal(null)} reload={load} />}
+      {modal === 'suspend' && <SuspendModal clinic={c} onClose={() => setModal(null)} reload={load} />}
+      {modal === 'delete' && <DeleteModal clinic={c} onClose={() => setModal(null)} />}
+      {invite && <InviteSentModal invite={invite} onClose={() => setInvite(null)} />}
+    </div>
+  );
+}

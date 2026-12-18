@@ -1,0 +1,319 @@
+// Shared pieces of the patient portal: data loading, the signed-in patient, hold tokens, the step header,
+// the "what you chose" summary and the mobile sign-in card.
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { api } from '../api.js';
+import Icon from '../components/Icon.jsx';
+import OtpInput from '../components/OtpInput.jsx';
+
+// ---------------------------------------------------------------- data
+/** A hold made before signing in is continued with its token, kept for this tab. */
+const TOKENS = 'cdd_hold_tokens';
+const readTokens = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(TOKENS) || '{}');
+  } catch {
+    return {};
+  }
+};
+export const holdTokenOf = (id) => (id ? readTokens()[id] ?? null : null);
+export function rememberHold(id, token) {
+  try {
+    sessionStorage.setItem(TOKENS, JSON.stringify({ ...readTokens(), [id]: token }));
+  } catch {
+    /* private mode: the hold still works once signed in */
+  }
+}
+
+/** Calls /api/portal…; `hold` adds that hold's token. */
+export const portal = (path, { hold, ...opts } = {}) => {
+  const token = holdTokenOf(hold);
+  return api(`/portal${path}`, token ? { ...opts, headers: { 'X-Hold-Token': token } } : opts);
+};
+
+/** GET with loading and error state; `reload` fetches again. */
+export function usePortal(path, { hold } = {}) {
+  const [state, setState] = useState({ data: null, error: null });
+  const load = useCallback(() => {
+    if (!path) return;
+    portal(path, { hold }).then(
+      (data) => setState({ data, error: null }),
+      (error) => setState((s) => ({ data: s.data, error })),
+    );
+  }, [path, hold]);
+  useEffect(() => {
+    setState({ data: null, error: null });
+    load();
+  }, [load]);
+  return { ...state, reload: load };
+}
+
+// ---------------------------------------------------------------- the signed-in patient
+const PatientContext = createContext(null);
+export function PatientProvider({ children }) {
+  const [me, setMe] = useState(null);
+  const reload = useCallback(() => portal('/me').then(setMe, () => setMe({ signedIn: false })), []);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  return <PatientContext.Provider value={{ me, reload, setMe }}>{children}</PatientContext.Provider>;
+}
+export const usePatient = () => useContext(PatientContext);
+
+// ---------------------------------------------------------------- formatting
+export function money(amount, currency = 'INR') {
+  if (amount == null) return '';
+  const whole = Number(amount) % 1 === 0;
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(amount);
+}
+export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+export const dateLabel = (iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' });
+/** "Wed 16 Dec, 10:30" for an instant, in the clinic's time zone. */
+export const instantLabel = (v, timeZone) =>
+  new Date(v).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone }).replace(' at ', ', ');
+
+/** Seconds left on a hold, counting down; calls onEnd once at zero. */
+export function useCountdown(seconds, onEnd) {
+  const [left, setLeft] = useState(seconds);
+  const ended = useRef(onEnd);
+  ended.current = onEnd;
+  useEffect(() => {
+    setLeft(seconds);
+    if (seconds == null) return undefined;
+    const end = Date.now() + seconds * 1000;
+    const id = setInterval(() => {
+      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      setLeft(s);
+      if (s === 0) {
+        clearInterval(id);
+        ended.current?.();
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [seconds]);
+  return left;
+}
+
+// ---------------------------------------------------------------- layout
+export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'Deposit', 'Done'];
+
+/**
+ * The portal page: a brand bar, the step bar when `step` is given (labelled on wide screens), the title with a back
+ * button, and the content. With `aside` (the booking so far), wide screens show it in a sticky column on the right;
+ * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
+ */
+export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
+  return (
+    <div className="pt">
+      <header className="pt-head">
+        <div className="pt-head-in">
+          <Link to="/book" className="pt-logo">
+            <span className="pt-brand" aria-hidden="true"><Icon name="sparkle" size={16} /></span>
+            <span>CareDayDesk</span>
+          </Link>
+          {!tabs && <Link to="/my" className="pt-head-link">My bookings</Link>}
+        </div>
+      </header>
+      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${aside || wide ? 'wide' : ''}`}>
+        {step && (
+          <div className="pt-steps">
+            <ol className="pt-bar" aria-hidden="true">
+              {STEPS.map((s, i) => (
+                <li key={s} className={i < step - 1 ? 'on done' : i === step - 1 ? 'on now' : ''}>
+                  <span className="pt-bar-line" />
+                  <span className="pt-bar-dot">{i < step - 1 ? <Icon name="check" size={13} /> : i + 1}</span>
+                  <span className="pt-bar-label">{s}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="pt-step-label">Step {step} of {STEPS.length} · {STEPS[step - 1]}</p>
+          </div>
+        )}
+        <div className="pt-titles">
+          {back && <Link to={back} className="pt-back" aria-label="Back"><Icon name="chevron" size={18} /></Link>}
+          <div className="pt-titles-text">
+            <h1>{title}</h1>
+            {subtitle && <p className="muted">{subtitle}</p>}
+          </div>
+        </div>
+        {banner}
+        {aside ? (
+          <div className="pt-layout">
+            <aside className="pt-aside" aria-label="Your booking">
+              <h2 className="pt-aside-title"><Icon name="file" size={15} />Your booking</h2>
+              {aside}
+            </aside>
+            <div className="pt-content">{children}</div>
+          </div>
+        ) : children}
+      </main>
+      {tabs && <PortalTabs />}
+    </div>
+  );
+}
+
+/** Signed-in navigation (bottom on phones). */
+function PortalTabs() {
+  const here = window.location.pathname;
+  const tabs = [
+    { to: '/my', label: 'Bookings', icon: 'clock', on: here === '/my' },
+    { to: '/my/bills', label: 'Bills & records', icon: 'receipt', on: here.startsWith('/my/bills') },
+    { to: '/my/profile', label: 'Profile & family', icon: 'users', on: here.startsWith('/my/profile') },
+    { to: '/book', label: 'Book', icon: 'plus', on: here.startsWith('/book') },
+  ];
+  return (
+    <nav className="pt-tabs" aria-label="My account">
+      {tabs.map((t) => (
+        <Link key={t.to} to={t.to} className={t.on ? 'on' : ''} aria-current={t.on ? 'page' : undefined}>
+          <Icon name={t.icon} size={18} />
+          <span>{t.label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+const SUMMARY_ICONS = { Clinic: 'building', Service: 'activity', Practitioner: 'user', Time: 'clock', Patient: 'users' };
+
+/** Avatar colour picked from the name, so each clinic or practitioner keeps one. */
+export const toneOf = (name = '') => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 6;
+
+/** "Clinic / Service / Practitioner / Time" with Change links. Rows: [{ label, value, to | onChange }]. */
+export function Summary({ rows }) {
+  return (
+    <dl className="pt-summary">
+      {rows.filter(Boolean).map((r) => (
+        <div key={r.label}>
+          <span className="pt-summary-icon" aria-hidden="true"><Icon name={SUMMARY_ICONS[r.label] ?? 'info'} size={16} /></span>
+          <dt>{r.label}</dt>
+          <dd>{r.value}</dd>
+          {r.to ? (
+            <Link to={r.to} className="pt-change" aria-label={`Change ${r.label.toLowerCase()}`}>Change</Link>
+          ) : r.onChange ? (
+            <button type="button" className="linklike pt-change" onClick={r.onChange} aria-label={`Change ${r.label.toLowerCase()}`}>Change</button>
+          ) : <span />}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A choice card (clinic, service, practitioner). */
+export function ChoiceCard({ onClick, disabled, children, selected, label }) {
+  return (
+    <button type="button" className={`pt-choice ${selected ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
+      {children}
+      {!disabled && <Icon name="chevron" size={16} />}
+    </button>
+  );
+}
+
+export function FieldErr({ msg, id }) {
+  return msg ? <span className="error" id={id}>{msg}</span> : null;
+}
+
+// ---------------------------------------------------------------- sign in with a code
+/** Mobile number (or email) and a 6-digit code. Calls onSignedIn after the code is accepted. */
+export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
+  const [useEmail, setUseEmail] = useState(false);
+  const [dial, setDial] = useState('+91');
+  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(null);
+  const [code, setCode] = useState('');
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const id = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  const who = () => (useEmail ? { email } : { mobile, dialCode: dial });
+  const send = async (e) => {
+    e?.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      const r = await portal('/auth/code', { method: 'POST', body: who() });
+      setSent(r);
+      setCode('');
+      setWait(r.resendAfter);
+    } catch (err) {
+      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+      if (err.data?.resendAfter) setWait(err.data.resendAfter);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verify = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      await portal('/auth/verify', { method: 'POST', body: { ...who(), code } });
+      await onSignedIn?.();
+    } catch (err) {
+      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const switchChannel = () => {
+    setUseEmail((v) => !v);
+    setSent(null);
+    setErrors({});
+  };
+
+  return (
+    <section className="pt-card" aria-labelledby="signin-title">
+      <h2 id="signin-title">{title}</h2>
+      {!sent ? (
+        <form onSubmit={send} className="pt-form" noValidate>
+          {useEmail ? (
+            <div className="field">
+              <label htmlFor="pt-email">Email</label>
+              <input id="pt-email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+              <FieldErr msg={errors.email} />
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor="pt-mobile">Mobile number</label>
+              <div className="pt-phone">
+                <input className="input" aria-label="Country code" value={dial} onChange={(e) => setDial(`+${e.target.value.replace(/\D/g, '').slice(0, 4)}`)} />
+                <input id="pt-mobile" className="input" type="tel" inputMode="tel" autoComplete="tel-national" value={mobile} onChange={(e) => setMobile(e.target.value.replace(/[^0-9 ]/g, ''))} />
+              </div>
+              <FieldErr msg={errors.mobile} />
+            </div>
+          )}
+          {errors.form && <p className="alert error">{errors.form}</p>}
+          <button className="btn primary block" disabled={busy || (useEmail ? !email : !mobile.trim())}>{busy ? 'Sending…' : 'Send code'}</button>
+          <p className="muted small">
+            <button type="button" className="linklike" onClick={switchChannel}>{useEmail ? 'Use mobile instead' : 'Use email instead'}</button>
+          </p>
+        </form>
+      ) : (
+        <form onSubmit={verify} className="pt-form" noValidate>
+          <p className="muted small">Code sent to <b>{sent.destination}</b>. <button type="button" className="linklike" onClick={() => setSent(null)}>Change</button></p>
+          <div className="field">
+            <span className="label" id="pt-code-label">6-digit code sent by {sent.channel === 'sms' ? 'SMS' : 'email'}</span>
+            <div role="group" aria-labelledby="pt-code-label"><OtpInput value={code} onChange={setCode} autoFocus /></div>
+            <FieldErr msg={errors.code} />
+          </div>
+          {sent.devCode && <p className="muted small">Development: the code is {sent.devCode}</p>}
+          {errors.form && <p className="alert error">{errors.form}</p>}
+          <button className="btn primary block" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Continue'}</button>
+          <p className="muted small">
+            Didn't get it?{' '}
+            {wait > 0 ? <span>Resend in {clock(wait)}</span> : <button type="button" className="linklike" onClick={send}>Resend code</button>}
+            {' · '}
+            <button type="button" className="linklike" onClick={switchChannel}>{useEmail ? 'Use mobile instead' : 'Use email instead'}</button>
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}

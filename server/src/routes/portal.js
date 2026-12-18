@@ -1,0 +1,198 @@
+// Patient portal API (P01–P10), mounted at /api/portal. Browsing clinics and holding a time need no sign-in; a hold
+// made before signing in is continued with its hold token (header X-Hold-Token). Everything about the patient's own
+// bookings, family and profile needs the patient session cookie.
+import { Router } from 'express';
+import { formToFill, submitForm } from '../services/clinicForms.js';
+import { config } from '../config.js';
+import { clientIp, HttpError } from '../lib/http.js';
+import { loadPatient, PATIENT_COOKIE, patientCookieOptions, requirePatient } from '../middleware/patientAuth.js';
+import {
+  CANCEL_REASONS, calendarFile, cancelBooking, getHold, joinWaitlist, leaveWaitlist, myBookings, ownSkips, paymentEvent, paymentState, placeHold,
+  receipt, releaseHold, saveDetails, startCheckout, testCheckout,
+} from '../services/booking.js';
+import {
+  addFamily, consents, exportData, me, removeFamily, requestClose, saveSelf, savePrefs, sendCode, signOut, updateFamily, verifyCode,
+} from '../services/patientAccount.js';
+import { bills, decidePlan, payBalance, portalPlan, portalReceipt, signedForm } from '../services/portalBills.js';
+import {
+  clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
+} from '../services/portal.js';
+
+const router = Router();
+router.use(loadPatient);
+
+const holdToken = (req) => req.get('X-Hold-Token') || null;
+
+// ---------------------------------------------------------------- browsing (P01–P04)
+router.get('/clinics', async (req, res) => {
+  res.json(await searchClinics({ q: req.query.q ?? '', specialty: req.query.specialty ?? '', near: nearOf(req.query.lat, req.query.lng) }));
+});
+
+router.get('/c/:slug', async (req, res) => {
+  res.json({ clinic: clinicInfo(await clinicBySlug(req.params.slug)) });
+});
+
+const published = async (req) => {
+  const c = await clinicBySlug(req.params.slug);
+  requirePublished(c);
+  return c;
+};
+
+router.get('/c/:slug/services', async (req, res) => {
+  const c = await published(req);
+  res.json({ clinic: clinicInfo(c), services: await clinicServices(c) });
+});
+
+router.get('/c/:slug/services/:serviceId/practitioners', async (req, res) => {
+  const c = await published(req);
+  res.json(await servicePractitioners(c, await serviceFor(c, req.params.serviceId)));
+});
+
+const skipsOf = (req) => ownSkips({ holdId: req.query.hold, rescheduleOf: req.query.reschedule }, holdToken(req), req.patient);
+
+router.get('/c/:slug/services/:serviceId/days', async (req, res) => {
+  const c = await published(req);
+  const s = await serviceFor(c, req.params.serviceId);
+  res.json(await serviceDays(c, s, req.query.practitioner, req.query.from, { skip: await skipsOf(req) }));
+});
+
+router.get('/c/:slug/services/:serviceId/times', async (req, res) => {
+  const c = await published(req);
+  const s = await serviceFor(c, req.params.serviceId);
+  res.json(await serviceTimes(c, s, req.query.practitioner, req.query.date, { skip: await skipsOf(req) }));
+});
+
+// ---------------------------------------------------------------- holds and details (P04–P05)
+router.post('/c/:slug/holds', async (req, res) => {
+  res.status(201).json(await placeHold(req.params.slug, { ...req.body, holdToken: req.body?.holdToken || holdToken(req) }, req.patient));
+});
+router.get('/holds/:id', async (req, res) => {
+  res.json({ hold: await getHold(req.params.id, holdToken(req), req.patient) });
+});
+router.delete('/holds/:id', async (req, res) => {
+  await releaseHold(req.params.id, holdToken(req), req.patient);
+  res.json({ ok: true });
+});
+router.post('/holds/:id/details', requirePatient, async (req, res) => {
+  res.json(await saveDetails(req.params.id, holdToken(req), req.patient, req.body));
+});
+
+// ---------------------------------------------------------------- sign-in with a code
+router.post('/auth/code', async (req, res) => {
+  res.json(await sendCode(req.body, clientIp(req)));
+});
+router.post('/auth/verify', async (req, res) => {
+  const { token, isNew } = await verifyCode(req.body, { ip: clientIp(req), userAgent: req.get('user-agent') });
+  res.cookie(PATIENT_COOKIE, token, patientCookieOptions());
+  res.json({ ok: true, isNew });
+});
+router.post('/auth/sign-out', async (req, res) => {
+  const token = req.cookies?.[PATIENT_COOKIE];
+  if (token) await signOut(token);
+  res.clearCookie(PATIENT_COOKIE, { ...patientCookieOptions(), maxAge: undefined });
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- profile & family (P10)
+router.get('/me', async (req, res) => {
+  res.json(req.patient ? { signedIn: true, ...(await me(req.patient)) } : { signedIn: false });
+});
+router.put('/me', requirePatient, async (req, res) => {
+  await saveSelf(req.patient, req.body);
+  res.json({ signedIn: true, ...(await me({ ...req.patient, email: req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() || null : req.patient.email })) });
+});
+router.put('/me/prefs', requirePatient, async (req, res) => {
+  res.json({ prefs: await savePrefs(req.patient, req.body) });
+});
+router.post('/me/family', requirePatient, async (req, res) => {
+  res.status(201).json({ person: await addFamily(req.patient, req.body) });
+});
+router.put('/me/family/:id', requirePatient, async (req, res) => {
+  res.json({ person: await updateFamily(req.patient, req.params.id, req.body) });
+});
+router.delete('/me/family/:id', requirePatient, async (req, res) => {
+  await removeFamily(req.patient, req.params.id);
+  res.json({ ok: true });
+});
+router.get('/me/consents', requirePatient, async (req, res) => {
+  res.json({ consents: await consents(req.patient) });
+});
+router.get('/me/export', requirePatient, async (req, res) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="caredaydesk-my-data.json"');
+  res.json(await exportData(req.patient));
+});
+router.post('/me/close', requirePatient, async (req, res) => {
+  await requestClose(req.patient);
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- my bookings (P08) and their forms (A02.9)
+router.get('/bookings', requirePatient, async (req, res) => {
+  res.json({ ...(await myBookings(req.patient)), cancelReasons: CANCEL_REASONS });
+});
+router.get('/bookings/:id/forms/:formId', requirePatient, async (req, res) => {
+  res.json(await formToFill(req.patient, req.params.id, req.params.formId));
+});
+router.post('/bookings/:id/forms/:formId', requirePatient, async (req, res) => {
+  res.status(201).json(await submitForm(req.patient, req.params.id, req.params.formId, req.body));
+});
+router.post('/bookings/:id/cancel', requirePatient, async (req, res) => {
+  res.json(await cancelBooking(req.params.id, req.patient, req.body));
+});
+router.get('/bookings/:id/calendar.ics', requirePatient, async (req, res) => {
+  res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="appointment.ics"');
+  res.send(await calendarFile(req.params.id, req.patient));
+});
+router.post('/c/:slug/waitlist', requirePatient, async (req, res) => {
+  res.status(201).json(await joinWaitlist(req.params.slug, req.patient, req.body));
+});
+router.delete('/waitlist/:id', requirePatient, async (req, res) => {
+  await leaveWaitlist(req.params.id, req.patient);
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- deposits (P06)
+router.post('/payments/:id/checkout', requirePatient, async (req, res) => {
+  res.json(await startCheckout(req.params.id, req.patient));
+});
+router.get('/payments/:id', requirePatient, async (req, res) => {
+  res.json({ payment: await paymentState(req.params.id, req.patient) });
+});
+router.get('/payments/:id/receipt', requirePatient, async (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.send(await receipt(req.params.id, req.patient));
+});
+
+// ---------------------------------------------------------------- bills & records (P09)
+router.get('/bills', requirePatient, async (req, res) => {
+  res.json(await bills(req.patient, req.query));
+});
+router.post('/bills/pay', requirePatient, async (req, res) => {
+  res.json(await payBalance(req.patient, req.body));
+});
+router.get('/receipts/:id', requirePatient, async (req, res) => {
+  res.json(await portalReceipt(req.patient, req.params.id));
+});
+router.get('/plans/:id', requirePatient, async (req, res) => {
+  res.json(await portalPlan(req.patient, req.params.id));
+});
+router.post('/plans/:id', requirePatient, async (req, res) => {
+  res.json(await decidePlan(req.patient, req.params.id, req.body, clientIp(req)));
+});
+router.get('/records/forms/:id', requirePatient, async (req, res) => {
+  res.json(await signedForm(req.patient, req.params.id));
+});
+
+// The test payment provider's checkout (development only). A real provider calls a signed webhook instead.
+router.get('/test-gateway/:id', async (req, res) => {
+  res.json({ payment: await testCheckout(req.params.id) });
+});
+router.post('/test-gateway/:id', async (req, res) => {
+  if (config.isProd) throw new HttpError(404, 'NOT_FOUND', 'Unknown API route.');
+  const outcome = ['paid', 'failed', 'pending'].includes(req.body?.outcome) ? req.body.outcome : null;
+  if (!outcome) throw new HttpError(422, 'VALIDATION', 'Choose an outcome.');
+  res.json(await paymentEvent(req.params.id, outcome, `test_${Date.now()}`));
+});
+
+export default router;

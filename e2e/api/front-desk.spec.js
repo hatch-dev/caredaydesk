@@ -1,0 +1,319 @@
+// Front desk through the API (R01–R05): registering patients (checks, guardians, possible duplicates), search and the
+// patient record, booking at the desk (a time, a repeat series around a holiday, a walk-in, moving a booking), the
+// visit day (check in, send in, complete, no-show, cancel), the waiting list, the desk note, the calendar, forms filled
+// at the desk, and what each role may do.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { one, q, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { P, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
+
+freshApiServerPerFile();
+
+const C = { name: 'QA Desk Dental', slug: 'qa-e2e-desk', ownerEmail: 'qa-desk-owner@example.test' };
+const PORTAL_MOBILE = '+91 98450 20001';
+const at = (path) => `/api/clinic/${C.slug}${path}`;
+let adminSecret;
+let c;
+let svc;
+
+const todayIn = (tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+test.beforeAll(async () => {
+  await resetAuthState();
+  ({ secret: adminSecret } = await enrollAdmin());
+});
+test.beforeEach(async () => {
+  await removeClinics([C.slug]);
+  await removePatients([PORTAL_MOBILE]);
+  await q(`DELETE FROM patients WHERE clinic_id IS NULL AND account_id IS NULL`);
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), adminSecret);
+  try {
+    c = await clinicWithOwner(admin.ctx, C);
+  } finally {
+    await admin.dispose();
+  }
+  svc = await makeBookable(c);
+  // Everything is on the desk: no minimum notice is needed there anyway.
+  await q(`UPDATE clinics SET settings = jsonb_set(settings, '{booking_rules}', coalesce(settings->'booking_rules', '{}') || '{"waitlist": true}') WHERE id = $1`, [c.clinicId]);
+});
+test.afterAll(async () => {
+  await removeClinics([C.slug]);
+  await removePatients([PORTAL_MOBILE]);
+});
+
+async function owner(newClient) {
+  const client = await newClient();
+  expect((await client.post(at('/auth/login'), { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await client.post(at('/auth/mfa'), { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  return client;
+}
+
+/** Reception, invited by the owner and signed in. */
+async function reception(newClient, ownerClient) {
+  const res = await ownerClient.post(at('/staff'), { name: 'Anita R', email: 'qa-desk-anita@example.test', role: 'reception', mobile: '+91 98450 22222', mobileCountry: 'IN' });
+  expect(res.status, JSON.stringify(res.json)).toBe(201);
+  const client = await newClient();
+  const { secret } = await acceptInvite(client.ctx, res.json.staff.id, 'Front-Desk-2026');
+  expect((await client.post(at('/auth/login'), { email: 'qa-desk-anita@example.test', password: 'Front-Desk-2026' })).status).toBe(200);
+  const mfa = await client.post(at('/auth/mfa'), { code: await freshClinicCode(secret, res.json.staff.id) });
+  expect(mfa.status, JSON.stringify(mfa.json)).toBe(200);
+  return { client, id: res.json.staff.id };
+}
+
+const ADULT = { firstName: 'Priya', lastName: 'Sharma', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001', email: 'priya@example.test' };
+async function register(client, body = ADULT) {
+  const res = await client.post(at('/patients'), body);
+  expect(res.status, JSON.stringify(res.json)).toBe(201);
+  return res.json.patient;
+}
+
+test('register patients: checks, guardians for minors, possible duplicates, search, edit and the record', async ({ newClient }) => {
+  const desk = await owner(newClient);
+
+  const empty = await desk.post(at('/patients'), {});
+  expect(empty.status).toBe(422);
+  expect(empty.json.error.fields).toMatchObject({ firstName: 'Enter the first name', lastName: 'Enter the last name', dateOfBirth: 'Enter the date of birth' });
+  const noMobile = await desk.post(at('/patients'), { ...ADULT, mobile: '' });
+  expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter the mobile number' });
+  expect((await desk.post(at('/patients'), { ...ADULT, dateOfBirth: '2999-01-01' })).json.error.fields.dateOfBirth).toBe('Enter a real date of birth');
+
+  const form = await desk.get(at('/patients/form'));
+  expect(form.json.privacy).toMatchObject({ title: expect.any(String), version: expect.any(String) });
+  expect(form.json.relations.map((r) => r.key)).toEqual(['child', 'spouse', 'parent', 'sibling', 'other']);
+
+  const priya = await register(desk, { ...ADULT, alerts: [{ kind: 'allergy', text: 'Penicillin' }], privacyAccepted: true });
+  expect(priya).toMatchObject({
+    name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/), mobile: '+91 98450 31001', email: 'priya@example.test', hasAccount: false,
+    alerts: [{ kind: 'allergy', text: 'Penicillin', label: 'Allergy: Penicillin' }], prefs: { whatsapp: false, sms: false, email: false, marketing: false },
+  });
+  const audit = await one(`SELECT * FROM audit_log WHERE action = 'patient.registered' AND target_id = $1`, [priya.id]);
+  expect(audit.meta.patientNo).toBe(priya.patientNo);
+
+  // A minor needs a guardian; with one, no mobile is needed.
+  const child = { firstName: 'Aarav', lastName: 'Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), mobile: '' };
+  expect((await desk.post(at('/patients'), child)).json.error.fields.guardianId).toMatch(/under 18 needs a guardian/);
+  const aarav = await register(desk, { ...child, guardianId: priya.id, relation: 'child' });
+  expect(aarav.guardian).toMatchObject({ id: priya.id, name: 'Priya Sharma', relation: 'child' });
+
+  // Same date of birth and same mobile (typed differently): a possible duplicate, unless the desk says it isn't.
+  const dup = await desk.post(at('/patients'), { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001' });
+  expect(dup.status).toBe(409);
+  expect(dup.json.error.code).toBe('POSSIBLE_DUPLICATE');
+  expect(dup.json.error.candidates).toEqual([{ id: priya.id, name: 'Priya Sharma', patientNo: priya.patientNo, lastVisit: null }]);
+  const twin = await register(desk, { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001', notDuplicate: true });
+
+  // Search by name, mobile digits or patient ID.
+  const names = async (qs) => (await desk.get(at(`/patients/search?q=${encodeURIComponent(qs)}`))).json.patients.map((p) => p.name);
+  expect(await names('sharma')).toEqual(expect.arrayContaining(['Priya Sharma', 'Aarav Sharma', 'P Sharma']));
+  expect(await names('31001')).toEqual(expect.arrayContaining(['Priya Sharma', 'P Sharma']));
+  expect(await names(priya.patientNo.toLowerCase())).toEqual(['Priya Sharma']);
+  expect(await names('a')).toEqual([]);
+  expect((await desk.get(at('/patients'))).json.patients.map((p) => p.name)).toEqual(['P Sharma', 'Aarav Sharma', 'Priya Sharma']);
+
+  // Edit: what changed is listed and audited.
+  const edit = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: [{ kind: 'condition', text: 'Diabetic' }] });
+  expect(edit.status, JSON.stringify(edit.json)).toBe(200);
+  expect(edit.json.changed).toEqual(['Name', 'Date of birth', 'Language', 'Mobile', 'Medical alerts']);
+  const again = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: edit.json.patient.alerts });
+  expect(again.json.changed).toEqual([]);
+
+  // The record: family both ways, the privacy notice captured at the desk, forms still to fill.
+  const rec = (await desk.get(at(`/patients/${priya.id}`))).json;
+  expect(rec.family).toEqual([{ id: aarav.id, name: 'Aarav Sharma', patientNo: aarav.patientNo, age: 8, label: 'child' }]);
+  expect(rec.forms.signed).toEqual([expect.objectContaining({ title: form.json.privacy.title, capturedBy: 'Dr QA Owner' })]);
+  expect((await desk.get(at(`/patients/${aarav.id}`))).json.family).toEqual([expect.objectContaining({ id: priya.id, label: 'guardian' })]);
+  expect((await desk.get(at('/patients/00000000-0000-0000-0000-000000000000'))).status).toBe(404);
+});
+
+test('book at the desk: free times, a taken time, a repeat series around a holiday, a walk-in and moving a booking', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const priya = await register(desk);
+  const today = todayIn();
+  const day = addDays(today, 3);
+  const s = svc.plain;
+
+  const form = (await desk.get(at(`/desk/book?patientId=${priya.id}`))).json;
+  expect(form.patient).toMatchObject({ id: priya.id, name: 'Priya Sharma' });
+  expect(form.practitioners).toEqual([{ id: c.ownerId, name: 'Dr. QA Owner', serviceIds: expect.arrayContaining([s.id]) }]);
+  // Services not bookable online are still booked at the desk.
+  await q('UPDATE clinic_services SET online_booking = false WHERE id = $1', [s.id]);
+  const times = (await desk.get(at(`/desk/times?serviceId=${s.id}&practitionerId=any&date=${day}`))).json;
+  expect(times.times[0]).toEqual({ time: '09:00', free: true, practitionerId: c.ownerId, practitioner: 'Dr. QA Owner', rooms: [] });
+
+  const booked = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, practitionerId: 'any', date: day, time: '09:00', note: 'Sensitivity lower left' });
+  expect(booked.status, JSON.stringify(booked.json)).toBe(201);
+  expect(booked.json.appointments).toEqual([expect.objectContaining({ date: day, time: '09:00', practitioner: 'Dr. QA Owner', status: 'confirmed', statusLabel: 'Scheduled' })]);
+  // She ticked no channels: a confirmation still goes, on the first channel that reaches her.
+  expect(booked.json.sent).toEqual(['WhatsApp']);
+  const row = await one('SELECT * FROM appointments WHERE id = $1', [booked.json.appointments[0].id]);
+  expect(row).toMatchObject({ source: 'desk', booked_by: c.ownerId, desk_note: 'Sensitivity lower left', status: 'confirmed', patient_id: priya.id });
+
+  const taken = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '09:00' });
+  expect(taken.status).toBe(409);
+  expect(taken.json.error.code).toBe('TAKEN');
+  expect((await desk.get(at(`/desk/times?serviceId=${s.id}&date=${day}`))).json.times[0]).toEqual({ time: '09:00', free: false });
+  expect((await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: addDays(today, -1), time: '10:00' })).json.error.fields.time).toBe('Choose a time from now on');
+
+  // A weekly series of 3 from day+0 at 11:00; the second week is a clinic holiday, so it moves to the next free time.
+  await q(`INSERT INTO clinic_holidays (clinic_id, day, name) VALUES ($1, $2, 'Founders day')`, [c.clinicId, addDays(day, 7)]);
+  const plan = (await desk.get(at(`/desk/times?serviceId=${s.id}&date=${day}&time=11:00&everyWeeks=1&count=3`))).json.series;
+  const short = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  expect(plan.map((v) => v.label)).toEqual([
+    `${short(day)} 11:00 ok`, `${short(addDays(day, 7))} clinic holiday · moved to ${short(addDays(day, 8))} 09:00`, `${short(addDays(day, 14))} 11:00 ok`,
+  ]);
+  const series = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '11:00', repeat: { everyWeeks: 1, count: 3 }, notify: false });
+  expect(series.status, JSON.stringify(series.json)).toBe(201);
+  expect(series.json.appointments.map((a) => `${a.date} ${a.time}`)).toEqual([`${day} 11:00`, `${addDays(day, 8)} 09:00`, `${addDays(day, 14)} 11:00`]);
+  expect(series.json.sent).toEqual([]);
+  expect(await q('SELECT series_no, series_of FROM appointments WHERE id = ANY($1) ORDER BY starts_at', [series.json.appointments.map((a) => a.id)])).toEqual([
+    { series_no: 1, series_of: 3 }, { series_no: 2, series_of: 3 }, { series_no: 3, series_of: 3 },
+  ]);
+
+  // A walk-in: now, already arrived.
+  const walk = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, mode: 'walk_in' });
+  expect(walk.status, JSON.stringify(walk.json)).toBe(201);
+  expect(walk.json.appointments[0]).toMatchObject({ date: today, status: 'arrived', statusLabel: 'Arrived' });
+  expect((await one('SELECT source FROM appointments WHERE id = $1', [walk.json.appointments[0].id])).source).toBe('walk_in');
+
+  // Move the first booking: the old one is cancelled as rescheduled, the note and the paid deposit go with it.
+  const first = booked.json.appointments[0];
+  await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, status) VALUES ($1, $2, 'deposit', 300, 'INR', 'test', 'paid')`, [c.clinicId, first.id]);
+  const moveForm = (await desk.get(at(`/desk/book?reschedule=${first.id}`))).json;
+  expect(moveForm.original).toMatchObject({ id: first.id, date: day, time: '09:00', note: 'Sensitivity lower left', insideCutoff: false });
+  const moved = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '10:00', rescheduleOf: first.id });
+  expect(moved.status, JSON.stringify(moved.json)).toBe(201);
+  const newId = moved.json.appointments[0].id;
+  expect(await one('SELECT status, cancel_reason, cancelled_by FROM appointments WHERE id = $1', [first.id])).toEqual({ status: 'cancelled', cancel_reason: 'Rescheduled', cancelled_by: 'clinic' });
+  expect(await one('SELECT desk_note, rescheduled_from, reschedules FROM appointments WHERE id = $1', [newId])).toEqual({ desk_note: 'Sensitivity lower left', rescheduled_from: first.id, reschedules: 1 });
+  expect((await one('SELECT appointment_id FROM patient_payments WHERE clinic_id = $1', [c.clinicId])).appointment_id).toBe(newId);
+  expect((await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '12:00', rescheduleOf: first.id })).json.error.code).toBe('NOT_MOVABLE');
+  expect((await one(`SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action LIKE 'appointment.%'`, [c.clinicId])).n).toBe(4);
+
+  // The record lists them, newest first, with the series.
+  const rec = (await desk.get(at(`/patients/${priya.id}`))).json;
+  expect(rec.appointments.map((a) => a.statusLabel)).toEqual(['Scheduled', 'Scheduled', 'Scheduled', 'Scheduled', 'Cancelled', 'Arrived']);
+  expect(rec.appointments[0].series).toBe('3 of 3');
+});
+
+test('the visit day: check in, send in, complete, no-show and cancel; Today, the desk note, the waiting list and the calendar', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const priya = await register(desk);
+  const ravi = await register(desk, { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', mobile: '98450 31003' });
+  const s = svc.plain;
+  const today = todayIn();
+  const book = async (p, date, time) => (await desk.post(at('/appointments'), { patientId: p.id, serviceId: s.id, date, time, notify: false })).json.appointments[0];
+  // Two of today's appointments: booked ahead, then their time moved to just now (the clock decides what's left today).
+  const a1 = await book(priya, addDays(today, 3), '09:00');
+  const a2 = await book(ravi, addDays(today, 3), '10:00');
+  await q(`UPDATE appointments SET starts_at = now() - interval '10 minutes', ends_at = now() + interval '20 minutes', busy_until = now() + interval '20 minutes' WHERE id = $1`, [a1.id]);
+  await q(`UPDATE appointments SET starts_at = now() - interval '5 minutes', ends_at = now() + interval '25 minutes', busy_until = now() + interval '25 minutes' WHERE id = $1`, [a2.id]);
+  const later = await book(priya, addDays(today, 4), '09:00');
+  const status = (id, action, body = {}) => desk.post(at(`/appointments/${id}/status`), { action, ...body });
+
+  expect((await status(later.id, 'check_in')).json.error.code).toBe('NOT_TODAY');
+  expect((await status(later.id, 'no_show')).json.error.code).toBe('NOT_YET');
+  expect((await status(a1.id, 'send_in')).json.error).toMatchObject({ code: 'WRONG_STATUS', message: 'This appointment is scheduled, so it can’t be sent in.' });
+  expect((await status(a1.id, 'check_in')).json).toEqual({ status: 'arrived', statusLabel: 'Arrived', depositOutcome: null });
+  expect((await status(a1.id, 'send_in')).json.status).toBe('in_treatment');
+  expect((await status(a1.id, 'complete')).json.status).toBe('completed');
+  expect((await status(a2.id, 'no_show')).json.status).toBe('no_show');
+  expect((await status(later.id, 'cancel')).json.error.fields).toEqual({ reason: 'Choose a reason' });
+  expect((await status(later.id, 'cancel', { reason: 'Patient asked' })).json.status).toBe('cancelled');
+  const times = await one('SELECT arrived_at, started_at, completed_at FROM appointments WHERE id = $1', [a1.id]);
+  expect(times.arrived_at && times.started_at && times.completed_at).toBeTruthy();
+
+  // Today: the counts and the queue with what can be done next.
+  const walk = (await desk.post(at('/appointments'), { patientId: ravi.id, serviceId: s.id, mode: 'walk_in' })).json.appointments[0];
+  const t = (await desk.get(at('/today'))).json;
+  expect(t.counts).toEqual({ confirmed: 0, arrived: 1, in_treatment: 0, completed: 1, no_show: 1, cancelled: 0 });
+  expect(t.queue.map((a) => [a.patient.name, a.statusLabel, a.actions])).toEqual([
+    ['Priya Sharma', 'Completed', []], ['Ravi Kumar', 'No-show', ['rebook']], ['Ravi Kumar', 'Arrived', ['send_in', 'complete', 'cancel']],
+  ]);
+  expect(t.queue[2]).toMatchObject({ id: walk.id, walkIn: true, waitingMin: 0 });
+
+  const note = await desk.put(at('/desk-note'), { text: 'Dr. Rao running 10 min late' });
+  expect(note.status).toBe(200);
+  expect((await desk.get(at('/today'))).json.deskNote).toBe('Dr. Rao running 10 min late');
+
+  // The waiting list: added at the desk, offered the next free time on her channel (SMS), cleared once booked.
+  const w = await desk.post(at('/waitlist'), { patientId: priya.id, serviceId: s.id, practitionerId: 'any' });
+  expect(w.status).toBe(201);
+  expect((await desk.post(at('/waitlist'), { patientId: priya.id, serviceId: s.id })).json.already).toBe(true);
+  const noChannel = await desk.post(at(`/waitlist/${w.json.id}/offer`));
+  expect(noChannel.status).toBe(409);
+  expect(noChannel.json.error.message).toMatch(/couldn’t be sent on any of the patient’s channels/);
+  await q(`UPDATE clinic_patients SET prefs = '{"whatsapp": false, "sms": true, "email": true}' WHERE patient_id = $1`, [priya.id]);
+  const offer = await desk.post(at(`/waitlist/${w.json.id}/offer`));
+  expect(offer.status, JSON.stringify(offer.json)).toBe(200);
+  expect(offer.json.sent).toEqual(['SMS']);
+  expect((await one(`SELECT count(*)::int AS n FROM message_log WHERE clinic_id = $1 AND template = 'waitlist_offer'`, [c.clinicId])).n).toBe(1);
+  expect((await desk.get(at('/today'))).json.waitlist).toEqual([expect.objectContaining({ patient: 'Priya Sharma', service: s.name, practitioner: 'any practitioner', offeredAt: expect.any(String) })]);
+  await book(priya, addDays(today, 5), '09:00');
+  expect((await desk.get(at('/today'))).json.waitlist).toEqual([]);
+
+  // The calendar: one column per practitioner with their hours, or per room.
+  const cal = (await desk.get(at(`/calendar?date=${addDays(today, 5)}`))).json;
+  expect(cal.columns).toEqual([expect.objectContaining({ id: c.ownerId, name: 'Dr. QA Owner', sessions: [{ from: '09:00', to: '18:00' }] })]);
+  expect(cal.columns[0].appointments.map((a) => [a.time, a.patient.name, a.statusLabel])).toEqual([['09:00', 'Priya Sharma', 'Scheduled']]);
+  expect(cal).toMatchObject({ from: 540, to: 1080, by: 'practitioner' });
+  const room = await one('SELECT id, name FROM clinic_rooms WHERE clinic_id = $1 ORDER BY name LIMIT 1', [c.clinicId]);
+  if (room) {
+    await q('UPDATE appointments SET resource_ids = $2 WHERE clinic_id = $1', [c.clinicId, [room.id]]);
+    const byRoom = (await desk.get(at(`/calendar?date=${addDays(today, 5)}&by=room`))).json;
+    expect(byRoom.columns.find((x) => x.id === room.id).appointments).toHaveLength(1);
+  }
+  const detail = (await desk.get(at(`/appointments/${cal.columns[0].appointments[0].id}`))).json.appointment;
+  expect(detail).toMatchObject({ patient: { name: 'Priya Sharma' }, booked: expect.stringMatching(/^At the desk by Dr QA Owner · /), actions: ['reschedule', 'cancel'] });
+});
+
+test('forms filled at the desk, portal patients join the clinic, and what each role may do', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const priya = await register(desk);
+  await q(`UPDATE clinic_forms SET status = 'ready' WHERE clinic_id = $1 AND key = 'general_intake'`, [c.clinicId]);
+  const intake = await one(`SELECT id, version FROM clinic_forms WHERE clinic_id = $1 AND key = 'general_intake'`, [c.clinicId]);
+  const due = (await desk.get(at(`/patients/${priya.id}`))).json.forms.due;
+  expect(due.map((f) => f.id)).toContain(intake.id);
+  const f = (await desk.get(at(`/patients/${priya.id}/forms/${intake.id}`))).json;
+  expect(f).toMatchObject({ patient: { id: priya.id }, done: false, form: { id: intake.id } });
+  const bad = await desk.post(at(`/patients/${priya.id}/forms/${intake.id}`), { answers: [] });
+  expect(bad.status).toBe(422);
+  const answers = f.form.questions.map((qq) => (qq.type === 'yesno' ? 'no' : qq.type === 'date' ? '2026-01-01' : 'None'));
+  expect((await desk.post(at(`/patients/${priya.id}/forms/${intake.id}`), { answers })).status).toBe(200);
+  const rec = (await desk.get(at(`/patients/${priya.id}`))).json.forms;
+  expect(rec.due.map((x) => x.id)).not.toContain(intake.id);
+  expect(rec.signed).toEqual([expect.objectContaining({ capturedBy: 'Dr QA Owner' })]);
+  expect((await desk.post(at(`/patients/${priya.id}/forms/${intake.id}`), { answers })).json.error.code).toBe('ALREADY_DONE');
+
+  // A patient who books online becomes one of the clinic's patients; desk bookings show in their My bookings.
+  await publish(c);
+  const patient = await newClient();
+  await signInPatient(patient, '98450 20001');
+  const time = await freeTime(patient, C.slug, svc.plain.id);
+  const h = await hold(patient, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...time });
+  const done = await patient.post(P(`/holds/${h.hold.id}/details`), { agree: true, details: { name: 'Meena Iyer', dateOfBirth: '1985-02-02' } }, { headers: h.headers });
+  expect(done.status, JSON.stringify(done.json)).toBe(200);
+  const meena = (await desk.get(at('/patients/search?q=meena'))).json.patients;
+  expect(meena).toEqual([expect.objectContaining({ name: 'Meena Iyer', mobile: '+91 98450 20001' })]);
+  const viaDesk = await desk.post(at('/appointments'), { patientId: meena[0].id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '15:00', notify: false });
+  expect(viaDesk.status).toBe(201);
+  const mine = (await patient.get(P('/bookings'))).json;
+  expect(mine.upcoming.map((b) => b.ref)).toContain(viaDesk.json.appointments[0].ref);
+  // A portal patient's mobile and email stay the account's.
+  const edit = await desk.put(at(`/patients/${meena[0].id}`), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1985-02-02', mobile: '98450 99999' });
+  expect(edit.json.patient.mobile).toBe('+91 98450 20001');
+
+  // Reception books and registers; without the calendar or patients in their role, they get a plain 403.
+  const { client: anita } = await reception(newClient, desk);
+  expect((await anita.get(at('/today'))).status).toBe(200);
+  expect((await anita.post(at('/appointments'), { patientId: priya.id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '09:00', notify: false })).status).toBe(201);
+  await q(`UPDATE clinic_roles SET settings = settings || '{"calendar.view": "none", "patients.view": "none", "appointments.manage": "none"}' WHERE clinic_id = $1 AND key = 'reception'`, [c.clinicId]);
+  for (const path of ['/today', '/calendar', '/patients', `/patients/${priya.id}`, '/desk/book']) {
+    const res = await anita.get(at(path));
+    expect(res.status, path).toBe(403);
+    expect(res.json.error.code).toBe('FORBIDDEN');
+  }
+});

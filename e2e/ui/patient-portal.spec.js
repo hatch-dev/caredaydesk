@@ -1,0 +1,184 @@
+// Patient portal in a phone-sized browser: booking without a deposit (find the clinic, service, any practitioner,
+// a time, sign in with the code, details, booked, cancel), then with a deposit through the test checkout (declined,
+// then paid), and the profile & family page.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { q, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { clinicWithOwner, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { makeBookable, publish, removePatients } from '../support/portal.js';
+
+const C = { name: 'QA Portal Smile', slug: 'qa-e2e-portal-ui', ownerEmail: 'qa-portal-ui-owner@example.test' };
+const MOBILE = '98450 10003';
+let c;
+let svc;
+
+freshApiServerPerFile();
+test.use({ viewport: { width: 390, height: 844 } });
+const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
+
+// eslint-disable-next-line no-unused-vars
+test.beforeAll(async ({ apiServer }) => {
+  await resetAuthState();
+  const { secret } = await enrollAdmin();
+  await removeClinics([C.slug]);
+  await removePatients(['+91 98450 10003']);
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), secret);
+  try {
+    c = await clinicWithOwner(admin.ctx, C);
+  } finally {
+    await admin.dispose();
+  }
+  svc = await makeBookable(c);
+  await publish(c);
+  // One ready consent form (A02.9); the other starter forms stay drafts.
+  await q(`UPDATE clinic_forms SET status = 'ready', kind = 'consent', specialty = NULL, body = 'We keep your details safe.', starter_applied = true
+           WHERE clinic_id = $1 AND key = 'privacy_notice'`, [c.clinicId]);
+});
+test.afterAll(async () => {
+  await removeClinics([C.slug]);
+  await removePatients(['+91 98450 10003']);
+});
+
+/** Step 4: the third day in the strip (clear of today and the 24-hour window), its first free time, then hold it. */
+async function holdATime(page) {
+  await expect(page.getByRole('heading', { name: 'Available times' })).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Day' }).getByRole('radio').nth(2).click();
+  const first = page.locator('.pt-time:not([disabled])').first();
+  await first.click();
+  const time = (await first.textContent()).trim();
+  await expect(page.getByRole('button', { name: new RegExp(`^Hold .*${time} and continue$`) })).toBeEnabled();
+  return time;
+}
+
+async function signInWithCode(page) {
+  await q(`DELETE FROM patient_otps WHERE destination = '+91 98450 10003'`); // codes can be resent after 30 seconds
+  await page.getByLabel('Mobile number').fill(MOBILE);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  const code = (await page.getByText(/Development: the code is \d{6}/).textContent()).match(/\d{6}/)[0];
+  await page.locator('.otp input').first().fill(code);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+}
+
+test('Near me lists clinics nearest first, with the distance', async ({ page, context }) => {
+  await q('UPDATE clinics SET latitude = 12.9716, longitude = 77.5946 WHERE id = $1', [c.clinicId]);
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 12.98, longitude: 77.6 });
+  await page.goto('/book');
+  await page.getByRole('button', { name: 'Near me' }).click();
+  await expect(page.getByText('Clinics near you, nearest first')).toBeVisible();
+  await expect(page.getByRole('button', { name: /QA Portal Smile/ })).toContainText('1.1 km away');
+  await shot(page, 'p01-near-me.png');
+  await page.getByRole('button', { name: 'Near me is on. Turn off' }).click();
+  await expect(page.getByText('Find your clinic')).toBeVisible();
+  await expect(page.getByRole('button', { name: /QA Portal Smile/ })).not.toContainText('km away');
+});
+
+test('book without a deposit, see it in My bookings and cancel it', async ({ page }) => {
+  await page.goto(`/clinic/${C.slug}/book`);
+  await expect(page).toHaveURL(new RegExp(`/book/${C.slug}$`));
+
+  await page.goto('/book');
+  await page.getByLabel('Search by area, clinic or doctor').fill('QA Portal Smile');
+  const card = page.getByRole('button', { name: /QA Portal Smile/ });
+  await expect(card).toContainText('Next:');
+  await shot(page, 'p01-clinic.png');
+  await card.click();
+
+  await expect(page.getByText('Step 2 of 7 · Service')).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(svc.withDeposit.name.replace(/[()]/g, '.')) })).toContainText('₹300 deposit');
+  await shot(page, 'p02-service.png');
+  await page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) }).click();
+
+  await expect(page.getByText('Step 3 of 7 · Practitioner')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Dr\. QA Owner/ })).toContainText('Next:');
+  await shot(page, 'p03-practitioner.png');
+  await page.getByRole('button', { name: /^Any available/ }).click();
+
+  await expect(page.getByText('Step 4 of 7 · Time')).toBeVisible();
+  const time = await holdATime(page);
+  await shot(page, 'p04-time.png');
+  await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
+
+  await expect(page.getByText('Step 5 of 7 · Details')).toBeVisible();
+  await expect(page.getByRole('timer')).toContainText(/Time held for \d+:\d{2}/);
+  await signInWithCode(page);
+  await expect(page.getByText('Who is this appointment for?')).toBeVisible();
+  await page.getByLabel('Full name').fill('Priya Sharma');
+  await page.getByLabel(/^Allergies/).fill('Penicillin');
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+  await expect(page.getByText('Agree to the clinic’s terms to book')).toBeVisible();
+  await page.getByLabel(/I agree to the clinic's terms/).check();
+  await shot(page, 'p05-details.png');
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+
+  await expect(page.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
+  await expect(page.locator('.pt-facts')).toContainText(time);
+  await expect(page.locator('.pt-facts')).toContainText('Dr. QA Owner');
+  await shot(page, 'p07-booked.png');
+  await page.getByRole('link', { name: 'View my bookings' }).click();
+
+  const booking = page.locator('.pt-booking').first();
+  await expect(booking).toContainText(svc.plain.name);
+  await expect(booking).toContainText('for you');
+  await expect(booking.locator('.pt-forms')).toHaveText('Forms to fill: Privacy notice');
+  await booking.getByRole('link', { name: 'Privacy notice' }).click();
+  await expect(page.getByRole('heading', { name: 'Privacy notice' })).toBeVisible();
+  await expect(page.locator('.pt-consent')).toHaveText('We keep your details safe.');
+  await page.getByRole('button', { name: 'Sign' }).click();
+  await expect(page.getByText('Tick to agree')).toBeVisible();
+  await page.getByLabel('I have read this and I agree.').check();
+  await page.getByLabel('Type your full name to sign').fill('Priya Sharma');
+  await shot(page, 'form-consent.png');
+  await page.getByRole('button', { name: 'Sign' }).click();
+  await expect(page.getByText('Privacy notice: done. Thank you.')).toBeVisible();
+  await expect(booking.locator('.pt-forms')).toHaveCount(0);
+  await shot(page, 'p08-bookings.png');
+  await booking.getByRole('button', { name: 'Cancel' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cancel this booking?' });
+  await expect(dialog).toContainText('There is no charge for cancelling.');
+  await dialog.getByLabel('Reason').selectOption('Feeling better');
+  await dialog.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Booking cancelled.')).toBeVisible();
+  await page.getByRole('tab', { name: /^Past/ }).click();
+  await expect(page.locator('.pt-booking').first()).toContainText('Cancelled');
+});
+
+test('book with a deposit: declined, then paid; then add a family member', async ({ page }) => {
+  await page.goto(`/book/${C.slug}/${svc.withDeposit.id}`);
+  await page.getByRole('button', { name: /^Dr\. QA Owner/ }).click();
+  await holdATime(page);
+  await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
+  await signInWithCode(page);
+  await expect(page.getByLabel('Full name')).toHaveValue('Priya Sharma');
+  await page.getByLabel(/I agree to the clinic's terms/).check();
+  await page.getByRole('button', { name: 'Continue to deposit' }).click();
+
+  await expect(page.getByText('Step 6 of 7 · Deposit')).toBeVisible();
+  await expect(page.locator('.pt-facts')).toContainText('₹4,500');
+  await expect(page.locator('.pt-facts')).toContainText('₹4,200');
+  await shot(page, 'p06-deposit.png');
+  await page.getByRole('button', { name: 'Pay ₹300 securely' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Test payment' })).toBeVisible();
+  await page.getByRole('button', { name: 'Decline payment' }).click();
+  await expect(page.getByRole('heading', { name: "Payment didn't go through" })).toBeVisible();
+  await expect(page.getByRole('timer')).toBeVisible();
+  await shot(page, 'p06a-failed.png');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Pay successfully' }).click();
+
+  await expect(page.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
+  await expect(page.locator('.pt-facts')).toContainText('Deposit paid');
+
+  await page.goto('/my/profile');
+  await expect(page.getByRole('heading', { name: 'Priya Sharma' })).toBeVisible();
+  await page.getByRole('button', { name: '+ Add' }).click();
+  await page.getByLabel('Full name').fill('Aarav Sharma');
+  await page.getByLabel('Date of birth').fill('2016-03-02');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.pt-people')).toContainText('Aarav Sharma');
+  await expect(page.locator('.pt-people')).toContainText('Child');
+  await shot(page, 'p10-profile.png');
+});

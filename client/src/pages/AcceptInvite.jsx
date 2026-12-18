@@ -1,0 +1,322 @@
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router';
+import { api } from '../api.js';
+import { Loading } from '../components/ui.jsx';
+import { AuthAlert, AuthHeader, AuthInput, AuthPage, AuthSubmit, Icon } from '../components/AuthKit.jsx';
+import OtpInput from '../components/OtpInput.jsx';
+import { initials } from '../components/AdminLayout.jsx';
+import { fmtDate, shortUrl } from '../format.js';
+import { BackupCodes, QrKey, codeHelp } from './TwoStep.jsx';
+import { PasswordRules } from './ResetPassword.jsx';
+import { PASSWORD_RULES, passwordOk as meetsRules } from '../passwordRules.js';
+
+/** Left panel: where this page sits in getting the clinic going. */
+function Journey({ clinic, staff }) {
+  const steps = staff
+    ? [
+        ['Secure your account', 'A password and an authenticator app. You are here.'],
+        ['Sign in', 'At your clinic’s own address, with your email, password and a code from the app.'],
+        ['Start your day', 'Your menu shows what your role uses at the clinic.'],
+      ]
+    : [
+        ['Secure your account', 'A password and an authenticator app. You are here.'],
+        ['Set up the clinic', 'A checklist walks you through hours, rooms, prices and schedules.'],
+        ['Invite your team', 'Managers, reception, practitioners and nurses, each with their own sign-in.'],
+      ];
+  return (
+    <div className="invite-journey">
+      <p className="invite-journey-kicker">Welcome to CareDayDesk</p>
+      <h2>{clinic.name} is ready for you</h2>
+      <ol>
+        {steps.map(([title, text], i) => (
+          <li key={title} className={i === 0 ? 'current' : ''} aria-current={i === 0 ? 'step' : undefined}>
+            <span aria-hidden="true">{i + 1}</span>
+            <div>
+              <b>{title}</b>
+              <p>{text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const STEPS = [
+  { short: 'Password', title: 'Choose a password', text: 'At least 10 characters, with a capital letter, a number and a special character.' },
+  { short: 'Scan QR', title: 'Scan the QR code', text: 'Open Google Authenticator, Microsoft Authenticator or 1Password and add an account.' },
+  { short: 'Enter code', title: 'Enter the 6-digit code' },
+];
+
+/** Progress across the steps. Finished steps are buttons, to go back and change them. */
+function Stepper({ steps, step, onGo }) {
+  return (
+    <ol className="invite-stepper" aria-label="Setup progress">
+      {steps.map((st, i) => {
+        const n = i + 1;
+        const state = n < step ? 'done' : n === step ? 'current' : 'todo';
+        const inner = (
+          <>
+            <span className="invite-stepper-num" aria-hidden="true">{state === 'done' ? <Icon name="check" size={13} /> : n}</span>
+            <span className="invite-stepper-label">{st.short}</span>
+            {state === 'done' && <span className="sr-only"> (done, go back to change it)</span>}
+          </>
+        );
+        return (
+          <li key={st.short} className={state} aria-current={state === 'current' ? 'step' : undefined}>
+            {state === 'done' ? <button type="button" onClick={() => onGo(n)}>{inner}</button> : <div>{inner}</div>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// A00 / A03.4: the clinic owner or a member of staff opens the one-time invite link, agrees to keep patient information
+// confidential, sets a password and (unless their role leaves it optional and they choose "Not now") 2-step sign-in.
+export default function AcceptInvite() {
+  const { token } = useParams();
+  const [invite, setInvite] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [code, setCode] = useState('');
+  const [agree, setAgree] = useState(false);
+  const [twoStep, setTwoStep] = useState('app');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [finished, setFinished] = useState(false);
+  // One step at a time: 1 password, 2 scan the QR code, 3 enter the code. All three stay in the form (hidden when not
+  // current), so what was typed survives going back, and password managers see the new password when it is sent.
+  const [step, setStep] = useState(1);
+  const panels = useRef(null);
+  const moved = useRef(false);
+
+  useEffect(() => {
+    api(`/invites/${token}`).then(setInvite, setLoadError);
+  }, [token]);
+
+  // After a step change, focus goes to the new step: its first field, or its heading when it has none.
+  useEffect(() => {
+    if (!moved.current || !panels.current) return;
+    const panel = panels.current.querySelector(`[data-step="${step}"]`);
+    (panel?.querySelector('input') ?? panel?.querySelector('h2'))?.focus();
+  }, [step]);
+  const go = (n) => {
+    moved.current = true;
+    setError(null);
+    setStep(n);
+  };
+
+  const passwordOk = meetsRules(PASSWORD_RULES, password, confirm);
+  const codeOk = code.length === 6;
+  const withApp = twoStep === 'app';
+  const steps = withApp ? STEPS : STEPS.slice(0, 1);
+  const last = step === steps.length;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (step === 1 && !(passwordOk && agree)) return;
+    if (!last) return go(step + 1);
+    if (withApp && !codeOk) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api(`/invites/${token}/accept`, { method: 'POST', body: { password, agree, twoStep, ...(withApp ? { code } : {}) } });
+      setResult(r);
+      if (!r.backupCodes.length) setFinished(true);
+    } catch (err) {
+      setError(err);
+      if (err.fields?.password || err.fields?.agree || err.fields?.twoStep) {
+        moved.current = true;
+        setStep(1);
+      }
+      if (err.fields?.code) setCode('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loadError) {
+    return (
+      <AuthPage variant="clinic">
+        <AuthHeader icon="alert" tone="danger" title="This link can't be used">{loadError.message}</AuthHeader>
+        {loadError.data?.signInUrl && (
+          <a href={loadError.data.signInUrl} className="btn primary auth-submit">
+            Go to sign-in <Icon name="arrow" />
+          </a>
+        )}
+      </AuthPage>
+    );
+  }
+  if (!invite) return <Loading />;
+
+  if (finished) {
+    return (
+      <AuthPage variant="clinic">
+        <AuthHeader icon="check" tone="success" title="You're all set">
+          Your account for <b>{invite.clinic.name}</b> is ready. Bookmark your staff sign-in page:
+        </AuthHeader>
+        {!result.twoStep && <p className="auth-muted-note center">You sign in with your email and password. If your clinic later requires 2-step sign-in, you’ll set it up when you sign in.</p>}
+        <div className="auth-url">{result.signInUrl}</div>
+        <a href={result.signInUrl} className="btn primary auth-submit">
+          Open sign-in page <Icon name="arrow" />
+        </a>
+        <p className="auth-muted-note center">
+          {['owner', 'admin'].includes(invite.user.role)
+            ? 'Next, the setup checklist walks you through hours, rooms, prices and schedules, then inviting your staff.'
+            : 'Your menu shows what your role uses at the clinic.'}
+        </p>
+      </AuthPage>
+    );
+  }
+
+  if (result) {
+    return (
+      <AuthPage variant="clinic">
+        <BackupCodes codes={result.backupCodes} onDone={() => setFinished(true)} doneLabel="Finish" />
+      </AuthPage>
+    );
+  }
+
+  const general = error && !Object.keys(error.fields || {}).length ? error.message : null;
+  const { clinic, user } = invite;
+  const role = user.role === 'owner' ? 'owner' : user.role === 'admin' ? 'admin' : null;
+  const canContinue = step === 1 ? passwordOk && agree : step === 2 ? true : codeOk;
+  const hint = {
+    1: !passwordOk
+      ? 'To continue, choose a password that meets every rule.'
+      : !agree
+        ? 'To continue, agree to keep patient information confidential.'
+        : withApp ? 'Next: link your authenticator app.' : 'Ready: you’ll sign in with your email and password.',
+    2: 'Scanned it, or entered the key? Continue to enter the code the app shows.',
+    3: codeOk ? "Next you'll save backup codes for a lost phone." : 'To finish, enter the 6-digit code from the app.',
+  }[step];
+  return (
+    <AuthPage variant="clinic" wide onSubmit={submit} aside={<Journey clinic={clinic} staff={!role} />}>
+      <div className="invite-head">
+        <span className="invite-mark" aria-hidden="true">
+          {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
+        </span>
+        <div>
+          <p className="invite-kicker">{role === 'owner' ? 'Owner invite' : role === 'admin' ? 'Admin invite' : 'Staff invite'}</p>
+          <h1>Set up {clinic.name}</h1>
+        </div>
+      </div>
+      {step === 1 && (
+        <>
+          <p className="invite-lead">
+            Hi {user.name}, {role ? <>you're the {role} of this workspace</> : <>you've been added as {user.roleLabel.toLowerCase()}</>}. Secure your account{steps.length > 1 ? ' in three steps' : ''}, then you're in.
+          </p>
+          <dl className="invite-facts">
+            <div>
+              <dt><Icon name="mail" size={15} /> You'll sign in as</dt>
+              <dd>{user.email}</dd>
+            </div>
+            <div>
+              <dt><Icon name="globe" size={15} /> Workspace</dt>
+              <dd>{shortUrl(clinic.signInUrl)}</dd>
+            </div>
+            <div>
+              <dt><Icon name="clock" size={15} /> Link expires</dt>
+              <dd>{fmtDate(invite.expiresAt)} <span className="muted">· works once</span></dd>
+            </div>
+          </dl>
+        </>
+      )}
+
+      {steps.length > 1 && <Stepper steps={steps} step={step} onGo={go} />}
+
+      {/* For password managers: the account the new password belongs to. */}
+      <input type="email" name="username" autoComplete="username" value={user.email} readOnly hidden />
+
+      <div ref={panels}>
+        {steps.map((st, i) => (
+          <section
+            key={st.short}
+            data-step={i + 1}
+            className="invite-panel"
+            hidden={step !== i + 1}
+            aria-labelledby={`invite-step-${i + 1}`}
+          >
+            {steps.length > 1 && <p className="invite-step-count">Step {i + 1} of {steps.length}</p>}
+            <h2 id={`invite-step-${i + 1}`} tabIndex={-1}>{st.title}</h2>
+            <p className="invite-step-text">{i === 2 ? codeHelp(invite.mfa) : st.text}</p>
+            {i === 0 && (
+              <>
+                <AuthInput
+                  id="pw"
+                  label="Password"
+                  icon="lock"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="e.g. Smile-Clinic-2026"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  error={error?.fields?.password}
+                />
+                <AuthInput
+                  id="pw2"
+                  label="Repeat password"
+                  icon="lock"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Type it again"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                />
+                <PasswordRules password={password} confirm={confirm} rules={PASSWORD_RULES} />
+                {!invite.twoStepRequired && (
+                  <fieldset className="invite-choice">
+                    <legend>2-step sign-in</legend>
+                    <label>
+                      <input type="radio" name="twoStep" value="app" checked={withApp} onChange={() => setTwoStep('app')} />
+                      <span><b>Authenticator app</b> (recommended): a code from your phone each time you sign in</span>
+                    </label>
+                    <label>
+                      <input type="radio" name="twoStep" value="later" checked={!withApp} onChange={() => setTwoStep('later')} />
+                      <span><b>Not now</b>: sign in with your password only</span>
+                    </label>
+                    {error?.fields?.twoStep && <span className="auth-field-error">{error.fields.twoStep}</span>}
+                  </fieldset>
+                )}
+                <label className="auth-confirm">
+                  <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+                  <span>I agree to keep patient information confidential.</span>
+                </label>
+                {error?.fields?.agree && <span className="auth-field-error">{error.fields.agree}</span>}
+              </>
+            )}
+            {i === 1 && <QrKey setup={invite.mfa} />}
+            {i === 2 && (
+              <>
+                <div className="auth-otp">
+                  <OtpInput value={code} onChange={setCode} />
+                </div>
+                {error?.fields?.code && <span className="auth-field-error">{error.fields.code}</span>}
+              </>
+            )}
+          </section>
+        ))}
+      </div>
+
+      <AuthAlert>{general}</AuthAlert>
+      <div className="invite-submit">
+        <div className="invite-nav">
+          {step > 1 && (
+            <button type="button" className="btn invite-back" onClick={() => go(step - 1)} disabled={busy}>
+              <Icon name="arrowLeft" size={16} /> Back
+            </button>
+          )}
+          <AuthSubmit busy={busy} busyLabel="Setting up…" disabled={!canContinue}>
+            {last ? 'Create my account' : 'Continue'} <Icon name="arrow" />
+          </AuthSubmit>
+        </div>
+        <p className={`invite-submit-hint${canContinue && step !== 2 ? ' ready' : ''}`} aria-live="polite">
+          {canContinue && step !== 2 && <Icon name="check" size={14} />} {hint}
+        </p>
+      </div>
+    </AuthPage>
+  );
+}

@@ -1,0 +1,126 @@
+// Front desk API of the clinic app (R01 Today, R02 Calendar, R03 Book, R04 Register, R05 Patient record), mounted at
+// /api/clinic/:slug after sign-in. Each service checks the person's role: patients.view / patients.edit for records,
+// calendar.view for the day and the calendar, appointments.manage to book and change appointments.
+import { Router } from 'express';
+import { HttpError, clientIp } from '../lib/http.js';
+import { isUuid } from '../services/overview.js';
+import { query } from '../db.js';
+import {
+  ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, submitDeskForm, updatePatient,
+} from '../services/patients.js';
+import {
+  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+} from '../services/desk.js';
+import {
+  checkIn, closeVisit, dismissRecall, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, sendReceipt, signVisit, stepDone, takePayment,
+} from '../services/visits.js';
+
+const router = Router({ mergeParams: true });
+for (const name of ['patientId', 'appointmentId', 'formId', 'entryId', 'receiptId', 'recallId']) {
+  router.param(name, (_req, _res, next, id) => {
+    if (!isUuid(id)) throw new HttpError(404, 'NOT_FOUND', "That item doesn't exist.");
+    next();
+  });
+}
+
+const fresh = async (req) => (await query('SELECT * FROM clinics WHERE id = $1', [req.clinic.id])).rows[0];
+const ctx = (req, clinic = req.clinic) => ({ clinic, user: req.clinicUser, ip: clientIp(req) });
+
+// ---------------------------------------------------------------- patients
+router.get('/patients/search', async (req, res) => {
+  res.json({ patients: await searchPatients(req.clinic, req.clinicUser, req.query.q) });
+});
+router.get('/patients', async (req, res) => {
+  res.json({ patients: await listPatients(req.clinic, req.clinicUser, req.query.q) });
+});
+/** What the register / edit form offers. */
+router.get('/patients/form', async (req, res) => {
+  patientScope(req.clinicUser);
+  const privacy = (await query(`SELECT title, version, status FROM clinic_forms WHERE clinic_id = $1 AND key = 'privacy_notice'`, [req.clinic.id])).rows[0];
+  res.json({
+    relations: RELATIONS, alertKinds: ALERT_KINDS, genders: GENDERS, languages: LANGUAGES,
+    privacy: privacy ? { title: privacy.title, version: privacy.version } : null,
+    canEdit: req.clinicUser.permissions?.['patients.edit'] === true,
+  });
+});
+router.post('/patients', async (req, res) => {
+  res.status(201).json(await registerPatient(ctx(req, await fresh(req)), req.body));
+});
+router.get('/patients/:patientId', async (req, res) => {
+  res.json(await patientRecord(req.clinic, req.clinicUser, req.params.patientId));
+});
+router.put('/patients/:patientId', async (req, res) => {
+  res.json(await updatePatient(ctx(req, await fresh(req)), req.params.patientId, req.body));
+});
+router.get('/patients/:patientId/forms/:formId', async (req, res) => {
+  res.json(await deskForm(req.clinic, req.clinicUser, req.params.patientId, req.params.formId));
+});
+router.post('/patients/:patientId/forms/:formId', async (req, res) => {
+  res.json(await submitDeskForm(ctx(req), req.params.patientId, req.params.formId, req.body));
+});
+
+// ---------------------------------------------------------------- booking
+router.get('/desk/book', async (req, res) => {
+  res.json(await bookForm(await fresh(req), req.clinicUser, { patientId: req.query.patientId, rescheduleOf: req.query.reschedule }));
+});
+router.get('/desk/times', async (req, res) => {
+  res.json(await deskTimes(await fresh(req), req.clinicUser, req.query));
+});
+router.post('/appointments', async (req, res) => {
+  res.status(201).json(await bookAppointment(ctx(req, await fresh(req)), req.body));
+});
+router.get('/appointments/:appointmentId', async (req, res) => {
+  res.json(await appointmentDetail(await fresh(req), req.clinicUser, req.params.appointmentId));
+});
+router.post('/appointments/:appointmentId/status', async (req, res) => {
+  res.json(await setStatus(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
+});
+router.put('/appointments/:appointmentId/note', async (req, res) => {
+  res.json(await setDeskNote(ctx(req), req.params.appointmentId, req.body));
+});
+router.post('/waitlist', async (req, res) => {
+  res.status(201).json(await addToWaitlist(ctx(req, await fresh(req)), req.body));
+});
+router.post('/waitlist/:entryId/offer', async (req, res) => {
+  res.json(await offerWaitlist(ctx(req, await fresh(req)), req.params.entryId));
+});
+router.delete('/waitlist/:entryId', async (req, res) => {
+  res.json(await removeFromWaitlist(ctx(req), req.params.entryId));
+});
+
+// ---------------------------------------------------------------- the day
+router.get('/today', async (req, res) => {
+  res.json(await today(await fresh(req), req.clinicUser));
+});
+router.put('/desk-note', async (req, res) => {
+  res.json(await saveDeskNote(ctx(req, await fresh(req)), req.body));
+});
+router.get('/calendar', async (req, res) => {
+  res.json(await calendarDay(await fresh(req), req.clinicUser, req.query));
+});
+router.delete('/recalls/:recallId', async (req, res) => {
+  res.json(await dismissRecall(ctx(req), req.params.recallId));
+});
+
+// ---------------------------------------------------------------- the visit (V01–V08), by appointment
+const visit = (path, fn) => router.post(`/visits/:appointmentId${path}`, async (req, res) => {
+  res.json(await fn(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
+});
+router.get('/visits/:appointmentId', async (req, res) => {
+  res.json(await getVisit(await fresh(req), req.clinicUser, req.params.appointmentId, clientIp(req)));
+});
+visit('/check-in', checkIn);
+visit('/notes', saveNotes);
+visit('/plan', savePlan);
+visit('/plan/status', planStatus);
+visit('/step', stepDone);
+visit('/sign', signVisit);
+visit('/invoice', saveInvoice);
+visit('/invoice/issue', issueInvoice);
+visit('/payments', takePayment);
+visit('/close', closeVisit);
+router.post('/visits/:appointmentId/receipts/:receiptId/send', async (req, res) => {
+  res.json(await sendReceipt(ctx(req, await fresh(req)), req.params.appointmentId, req.params.receiptId, req.body));
+});
+
+export default router;

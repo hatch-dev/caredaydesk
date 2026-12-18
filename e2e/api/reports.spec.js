@@ -1,0 +1,146 @@
+// Reports (A01) through the API: the overview figures, appointments and no-shows, daily collections (confirmed
+// payments only, refunds taken off), receivables, practitioner revenue and service mix; the filters; the range
+// checks; a practitioner sees only their own figures; reception has no reports.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { one, q, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { makeBookable } from '../support/portal.js';
+
+freshApiServerPerFile();
+
+const C = { name: 'QA Reports Dental', slug: 'qa-e2e-reports', ownerEmail: 'qa-reports-owner@example.test' };
+const at = (path) => `/api/clinic/${C.slug}${path}`;
+let adminSecret;
+let c;
+let svc;
+
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+test.beforeAll(async () => {
+  await resetAuthState();
+  ({ secret: adminSecret } = await enrollAdmin());
+});
+test.beforeEach(async () => {
+  await removeClinics([C.slug]);
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), adminSecret);
+  try {
+    c = await clinicWithOwner(admin.ctx, C);
+  } finally {
+    await admin.dispose();
+  }
+  svc = await makeBookable(c);
+});
+test.afterAll(() => removeClinics([C.slug]));
+
+async function owner(newClient) {
+  const client = await newClient();
+  expect((await client.post(at('/auth/login'), { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await client.post(at('/auth/mfa'), { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  return client;
+}
+
+async function staff(newClient, ownerClient, { role, email, mobile, ...more }) {
+  const res = await ownerClient.post(at('/staff'), { name: `QA ${role}`, email, role, mobile, mobileCountry: 'IN', ...more });
+  expect(res.status, JSON.stringify(res.json)).toBe(201);
+  const client = await newClient();
+  const { secret } = await acceptInvite(client.ctx, res.json.staff.id, 'Reports-Staff-2026');
+  expect((await client.post(at('/auth/login'), { email, password: 'Reports-Staff-2026' })).status).toBe(200);
+  expect((await client.post(at('/auth/mfa'), { code: await freshClinicCode(secret, res.json.staff.id) })).status).toBe(200);
+  return client;
+}
+
+test('figures, filters, range checks and who sees what', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const ok = async (res, status = 200) => {
+    expect(res.status, JSON.stringify(res.json)).toBe(status);
+    return res.json;
+  };
+  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile }), 201)).patient;
+  const walkIn = async (p, service) => (await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: service.id, mode: 'walk_in' }), 201)).appointments[0].id;
+  const billed = async (id, service) => {
+    await ok(await desk.post(at(`/visits/${id}/check-in`), { identityConfirmed: true }));
+    await ok(await desk.post(at(`/visits/${id}/sign`), { items: [{ serviceId: service.id, done: true }] }));
+    await ok(await desk.post(at(`/visits/${id}/invoice/issue`)));
+  };
+
+  // A 4500 root canal: 300 deposit online, then 1000 cash and 3200 UPI; 200 of it refunded in cash.
+  const ravi = await patient('Ravi', '98450 81001');
+  const rc = await walkIn(ravi, svc.withDeposit);
+  await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, provider_ref, status, receipt_no, paid_at)
+           VALUES ($1, $2, 'deposit', 300, 'INR', 'test', 'pay_rep_1', 'paid', 'DEP-R-1', now())`, [c.clinicId, rc]);
+  // A pending online payment is never counted.
+  await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, status)
+           VALUES ($1, $2, 'deposit', 999, 'INR', 'test', 'pending')`, [c.clinicId, rc]);
+  await billed(rc, svc.withDeposit);
+  await ok(await desk.post(at(`/visits/${rc}/payments`), { payments: [{ method: 'cash', amount: 1000 }, { method: 'upi', amount: 3200, reference: 'UTR55501' }] }));
+  const inv = await one(`SELECT i.id, i.patient_id FROM invoices i JOIN visits v ON v.id = i.visit_id WHERE v.appointment_id = $1`, [rc]);
+  await q(`INSERT INTO credit_notes (clinic_id, invoice_id, patient_id, number, kind, amount, reason, method, status, decided_at, paid_out_at)
+           VALUES ($1, $2, $3, 'CN-0001', 'refund', 200, 'Goodwill', 'cash', 'refunded', now(), now())`, [c.clinicId, inv.id, inv.patient_id]);
+  // A 500 check-up, billed and not paid: a receivable.
+  const asha = await patient('Asha', '98450 81002');
+  await billed(await walkIn(asha, svc.plain), svc.plain);
+  // A no-show earlier today and a booking cancelled (neither billed).
+  const ns = await walkIn(asha, svc.plain);
+  await q(`UPDATE appointments SET status = 'no_show', source = 'desk', starts_at = now() - interval '1 minute', ends_at = now() WHERE id = $1`, [ns]);
+  const cx = await walkIn(ravi, svc.plain);
+  await q(`UPDATE appointments SET status = 'cancelled', cancel_reason = 'Patient asked', source = 'desk' WHERE id = $1`, [cx]);
+
+  const today = (await ok(await desk.get(at('/reports')))).range.today;
+  const range = `from=${addDays(today, -7)}&to=${today}`;
+  const r = await ok(await desk.get(at(`/reports?${range}`)));
+  expect(r.overview).toEqual({
+    appointments: 3, onlineShare: 0, noShows: 1, noShowRate: 33.3,
+    collected: 4500, reconciledShare: 6.7, // only the gateway-confirmed 300 so far
+    receivables: 500, openInvoices: 1, refunds: 200, refundCount: 1,
+  });
+  expect(r.appointments.byStatus.filter((s) => s.count)).toEqual([
+    { key: 'completed', label: 'Completed', count: 2 }, { key: 'no_show', label: 'No-show', count: 1 }, { key: 'cancelled', label: 'Cancelled', count: 1 },
+  ]);
+  expect(r.appointments.bySource).toEqual([{ key: 'online', label: 'Online', count: 0 }, { key: 'desk', label: 'Desk', count: 2 }, { key: 'walk_in', label: 'Walk-in', count: 2 }]);
+  expect(r.noShows.rows).toEqual([expect.objectContaining({ patient: 'Asha Rao', service: svc.plain.name, statusLabel: 'No-show' })]);
+  expect(r.daily.totals).toEqual({ cash: 1000, upi: 3200, card: 0, bank: 0, online: 300, refunds: 200, collected: 4500, net: 4300 });
+  expect(r.daily.rows).toHaveLength(8);
+  expect(r.daily.rows.at(-1)).toMatchObject({ date: today, collected: 4500, net: 4300 });
+  expect(r.receivables).toMatchObject({ total: 500, count: 1, rows: [expect.objectContaining({ patient: 'Asha Rao', due: 500, days: 0 })] });
+  expect(r.receivables.buckets[0]).toEqual({ label: '0–30 days', count: 1, amount: 500 });
+  expect(r.practitioners).toEqual([{ id: c.ownerId, name: 'Dr. QA Owner', appointments: 4, completed: 2, noShows: 1, cancelled: 1, invoiced: 5000, collected: 4500 }]);
+  expect(r.serviceMix).toEqual([
+    { id: svc.plain.id, name: svc.plain.name, appointments: 2, share: 66.7, invoiced: 500 },
+    { id: svc.withDeposit.id, name: svc.withDeposit.name, appointments: 1, share: 33.3, invoiced: 4500 },
+  ]);
+
+  // Reconciling the desk payments raises the reconciled share.
+  const ids = (await q(`SELECT id FROM invoice_payments WHERE clinic_id = $1 AND method IN ('cash', 'upi')`, [c.clinicId])).map((x) => x.id);
+  await ok(await desk.post(at('/collections/reconcile'), { ids }));
+  expect((await ok(await desk.get(at(`/reports?${range}`)))).overview.reconciledShare).toBe(100);
+
+  // Filters: one service; a source with nothing in it.
+  const rootCanal = await ok(await desk.get(at(`/reports?${range}&service=${svc.withDeposit.id}`)));
+  expect(rootCanal.overview).toMatchObject({ appointments: 1, collected: 4500, receivables: 0, openInvoices: 0, refunds: 200 });
+  const online = await ok(await desk.get(at(`/reports?${range}&source=online`)));
+  expect(online.overview).toMatchObject({ appointments: 0, collected: 0, receivables: 0, refunds: 0 });
+  // Today only: the no-show (a minute ago) and everything billed today are in it.
+  expect((await ok(await desk.get(at(`/reports?from=${today}&to=${today}`)))).overview.collected).toBe(4500);
+
+  // Range checks.
+  expect((await desk.get(at(`/reports?from=${today}&to=${addDays(today, -1)}`))).json.error.fields).toEqual({ to: 'Choose an end on or after the start' });
+  expect((await desk.get(at(`/reports?from=${addDays(today, -400)}&to=${today}`))).json.error.fields).toEqual({ to: 'Choose a range of a year or less' });
+
+  // A practitioner sees their own figures only, whatever they ask for; reception has no reports.
+  const doc = await staff(newClient, desk, {
+    role: 'practitioner', email: 'qa-reports-doc@example.test', mobile: '+91 98450 81011',
+    practitioner: {
+      displayName: 'Dr. QA Doc', specialty: 'dental', qualifications: 'BDS', registrationNo: 'KA-DEN-2020-0001', languages: ['English'],
+      serviceIds: [svc.plain.id], showOnline: true, choosableByName: true,
+    },
+  });
+  const mine = await ok(await doc.get(at(`/reports?${range}&practitioner=${c.ownerId}`)));
+  expect(mine.own).toBe(true);
+  expect(mine.overview).toMatchObject({ appointments: 0, collected: 0, receivables: 0 });
+  expect(mine.options.practitioners.map((p) => p.name)).toEqual(['Dr. QA Doc']);
+  const desk2 = await staff(newClient, desk, { role: 'reception', email: 'qa-reports-desk@example.test', mobile: '+91 98450 81012' });
+  expect((await desk2.get(at('/reports'))).status).toBe(403);
+});

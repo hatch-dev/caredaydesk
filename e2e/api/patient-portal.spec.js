@@ -1,0 +1,430 @@
+// Patient portal through the API (P01–P10): opening the booking page, browsing, holding a time (no double booking),
+// signing in with a code, confirming, deposits through the test payment provider (failed, paid, too late), My
+// bookings with cancel and reschedule, the waiting list, and profile & family.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { one, q, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { P, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
+
+freshApiServerPerFile();
+
+const C = { name: 'QA Portal Dental', slug: 'qa-e2e-portal', ownerEmail: 'qa-portal-owner@example.test' };
+const MOBILES = ['+91 98450 10001', '+91 98450 10002'];
+const PRIYA = '98450 10001';
+const RAVI = '98450 10002';
+let adminSecret;
+let c;
+let svc;
+
+test.beforeAll(async () => {
+  await resetAuthState();
+  ({ secret: adminSecret } = await enrollAdmin());
+});
+test.beforeEach(async () => {
+  await removeClinics([C.slug]);
+  await removePatients(MOBILES);
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), adminSecret);
+  try {
+    c = await clinicWithOwner(admin.ctx, C);
+  } finally {
+    await admin.dispose();
+  }
+  svc = await makeBookable(c);
+});
+test.afterAll(async () => {
+  await removeClinics([C.slug]);
+  await removePatients(MOBILES);
+});
+
+const details = (extra = {}) => ({ agree: true, details: { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', allergies: 'Penicillin' }, reason: 'Sensitivity', ...extra });
+
+test('the clinic turns its booking page on; patients find it and see services, practitioners and times', async ({ newClient }) => {
+  const owner = await newClient();
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/login`, { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/mfa`, { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  const patient = await newClient();
+
+  // Off: listed, but no booking.
+  let found = await patient.get(P(`/clinics?q=${encodeURIComponent('qa portal')}`));
+  expect(found.json.clinics).toEqual([expect.objectContaining({ slug: C.slug, published: false })]);
+  expect((await patient.get(P(`/c/${C.slug}/services`))).error.code).toBe('NOT_PUBLISHED');
+
+  // Can't open it while no practitioner offers an online service.
+  await q('UPDATE clinic_users SET service_ids = $2 WHERE id = $1', [c.ownerId, []]);
+  let setup = await owner.get(`/api/clinic/${C.slug}/setup`);
+  expect(setup.json.overview.booking).toEqual(expect.objectContaining({ live: false, blocked: expect.stringContaining('No practitioner') }));
+  expect((await owner.put(`/api/clinic/${C.slug}/setup/booking-page`, { live: true })).error.code).toBe('CANT_PUBLISH');
+  svc = await makeBookable(c);
+  const opened = await owner.put(`/api/clinic/${C.slug}/setup/booking-page`, { live: true });
+  expect(opened.status, JSON.stringify(opened.json)).toBe(200);
+  setup = await owner.get(`/api/clinic/${C.slug}/setup`);
+  expect(setup.json.overview.booking).toEqual(expect.objectContaining({ live: true, blocked: null }));
+  expect(setup.json.checklist.items.find((i) => i.key === 'booking_published')).toEqual(expect.objectContaining({ done: true, soon: false }));
+
+  found = await patient.get(P('/clinics?q=bengaluru&specialty=dental'));
+  const card = found.json.clinics.find((x) => x.slug === C.slug);
+  expect(card).toEqual(expect.objectContaining({ published: true, bookable: true, deposits: true, next: expect.any(String), distanceKm: null }));
+
+  // Near me: with the patient's location, clinics come nearest first, each with its distance; a bad location is ignored.
+  await q('UPDATE clinics SET latitude = 12.9716, longitude = 77.5946 WHERE id = $1', [c.clinicId]);
+  const nearby = (await patient.get(P('/clinics?q=&lat=12.98&lng=77.6'))).json.clinics.filter((x) => x.published);
+  expect(nearby.find((x) => x.slug === C.slug).distanceKm).toBeCloseTo(1.1, 1);
+  const distances = nearby.map((x) => x.distanceKm);
+  const placed = distances.filter((d) => d != null);
+  expect(distances.slice(0, placed.length), 'clinics with a location come first').toEqual(placed);
+  expect(placed, 'nearest first').toEqual([...placed].sort((a, b) => a - b));
+  const ignored = (await patient.get(P(`/clinics?q=${encodeURIComponent('qa portal')}&lat=abc&lng=77.6`))).json.clinics;
+  expect(ignored.find((x) => x.slug === C.slug).distanceKm).toBeNull();
+
+  const services = await patient.get(P(`/c/${C.slug}/services`));
+  expect(services.json.clinic).toEqual(expect.objectContaining({ name: C.name, todayHours: '09:00 to 18:00' }));
+  expect(services.json.services.find((s) => s.id === svc.withDeposit.id)).toEqual(expect.objectContaining({ deposit: 300, price: 4500, online: true, practitioners: 1 }));
+
+  // A service not booked online is listed, greyed, and can't be held.
+  await q('UPDATE clinic_services SET online_booking = false WHERE id = $1', [svc.plain.id]);
+  const greyed = (await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.id === svc.plain.id);
+  expect(greyed.online).toBe(false);
+  expect((await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`))).error.code).toBe('NOT_ONLINE');
+  await q('UPDATE clinic_services SET online_booking = true WHERE id = $1', [svc.plain.id]);
+
+  const who = await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`));
+  expect(who.json.practitioners).toEqual([expect.objectContaining({ id: c.ownerId, name: 'Dr. QA Owner', initials: 'QO', next: expect.any(String) })]);
+
+  // A holiday shows in the day strip; times step by duration + buffer.
+  const days = await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/days?practitioner=any`));
+  const holidayDate = days.json.days[3].date;
+  await q(`INSERT INTO clinic_holidays (clinic_id, day, name) VALUES ($1, $2, 'Founders day')`, [c.clinicId, holidayDate]);
+  const again = await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/days?practitioner=any`));
+  expect(again.json.days[3]).toEqual(expect.objectContaining({ status: 'holiday', holiday: 'Founders day' }));
+  const tomorrow = days.json.days[1].date;
+  const times = await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/times?practitioner=${c.ownerId}&date=${tomorrow}`));
+  expect(times.json.times[0]).toEqual({ time: '09:00', free: true, part: 'Morning' });
+  expect(times.json.times.some((t) => t.part === 'Afternoon')).toBe(true);
+
+  // Turning it off again.
+  expect((await owner.put(`/api/clinic/${C.slug}/setup/booking-page`, { live: false })).json.live).toBe(false);
+  expect((await patient.get(P(`/c/${C.slug}/services`))).error.code).toBe('NOT_PUBLISHED');
+});
+
+test('a held time is not offered to anyone else; sign in with a code and book', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  const other = await newClient();
+  const slot = await freeTime(priya, C.slug, svc.plain.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot });
+  expect(h.hold).toEqual(expect.objectContaining({ status: 'held', time: slot.time, practitioner: null, deposit: 0, clinic: expect.objectContaining({ slug: C.slug }) }));
+  expect(h.hold.secondsLeft).toBeGreaterThan(590);
+
+  // Taken for everyone else; still free for the holder (going back to change the time).
+  const theirs = await other.get(P(`/c/${C.slug}/services/${svc.plain.id}/times?practitioner=any&date=${slot.date}`));
+  expect(theirs.json.times.find((t) => t.time === slot.time).free).toBe(false);
+  expect((await other.post(P(`/c/${C.slug}/holds`), { serviceId: svc.plain.id, practitionerId: 'any', ...slot })).error.code).toBe('TAKEN');
+  const mine = await priya.get(P(`/c/${C.slug}/services/${svc.plain.id}/times?practitioner=any&date=${slot.date}&hold=${h.hold.id}`), { headers: h.headers });
+  expect(mine.json.times.find((t) => t.time === slot.time).free).toBe(true);
+  // Someone without the token can't see or use the hold.
+  expect((await other.get(P(`/holds/${h.hold.id}`))).error.code).toBe('HOLD_NOT_FOUND');
+
+  // Details need a signed-in patient.
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers })).error.code).toBe('SIGNED_OUT');
+  const sent = await priya.post(P('/auth/code'), { mobile: PRIYA });
+  expect(sent.json).toEqual(expect.objectContaining({ channel: 'sms', destination: MOBILES[0], resendAfter: 30, devCode: expect.stringMatching(/^\d{6}$/) }));
+  expect((await priya.post(P('/auth/code'), { mobile: PRIYA })).error.code).toBe('TOO_SOON');
+  const wrong = await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode === '000000' ? '111111' : '000000' });
+  expect(wrong.error.fields.code).toContain('4 tries left');
+  const ok = await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode });
+  expect(ok.json).toEqual({ ok: true, isNew: true });
+  expect((await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode })).error.fields.code).toBeTruthy();
+
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details({ agree: false }), { headers: h.headers })).error.fields.agree).toBeTruthy();
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details({ details: { name: '' } }), { headers: h.headers })).error.fields.name).toBeTruthy();
+  const booked = await priya.post(P(`/holds/${h.hold.id}/details`), details({ email: 'qa-priya@example.test', reminders: { whatsapp: true, sms: true } }), { headers: h.headers });
+  expect(booked.status, JSON.stringify(booked.json)).toBe(200);
+  expect(booked.json.next).toBe('confirmed');
+  expect(booked.json.hold).toEqual(expect.objectContaining({ status: 'confirmed', ref: expect.stringMatching(/^CDD-\d+$/), practitioner: 'Dr. QA Owner', patient: 'Priya Sharma' }));
+
+  const appt = await one('SELECT * FROM appointments WHERE id = $1', [h.hold.id]);
+  expect(appt).toEqual(expect.objectContaining({ status: 'confirmed', reason: 'Sensitivity', hold_token_hash: null }));
+  expect(appt.intake).toEqual({ allergies: 'Penicillin', conditions: '' });
+  // Confirmation once, on her first chosen channel (WhatsApp).
+  const sent2 = await q(`SELECT channel, recipient FROM message_log WHERE template = 'booking_confirmed' AND clinic_id = $1 ORDER BY channel`, [c.clinicId]);
+  expect(sent2).toEqual([{ channel: 'whatsapp', recipient: MOBILES[0] }]);
+  expect((await q('SELECT kind FROM patient_consents WHERE account_id = $1 ORDER BY kind', [appt.account_id])).map((r) => r.kind)).toEqual(['cancellation', 'privacy', 'terms']);
+
+  const me = await priya.get(P('/me'));
+  expect(me.json).toEqual(expect.objectContaining({ signedIn: true, self: expect.objectContaining({ name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/) }) }));
+  expect(me.json.account).toEqual(expect.objectContaining({ mobile: MOBILES[0], email: 'qa-priya@example.test', prefs: expect.objectContaining({ whatsapp: true, sms: true }) }));
+
+  const list = await priya.get(P('/bookings'));
+  expect(list.json.upcoming).toEqual([expect.objectContaining({ ref: booked.json.hold.ref, service: svc.plain.name, forSelf: true, canReschedule: true, insideCutoff: false })]);
+  expect((await priya.get(P(`/bookings/${h.hold.id}/calendar.ics`))).status).toBe(200);
+  expect((await other.get(P('/bookings'))).error.code).toBe('SIGNED_OUT');
+});
+
+test('deposits: a declined payment keeps the hold, a paid one confirms; cancelling in time refunds it', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  await signInPatient(priya, PRIYA);
+  const slot = await freeTime(priya, C.slug, svc.withDeposit.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: c.ownerId, ...slot });
+  expect(h.hold).toEqual(expect.objectContaining({ deposit: 300, price: 4500, practitioner: 'Dr. QA Owner' }));
+
+  // For a new family member.
+  const d = await priya.post(P(`/holds/${h.hold.id}/details`), { agree: true, patientId: 'new', newMember: { relation: 'child', name: 'Aarav Sharma', dateOfBirth: '2016-03-02', gender: 'Male' } }, { headers: h.headers });
+  expect(d.json.next).toBe('deposit');
+  const pay = d.json.hold.payment;
+  expect(pay).toEqual(expect.objectContaining({ status: 'created', amount: 300 }));
+  expect(d.json.hold.patient).toBe('Aarav Sharma');
+
+  expect((await priya.post(P(`/payments/${pay.id}/checkout`))).json.url).toBe(`/pay/test/${pay.id}`);
+  expect((await priya.post(P(`/test-gateway/${pay.id}`), { outcome: 'failed' })).json.status).toBe('failed');
+  expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold).toEqual(expect.objectContaining({ status: 'held', payment: expect.objectContaining({ status: 'failed' }) }));
+
+  // Pending: the hold is kept longer while the bank confirms.
+  await q(`UPDATE appointments SET hold_expires_at = now() + interval '1 minute' WHERE id = $1`, [h.hold.id]);
+  expect((await priya.post(P(`/test-gateway/${pay.id}`), { outcome: 'pending' })).json.status).toBe('pending');
+  expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold.secondsLeft).toBeGreaterThan(14 * 60);
+
+  const paid = await priya.post(P(`/test-gateway/${pay.id}`), { outcome: 'paid' });
+  expect(paid.json.status).toBe('paid');
+  expect((await priya.post(P(`/test-gateway/${pay.id}`), { outcome: 'paid' })).json.status).toBe('paid'); // twice: no change
+  const done = (await priya.get(P(`/holds/${h.hold.id}`))).json.hold;
+  expect(done).toEqual(expect.objectContaining({ status: 'confirmed', practitioner: 'Dr. QA Owner', payment: expect.objectContaining({ status: 'paid' }) }));
+  const receipt = await priya.ctx.fetch(P(`/payments/${pay.id}/receipt`), { headers: { 'X-Requested-With': 'caredaydesk' } });
+  expect(await receipt.text()).toMatch(/^Receipt RCP-\d{4}-0001\n[\s\S]*INR 300\.00 \(deposit\)[\s\S]*Patient: Aarav Sharma[\s\S]*Thank you for visiting QA Portal Dental$/);
+
+  const list = await priya.get(P('/bookings'));
+  const b = list.json.upcoming[0];
+  expect(b).toEqual(expect.objectContaining({ forSelf: false, patient: 'Aarav Sharma', deposit: expect.objectContaining({ amount: 300, status: 'paid' }) }));
+  expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'nope' })).error.fields.reason).toBeTruthy();
+  expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'Feeling better' })).json).toEqual({ depositOutcome: 'refunded', amount: 300 });
+  const after = await priya.get(P('/bookings'));
+  expect(after.json.upcoming).toEqual([]);
+  expect(after.json.past[0]).toEqual(expect.objectContaining({ status: 'cancelled', deposit: expect.objectContaining({ status: 'refunded' }) }));
+  // The freed time is bookable again.
+  const free = await priya.get(P(`/c/${C.slug}/services/${svc.withDeposit.id}/times?practitioner=any&date=${slot.date}`));
+  expect(free.json.times.find((t) => t.time === slot.time).free).toBe(true);
+});
+
+test('a payment that arrives after the hold ended is refunded, and the time is not booked', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  await signInPatient(priya, PRIYA);
+  const slot = await freeTime(priya, C.slug, svc.withDeposit.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: 'any', ...slot });
+  const d = await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  await q(`UPDATE appointments SET hold_expires_at = now() - interval '1 second' WHERE id = $1`, [h.hold.id]);
+  expect((await priya.post(P(`/payments/${d.json.hold.payment.id}/checkout`))).error.code).toBe('HOLD_EXPIRED');
+  expect((await priya.post(P(`/test-gateway/${d.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('refunded');
+  expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold).toEqual(expect.objectContaining({ status: 'expired', payment: expect.objectContaining({ status: 'refunded' }) }));
+  expect((await priya.get(P('/bookings'))).json.upcoming).toEqual([]);
+  // Details on an ended hold: pick a time again.
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers })).error.code).toBe('HOLD_EXPIRED');
+});
+
+test('rescheduling moves the booking with its deposit; inside the cutoff once only, and the deposit is kept on cancel', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  await signInPatient(priya, PRIYA);
+  const first = await freeTime(priya, C.slug, svc.withDeposit.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: 'any', ...first });
+  const d = await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  await priya.post(P(`/test-gateway/${d.json.hold.payment.id}`), { outcome: 'paid' });
+
+  // The booking's own time counts as free while moving it; someone else can't move it.
+  const extra = `&reschedule=${h.hold.id}`;
+  const next = await freeTime(priya, C.slug, svc.withDeposit.id, { practitioner: c.ownerId, n: 1, extra });
+  const ravi = await newClient();
+  await signInPatient(ravi, RAVI);
+  expect((await ravi.post(P(`/c/${C.slug}/holds`), { rescheduleOf: h.hold.id, ...next })).error.code).toBe('NOT_FOUND');
+  const move = await hold(priya, C.slug, { rescheduleOf: h.hold.id, ...next });
+  expect(move.hold).toEqual(expect.objectContaining({ deposit: 0, rescheduleOf: h.hold.id, patient: 'Priya Sharma' }));
+  const moved = await priya.post(P(`/holds/${move.hold.id}/details`), {}, { headers: move.headers });
+  expect(moved.json.next).toBe('confirmed');
+
+  let list = (await priya.get(P('/bookings'))).json;
+  expect(list.upcoming).toHaveLength(1);
+  expect(list.past).toHaveLength(0); // the replaced booking isn't listed
+  const b = list.upcoming[0];
+  expect(b).toEqual(expect.objectContaining({ id: move.hold.id, time: next.time, deposit: expect.objectContaining({ amount: 300, status: 'paid' }) }));
+  expect((await one('SELECT status, cancel_reason FROM appointments WHERE id = $1', [h.hold.id]))).toEqual({ status: 'cancelled', cancel_reason: 'Rescheduled' });
+
+  // One free move (the default): a booking moved once can't be moved again online.
+  const later = await freeTime(priya, C.slug, svc.withDeposit.id, { practitioner: c.ownerId, n: 3 });
+  expect(list.upcoming[0]).toEqual(expect.objectContaining({ canReschedule: false, rescheduleNote: expect.stringContaining('already moved once') }));
+  expect((await priya.post(P(`/c/${C.slug}/holds`), { rescheduleOf: b.id, ...later })).error.code).toBe('NO_MORE_MOVES');
+  // Inside the free-cancellation window (made huge here) only the clinic can move it.
+  await q(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{booking_rules}', '{"freeCancellationHours": 10000, "rescheduleLimit": 3}') WHERE id = $1`, [c.clinicId]);
+  list = (await priya.get(P('/bookings'))).json;
+  expect(list.upcoming[0]).toEqual(expect.objectContaining({ insideCutoff: true, canReschedule: false }));
+  expect((await priya.post(P(`/c/${C.slug}/holds`), { rescheduleOf: b.id, ...later })).error.code).toBe('CALL_CLINIC');
+  expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'Can’t make the time' })).json).toEqual({ depositOutcome: 'kept', amount: 300 });
+});
+
+test('booking rules: set once for the clinic; patients get the notice window, deposit, policy and waiting list from them', async ({ newClient }) => {
+  const owner = await newClient();
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/login`, { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/mfa`, { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  const R = `/api/clinic/${C.slug}/booking-rules`;
+
+  const start = (await owner.get(R)).json;
+  expect(start.rules).toEqual(expect.objectContaining({ minNoticeHours: 2, maxDaysAhead: 60, depositMode: 'none', freeCancellationHours: 24, rescheduleLimit: 1, waitlist: true }));
+  expect(start.rules.policy).toBe('Free cancellation up to 1 day before. After that, any deposit is kept.');
+  expect(start.options.minNoticeHours).toContain(0);
+  let setup = (await owner.get(`/api/clinic/${C.slug}/setup`)).json.overview.sections.find((s) => s.key === 'booking');
+  expect(setup).toEqual(expect.objectContaining({ done: true, detail: '2 h notice · free cancel until 24 h before' })); // the starter rules
+
+  const rules = { minNoticeHours: 0, maxDaysAhead: 7, checkoutHoldMinutes: 5, depositMode: 'percent', depositValue: 20, freeCancellationHours: 4, lateCancel: 'refund', rescheduleLimit: 0, waitlist: false };
+  expect((await owner.put(R, { ...rules, depositValue: null })).error.fields).toEqual({ depositValue: 'Enter the percentage' });
+  expect((await owner.put(R, { ...rules, depositValue: 150 })).error.fields).toEqual({ depositValue: 'Use a percentage up to 100' });
+  expect((await owner.put(R, { ...rules, minNoticeHours: 3 })).error.fields).toEqual({ minNoticeHours: 'Choose the minimum notice' });
+  const saved = (await owner.put(R, rules)).json;
+  expect(saved.changed).toEqual(['Minimum notice', 'Book up to', 'Slot hold', 'Deposit', 'Free cancel until', 'Late cancel or no-show', 'Patient reschedules', 'Waiting list']);
+  expect(saved.rules.policy).toBe('Free cancellation up to 4 hours before. After that, any deposit is still refunded.');
+  expect((await owner.put(R, rules)).json.changed).toEqual([]);
+  setup = (await owner.get(`/api/clinic/${C.slug}/setup`)).json.overview.sections.find((s) => s.key === 'booking');
+  expect(setup).toEqual(expect.objectContaining({ done: true, detail: '0 h notice · free cancel until 4 h before · 20% deposit' }));
+  expect(await one(`SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND meta->>'section' = 'Booking rules'`, [c.clinicId])).toEqual({ n: 1 });
+
+  await q(`UPDATE clinic_users SET role = 'reception' WHERE id = $1`, [c.ownerId]);
+  try {
+    expect((await owner.put(R, rules)).status).toBe(403);
+  } finally {
+    await q(`UPDATE clinic_users SET role = 'owner' WHERE id = $1`, [c.ownerId]);
+  }
+
+  // What patients get.
+  await publish(c);
+  const priya = await newClient();
+  const info = (await priya.get(P(`/c/${C.slug}/services`))).json;
+  expect(info.clinic.rules).toEqual(expect.objectContaining({ holdMinutes: 5, maxDaysAhead: 7, waitlist: false, policy: saved.rules.policy }));
+  expect(info.services.find((s) => s.id === svc.plain.id).deposit).toBe(100); // 20% of ₹500
+  expect(info.services.find((s) => s.id === svc.withDeposit.id).deposit).toBe(300); // the service's own deposit wins
+  const days = (await priya.get(P(`/c/${C.slug}/services/${svc.plain.id}/days?practitioner=any`))).json.days;
+  expect(days.filter((d) => d.status === 'open').length).toBeLessThanOrEqual(8);
+  expect(days.slice(8).every((d) => d.status === 'closed')).toBe(true);
+  const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...(await freeTime(priya, C.slug, svc.plain.id)) });
+  expect(h.hold).toEqual(expect.objectContaining({ deposit: 100, rules: expect.objectContaining({ holdMinutes: 5, policy: saved.rules.policy }) }));
+  await signInPatient(priya, PRIYA);
+  expect((await priya.post(P(`/c/${C.slug}/waitlist`), { serviceId: svc.plain.id })).error.code).toBe('NO_WAITLIST');
+
+  // Without a connected payment gateway (A02.8) no deposit is taken online.
+  const d = await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  expect(d.json.next).toBe('deposit');
+  expect((await owner.put(`/api/clinic/${C.slug}/payments/online`, { connected: false })).json.gateway.connected).toBe(false);
+  expect((await priya.post(P(`/payments/${d.json.hold.payment.id}/checkout`))).error.code).toBe('NO_ONLINE_PAYMENTS');
+  const after = (await priya.get(P(`/c/${C.slug}/services`))).json.services;
+  expect(after.map((s) => s.deposit)).toEqual(after.map(() => 0));
+});
+
+test('waiting list, profile, family members, preferences and data export', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false });
+  await signInPatient(priya, PRIYA);
+
+  const joined = await priya.post(P(`/c/${C.slug}/waitlist`), { serviceId: svc.plain.id, practitionerId: c.ownerId });
+  expect(joined.status).toBe(201);
+  expect((await priya.post(P(`/c/${C.slug}/waitlist`), { serviceId: svc.plain.id, practitionerId: c.ownerId })).json.already).toBe(true);
+  let list = (await priya.get(P('/bookings'))).json;
+  expect(list.waiting).toEqual([expect.objectContaining({ id: joined.json.id, service: svc.plain.name, practitioner: 'Dr. QA Owner' })]);
+  expect((await priya.del(P(`/waitlist/${joined.json.id}`))).status).toBe(200);
+  list = (await priya.get(P('/bookings'))).json;
+  expect(list.waiting).toEqual([]);
+
+  expect((await priya.put(P('/me'), { name: 'P', email: 'bad' })).error.fields).toEqual(expect.objectContaining({ name: expect.any(String) }));
+  const saved = await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', address: '14 MG Road', email: 'qa-priya@example.test' });
+  expect(saved.json.self).toEqual(expect.objectContaining({ name: 'Priya Sharma', address: '14 MG Road', age: expect.any(Number) }));
+
+  // Booking for herself keeps the saved address.
+  const slot = await freeTime(priya, C.slug, svc.plain.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot });
+  await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  expect((await priya.get(P('/me'))).json.self.address).toBe('14 MG Road');
+
+  expect((await priya.post(P('/me/family'), { name: 'Aarav', relation: 'cousin' })).error.fields.relation).toBeTruthy();
+  const kid = await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2016-03-02' });
+  expect(kid.json.person).toEqual(expect.objectContaining({ relationLabel: 'Child', age: expect.any(Number) }));
+  const edited = await priya.put(P(`/me/family/${kid.json.person.id}`), { name: 'Aarav S. Sharma', relation: 'child', allergies: 'Peanuts' });
+  expect(edited.json.person).toEqual(expect.objectContaining({ name: 'Aarav S. Sharma', allergies: 'Peanuts' }));
+  const ravi = await newClient();
+  await signInPatient(ravi, RAVI);
+  expect((await ravi.del(P(`/me/family/${kid.json.person.id}`))).status).toBe(404);
+  expect((await priya.del(P(`/me/family/${kid.json.person.id}`))).status).toBe(200);
+  expect((await priya.get(P('/me'))).json.family).toEqual([]);
+
+  expect((await priya.put(P('/me/prefs'), { whatsapp: false, followups: false, bogus: true })).json.prefs).toEqual({ whatsapp: false, sms: false, email: true, followups: false });
+  const data = await priya.get(P('/me/export'));
+  expect(data.json).toEqual(expect.objectContaining({ account: expect.objectContaining({ mobile: MOBILES[0] }), bookings: [expect.objectContaining({ status: 'confirmed' })] }));
+  expect((await priya.post(P('/me/close'))).status).toBe(200);
+  expect((await priya.get(P('/me'))).json.account.closeRequestedAt).toBeTruthy();
+
+  expect((await priya.post(P('/auth/sign-out'))).status).toBe(200);
+  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false });
+});
+
+test('clinic forms: due on the booking, filled in and signed once, or again for each procedure or a new version', async ({ newClient }) => {
+  await publish(c);
+  const owner = await newClient();
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/login`, { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/mfa`, { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  const forms = (await owner.get(`/api/clinic/${C.slug}/forms`)).json.forms;
+  const ready = (f, patch = {}) => owner.put(`/api/clinic/${C.slug}/forms/${f.id}`, {
+    title: f.title, kind: f.kind, specialty: f.specialty, timing: f.timing, body: f.body, questions: f.questions, status: 'ready', ...patch,
+  });
+  for (const f of forms) expect((await ready(f)).status).toBe(200);
+  const [intake, privacy, dental] = forms;
+
+  const priya = await newClient();
+  await signInPatient(priya, PRIYA);
+  const book = async (n) => {
+    const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...(await freeTime(priya, C.slug, svc.plain.id, { n })) });
+    expect((await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers })).json.next).toBe('confirmed');
+    return h.hold.id;
+  };
+  const first = await book(0);
+  const due = async (id) => (await priya.get(P('/bookings'))).json.upcoming.find((x) => x.id === id).forms.map((f) => f.title);
+  expect(await due(first)).toEqual(['General intake form', 'Privacy notice', 'Dental procedure consent']);
+
+  const url = (id, f) => P(`/bookings/${id}/forms/${f.id}`);
+  const page = (await priya.get(url(first, intake))).json;
+  expect(page).toMatchObject({ form: { title: 'General intake form', kind: 'intake', version: 'v1' }, booking: { patient: 'Priya Sharma' }, done: false });
+  expect((await priya.post(url(first, intake), { answers: [] })).error.fields).toEqual({
+    'answers.0': 'Answer this question', 'answers.1': 'Answer this question', 'answers.5': 'Answer this question',
+  });
+  const answers = ['Tooth pain', 'Penicillin', '', '', 'maybe', 'Ravi 98450 10002'];
+  expect((await priya.post(url(first, intake), { answers })).error.fields).toEqual({ 'answers.4': 'Choose yes or no' });
+  answers[4] = 'no';
+  expect((await priya.post(url(first, intake), { answers })).json.remaining.map((f) => f.title)).toEqual(['Privacy notice', 'Dental procedure consent']);
+  expect((await priya.post(url(first, intake), { answers })).error.code).toBe('ALREADY_DONE');
+
+  expect((await priya.post(url(first, privacy), {})).error.fields).toEqual({ agree: 'Tick to agree', signedName: 'Type your full name to sign' });
+  expect((await priya.post(url(first, privacy), { agree: true, signedName: 'Priya  Sharma' })).status).toBe(201);
+  await priya.post(url(first, dental), { agree: true, signedName: 'Priya Sharma' });
+  expect(await due(first)).toEqual([]);
+  const exported = (await priya.get(P('/me/export'))).json.forms;
+  expect(exported.map((f) => [f.title, f.signed_name, f.clinic])).toEqual([
+    ['General intake form', null, C.name], ['Privacy notice', 'Priya Sharma', C.name], ['Dental procedure consent', 'Priya Sharma', C.name],
+  ]);
+  const saved = await q(`SELECT title, version, kind, signed_name, answers->1->>'answer' AS allergy FROM patient_form_responses WHERE appointment_id = $1 ORDER BY signed_at`, [first]);
+  expect(saved).toEqual([
+    { title: 'General intake form', version: 'v1', kind: 'intake', signed_name: null, allergy: 'Penicillin' },
+    { title: 'Privacy notice', version: 'v3', kind: 'consent', signed_name: 'Priya Sharma', allergy: null },
+    { title: 'Dental procedure consent', version: 'v1', kind: 'consent', signed_name: 'Priya Sharma', allergy: null },
+  ]);
+
+  // Another booking: intake and privacy were done once; the procedure consent is asked for again.
+  const second = await book(1);
+  expect(await due(second)).toEqual(['Dental procedure consent']);
+  // A new version of the privacy notice is asked for again.
+  expect((await ready(privacy, { body: `${privacy.body}\n\nUpdated.` })).json.form.version).toBe('v4');
+  expect(await due(second)).toEqual(['Privacy notice', 'Dental procedure consent']);
+  // Someone else's booking, or a draft form, isn't reachable.
+  const ravi = await newClient();
+  await signInPatient(ravi, RAVI);
+  expect((await ravi.get(url(second, dental))).status).toBe(404);
+  expect((await ready(dental, { status: 'draft' })).status).toBe(200);
+  expect((await priya.get(url(second, dental))).status).toBe(404);
+});

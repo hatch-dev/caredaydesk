@@ -1,0 +1,289 @@
+// A01 clinic staff sign-in: email + password, then the authenticator code (or a backup code).
+// Same protections as the admin sign-in: failed tries counted per email (5, then locked 30 minutes), the
+// password checked in constant time whether or not the account exists, each code accepted once.
+// Forgotten passwords: a one-time link by email (1 hour); the new password follows the clinic rules, signs the person
+// out everywhere and lifts a lock, but the authenticator code is still needed to sign in.
+// Roles may leave 2-step sign-in optional: someone without it signs in with the password alone, unless their role
+// requires it, in which case they set up their authenticator before going in (stage "mfa_setup").
+// Mounted at /api/clinic/:slug/auth after loadClinic, so req.clinic is the clinic in the URL.
+import { Router } from 'express';
+import { z } from 'zod';
+import { config } from '../config.js';
+import { query, tx } from '../db.js';
+import {
+  decrypt, dummyPasswordCheck, encrypt, generateBackupCodes, hashBackupCode, hashPassword, randomToken, sha256, verifyPassword,
+} from '../lib/crypto.js';
+import { strongPassword } from '../lib/passwords.js';
+import { generateTotpSecret, totpEnrollment, verifyTotp } from '../lib/totp.js';
+import { roleRequires2fa } from '../services/roles.js';
+import { HttpError, clientIp, parse, validationError } from '../lib/http.js';
+import { audit } from '../lib/audit.js';
+import { sendClinicPasswordReset } from '../services/clinicPasswordReset.js';
+import {
+  CLINIC_SESSION_COOKIE, clinicCookieOptions, loadClinicSession, publicClinicUser, requireClinicPendingMfa, requireClinicPendingSetup,
+} from '../middleware/clinicAuth.js';
+
+const router = Router({ mergeParams: true });
+
+const TRIES = (n) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
+const throttleKey = (clinic, email) => `clinic:${clinic.id}:${email}`;
+
+router.get('/session', async (req, res) => {
+  const s = await loadClinicSession(req);
+  if (!s || s.expired) return res.json({ stage: 'none', expired: !!s?.expired });
+  if (s.stage === 'mfa_pending' || s.stage === 'mfa_setup') return res.json({ stage: s.stage, email: s.email });
+  await query('UPDATE clinic_sessions SET last_seen_at = now() WHERE id = $1', [s.id]);
+  res.json({ stage: 'active', user: publicClinicUser(s) });
+});
+
+router.post('/login', async (req, res) => {
+  const body = parse(
+    z.object({
+      email: z.string().trim().toLowerCase().email('Enter your work email').max(254),
+      password: z.string().min(1, 'Enter your password').max(200),
+    }),
+    req.body,
+  );
+  const clinic = req.clinic;
+  if (clinic.status === 'suspended') {
+    throw new HttpError(403, 'SUSPENDED', 'This clinic workspace is suspended. Contact CareDayDesk support.');
+  }
+  const ip = clientIp(req);
+  const key = throttleKey(clinic, body.email);
+  const locked = () => new HttpError(423, 'LOCKED', `Too many failed tries. This sign-in is locked for ${config.lockMinutes} minutes.`);
+
+  const throttle = (await query('SELECT locked_until FROM login_throttle WHERE email = $1', [key])).rows[0];
+  if (throttle?.locked_until && new Date(throttle.locked_until) > new Date()) throw locked();
+  // Count the attempt before checking the password, atomically (see the admin sign-in for why).
+  const reserved = (
+    await query(
+      `INSERT INTO login_throttle (email, failed_count, locked_until, updated_at) VALUES ($1, 1, NULL, now())
+       ON CONFLICT (email) DO UPDATE SET
+         failed_count = CASE WHEN login_throttle.updated_at > now() - make_interval(mins => $2)
+                             THEN login_throttle.failed_count + 1 ELSE 1 END,
+         locked_until = NULL,
+         updated_at = now()
+       WHERE login_throttle.locked_until IS NULL OR login_throttle.locked_until <= now()
+       RETURNING failed_count`,
+      [key, config.lockMinutes],
+    )
+  ).rows[0];
+  if (!reserved) throw locked();
+  const attempt = reserved.failed_count;
+  if (attempt > config.maxLoginFailures) throw locked();
+
+  const user = (
+    await query(`SELECT * FROM clinic_users WHERE clinic_id = $1 AND lower(email) = $2 AND status = 'active'`, [clinic.id, body.email])
+  ).rows[0];
+  const passwordOk = user?.password_hash ? await verifyPassword(body.password, user.password_hash) : await dummyPasswordCheck(body.password);
+
+  if (!user || !passwordOk) {
+    if (attempt >= config.maxLoginFailures) {
+      await query(
+        `UPDATE login_throttle SET failed_count = 0, locked_until = now() + make_interval(mins => $2), updated_at = now() WHERE email = $1`,
+        [key, config.lockMinutes],
+      );
+      await audit({ actorType: 'system', action: 'clinic_auth.locked', clinicId: clinic.id, meta: { email: body.email }, ip });
+      throw locked();
+    }
+    await audit({ actorType: 'system', action: 'clinic_auth.failed', clinicId: clinic.id, meta: { email: body.email }, ip });
+    const left = config.maxLoginFailures - attempt;
+    throw new HttpError(401, 'INVALID_CREDENTIALS', `Email or password is incorrect. ${TRIES(left)}.`, { triesLeft: left });
+  }
+  // With 2-step on: the code next. Without: straight in if the role allows it, else set it up first.
+  const stage = user.totp_enabled ? 'mfa_pending' : (await roleRequires2fa(clinic.id, user.role)) ? 'mfa_setup' : 'active';
+
+  await query('DELETE FROM login_throttle WHERE email = $1', [key]);
+  const old = req.cookies?.[CLINIC_SESSION_COOKIE];
+  if (old) await query('DELETE FROM clinic_sessions WHERE token_hash = $1', [sha256(old)]);
+  const token = randomToken();
+  await query(
+    `INSERT INTO clinic_sessions (token_hash, clinic_id, clinic_user_id, stage, ip, user_agent, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now() + CASE WHEN $4 = 'active' THEN make_interval(hours => $8) ELSE make_interval(mins => $7) END)`,
+    [sha256(token), clinic.id, user.id, stage, ip, req.get('user-agent')?.slice(0, 300) ?? null, config.pendingMfaMinutes, config.clinicSessionMaxHours],
+  );
+  res.cookie(CLINIC_SESSION_COOKIE, token, clinicCookieOptions());
+  if (stage === 'active') {
+    await query('UPDATE clinic_users SET last_login_at = now() WHERE id = $1', [user.id]);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.sign_in', clinicId: clinic.id, meta: { method: 'password' }, ip });
+    return res.json({ next: 'done', email: user.email });
+  }
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.password_ok', clinicId: clinic.id, ip });
+  res.json({ next: stage === 'mfa_setup' ? 'mfa_setup' : 'mfa', email: user.email });
+});
+
+async function tooManyAttempts(s) {
+  const { rowCount } = await query("DELETE FROM clinic_sessions WHERE id = $1 AND stage IN ('mfa_pending', 'mfa_setup')", [s.id]);
+  if (rowCount) await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.mfa_too_many_attempts', clinicId: s.clinic_id });
+  throw new HttpError(401, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Sign in again.');
+}
+
+router.post('/mfa', requireClinicPendingMfa, async (req, res) => {
+  const body = parse(
+    z.object({ code: z.string().trim().optional(), backupCode: z.string().trim().max(40).optional() })
+      .refine((v) => v.code || v.backupCode, { message: 'Enter the 6-digit code', path: ['code'] }),
+    req.body,
+  );
+  const s = req.clinicSession;
+  // Count the attempt first, capped, so parallel guesses on one pending sign-in get at most maxMfaFailures checks.
+  const reserved = (
+    await query('UPDATE clinic_sessions SET mfa_failures = mfa_failures + 1 WHERE id = $1 AND mfa_failures < $2 RETURNING mfa_failures', [
+      s.id, config.maxMfaFailures,
+    ])
+  ).rows[0];
+  if (!reserved) await tooManyAttempts(s);
+  const user = (await query('SELECT totp_secret_enc, totp_last_counter FROM clinic_users WHERE id = $1', [s.clinic_user_id])).rows[0];
+
+  let method;
+  let backupCodesLeft;
+  await tx(async (t) => {
+    if (body.backupCode) {
+      const { rows } = await t.query(
+        `UPDATE clinic_user_backup_codes SET used_at = now()
+          WHERE id = (SELECT id FROM clinic_user_backup_codes WHERE clinic_user_id = $1 AND code_hash = $2 AND used_at IS NULL LIMIT 1)
+            AND used_at IS NULL
+          RETURNING id`,
+        [s.clinic_user_id, hashBackupCode(body.backupCode)],
+      );
+      if (!rows.length) return;
+      method = 'backup_code';
+      backupCodesLeft = (
+        await t.query('SELECT count(*)::int AS n FROM clinic_user_backup_codes WHERE clinic_user_id = $1 AND used_at IS NULL', [s.clinic_user_id])
+      ).rows[0].n;
+    } else {
+      const counter = verifyTotp(decrypt(user.totp_secret_enc), body.code, { lastCounter: user.totp_last_counter });
+      if (counter == null) return;
+      const claimed = await t.query(
+        'UPDATE clinic_users SET totp_last_counter = $1 WHERE id = $2 AND (totp_last_counter IS NULL OR totp_last_counter < $1)',
+        [counter, s.clinic_user_id],
+      );
+      if (!claimed.rowCount) return;
+      method = 'totp';
+    }
+    const { rowCount } = await t.query(
+      `UPDATE clinic_sessions SET stage = 'active', mfa_failures = 0, last_seen_at = now(), expires_at = now() + make_interval(hours => $2)
+        WHERE id = $1 AND stage = 'mfa_pending'`,
+      [s.id, config.clinicSessionMaxHours],
+    );
+    if (!rowCount) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    await t.query('UPDATE clinic_users SET last_login_at = now() WHERE id = $1', [s.clinic_user_id]);
+    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.sign_in', clinicId: s.clinic_id, meta: { method }, ip: clientIp(req) }, t);
+  });
+
+  if (!method) {
+    if (reserved.mfa_failures >= config.maxMfaFailures) await tooManyAttempts(s);
+    throw new HttpError(
+      401,
+      'INVALID_CODE',
+      body.backupCode ? "That backup code didn't work or was already used." : "That code didn't work. Codes change every 30 seconds.",
+    );
+  }
+  res.json({ user: publicClinicUser(s), backupCodesLeft });
+});
+
+// ---------------------------------------------------------------- setting up 2-step at sign-in
+/** The authenticator to scan: a secret kept (encrypted) on this pending sign-in until it is confirmed. */
+router.get('/mfa-setup', requireClinicPendingSetup, async (req, res) => {
+  const s = req.clinicSession;
+  let secret = s.pending_totp_secret_enc ? decrypt(s.pending_totp_secret_enc) : null;
+  if (!secret) {
+    secret = generateTotpSecret();
+    await query('UPDATE clinic_sessions SET pending_totp_secret_enc = $1 WHERE id = $2', [encrypt(secret), s.id]);
+  }
+  res.json({ email: s.email, mfa: await totpEnrollment(secret, s.email, `CareDayDesk ${req.clinic.display_name}`) });
+});
+
+/** The first code from the app turns 2-step on, gives backup codes, and finishes the sign-in. */
+router.post('/mfa-setup', requireClinicPendingSetup, async (req, res) => {
+  const body = parse(z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app') }), req.body);
+  const s = req.clinicSession;
+  if (!s.pending_totp_secret_enc) throw new HttpError(409, 'RELOAD', 'Reload the page and scan the QR code again.');
+  const reserved = (
+    await query('UPDATE clinic_sessions SET mfa_failures = mfa_failures + 1 WHERE id = $1 AND mfa_failures < $2 RETURNING mfa_failures', [s.id, config.maxMfaFailures])
+  ).rows[0];
+  if (!reserved) await tooManyAttempts(s);
+  const secret = decrypt(s.pending_totp_secret_enc);
+  const counter = verifyTotp(secret, body.code);
+  if (counter == null) {
+    if (reserved.mfa_failures >= config.maxMfaFailures) await tooManyAttempts(s);
+    throw validationError({ code: "That code didn't work. Codes change every 30 seconds." });
+  }
+  const backupCodes = generateBackupCodes();
+  await tx(async (t) => {
+    const { rowCount } = await t.query(
+      `UPDATE clinic_sessions SET stage = 'active', mfa_failures = 0, pending_totp_secret_enc = NULL, last_seen_at = now(),
+              expires_at = now() + make_interval(hours => $2)
+        WHERE id = $1 AND stage = 'mfa_setup'`,
+      [s.id, config.clinicSessionMaxHours],
+    );
+    if (!rowCount) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    await t.query(
+      'UPDATE clinic_users SET totp_secret_enc = $2, totp_enabled = true, totp_last_counter = $3, last_login_at = now() WHERE id = $1',
+      [s.clinic_user_id, encrypt(secret), counter],
+    );
+    await t.query('DELETE FROM clinic_user_backup_codes WHERE clinic_user_id = $1', [s.clinic_user_id]);
+    for (const code of backupCodes) {
+      await t.query('INSERT INTO clinic_user_backup_codes (clinic_user_id, code_hash) VALUES ($1, $2)', [s.clinic_user_id, hashBackupCode(code)]);
+    }
+    const ip = clientIp(req);
+    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.two_step_set_up', clinicId: s.clinic_id, ip }, t);
+    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.sign_in', clinicId: s.clinic_id, meta: { method: 'totp' }, ip }, t);
+  });
+  res.json({ user: publicClinicUser(s), backupCodes });
+});
+
+router.post('/logout', async (req, res) => {
+  const token = req.cookies?.[CLINIC_SESSION_COOKIE];
+  if (token) {
+    const { rows } = await query('DELETE FROM clinic_sessions WHERE token_hash = $1 AND clinic_id = $2 RETURNING clinic_user_id', [sha256(token), req.clinic.id]);
+    if (rows[0]) await audit({ actorType: 'clinic_user', actorId: rows[0].clinic_user_id, action: 'clinic_auth.sign_out', clinicId: req.clinic.id, ip: clientIp(req) });
+  }
+  res.clearCookie(CLINIC_SESSION_COOKIE, clinicCookieOptions());
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- forgot / reset password
+
+router.post('/forgot', async (req, res) => {
+  const body = parse(z.object({ email: z.string().trim().toLowerCase().email('Enter your work email').max(254) }), req.body);
+  const clinic = req.clinic;
+  if (clinic.status === 'suspended') throw new HttpError(403, 'SUSPENDED', 'This clinic workspace is suspended. Contact CareDayDesk support.');
+  // Says plainly when the email has no account here (the clinic's choice: clearer for staff than a neutral answer).
+  const user = (await query(`SELECT id, name, email, status FROM clinic_users WHERE clinic_id = $1 AND lower(email) = $2 AND status <> 'disabled'`, [clinic.id, body.email])).rows[0];
+  if (!user) throw validationError({ email: `There's no account with this email at ${clinic.display_name}.` });
+  if (user.status !== 'active') {
+    throw validationError({ email: "This account isn't set up yet. Use the invite email to set a password, or ask your clinic admin to resend it." });
+  }
+  await sendClinicPasswordReset({ clinic, user, ip: clientIp(req) });
+  res.json({ ok: true });
+});
+
+router.post('/reset', async (req, res) => {
+  const body = parse(z.object({ token: z.string().trim().min(20).max(100), password: strongPassword }), req.body);
+  const clinic = req.clinic;
+  if (clinic.status === 'suspended') throw new HttpError(403, 'SUSPENDED', 'This clinic workspace is suspended. Contact CareDayDesk support.');
+  const hash = await hashPassword(body.password);
+  const email = await tx(async (t) => {
+    const { rows } = await t.query(
+      `UPDATE clinic_password_resets r SET used_at = now()
+         FROM clinic_users u
+        WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()
+          AND u.id = r.clinic_user_id AND u.clinic_id = $2 AND u.status = 'active'
+        RETURNING u.id, u.email`,
+      [sha256(body.token), clinic.id],
+    );
+    if (!rows[0]) throw new HttpError(410, 'RESET_INVALID', 'This reset link has expired or was already used. Ask for a new one.');
+    const u = rows[0];
+    // Other links still in the inbox stop working, every session ends, and a sign-in lock is lifted.
+    await t.query('UPDATE clinic_password_resets SET used_at = now() WHERE clinic_user_id = $1 AND used_at IS NULL', [u.id]);
+    await t.query('UPDATE clinic_users SET password_hash = $1 WHERE id = $2', [hash, u.id]);
+    await t.query('DELETE FROM clinic_sessions WHERE clinic_user_id = $1', [u.id]);
+    await t.query('DELETE FROM login_throttle WHERE email = $1', [throttleKey(clinic, u.email.toLowerCase())]);
+    await audit({ actorType: 'clinic_user', actorId: u.id, action: 'clinic_auth.password_reset', clinicId: clinic.id, ip: clientIp(req) }, t);
+    return u.email;
+  });
+  res.clearCookie(CLINIC_SESSION_COOKIE, clinicCookieOptions());
+  res.json({ ok: true, email });
+});
+
+export default router;

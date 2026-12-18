@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { useAuth } from '../auth.jsx';
+import { lastActivityAt } from '../api.js';
+import { MetaProvider } from '../meta.jsx';
+import Icon from './Icon.jsx';
+
+const IDLE_MS = 15 * 60_000;
+
+const NAV = [
+  { to: '/', label: 'Dashboard', icon: 'grid', end: true },
+  { to: '/clinics', label: 'Clinics', icon: 'building' },
+];
+
+export const initials = (name = '') =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+function Brand() {
+  return (
+    <Link to="/" className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        <Icon name="plus" size={18} strokeWidth={2.6} />
+      </span>
+      <span className="brand-text">
+        CareDayDesk <small>Admin</small>
+      </span>
+    </Link>
+  );
+}
+
+export default function AdminLayout() {
+  const { admin, signOut } = useAuth();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const closeRef = useRef(null);
+
+  // The server ends sessions after 15 minutes idle; mirror that so an idle tab doesn't sit on stale data.
+  useEffect(() => {
+    let lastInput = Date.now();
+    const bump = () => (lastInput = Date.now());
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    const timer = setInterval(() => {
+      const last = Math.max(lastInput, lastActivityAt);
+      if (Date.now() - last > IDLE_MS) signOut('Your session ended after 15 minutes idle. Sign in again.');
+    }, 30_000);
+    return () => {
+      clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, bump));
+    };
+  }, [signOut]);
+
+  // Mobile drawer: close on navigation and Escape, lock page scroll while open.
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus();
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [open]);
+
+  const role = admin?.role === 'super_admin' ? 'Super-admin' : 'Support';
+
+  return (
+    <div className={`shell${open ? ' nav-open' : ''}`}>
+      <aside className="sidebar" id="sidebar" aria-label="Main menu">
+        <div className="sidebar-head">
+          <Brand />
+          <button ref={closeRef} type="button" className="icon-btn sidebar-close" onClick={() => setOpen(false)} aria-label="Close menu">
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Main">
+          {NAV.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.end}>
+              <Icon name={n.icon} size={19} />
+              <span>{n.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="sidebar-user">
+          <span className="avatar" aria-hidden="true">{initials(admin?.name)}</span>
+          <div className="sidebar-who">
+            <b>{admin?.name}</b>
+            <span>{role}</span>
+          </div>
+          <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
+            <Icon name="logout" size={19} />
+          </button>
+        </div>
+      </aside>
+      <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
+
+      <div className="shell-main">
+        <header className="mobile-bar">
+          <button type="button" className="icon-btn" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} aria-controls="sidebar">
+            <Icon name="menu" size={22} />
+          </button>
+          <Brand />
+          <Link to="/clinics/new" className="icon-btn primary" aria-label="Create clinic" title="Create clinic">
+            <Icon name="plus" size={20} strokeWidth={2.2} />
+          </Link>
+        </header>
+        <MetaProvider>
+          <Outlet />
+        </MetaProvider>
+      </div>
+    </div>
+  );
+}

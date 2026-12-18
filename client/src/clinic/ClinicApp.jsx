@@ -1,0 +1,177 @@
+// The clinic app, at /clinic/<clinic slug>/... (each clinic's own subdomain in production).
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
+import { AuthHeader, AuthPage } from '../components/AuthKit.jsx';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ClinicProvider, useClinic } from './session.jsx';
+import { ClinicSignIn, ClinicTwoStepSetup, ClinicVerify } from './ClinicSignIn.jsx';
+import { ClinicForgotPassword, ClinicResetPassword } from './ClinicPassword.jsx';
+import ClinicLayout from './ClinicLayout.jsx';
+import ClinicHome, { ClinicLanding } from './ClinicHome.jsx';
+import SetupProfile from './SetupProfile.jsx';
+import SetupRooms from './SetupRooms.jsx';
+import SetupServices from './SetupServices.jsx';
+import SetupServiceEdit from './SetupServiceEdit.jsx';
+import SetupHours from './SetupHours.jsx';
+import SetupOverview from './SetupOverview.jsx';
+import SetupBooking from './SetupBooking.jsx';
+import SetupTax from './SetupTax.jsx';
+import SetupPayments from './SetupPayments.jsx';
+import SetupForms from './SetupForms.jsx';
+import SetupFormEdit from './SetupFormEdit.jsx';
+import { SetupShell } from './SetupKit.jsx';
+import StaffList from './staff/StaffList.jsx';
+import { CreateRole, RoleEditor, RolesList } from './staff/StaffRoles.jsx';
+import StaffChangeRole from './staff/StaffChangeRole.jsx';
+import StaffInviteSent from './staff/StaffInviteSent.jsx';
+import StaffDeactivate from './staff/StaffDeactivate.jsx';
+import StaffInvite from './staff/StaffInvite.jsx';
+import StaffDetail from './staff/StaffDetail.jsx';
+import StaffEdit from './staff/StaffEdit.jsx';
+import StaffHours from './staff/StaffHours.jsx';
+import PatientsList from './desk/PatientsList.jsx';
+import PatientRegister from './desk/PatientRegister.jsx';
+import PatientRecord from './desk/PatientRecord.jsx';
+import DeskFill from './desk/DeskFill.jsx';
+import BookAppointment from './desk/BookAppointment.jsx';
+import Calendar from './desk/Calendar.jsx';
+import Visit, { VisitMap } from './visit/Visit.jsx';
+import MyVisits from './clinical/MyVisits.jsx';
+import TreatmentPlans from './clinical/TreatmentPlans.jsx';
+import Invoices from './billing/Invoices.jsx';
+import Refunds from './billing/Refunds.jsx';
+import Collections from './billing/Collections.jsx';
+import Messages from './Messages.jsx';
+import Reports from './Reports.jsx';
+import AuditData from './AuditData.jsx';
+
+function RedirectTo({ path }) {
+  const { to } = useClinic();
+  return <Navigate to={to(path)} replace />;
+}
+
+function RequireClinicUser({ children }) {
+  const { stage, to } = useClinic();
+  const location = useLocation();
+  if (stage === 'loading') return <Loading />;
+  if (stage === 'mfa_pending') return <Navigate to={to('sign-in/verify')} replace />;
+  if (stage === 'mfa_setup') return <Navigate to={to('sign-in/setup-2fa')} replace />;
+  if (stage !== 'active') return <Navigate to={to('sign-in')} replace state={{ from: location.pathname }} />;
+  return children;
+}
+
+/** Staff & roles is for roles with "Clinic setup, staff and roles"; others get a plain explanation. */
+function RequireStaffRole({ children }) {
+  const { user } = useClinic();
+  if (user.canManageStaff) return children;
+  return (
+    <div className="page">
+      <h1>Staff &amp; roles</h1>
+      <p className="muted mt-8">Your role doesn’t include Staff &amp; roles. Ask the owner or a manager.</p>
+    </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <div className="page">
+      <h1>Page not found</h1>
+      <p className="muted mt-8">That address doesn't exist in your clinic workspace.</p>
+    </div>
+  );
+}
+
+/** The clinic's booking page address: the patient booking flow for this clinic. */
+function BookingPage() {
+  const { slug } = useParams();
+  return <Navigate to={`/book/${slug}`} replace />;
+}
+
+/** An address like this clinic's, for the "doesn't exist" page: "localhost:5173/clinic/clinic-name" here. */
+const exampleAddress = () => `${window.location.host}/clinic/clinic-name`;
+
+function ClinicRoutes() {
+  const { info } = useClinic();
+  if (info.state === 'loading') return <Loading />;
+  if (info.state === 'missing') {
+    return (
+      <AuthPage variant="clinic">
+        <AuthHeader icon="alert" tone="danger" title="This clinic workspace doesn't exist">
+          Check the address you were given. It looks like <b>{exampleAddress()}</b>.
+        </AuthHeader>
+        <p className="invite-lead">
+          Setting up a new clinic? Its address starts working once CareDayDesk finishes creating it (Review & create, the last step).
+        </p>
+      </AuthPage>
+    );
+  }
+  if (info.state === 'error') return <div className="page"><ErrorBox error={info.error} onRetry={() => window.location.reload()} /></div>;
+  return (
+    <Routes>
+      <Route path="sign-in" element={<ClinicSignIn />} />
+      <Route path="sign-in/verify" element={<ClinicVerify />} />
+      <Route path="sign-in/setup-2fa" element={<ClinicTwoStepSetup />} />
+      <Route path="forgot-password" element={<ClinicForgotPassword />} />
+      <Route path="reset-password/:token" element={<ClinicResetPassword />} />
+      <Route path="book" element={<BookingPage />} />
+      <Route element={<RequireClinicUser><ClinicLayout /></RequireClinicUser>}>
+        <Route index element={<ClinicLanding />} />
+        <Route path="today" element={<ClinicHome />} />
+        <Route path="setup" element={<SetupShell />}>
+          <Route index element={<SetupOverview />} />
+          <Route path="profile" element={<SetupProfile />} />
+          <Route path="hours" element={<SetupHours />} />
+          <Route path="rooms" element={<SetupRooms />} />
+          <Route path="services" element={<SetupServices />} />
+          <Route path="services/new" element={<SetupServiceEdit />} />
+          <Route path="services/:id" element={<SetupServiceEdit />} />
+          <Route path="booking" element={<SetupBooking />} />
+          <Route path="tax" element={<SetupTax />} />
+          <Route path="payments" element={<SetupPayments />} />
+          <Route path="forms" element={<SetupForms />} />
+          <Route path="forms/new" element={<SetupFormEdit />} />
+          <Route path="forms/:id" element={<SetupFormEdit />} />
+        </Route>
+        {/* Practitioner working hours moved to each person in Staff & roles (A03.5a). */}
+        <Route path="setup/schedules" element={<RedirectTo path="staff" />} />
+        <Route path="staff" element={<RequireStaffRole><StaffList /></RequireStaffRole>} />
+        <Route path="staff/roles" element={<RequireStaffRole><RolesList /></RequireStaffRole>} />
+        <Route path="staff/roles/new" element={<RequireStaffRole><CreateRole /></RequireStaffRole>} />
+        <Route path="staff/roles/:key" element={<RequireStaffRole><RoleEditor /></RequireStaffRole>} />
+        <Route path="staff/invite" element={<RequireStaffRole><StaffInvite /></RequireStaffRole>} />
+        <Route path="staff/:id" element={<RequireStaffRole><StaffDetail /></RequireStaffRole>} />
+        <Route path="staff/:id/role" element={<RequireStaffRole><StaffChangeRole /></RequireStaffRole>} />
+        <Route path="staff/:id/invite-sent" element={<RequireStaffRole><StaffInviteSent /></RequireStaffRole>} />
+        <Route path="staff/:id/deactivate" element={<RequireStaffRole><StaffDeactivate /></RequireStaffRole>} />
+        <Route path="staff/:id/profile" element={<RequireStaffRole><StaffEdit /></RequireStaffRole>} />
+        <Route path="staff/:id/hours" element={<RequireStaffRole><StaffHours /></RequireStaffRole>} />
+        <Route path="patients" element={<PatientsList />} />
+        <Route path="patients/new" element={<PatientRegister />} />
+        <Route path="patients/:id" element={<PatientRecord />} />
+        <Route path="patients/:id/edit" element={<PatientRegister />} />
+        <Route path="patients/:patientId/forms/:formId" element={<DeskFill />} />
+        <Route path="appointments/new" element={<BookAppointment />} />
+        <Route path="calendar" element={<Calendar />} />
+        <Route path="visits/:appointmentId/:step?" element={<Visit />} />
+        <Route path="visit-steps" element={<VisitMap />} />
+        <Route path="my-visits" element={<MyVisits />} />
+        <Route path="treatment-plans" element={<TreatmentPlans />} />
+        <Route path="invoices" element={<Invoices />} />
+        <Route path="refund-approvals" element={<Refunds />} />
+        <Route path="collections" element={<Collections />} />
+        <Route path="messages" element={<Messages />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="audit" element={<AuditData />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export default function ClinicApp() {
+  const { slug } = useParams();
+  return (
+    <ClinicProvider slug={slug.toLowerCase()} key={slug.toLowerCase()}>
+      <ClinicRoutes />
+    </ClinicProvider>
+  );
+}

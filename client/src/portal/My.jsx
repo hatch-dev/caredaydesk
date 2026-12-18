@@ -1,0 +1,424 @@
+// Signed-in patient pages: My bookings (P08) and Profile & family (P10), and the sign-in page they share.
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
+import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, usePatient, usePortal } from './kit.jsx';
+
+const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Shows the sign-in card until the patient is signed in. */
+export function SignedIn({ title, children }) {
+  const { me, reload } = usePatient();
+  if (!me) return <PortalPage title={title} tabs><Loading /></PortalPage>;
+  if (!me.signedIn) {
+    return (
+      <PortalPage title={title} back="/book">
+        <SignInCard onSignedIn={reload} title="Sign in to see your bookings" />
+      </PortalPage>
+    );
+  }
+  return children;
+}
+
+/** /my/sign-in?next=…: sign in, then go back where you were. */
+export function MySignIn() {
+  const { me, reload } = usePatient();
+  const [params] = useSearchParams();
+  const next = params.get('next')?.startsWith('/') ? params.get('next') : '/my';
+  if (me?.signedIn) return <Navigate to={next} replace />;
+  return (
+    <PortalPage title="Sign in" back={next}>
+      <SignInCard onSignedIn={reload} />
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- P08 my bookings
+export function MyBookings() {
+  return (
+    <SignedIn title="My bookings">
+      <Bookings />
+    </SignedIn>
+  );
+}
+
+function Bookings() {
+  const { data, error, reload } = usePortal('/bookings');
+  const [tab, setTab] = useState('upcoming');
+  const [cancelling, setCancelling] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState(location.state?.notice ?? null); // e.g. after filling in a form
+  useEffect(() => {
+    if (location.state?.notice) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
+  const list = data?.[tab] ?? [];
+  const leave = async (id) => {
+    await portal(`/waitlist/${id}`, { method: 'DELETE' }).catch(() => {});
+    reload();
+  };
+  const last = data?.past[0] ?? data?.upcoming.at(-1);
+
+  return (
+    <PortalPage title="My bookings" tabs>
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {data && (
+        <>
+          <div className="pt-tabbar" role="tablist" aria-label="Bookings">
+            {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                {label} ({data[k].length})
+              </button>
+            ))}
+          </div>
+          {notice && <p className="alert success mt-12" role="status">{notice}</p>}
+          <div className="pt-list mt-12">
+            {list.map((b) => (
+              <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}/${b.serviceId}`)} />
+            ))}
+            {!list.length && (
+              <p className="muted pt-empty">
+                {tab === 'upcoming' ? 'No upcoming bookings.' : 'No past bookings yet.'} <Link to={last ? `/book/${last.clinic.slug}` : '/book'}>Book an appointment</Link>
+              </p>
+            )}
+          </div>
+          {data.waiting.length > 0 && (
+            <section className="mt-24">
+              <h2 className="pt-h2">Waiting list</h2>
+              <div className="pt-list">
+                {data.waiting.map((w) => (
+                  <div key={w.id} className="pt-booking">
+                    <div className="pt-booking-main">
+                      <b>{w.service}</b>
+                      <span className="muted small">{[w.clinic, w.practitioner ?? 'Any practitioner'].join(' · ')}</span>
+                      <span className="muted small">The clinic will contact you if a time opens.</span>
+                    </div>
+                    <div className="pt-actions"><button type="button" className="btn sm" onClick={() => leave(w.id)}>Leave</button></div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+      {cancelling && (
+        <CancelDialog
+          b={cancelling}
+          reasons={data.cancelReasons}
+          onClose={() => setCancelling(null)}
+          onDone={(msg) => {
+            setCancelling(null);
+            setNotice(msg);
+            reload();
+            navigate(location.pathname, { replace: true });
+          }}
+        />
+      )}
+    </PortalPage>
+  );
+}
+
+const STATUS = { cancelled: ['Cancelled', 'muted'], completed: ['Completed', 'ok'], no_show: ['Missed', 'warn'], confirmed: ['Booked', 'ok'],
+  arrived: ['Checked in', 'ok'], in_treatment: ['In treatment', 'ok'] };
+
+function BookingCard({ b, onCancel, onBookAgain }) {
+  const [label, tone] = STATUS[b.status] ?? [b.status, 'muted'];
+  const cur = b.clinic.currency;
+  return (
+    <article className="pt-booking" aria-label={`${b.service}, ${b.when}`}>
+      <div className="pt-booking-main">
+        <div className="row">
+          <b>{b.when}</b>
+          {!b.upcoming && <span className={`badge ${tone}`}>{label}</span>}
+        </div>
+        <span>{b.service} · {b.practitioner}</span>
+        <span className="muted small">{b.clinic.name} · for {b.forSelf ? 'you' : b.patient} · {b.ref}</span>
+        {b.deposit && (
+          <span className="muted small">
+            Deposit {money(b.deposit.amount, cur)}{' '}
+            {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : 'paid'}
+            {b.deposit.receiptNo && <> · <a href={`/api/portal/payments/${b.deposit.paymentId}/receipt`} target="_blank" rel="noreferrer">Receipt</a></>}
+          </span>
+        )}
+        {b.upcoming && b.rescheduleNote && <span className="muted small">{b.rescheduleNote} {b.clinic.phone}</span>}
+        {b.upcoming && b.forms?.length > 0 && (
+          <span className="pt-forms small">
+            Forms to fill: {b.forms.map((f, i) => <span key={f.id}>{i ? ', ' : ''}<Link to={`/my/bookings/${b.id}/forms/${f.id}`}>{f.title}</Link></span>)}
+          </span>
+        )}
+      </div>
+      <div className="pt-actions">
+        {b.upcoming ? (
+          <>
+            {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceId}/time?with=${b.practitionerId}&reschedule=${b.id}`}>Reschedule</Link>}
+            <button type="button" className="btn sm danger" onClick={onCancel}>Cancel</button>
+          </>
+        ) : (
+          <button type="button" className="btn sm" onClick={onBookAgain}>Book again</button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** Cancel sheet: what happens to the deposit, and a reason. */
+function CancelDialog({ b, reasons, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const paid = b.deposit?.status === 'paid' ? b.deposit.amount : 0;
+  const cur = b.clinic.currency;
+  const message = !paid
+    ? 'There is no charge for cancelling.'
+    : b.insideCutoff && b.lateCancel !== 'refund'
+      ? `It's less than ${b.freeCancellationHours} hours to go, so the ${money(paid, cur)} deposit is kept.${b.canReschedule ? ' You can reschedule for free instead.' : ''}`
+      : `Your ${money(paid, cur)} deposit will be refunded in full.`;
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await portal(`/bookings/${b.id}/cancel`, { method: 'POST', body: { reason } });
+      onDone(r.depositOutcome === 'refunded' ? `Booking cancelled. ${money(r.amount, cur)} will be refunded.` : 'Booking cancelled.');
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Cancel this booking?"
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="btn" onClick={onClose}>Keep booking</button>
+          <button type="button" className="btn danger-solid" disabled={busy || !reason} onClick={submit}>{busy ? 'Cancelling…' : 'Cancel booking'}</button>
+        </>
+      }
+    >
+      <p>{b.service} · {b.when}</p>
+      <p className={`alert ${paid && b.insideCutoff ? 'warn' : 'info'} mt-12`}>{message}</p>
+      <div className="field mt-12">
+        <label htmlFor="cancel-reason">Reason</label>
+        <select id="cancel-reason" className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
+          <option value="">Choose a reason</option>
+          {reasons.map((r) => <option key={r}>{r}</option>)}
+        </select>
+      </div>
+      <ErrorBox error={error} />
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- P10 profile & family
+export function MyProfile() {
+  return (
+    <SignedIn title="Profile & family">
+      <Profile />
+    </SignedIn>
+  );
+}
+
+const personForm = (p) => ({
+  name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', address: p?.address ?? '',
+  allergies: p?.allergies ?? '', conditions: p?.conditions ?? '', relation: p?.relation && p.relation !== 'self' ? p.relation : 'child',
+});
+
+function Profile() {
+  const { me, reload, setMe } = usePatient();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(null); // 'self' | family id | 'new'
+  const [closing, setClosing] = useState(false);
+  const signOut = async () => {
+    await portal('/auth/sign-out', { method: 'POST' }).catch(() => {});
+    setMe({ signedIn: false });
+    navigate('/book');
+  };
+  const savePref = async (k, on) => {
+    const r = await portal('/me/prefs', { method: 'PUT', body: { [k]: on } });
+    setMe((m) => ({ ...m, account: { ...m.account, prefs: r.prefs } }));
+  };
+  const self = me.self;
+  const prefs = me.account.prefs;
+
+  return (
+    <PortalPage title="Profile & family" tabs>
+      <section className="pt-card">
+        <div className="row">
+          <div style={{ flex: 1 }}>
+            <h2>{self?.name ?? 'Your profile'}</h2>
+            <p className="muted small">{[self?.patientNo && `Patient ID ${self.patientNo}`, me.account.mobile].filter(Boolean).join(' · ')}</p>
+          </div>
+          {editing !== 'self' && <button type="button" className="btn sm" onClick={() => setEditing('self')}>Edit</button>}
+        </div>
+        {editing === 'self' ? (
+          <PersonForm person={self} self email={me.account.email} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} genders={me.genders} />
+        ) : (
+          <dl className="pt-facts mt-12">
+            <div><dt>Date of birth</dt><dd>{self?.dateOfBirth ? longDate(self.dateOfBirth) : 'Not added'}</dd></div>
+            <div><dt>Gender</dt><dd>{self?.gender || 'Not added'}</dd></div>
+            <div><dt>Email</dt><dd>{me.account.email || 'Not added'}</dd></div>
+            <div><dt>Address</dt><dd>{self?.address || 'Not added'}</dd></div>
+            <div><dt>Allergies</dt><dd>{self?.allergies || 'None noted'}</dd></div>
+          </dl>
+        )}
+      </section>
+
+      <section className="pt-card mt-12" aria-labelledby="family-title">
+        <div className="row">
+          <h2 id="family-title" style={{ flex: 1 }}>Family members</h2>
+          {editing !== 'new' && <button type="button" className="btn sm" onClick={() => setEditing('new')}>+ Add</button>}
+        </div>
+        {editing === 'new' && <PersonForm relations={me.relations} genders={me.genders} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />}
+        {!me.family.length && editing !== 'new' && <p className="muted small mt-8">Add your children, parents or others you book for.</p>}
+        <ul className="pt-people">
+          {me.family.map((f) => (
+            <li key={f.id}>
+              {editing === f.id ? (
+                <PersonForm person={f} relations={me.relations} genders={me.genders} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />
+              ) : (
+                <div className="row">
+                  <span style={{ flex: 1 }}>
+                    <b>{f.name}</b>
+                    <span className="muted small"> · {f.relationLabel}{f.age != null && `, ${f.age} yrs`}</span>
+                  </span>
+                  <button type="button" className="btn sm" onClick={() => setEditing(f.id)}>Manage</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="pt-card mt-12" aria-labelledby="prefs-title">
+        <h2 id="prefs-title">Contact preferences</h2>
+        <p className="muted small mt-4">Booking confirmations are always sent by SMS.</p>
+        <div className="pt-checks mt-8">
+          {[['whatsapp', 'Reminders by WhatsApp'], ['sms', 'Reminders by SMS'], ['email', 'Receipts and reminders by email'], ['followups', 'Follow-up reminders from my clinic']].map(([k, label]) => (
+            <label key={k} className="pt-check">
+              <input type="checkbox" checked={!!prefs[k]} onChange={(e) => savePref(k, e.target.checked)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </section>
+
+      <section className="pt-card mt-12" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Privacy</h2>
+        <ul className="pt-links mt-8">
+          <li><a href="/api/portal/me/export" download>Download my data</a></li>
+          <li>
+            {me.account.closeRequestedAt
+              ? <span className="muted">Account closure requested on {longDate(new Date(me.account.closeRequestedAt).toISOString())}</span>
+              : <button type="button" className="linklike" onClick={() => setClosing(true)}>Close my account</button>}
+          </li>
+        </ul>
+      </section>
+
+      <button type="button" className="btn block mt-16" onClick={signOut}>Sign out</button>
+
+      {closing && (
+        <Modal
+          title="Close your account?"
+          onClose={() => setClosing(false)}
+          actions={
+            <>
+              <button type="button" className="btn" onClick={() => setClosing(false)}>Keep account</button>
+              <button type="button" className="btn danger-solid" onClick={async () => { await portal('/me/close', { method: 'POST' }); await reload(); setClosing(false); }}>Request closure</button>
+            </>
+          }
+        >
+          <p>We'll close your account and remove your details. Clinics keep the medical records they must keep by law.</p>
+        </Modal>
+      )}
+    </PortalPage>
+  );
+}
+
+/** Edit yourself or a family member, or add one. */
+function PersonForm({ person, self = false, email: emailNow = '', relations, genders, onCancel, onSaved }) {
+  const [v, setV] = useState(personForm(person));
+  const [email, setEmail] = useState(emailNow ?? '');
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [removeError, setRemoveError] = useState(null);
+  useEffect(() => setV(personForm(person)), [person]);
+  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
+  const idp = person?.id ?? (self ? 'self' : 'new');
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      if (self) await portal('/me', { method: 'PUT', body: { ...v, email } });
+      else if (person) await portal(`/me/family/${person.id}`, { method: 'PUT', body: v });
+      else await portal('/me/family', { method: 'POST', body: v });
+      await onSaved();
+    } catch (err) {
+      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    try {
+      await portal(`/me/family/${person.id}`, { method: 'DELETE' });
+      await onSaved();
+    } catch (err) {
+      setRemoveError(err);
+    }
+  };
+  return (
+    <form className="pt-form mt-12" onSubmit={submit} noValidate>
+      {!self && (
+        <div className="field">
+          <label htmlFor={`${idp}-relation`}>Relation to you</label>
+          <select id={`${idp}-relation`} className="select" value={v.relation} onChange={set('relation')}>
+            {relations.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor={`${idp}-name`}>Full name</label>
+        <input id={`${idp}-name`} className="input" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+        <FieldErr msg={errors.name} />
+      </div>
+      <div className="pt-two">
+        <div className="field">
+          <label htmlFor={`${idp}-dob`}>Date of birth</label>
+          <input id={`${idp}-dob`} className="input" type="date" value={v.dateOfBirth} onChange={set('dateOfBirth')} />
+          <FieldErr msg={errors.dateOfBirth} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idp}-gender`}>Gender</label>
+          <select id={`${idp}-gender`} className="select" value={v.gender} onChange={set('gender')}>
+            <option value="">Choose</option>
+            {genders.map((g) => <option key={g}>{g}</option>)}
+          </select>
+        </div>
+      </div>
+      {self && (
+        <>
+          <div className="field">
+            <label htmlFor="self-email">Email <span className="opt">Optional</span></label>
+            <input id="self-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+            <FieldErr msg={errors.email} />
+          </div>
+          <div className="field">
+            <label htmlFor="self-address">Address <span className="opt">Optional</span></label>
+            <input id="self-address" className="input" value={v.address} onChange={set('address')} />
+          </div>
+        </>
+      )}
+      <div className="field">
+        <label htmlFor={`${idp}-allergies`}>Allergies <span className="opt">Optional</span></label>
+        <input id={`${idp}-allergies`} className="input" value={v.allergies} onChange={set('allergies')} />
+      </div>
+      {errors.form && <p className="alert error">{errors.form}</p>}
+      {removeError && <p className="alert error">{removeError.message}</p>}
+      <div className="row wrap">
+        <button className="btn primary sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
+        {person && !self && <button type="button" className="btn sm danger" style={{ marginLeft: 'auto' }} onClick={remove}>Remove</button>}
+      </div>
+    </form>
+  );
+}

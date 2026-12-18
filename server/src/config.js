@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const envFile = path.join(SERVER_ROOT, '.env');
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
+const env = process.env;
+const isProd = env.NODE_ENV === 'production';
+
+let appSecret = env.APP_SECRET || '';
+if (appSecret.length < 32) {
+  if (isProd) throw new Error('APP_SECRET must be set to a random string of at least 32 characters.');
+  console.warn('[config] APP_SECRET is missing or short; using an insecure development secret.');
+  appSecret = 'dev-only-insecure-secret-change-me-0123456789';
+}
+
+if (!env.DATABASE_URL) throw new Error('DATABASE_URL is not set. Copy server/.env.example to server/.env.');
+
+export const config = {
+  isProd,
+  port: Number(env.PORT || 4000),
+  databaseUrl: env.DATABASE_URL,
+  appSecret,
+  trustProxy: env.TRUST_PROXY === '1',
+  adminAppUrl: (env.ADMIN_APP_URL || 'http://localhost:5173').replace(/\/$/, ''),
+  clinicAppUrl: (env.CLINIC_APP_URL || 'http://localhost:5173').replace(/\/$/, ''),
+  // Each clinic at <slug>.<ROOT_DOMAIN> once a domain is set up. Without one (running locally), clinics are reached at
+  // CLINIC_APP_URL/clinic/<slug> and every address shown says so.
+  rootDomain: (env.ROOT_DOMAIN || '').trim().replace(/^\.+|\/+$/g, ''),
+  smtp: {
+    host: env.SMTP_HOST || '',
+    port: Number(env.SMTP_PORT || 587),
+    secure: env.SMTP_SECURE === 'true',
+    user: env.SMTP_USER || '',
+    pass: env.SMTP_PASS || '',
+  },
+  mailFrom: env.MAIL_FROM || 'CareDayDesk <no-reply@caredaydesk.app>',
+  securityAlertEmail: env.SECURITY_ALERT_EMAIL || '',
+  smsProvider: env.SMS_PROVIDER || 'dev-log',
+  whatsappProvider: env.WHATSAPP_PROVIDER || 'dev-log',
+  // Sends reminders and follow-up messages every minute. MESSAGE_SCHEDULER=off stops it (the e2e tests run it on demand).
+  messageScheduler: env.MESSAGE_SCHEDULER !== 'off',
+
+  // Admin panel security rules (S01 / S02)
+  sessionIdleMinutes: 15,
+  sessionMaxHours: 12,
+  pendingMfaMinutes: 10,
+  maxLoginFailures: 5,
+  lockMinutes: 30,
+  maxMfaFailures: 5,
+  inviteValidDays: 7,
+
+  // Clinic app security rules (A01). Staff keep the app open at the front desk, so idle time is longer than admins'.
+  clinicSessionIdleMinutes: 30,
+  clinicSessionMaxHours: 12,
+};
+
+/** Where the clinic app actually runs for this clinic: the clinic app's address plus /clinic/<slug>. Used for links. */
+export const clinicAppLink = (slug, path = '') => `${config.clinicAppUrl}/clinic/${slug}${path}`;
+const withoutScheme = (url) => url.replace(/^https?:\/\//, '');
+/** The clinic's web address: its own subdomain where a root domain is set, else its address in the clinic app. */
+export const clinicSignInUrl = (slug) => (config.rootDomain ? `https://${slug}.${config.rootDomain}` : clinicAppLink(slug));
+/** The clinic's booking page address, as shown (the booking page itself is not built yet). */
+export const clinicBookingUrl = (slug) =>
+  config.rootDomain ? `book.${config.rootDomain}/${slug}` : `${withoutScheme(config.clinicAppUrl)}/clinic/${slug}/book`;
+/** How a workspace address is written around its name: "<name>.caredaydesk.app", or "localhost:5173/clinic/<name>". */
+export const workspaceAddress = () =>
+  config.rootDomain ? { before: '', after: `.${config.rootDomain}` } : { before: `${withoutScheme(config.clinicAppUrl)}/clinic/`, after: '' };

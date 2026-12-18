@@ -1,0 +1,336 @@
+// P09 Bills & records: what is owed (paid online through the same hosted checkout as deposits), every bill with its
+// receipts, treatment plans waiting for an answer, and the signed forms on file.
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { FieldErr, PortalPage, dateLabel, money, portal, usePortal } from './kit.jsx';
+import { SignedIn } from './My.jsx';
+
+const shortDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short' }) : '');
+const longDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const BADGE = { paid: 'ok', partially_paid: 'warn', unpaid: 'danger', refunded: 'muted', part_refunded: 'muted' };
+
+export function MyBills() {
+  return (
+    <SignedIn title="Bills & records">
+      <Bills />
+    </SignedIn>
+  );
+}
+
+function Bills() {
+  const [patient, setPatient] = useState('');
+  const { data, error, reload } = usePortal(`/bills${patient ? `?patient=${patient}` : ''}`);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState(location.state?.notice ?? null);
+  const [payError, setPayError] = useState(null);
+  const [paying, setPaying] = useState(null);
+  useEffect(() => {
+    if (location.state?.notice) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
+
+  const pay = async (b) => {
+    setPaying(b.slug);
+    setPayError(null);
+    try {
+      const r = await portal('/bills/pay', { method: 'POST', body: { clinic: b.slug, patient: patient || undefined } });
+      navigate(r.url);
+    } catch (err) {
+      setPayError(err);
+      setPaying(null);
+      reload();
+    }
+  };
+
+  return (
+    <PortalPage title="Bills & records" tabs>
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {data && (
+        <div className="pt-stack">
+          {data.people.length > 0 && (
+            <div className="field">
+              <label htmlFor="bills-for">Showing for</label>
+              <select id="bills-for" className="select" value={patient} onChange={(e) => setPatient(e.target.value)}>
+                <option value="">Everyone in my family</option>
+                {data.people.map((p) => <option key={p.id} value={p.id}>{p.self ? `${p.name} (me)` : p.name}</option>)}
+              </select>
+            </div>
+          )}
+          {notice && <p className="alert success" role="status">{notice}</p>}
+          <ErrorBox error={payError} />
+
+          {data.balances.map((b) => (
+            <section key={b.slug} className="pt-card pt-balance" aria-label={`Balance due at ${b.clinic}`}>
+              <p className="muted small">Balance due{data.balances.length > 1 ? ` · ${b.clinic}` : ''}</p>
+              <p className="pt-amount">{money(b.due, b.currency)}</p>
+              <p className="muted small">{b.count} {b.count === 1 ? 'bill' : 'bills'} · oldest from {shortDate(b.oldest)}</p>
+              {b.pending ? (
+                <p className="alert info mt-12">Your bank is confirming a payment for {b.clinic}.</p>
+              ) : b.canPayOnline ? (
+                <button type="button" className="btn primary block mt-12" disabled={paying === b.slug} onClick={() => pay(b)}>
+                  Pay {money(b.due, b.currency)} online
+                </button>
+              ) : (
+                <p className="muted small mt-12">{b.clinic} doesn’t take payments online. Pay at the clinic{b.phone ? ` or call ${b.phone}` : ''}.</p>
+              )}
+            </section>
+          ))}
+
+          <section>
+            <h2 className="pt-h2">Bills</h2>
+            {data.bills.length ? (
+              <div className="pt-rows">
+                {data.bills.map((b) => {
+                  const last = b.receipts.at(-1);
+                  return (
+                    <div key={b.id} className="pt-row">
+                      <div className="pt-row-main">
+                        <b>{b.number} · {shortDate(b.date)}</b>
+                        <span className="muted small">{[b.items, b.patient].filter(Boolean).join(' · ')}</span>
+                      </div>
+                      <div className="pt-row-side">
+                        {b.due > 0 ? <b>{money(b.due, b.currency)} due</b> : <b>{money(b.total, b.currency)}</b>}
+                        <span className={`badge ${BADGE[b.state] ?? 'muted'}`}>{b.paying ? 'Confirming' : b.stateLabel}</span>
+                        {last && <Link className="small" to={`/my/receipts/${last.id}`}>Receipt</Link>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="muted pt-empty">No bills yet.</p>
+            )}
+          </section>
+
+          {data.plans.length > 0 && (
+            <section>
+              <h2 className="pt-h2">Waiting for you</h2>
+              <div className="pt-list">
+                {data.plans.map((p) => (
+                  <div key={p.id} className="pt-booking">
+                    <div className="pt-booking-main">
+                      <div className="card-title-row">
+                        <b>Treatment plan: {p.title}</b>
+                        <span className="badge info">Proposed</span>
+                      </div>
+                      <span className="muted small">
+                        {p.stages} {p.stages === 1 ? 'stage' : 'stages'} · estimated {money(p.estimate, p.currency)} · {p.clinic}{data.people.length ? ` · for ${p.patient}` : ''}
+                      </span>
+                    </div>
+                    <div className="pt-actions">
+                      <Link className="btn primary sm" to={`/my/plans/${p.id}`}>Review &amp; accept</Link>
+                      {p.phone && <a className="btn sm" href={`tel:${p.phone.replace(/\s/g, '')}`}>Ask clinic</a>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h2 className="pt-h2">Shared by the clinic</h2>
+            {data.records.length ? (
+              <div className="pt-rows">
+                {data.records.map((r) => (
+                  <div key={r.id} className="pt-row">
+                    <div className="pt-row-main">
+                      <b>{r.title}</b>
+                      <span className="muted small">{[shortDate(r.date), r.clinic, data.people.length ? r.patient : null].filter(Boolean).join(' · ')}</span>
+                    </div>
+                    <div className="pt-row-side"><Link to={`/my/records/forms/${r.id}`} aria-label={`View ${r.title}`}>View</Link></div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted pt-empty">Nothing shared yet.</p>
+            )}
+            <p className="muted small mt-12">You see only what your clinic chooses to share. Ask the clinic for anything else in your record.</p>
+          </section>
+        </div>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- treatment plan
+export function MyPlan() {
+  return (
+    <SignedIn title="Treatment plan">
+      <Plan />
+    </SignedIn>
+  );
+}
+
+function Plan() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/plans/${id}`);
+  const navigate = useNavigate();
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState(null);
+  const p = data?.plan;
+
+  const decide = async (decision) => {
+    setBusy(true);
+    setErrors({});
+    setFail(null);
+    try {
+      await portal(`/plans/${id}`, { method: 'POST', body: { decision, reason } });
+      navigate('/my/bills', {
+        state: { notice: decision === 'accept' ? `You accepted “${p.title}”. ${p.clinic} will book the next steps with you.` : `You declined “${p.title}”. ${p.clinic} has been told.` },
+      });
+    } catch (err) {
+      if (err.fields) setErrors(err.fields);
+      else setFail(err);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <PortalPage title="Treatment plan" back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {p && (
+        <div className="pt-stack">
+          <section className="pt-card">
+            <h2 className="pt-h2 mt-0">{p.title}</h2>
+            <p className="muted small">{p.clinic} · for {p.patient} · version {p.version}</p>
+          </section>
+          {p.stages.map((s) => (
+            <section key={s.no} className="pt-card" aria-label={`Stage ${s.no}`}>
+              <b>Stage {s.no}{s.title && s.title !== `Stage ${s.no}` ? ` · ${s.title}` : ''}</b>
+              {s.target && <p className="muted small">{s.target}</p>}
+              <div className="pt-rows mt-8 flat">
+                {s.items.map((it, i) => (
+                  <div key={i} className="pt-row">
+                    <div className="pt-row-main">
+                      <span>{it.name}</span>
+                      {(it.area || it.practitioner) && <span className="muted small">{[it.area, it.practitioner].filter(Boolean).join(' · ')}</span>}
+                    </div>
+                    <div className="pt-row-side"><span>{money(it.price, p.currency)}</span></div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+          <section className="pt-card">
+            <div className="pt-row flat-row">
+              <b>Estimated total</b>
+              <b>{money(p.estimate, p.currency)}</b>
+            </div>
+            <p className="muted small mt-8">An estimate: each visit is billed for what is done.</p>
+          </section>
+          <ErrorBox error={fail} />
+          {p.status === 'proposed' ? (
+            declining ? (
+              <section className="pt-card pt-form">
+                <div className="field">
+                  <label htmlFor="decline-reason">Why are you declining?</label>
+                  <textarea id="decline-reason" className="input" rows={3} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} aria-invalid={!!errors.reason} aria-describedby="reason-err" />
+                  <FieldErr id="reason-err" msg={errors.reason} />
+                </div>
+                <div className="pt-actions">
+                  <button type="button" className="btn danger" disabled={busy} onClick={() => decide('decline')}>Decline plan</button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => setDeclining(false)}>Back</button>
+                </div>
+              </section>
+            ) : (
+              <div className="pt-stack">
+                <p className="muted small">Accepting records your name and the time on the plan. It doesn’t book or charge anything.</p>
+                <button type="button" className="btn primary block" disabled={busy} onClick={() => decide('accept')}>Accept plan</button>
+                <button type="button" className="btn block" disabled={busy} onClick={() => setDeclining(true)}>Decline</button>
+                {p.phone && <a className="btn block" href={`tel:${p.phone.replace(/\s/g, '')}`}>Ask clinic · {p.phone}</a>}
+              </div>
+            )
+          ) : (
+            <p className="alert info">
+              {p.status === 'accepted' ? `Accepted by ${p.acceptedName}.` : p.status === 'declined' ? `Declined: ${p.declinedReason}` : 'This plan isn’t waiting for an answer.'}
+            </p>
+          )}
+        </div>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- receipt
+export function MyReceipt() {
+  return (
+    <SignedIn title="Receipt">
+      <Receipt />
+    </SignedIn>
+  );
+}
+
+function Receipt() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/receipts/${id}`);
+  const r = data?.receipt;
+  const METHOD = { cash: 'Cash', card: 'Card', upi: 'UPI', bank: 'Bank transfer', online: 'Online', deposit: 'Deposit (online)', credit: 'Advance' };
+  return (
+    <PortalPage title="Receipt" back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {r && (
+        <>
+          <section className="pt-card pt-receipt">
+            <b>{r.clinic.name}</b>
+            {r.clinic.address && <p className="muted small">{r.clinic.address}</p>}
+            {r.clinic.taxId && <p className="muted small">Tax ID {r.clinic.taxId}</p>}
+            <h2 className="pt-h2">Receipt {r.number}</h2>
+            <dl className="pt-facts">
+              <div><dt>Date</dt><dd>{longDate(r.date)}, {r.time}</dd></div>
+              <div><dt>Patient</dt><dd>{r.patient}</dd></div>
+              <div><dt>Invoice</dt><dd>{r.invoice} · {money(r.invoiceTotal, r.currency)}</dd></div>
+              {r.payments.map((x, i) => (
+                <div key={i}><dt>{METHOD[x.method] ?? x.method}</dt><dd>{money(x.amount, r.currency)}{x.reference ? ` · ${x.reference}` : ''}</dd></div>
+              ))}
+              <div><dt>Paid</dt><dd><b>{money(r.amount, r.currency)}</b></dd></div>
+              <div><dt>Balance due</dt><dd>{r.balance > 0 ? money(r.balance, r.currency) : 'Paid in full'}</dd></div>
+            </dl>
+            {r.footer && <p className="muted small mt-12">{r.footer}</p>}
+          </section>
+          <button type="button" className="btn block mt-16 no-print" onClick={() => window.print()}>Download PDF</button>
+        </>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- signed form
+export function MyFormRecord() {
+  return (
+    <SignedIn title="Signed form">
+      <FormRecord />
+    </SignedIn>
+  );
+}
+
+function FormRecord() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/records/forms/${id}`);
+  const f = data?.form;
+  return (
+    <PortalPage title={f?.title ?? 'Signed form'} subtitle={f ? `${f.clinic} · ${f.patient}` : undefined} back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {f && (
+        <section className="pt-card pt-stack">
+          {f.body && <p className="pt-consent">{f.body}</p>}
+          {f.answers.length > 0 && (
+            <dl className="pt-facts">
+              {f.answers.map((a, i) => (
+                <div key={i}><dt>{a.label}</dt><dd>{{ yes: 'Yes', no: 'No' }[a.answer] ?? (String(a.answer ?? '') || '—')}</dd></div>
+              ))}
+            </dl>
+          )}
+          <p className="muted small">Signed by {f.signedName ?? f.patient} on {longDate(f.date)}, {f.time} · version {f.version}</p>
+        </section>
+      )}
+    </PortalPage>
+  );
+}

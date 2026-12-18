@@ -1,0 +1,442 @@
+// Booking steps 5–7 on a held time: details (sign in, who it's for, their answers), the deposit when the service
+// has one, and the confirmation. Also the hold-expired and payment-failed screens, and the test payment page.
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import Icon from '../components/Icon.jsx';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { api } from '../api.js';
+import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, usePatient, usePortal, useCountdown } from './kit.jsx';
+
+const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceId}/time?with=${h.practitionerId ?? 'any'}${extra}`;
+
+/** /book/hold/:id: whichever step the held time is at. */
+export function HoldPage() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/holds/${id}`, { hold: id });
+  const navigate = useNavigate();
+  const hold = data?.hold;
+  useEffect(() => {
+    if (hold?.status === 'confirmed') navigate(`/book/done/${id}`, { replace: true });
+  }, [hold?.status, id, navigate]);
+
+  if (error) {
+    return (
+      <PortalPage title="Booking" back="/book">
+        <ErrorBox error={error} onRetry={error.code === 'HOLD_NOT_FOUND' ? null : reload} />
+        <Link className="btn primary block mt-16" to="/book">Start again</Link>
+      </PortalPage>
+    );
+  }
+  if (!hold || hold.status === 'confirmed') return <PortalPage title="Booking"><Loading /></PortalPage>;
+  if (hold.status !== 'held') return <HoldEnded hold={hold} />;
+  if (hold.rescheduleOf) return <ConfirmMove hold={hold} reload={reload} />;
+  if (hold.payment && hold.payment.status !== 'paid') return <Deposit hold={hold} reload={reload} />;
+  return <Details hold={hold} reload={reload} />;
+}
+
+/** "Slot held for 9:42" banner; reloads the hold when time runs out. */
+function HoldTimer({ hold, reload }) {
+  const left = useCountdown(hold.secondsLeft, reload);
+  return (
+    <p className={`pt-timer ${left < 60 ? 'low' : ''}`} role="timer" aria-live={left < 60 ? 'polite' : 'off'}>
+      <Icon name="clock" size={16} />
+      <span>Time held for <b>{clock(left)}</b>. Released if you don't finish.</span>
+    </p>
+  );
+}
+
+/** The booking summary with Change links. Changing clinic, service or practitioner lets the held time go. */
+function HoldSummary({ hold }) {
+  const navigate = useNavigate();
+  const release = (to) => async () => {
+    await portal(`/holds/${hold.id}`, { method: 'DELETE', hold: hold.id }).catch(() => {});
+    navigate(to);
+  };
+  return (
+    <Summary
+      rows={[
+        { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', '), onChange: release('/book') },
+        { label: 'Service', value: `${hold.service} · ${hold.durationMin} min`, onChange: release(`/book/${hold.clinic.slug}`) },
+        { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: release(`/book/${hold.clinic.slug}/${hold.serviceId}`) },
+        { label: 'Time', value: hold.when, to: timePath(hold, `&hold=${hold.id}`) },
+      ]}
+    />
+  );
+}
+
+const blankPerson = { name: '', dateOfBirth: '', gender: '', allergies: '', conditions: '', relation: 'child' };
+const personValues = (p) => ({ ...blankPerson, name: p.name, dateOfBirth: p.dateOfBirth ?? '', gender: p.gender ?? '', allergies: p.allergies, conditions: p.conditions });
+
+/** Step 5 (P05): sign in, who it's for, their details and health answers, then confirm or go to the deposit. */
+function Details({ hold, reload }) {
+  const { me, reload: reloadMe } = usePatient();
+  const navigate = useNavigate();
+  const [forId, setForId] = useState('self');
+  const [v, setV] = useState(blankPerson);
+  const [email, setEmail] = useState('');
+  const [reason, setReason] = useState('');
+  const [agree, setAgree] = useState(false);
+  const [reminders, setReminders] = useState({ whatsapp: true, sms: false });
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  // Fill the form from the chosen person once the account is known.
+  useEffect(() => {
+    if (!me?.signedIn) return;
+    const p = forId === 'self' ? me.self : me.family.find((f) => f.id === forId);
+    setV(p ? personValues(p) : blankPerson);
+    setErrors({});
+  }, [me, forId]);
+  useEffect(() => {
+    if (me?.signedIn) {
+      setEmail(me.account.email ?? '');
+      setReminders({ whatsapp: me.account.prefs.whatsapp !== false, sms: !!me.account.prefs.sms });
+    }
+  }, [me]);
+
+  const clearError = (k) => setErrors((x) => {
+    if (!x[k]) return x;
+    const { [k]: _gone, ...rest } = x;
+    return rest;
+  });
+  const set = (k) => (e) => {
+    setV((x) => ({ ...x, [k]: e.target.value }));
+    clearError(k);
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    const details = { name: v.name, dateOfBirth: v.dateOfBirth, gender: v.gender, allergies: v.allergies, conditions: v.conditions };
+    const body = {
+      agree,
+      reason,
+      reminders,
+      patientId: forId,
+      ...(forId === 'new' ? { newMember: { ...details, relation: v.relation } } : { details }),
+      ...(forId === 'self' ? { email } : {}),
+    };
+    try {
+      const r = await portal(`/holds/${hold.id}/details`, { method: 'POST', body, hold: hold.id });
+      await reloadMe();
+      if (r.next === 'confirmed') navigate(`/book/done/${hold.id}`);
+      else reload();
+    } catch (err) {
+      if (err.code === 'HOLD_EXPIRED') return reload();
+      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const end = hold.endTime ? ` to ${hold.endTime}` : '';
+  return (
+    <PortalPage
+      title="Your details"
+      subtitle={`${hold.when}${end}`}
+      back={timePath(hold, `&hold=${hold.id}`)}
+      step={5}
+      banner={<HoldTimer hold={hold} reload={reload} />}
+      aside={<HoldSummary hold={hold} />}
+    >
+      {!me ? (
+        <Loading />
+      ) : !me.signedIn ? (
+        <SignInCard onSignedIn={reloadMe} />
+      ) : (
+        <form onSubmit={submit} noValidate className="mt-16 pt-stack">
+          <p className="muted small">Signed in as <b>{me.account.mobile ?? me.account.email}</b></p>
+          <fieldset className="pt-who">
+            <legend className="pt-legend">Who is this appointment for?</legend>
+            <label className={`pt-radio ${forId === 'self' ? 'on' : ''}`}>
+              <input type="radio" name="who" checked={forId === 'self'} onChange={() => setForId('self')} />
+              <span><b>Me</b>{me.self && ` · ${me.self.name}`}</span>
+            </label>
+            {me.family.map((f) => (
+              <label key={f.id} className={`pt-radio ${forId === f.id ? 'on' : ''}`}>
+                <input type="radio" name="who" checked={forId === f.id} onChange={() => setForId(f.id)} />
+                <span>{f.name} · {f.relationLabel.toLowerCase()}{f.age != null && `, ${f.age} yrs`}</span>
+              </label>
+            ))}
+            <label className={`pt-radio ${forId === 'new' ? 'on' : ''}`}>
+              <input type="radio" name="who" checked={forId === 'new'} onChange={() => setForId('new')} />
+              <span className="pt-add">+ Add a family member</span>
+            </label>
+          </fieldset>
+
+          <section className="pt-card">
+            <h2>Patient details</h2>
+            <div className="pt-form mt-12">
+              {forId === 'new' && (
+                <div className="field">
+                  <label htmlFor="d-relation">Relation to you</label>
+                  <select id="d-relation" className="select" value={v.relation} onChange={set('relation')}>
+                    {me.relations.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+                  </select>
+                  <FieldErr msg={errors.relation} />
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="d-name">Full name</label>
+                <input id="d-name" className="input" autoComplete={forId === 'self' ? 'name' : 'off'} value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+                <FieldErr msg={errors.name} />
+              </div>
+              <div className="pt-two">
+                <div className="field">
+                  <label htmlFor="d-dob">Date of birth</label>
+                  <input id="d-dob" className="input" type="date" value={v.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={set('dateOfBirth')} />
+                  <FieldErr msg={errors.dateOfBirth} />
+                </div>
+                <div className="field">
+                  <label htmlFor="d-gender">Gender</label>
+                  <select id="d-gender" className="select" value={v.gender} onChange={set('gender')}>
+                    <option value="">Choose</option>
+                    {me.genders.map((g) => <option key={g}>{g}</option>)}
+                  </select>
+                </div>
+              </div>
+              {forId === 'self' && (
+                <div className="field">
+                  <label htmlFor="d-email">Email (for receipts) <span className="opt">Optional</span></label>
+                  <input id="d-email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
+                  <FieldErr msg={errors.email} />
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="d-reason">Reason for visit <span className="opt">Optional</span></label>
+                <input id="d-reason" className="input" placeholder="e.g. sensitivity in lower teeth" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+            </div>
+          </section>
+
+          <section className="pt-card">
+            <h2>Health questions</h2>
+            <div className="pt-form mt-12">
+              <div className="field">
+                <label htmlFor="d-allergies">Allergies <span className="opt">Optional</span></label>
+                <input id="d-allergies" className="input" placeholder="None" maxLength={300} value={v.allergies} onChange={set('allergies')} />
+              </div>
+              <div className="field">
+                <label htmlFor="d-conditions">Current medicines or conditions <span className="opt">Optional</span></label>
+                <input id="d-conditions" className="input" maxLength={500} value={v.conditions} onChange={set('conditions')} />
+              </div>
+            </div>
+          </section>
+
+          <div className="pt-checks">
+            <label className="pt-check">
+              <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); clearError('agree'); }} aria-invalid={!!errors.agree} />
+              <span>I agree to the clinic's terms, privacy notice and cancellation policy: {hold.rules.policy}</span>
+            </label>
+            <FieldErr msg={errors.agree} />
+            <label className="pt-check">
+              <input type="checkbox" checked={reminders.whatsapp} onChange={(e) => setReminders((r) => ({ ...r, whatsapp: e.target.checked }))} />
+              <span>Send reminders by WhatsApp</span>
+            </label>
+            <label className="pt-check">
+              <input type="checkbox" checked={reminders.sms} onChange={(e) => setReminders((r) => ({ ...r, sms: e.target.checked }))} />
+              <span>Send reminders by SMS</span>
+            </label>
+          </div>
+          {errors.form && <p className="alert error" role="alert">{errors.form}</p>}
+          {Object.keys(errors).length > 0 && !errors.form && <p className="alert error" role="alert">Check the highlighted fields.</p>}
+          <button className="btn primary lg block" disabled={busy}>
+            {busy ? 'Saving…' : hold.deposit > 0 ? 'Continue to deposit' : 'Confirm booking'}
+          </button>
+        </form>
+      )}
+    </PortalPage>
+  );
+}
+
+/** Moving a booking: confirm the new time (the patient, answers and deposit stay). */
+function ConfirmMove({ hold, reload }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await portal(`/holds/${hold.id}/details`, { method: 'POST', body: {}, hold: hold.id });
+      navigate(`/book/done/${hold.id}`);
+    } catch (e) {
+      if (e.code === 'HOLD_EXPIRED') return reload();
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <PortalPage title="Confirm new time" subtitle={hold.service} back={timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`)}>
+      <HoldTimer hold={hold} reload={reload} />
+      <Summary
+        rows={[
+          { label: 'Service', value: hold.service },
+          { label: 'Patient', value: hold.patient },
+          { label: 'New time', value: `${hold.when} to ${hold.endTime}`, to: timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`) },
+        ]}
+      />
+      <ErrorBox error={error} />
+      <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={confirm}>{busy ? 'Moving…' : 'Move my booking'}</button>
+      <p className="muted small pt-center mt-8">Your old time is freed once the new one is confirmed.</p>
+    </PortalPage>
+  );
+}
+
+/** Step 6 (P06, P06a): the deposit through the payment provider's checkout; failed and pending payments. */
+function Deposit({ hold, reload }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const cur = hold.clinic.currency;
+  const pay = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await portal(`/payments/${hold.payment.id}/checkout`, { method: 'POST' });
+      window.location.assign(r.url);
+    } catch (e) {
+      if (e.code === 'HOLD_EXPIRED') return reload();
+      setError(e);
+      setBusy(false);
+    }
+  };
+  const pickAnother = async () => {
+    await portal(`/holds/${hold.id}`, { method: 'DELETE', hold: hold.id }).catch(() => {});
+    navigate(timePath(hold));
+  };
+  const status = hold.payment.status;
+  return (
+    <PortalPage
+      title={status === 'failed' ? "Payment didn't go through" : 'Deposit'}
+      subtitle={`${hold.when} to ${hold.endTime}`}
+      back={timePath(hold, `&hold=${hold.id}`)}
+      step={6}
+      banner={<HoldTimer hold={hold} reload={reload} />}
+      aside={(
+        <dl className="pt-facts">
+          <div><dt>Service</dt><dd>{hold.service}</dd></div>
+          <div><dt>When</dt><dd>{hold.when}</dd></div>
+          <div><dt>Practitioner</dt><dd>{hold.practitioner ?? 'Any available'}</dd></div>
+          <div><dt>Patient</dt><dd>{hold.patient}</dd></div>
+          {hold.price != null && <div><dt>Estimated price</dt><dd>{money(hold.price, cur)}</dd></div>}
+          <div className="strong"><dt>Deposit now</dt><dd>{money(hold.deposit, cur)}</dd></div>
+          {hold.price != null && <div><dt>Pay at clinic</dt><dd>{money(Math.max(0, hold.price - hold.deposit), cur)}</dd></div>}
+        </dl>
+      )}
+    >
+      {status === 'failed' && <p className="alert error" role="alert">The payment was declined or cancelled. Nothing was charged and your time is still held.</p>}
+      {status === 'pending' && (
+        <p className="alert warn" role="status">
+          Waiting for your bank to confirm the payment. Your time stays held while we wait.{' '}
+          <button type="button" className="linklike" onClick={reload}>Check again</button>
+        </p>
+      )}
+      <section className="pt-card">
+        <h2>Pay the deposit to confirm</h2>
+        <p className="muted small mt-8">{hold.rules.policy}</p>
+      </section>
+      <ErrorBox error={error} />
+      {status !== 'pending' && (
+        <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={pay}>
+          {busy ? 'Opening checkout…' : status === 'failed' ? 'Try again' : `Pay ${money(hold.deposit, cur)} securely`}
+        </button>
+      )}
+      {status === 'failed' && <button type="button" className="btn block mt-8" onClick={pickAnother}>Pick another time</button>}
+    </PortalPage>
+  );
+}
+
+/** P06b: the hold ran out (or was let go). Choices are kept; see the times again. */
+function HoldEnded({ hold }) {
+  const refunded = hold.payment?.status === 'refunded';
+  return (
+    <PortalPage title={`Your hold on ${hold.time} has ended`} subtitle={hold.service} back={timePath(hold)}>
+      <section className="pt-card pt-center">
+        <span className="pt-icon warn" aria-hidden="true"><Icon name="clock" size={22} /></span>
+        <p className="mt-12">Someone else may book {dateLabel(hold.date)}, {hold.time} now. Your clinic, service and practitioner are kept.</p>
+        {refunded && <p className="alert info mt-12">Your payment of {money(hold.payment.amount, hold.clinic.currency)} arrived after the hold ended, so it is being refunded in full.</p>}
+        <Link className="btn primary lg block mt-16" to={timePath(hold)}>See available times again</Link>
+      </section>
+    </PortalPage>
+  );
+}
+
+/** Step 7 (P07): booked. */
+export function Done() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/holds/${id}`, { hold: id });
+  const h = data?.hold;
+  if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
+  if (!h) return <PortalPage title="Booking"><Loading /></PortalPage>;
+  if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
+  const cur = h.clinic.currency;
+  return (
+    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={7}>
+      <section className="pt-card pt-center">
+        <span className="pt-icon ok" aria-hidden="true"><Icon name="check" size={24} /></span>
+        <h2 className="mt-8">{h.rescheduleOf ? 'Your booking is moved' : "You're booked"}</h2>
+        <p className="muted mt-4">We've sent the details by SMS{h.payment ? ' with your receipt' : ''}.</p>
+      </section>
+      <section className="pt-card mt-12">
+        <dl className="pt-facts">
+          <div><dt>Ref</dt><dd>{h.ref}</dd></div>
+          <div><dt>Service</dt><dd>{h.service}</dd></div>
+          <div><dt>When</dt><dd>{h.when} to {h.endTime}</dd></div>
+          <div><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
+          <div><dt>Patient</dt><dd>{h.patient}</dd></div>
+          <div><dt>Clinic</dt><dd>{h.clinic.name}<br /><span className="muted small">{h.clinic.address}</span></dd></div>
+          {h.payment?.status === 'paid' && (
+            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <a href={`/api/portal/payments/${h.payment.id}/receipt`} target="_blank" rel="noreferrer">Receipt</a></dd></div>
+          )}
+        </dl>
+      </section>
+      <div className="pt-actions mt-12">
+        <a className="btn" href={`/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="clock" size={16} /> Add to calendar</a>
+        <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">
+          <Icon name="globe" size={16} /> Get directions
+        </a>
+      </div>
+      <Link className="btn primary lg block mt-12" to="/my">View my bookings</Link>
+      <p className="muted small pt-center mt-8">Free to reschedule or cancel until {instantLabel(h.freeUntil, h.clinic.timezone)}.</p>
+    </PortalPage>
+  );
+}
+
+/** The test payment provider's checkout (development only): choose what the provider reports. */
+const PAID_NOTICE = {
+  paid: 'Payment received. Your receipt is with the bill below.',
+  failed: 'The payment didn’t go through. Nothing was taken.',
+  pending: 'Your bank is confirming the payment. The bill shows as paid once it’s confirmed.',
+};
+
+export function TestGateway() {
+  const { id } = useParams();
+  const { data, error } = usePortal(`/test-gateway/${id}`);
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const report = async (outcome) => {
+    setBusy(true);
+    await api(`/portal/test-gateway/${id}`, { method: 'POST', body: { outcome } }).catch(() => {});
+    const bill = data.payment.kind === 'balance';
+    navigate(data.payment.returnTo ?? `/book/hold/${data.payment.holdId}`, { replace: true, state: bill ? { notice: PAID_NOTICE[outcome] } : undefined });
+  };
+  return (
+    <PortalPage title="Test payment" subtitle="Development only · no money moves">
+      <ErrorBox error={error} />
+      {!data && !error && <Loading />}
+      {data && (
+        <section className="pt-card">
+          <p className="muted small">Paying</p>
+          <p className="pt-amount">{money(data.payment.amount, data.payment.currency)}</p>
+          <p>{data.payment.merchant} · {data.payment.kind === 'balance' ? 'bill payment' : 'deposit'}</p>
+          <div className="pt-stack mt-16">
+            <button type="button" className="btn primary block" disabled={busy} onClick={() => report('paid')}>Pay successfully</button>
+            <button type="button" className="btn block" disabled={busy} onClick={() => report('failed')}>Decline payment</button>
+            <button type="button" className="btn block" disabled={busy} onClick={() => report('pending')}>Leave pending (bank confirming)</button>
+          </div>
+        </section>
+      )}
+    </PortalPage>
+  );
+}

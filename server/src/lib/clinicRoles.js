@@ -1,0 +1,176 @@
+// Clinic staff roles and what each may do (A03.8–A03.10). Every clinic has the system roles below in clinic_roles and
+// may add its own ("custom") roles. A role's `settings` hold one value per permission; system roles start from the
+// defaults here and can be changed or reset, the owner role never changes.
+//
+// Kinds of permission:
+//   scope    'all' | 'own' | 'none' (own: their own patients or appointments, or those of the practitioners they assist)
+//   bool     true | false
+//   level    one of `options`, lowest first
+//   percent  0–100 (the discount limit)
+
+export const ROLE_LABELS = {
+  owner: 'Owner', manager: 'Clinic manager', admin: 'Clinic admin', reception: 'Reception', practitioner: 'Practitioner', nurse: 'Nurse / assistant',
+};
+
+const SCOPE = (own = 'Own patients') => [
+  { value: 'none', label: 'Not allowed' },
+  { value: 'own', label: own },
+  { value: 'all', label: 'All' },
+];
+
+/** Every permission, grouped as on the role editor. `sensitive`: health or money data, marked on the editor. */
+export const PERMISSIONS = [
+  {
+    group: 'Patients',
+    items: [
+      { key: 'patients.view', label: 'View patients', hint: 'Names, contact, demographics', kind: 'scope', options: SCOPE() },
+      { key: 'patients.edit', label: 'Register and edit patients', hint: 'Including family links', kind: 'bool' },
+      { key: 'messages.reply', label: 'Reply to patient messages', hint: '“Ask the clinic” in the patient portal', kind: 'scope', options: SCOPE() },
+    ],
+  },
+  {
+    group: 'Appointments',
+    items: [
+      { key: 'calendar.view', label: 'Calendar', hint: 'Whose appointments they see', kind: 'scope', options: SCOPE() },
+      { key: 'appointments.manage', label: 'Book, reschedule, cancel', hint: 'Including walk-ins and the waiting list', kind: 'scope', options: SCOPE('Own appointments') },
+    ],
+  },
+  {
+    group: 'Clinical',
+    items: [
+      { key: 'clinical.view', label: 'Clinical notes and documents', hint: 'History, attachments, consent', kind: 'scope', options: SCOPE(), sensitive: true },
+      { key: 'clinical.write', label: 'Write notes and treatment plans', hint: 'Sign visit notes', kind: 'bool' },
+      { key: 'clinical.vitals', label: 'Record vitals and intake', hint: 'Before the practitioner sees the patient', kind: 'bool' },
+      {
+        key: 'clinical.restricted', label: 'Restricted notes', hint: 'e.g. mental health session notes', kind: 'level', sensitive: true,
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'author', label: 'Author only' }, { value: 'all', label: 'All clinicians' }],
+      },
+      { key: 'records.share', label: 'Share records with the patient', hint: 'Visible in the patient portal', kind: 'scope', options: SCOPE() },
+    ],
+  },
+  {
+    group: 'Billing',
+    items: [
+      {
+        key: 'billing.invoices', label: 'Invoices and payments', hint: 'Create invoices and take payments', kind: 'level',
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'view', label: 'View only' }, { value: 'full', label: 'Create and collect' }],
+      },
+      { key: 'billing.discount', label: 'Discount limit', hint: 'Above this needs approval', kind: 'percent' },
+      { key: 'billing.refunds', label: 'Approve refunds', hint: 'Including deposits outside the cancellation policy', kind: 'bool', sensitive: true },
+    ],
+  },
+  {
+    group: 'Admin',
+    items: [
+      { key: 'reports.view', label: 'Reports and exports', hint: 'Numbers and downloads', kind: 'scope', options: SCOPE('Own only'), sensitive: true },
+      { key: 'setup.manage', label: 'Clinic setup, staff and roles', hint: 'Prices, hours, inviting staff, these permissions', kind: 'bool' },
+      { key: 'audit.view', label: 'Audit log and privacy requests', hint: 'Patient data download and account closing', kind: 'bool', sensitive: true },
+    ],
+  },
+];
+export const PERMISSION_ITEMS = PERMISSIONS.flatMap((g) => g.items);
+const ITEM = Object.fromEntries(PERMISSION_ITEMS.map((i) => [i.key, i]));
+export const PERMISSION_KEYS = PERMISSION_ITEMS.map((i) => i.key);
+
+const NONE = Object.fromEntries(PERMISSION_ITEMS.map((i) => [i.key, i.kind === 'bool' ? false : i.kind === 'percent' ? 0 : 'none']));
+const ALL = Object.fromEntries(PERMISSION_ITEMS.map((i) => [i.key, i.kind === 'bool' ? true : i.kind === 'percent' ? 100 : i.options.at(-1).value]));
+
+/** The roles every clinic has, in the order they are listed. */
+export const SYSTEM_ROLES = [
+  {
+    key: 'owner', name: 'Owner', description: 'Everything, including ownership', require2fa: true, bookable: false,
+    settings: ALL,
+  },
+  {
+    key: 'manager', name: 'Clinic manager', description: 'Day-to-day running: prices, staff, reports, refund approvals', require2fa: true, bookable: false,
+    settings: {
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all',
+      'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
+    },
+  },
+  {
+    key: 'practitioner', name: 'Practitioner', description: 'Own calendar, patients, notes and treatment plans. Bookable by patients.', require2fa: true, bookable: true,
+    settings: {
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'own', 'calendar.view': 'own', 'appointments.manage': 'own',
+      'clinical.view': 'own', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
+      'billing.invoices': 'view', 'billing.discount': 10, 'reports.view': 'own',
+    },
+  },
+  {
+    key: 'reception', name: 'Reception', description: 'Registration, bookings, check-in, invoices and payments', require2fa: true, bookable: false,
+    settings: {
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all',
+      'billing.invoices': 'full', 'billing.discount': 5,
+    },
+  },
+  {
+    key: 'nurse', name: 'Nurse / assistant', description: 'Assigned appointments, vitals and intake', require2fa: true, bookable: false,
+    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true },
+  },
+];
+export const SYSTEM_ROLE = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, r]));
+
+/** Roles whose people must use 2-step sign-in whatever the role's setting says. */
+export const ALWAYS_2FA = ['owner', 'manager'];
+
+/** The clinic_roles key a person's role uses: clinic admins (set up by CareDayDesk) work as managers. */
+export const roleKeyOf = (role) => (role === 'admin' ? 'manager' : role);
+
+/** The full settings of a role: its stored values over its defaults (system roles) or over "nothing" (custom roles). */
+export function effectiveSettings(key, stored) {
+  if (key === 'owner') return { ...ALL };
+  const base = SYSTEM_ROLE[key]?.settings ?? NONE;
+  const out = { ...base };
+  for (const k of PERMISSION_KEYS) if (stored && stored[k] !== undefined && valid(k, stored[k])) out[k] = stored[k];
+  return out;
+}
+
+export const defaultSettings = (key) => (SYSTEM_ROLE[key] ? { ...SYSTEM_ROLE[key].settings } : null);
+
+function valid(key, v) {
+  const i = ITEM[key];
+  if (!i) return false;
+  if (i.kind === 'bool') return typeof v === 'boolean';
+  if (i.kind === 'percent') return Number.isInteger(v) && v >= 0 && v <= 100;
+  return i.options.some((o) => o.value === v);
+}
+export const validSetting = valid;
+
+/** How much a value gives, to compare two values of one permission (higher gives more). */
+export function rank(key, v) {
+  const i = ITEM[key];
+  if (i.kind === 'bool') return v ? 1 : 0;
+  if (i.kind === 'percent') return v;
+  return i.options.findIndex((o) => o.value === v);
+}
+
+/** Is the permission granted at all (anything above "not allowed")? */
+export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
+
+/** A value in words: "All", "Own patients", "Allowed", "10%". */
+export function valueLabel(key, v) {
+  const i = ITEM[key];
+  if (i.kind === 'bool') return v ? 'Allowed' : 'Not allowed';
+  if (i.kind === 'percent') return `${v}%`;
+  return i.options.find((o) => o.value === v)?.label ?? String(v);
+}
+
+/** What a role lets someone do, in words, for the staff detail page: ["View patients: All", "Approve refunds", ...]. */
+export function accessLines(settings) {
+  return PERMISSION_ITEMS.filter((i) => granted(settings[i.key])).map((i) =>
+    i.kind === 'bool' ? i.label : i.kind === 'percent' ? `${i.label}: up to ${settings[i.key]}%` : `${i.label}: ${valueLabel(i.key, settings[i.key])}`,
+  );
+}
+
+/** The same, grouped as on the role editor: [{ group, items: [{ label, value }] }] (value: null for yes/no ones). Empty groups are left out. */
+export function accessGroups(settings) {
+  return PERMISSIONS.map((g) => ({
+    group: g.group,
+    items: g.items.filter((i) => granted(settings[i.key])).map((i) => {
+      const v = settings[i.key];
+      return { label: i.label, value: i.kind === 'bool' ? null : i.kind === 'percent' ? `Up to ${v}%` : valueLabel(i.key, v) };
+    }),
+  })).filter((g) => g.items.length);
+}
+
+export const permissionLabel = (key) => ITEM[key]?.label ?? key;

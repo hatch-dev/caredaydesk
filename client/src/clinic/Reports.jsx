@@ -1,0 +1,385 @@
+// A01 Reports: how the clinic is doing over a date range, filtered by practitioner, service and booking source.
+// Tabs: Overview, Appointments, No-shows, Daily collections, Receivables, Practitioner revenue, Service mix. Money
+// counts confirmed payments only. Any tab exports to CSV, or to PDF through the browser's print dialog.
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { useClinic, useClinicData } from './session.jsx';
+import { useClinicMeta } from './ClinicLayout.jsx';
+import { addDays, formatMoney, longDate } from './desk/deskKit.jsx';
+
+const TABS = [
+  ['overview', 'Overview'], ['appointments', 'Appointments'], ['no-shows', 'No-shows'], ['collections', 'Daily collections'],
+  ['receivables', 'Receivables'], ['practitioners', 'Practitioner revenue'], ['services', 'Service mix'],
+];
+const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank', 'Bank'], ['online', 'Online']];
+const shortDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const pct = (n) => `${n}%`;
+
+function rangeOf(preset, today, custom) {
+  if (preset === 'today') return { from: today, to: today };
+  if (preset === 'last_month') {
+    const first = `${today.slice(0, 8)}01`;
+    const end = addDays(first, -1);
+    return { from: `${end.slice(0, 8)}01`, to: end };
+  }
+  if (preset === 'custom') return custom;
+  return { from: `${today.slice(0, 8)}01`, to: today };
+}
+
+/** Keeps a custom range in order and within a year, moving the end the user didn't just change. */
+function clamp(r, changed) {
+  let { from, to } = r;
+  if (changed === 'from' && (to < from || to > addDays(from, 365))) to = from > to ? from : addDays(from, 365);
+  if (changed === 'to' && (from > to || from < addDays(to, -365))) from = from > to ? to : addDays(to, -365);
+  return { from, to };
+}
+
+function download(name, head, rows) {
+  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const text = [head, ...rows].map((l) => l.map(cell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Each tab's table as CSV: [header, rows]. Money stays a plain number so spreadsheets can add it up. */
+function csvOf(tab, d) {
+  switch (tab) {
+    case 'appointments':
+    case 'no-shows': {
+      const rows = tab === 'appointments' ? d.appointments.rows : d.noShows.rows;
+      return [['Date', 'Time', 'Patient', 'Service', 'Practitioner', 'Source', 'Status', 'Ref'], rows.map((a) => [a.date, a.time, a.patient, a.service, a.practitioner, a.sourceLabel, a.statusLabel, a.ref])];
+    }
+    case 'collections':
+      return [['Day', ...METHODS.map(([, l]) => l), 'Refunds', 'Net'], d.daily.rows.map((r) => [r.date, ...METHODS.map(([k]) => r[k]), r.refunds, r.net])];
+    case 'receivables':
+      return [['Invoice', 'Patient', 'Practitioner', 'Issued', 'Days', 'Total', 'Due'], d.receivables.rows.map((r) => [r.number, r.patient, r.practitioner, r.issued, r.days, r.total, r.due])];
+    case 'services':
+      return [['Service', 'Appointments', 'Share %', 'Invoiced'], d.serviceMix.map((s) => [s.name, s.appointments, s.share, s.invoiced])];
+    default:
+      return [['Practitioner', 'Appointments', 'Completed', 'No-shows', 'Cancelled', 'Invoiced', 'Collected'], d.practitioners.map((p) => [p.name, p.appointments, p.completed, p.noShows, p.cancelled, p.invoiced, p.collected])];
+  }
+}
+
+/** Daily collections as bars: one series, hover or focus a bar for its method split. */
+function CollectionsChart({ rows, money }) {
+  const [hover, setHover] = useState(null);
+  const max = Math.max(...rows.map((r) => r.collected), 0);
+  if (!max) return <p className="muted small mt-8">No payments in this range.</p>;
+  const every = Math.ceil(rows.length / 16);
+  const h = rows[hover];
+  return (
+    <div className="bars-wrap">
+      <div className="bars" role="img" aria-label={`Collections per day, highest ${money(max)}`}>
+        {rows.map((r, i) => (
+          <div
+            key={r.date}
+            className={`bar-slot${hover === i ? ' on' : ''}`}
+            tabIndex={0}
+            aria-label={`${r.label}: ${money(r.collected)}`}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            onFocus={() => setHover(i)}
+            onBlur={() => setHover(null)}
+          >
+            <span className="bar" style={{ height: `${(r.collected / max) * 100}%` }} />
+          </div>
+        ))}
+        {h && (
+          <div className="bar-tip" role="tooltip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%` }}>
+            <strong>{h.label} · {money(h.collected)}</strong>
+            {METHODS.filter(([k]) => h[k]).map(([k, l]) => <span key={k}>{l} {money(h[k])}</span>)}
+            {h.refunds > 0 && <span>Refunds −{money(h.refunds)}</span>}
+          </div>
+        )}
+      </div>
+      <div className="bars-axis" aria-hidden="true">
+        {rows.map((r, i) => <span key={r.date}>{i % every === 0 ? Number(r.date.slice(8)) : ''}</span>)}
+      </div>
+    </div>
+  );
+}
+
+function Mix({ rows }) {
+  const top = rows.filter((s) => s.appointments).slice(0, 5);
+  const rest = rows.filter((s) => s.appointments).slice(5).reduce((n, s) => n + s.share, 0);
+  if (!top.length) return <p className="muted small mt-8">No appointments in this range.</p>;
+  return (
+    <ul className="mix">
+      {[...top.map((s) => [s.id, s.name, s.share]), ...(rest > 0 ? [['other', 'Other', Math.round(rest * 10) / 10]] : [])].map(([id, name, share]) => (
+        <li key={id}>
+          <span className="mix-row"><span>{name}</span><span>{pct(share)}</span></span>
+          <span className="mix-track"><span style={{ width: `${share}%` }} /></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const Table = ({ head, children, foot }) => (
+  <div className="table-wrap">
+    <table className="table">
+      <thead><tr>{head.map(([l, num]) => <th key={l} scope="col" className={num ? 'num' : undefined}>{l}</th>)}</tr></thead>
+      <tbody>{children}</tbody>
+      {foot}
+    </table>
+  </div>
+);
+
+function PractitionerTable({ rows, money }) {
+  if (!rows.length) return <p className="rooms-empty muted">Nothing in this range.</p>;
+  return (
+    <Table head={[['Practitioner'], ['Appointments', 1], ['Completed', 1], ['No-shows', 1], ['Cancelled', 1], ['Invoiced', 1], ['Collected', 1]]}>
+      {rows.map((p) => (
+        <tr key={p.id}>
+          <td>{p.name}</td><td className="num">{p.appointments}</td><td className="num">{p.completed}</td><td className="num">{p.noShows}</td>
+          <td className="num">{p.cancelled}</td><td className="num">{money(p.invoiced)}</td><td className="num">{money(p.collected)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function ApptTable({ rows, empty }) {
+  if (!rows.length) return <p className="rooms-empty muted">{empty}</p>;
+  return (
+    <Table head={[['Date'], ['Time'], ['Patient'], ['Service'], ['Practitioner'], ['Source'], ['Status']]}>
+      {rows.map((a) => (
+        <tr key={a.id}>
+          <td>{shortDay(a.date)}</td><td>{a.time}</td><td>{a.patient}</td><td>{a.service}</td><td>{a.practitioner}</td><td>{a.sourceLabel}</td>
+          <td>{a.statusLabel}{a.depositOutcome === 'kept' && <span className="muted small"> · deposit kept</span>}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export default function Reports() {
+  const { to } = useClinic();
+  const meta = useClinicMeta();
+  const [tab, setTab] = useState('overview');
+  const [preset, setPreset] = useState('this_month');
+  const [custom, setCustom] = useState(null);
+  const [filters, setFilters] = useState({ practitioner: '', service: '', source: '' });
+  const [today, setToday] = useState(null);
+  const range = today ? rangeOf(preset, today, custom ?? { from: `${today.slice(0, 8)}01`, to: today }) : { from: '', to: '' };
+  const qs = new URLSearchParams({ from: range.from, to: range.to, ...filters }).toString();
+  const { data, error, reload } = useClinicData(`/reports?${qs}`);
+  const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
+  if (data && !today) setToday(data.range.today);
+  if (error && !data) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (!data) return <Loading />;
+
+  const o = data.overview;
+  const label = TABS.find(([k]) => k === tab)[1];
+  const named = (list, id, key = 'id') => list.find((x) => x[key] === id)?.name ?? list.find((x) => x[key] === id)?.label;
+  const filterLine = [
+    `${longDate(data.range.from)} to ${longDate(data.range.to)}`,
+    data.filters.practitioner && named(data.options.practitioners, data.filters.practitioner),
+    data.filters.service && named(data.options.services, data.filters.service),
+    data.filters.source && named(data.options.sources, data.filters.source, 'key'),
+  ].filter(Boolean).join(' · ');
+  const exportCsv = () => {
+    const [head, rows] = csvOf(tab, data);
+    download(`report-${tab}-${data.range.from}-to-${data.range.to}.csv`, head, rows);
+  };
+  const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
+  const choosePreset = (e) => {
+    if (e.target.value === 'custom' && !custom) setCustom({ from: data.range.from, to: data.range.to });
+    setPreset(e.target.value);
+  };
+
+  return (
+    <div className="page desk-page reports-page">
+      <div className="page-head">
+        <div>
+          <h1>Reports</h1>
+          <p className="sub">{data.own ? 'Your own figures' : 'How the clinic is doing'} · money counts confirmed payments only.</p>
+        </div>
+        <div className="row-actions no-print">
+          <button type="button" className="btn" onClick={exportCsv}>Export CSV</button>
+          <button type="button" className="btn" onClick={() => window.print()}>Export PDF</button>
+        </div>
+      </div>
+
+      <div className="tabs no-print" role="tablist" aria-label="Report">
+        {TABS.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </div>
+      <p className="print-only"><strong>{label}</strong> · {filterLine}</p>
+
+      <div className="report-filters no-print">
+        <div className="field">
+          <label htmlFor="r-range">Date range</label>
+          <select id="r-range" className="input" value={preset} onChange={choosePreset}>
+            <option value="today">Today</option>
+            <option value="this_month">This month</option>
+            <option value="last_month">Last month</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        {preset === 'custom' && (
+          <>
+            <div className="field"><label htmlFor="r-from">From</label><input id="r-from" type="date" className="input" value={range.from} onChange={(e) => e.target.value && setCustom((c) => clamp({ ...c, from: e.target.value }, 'from'))} /></div>
+            <div className="field"><label htmlFor="r-to">To</label><input id="r-to" type="date" className="input" value={range.to} onChange={(e) => e.target.value && setCustom((c) => clamp({ ...c, to: e.target.value }, 'to'))} /></div>
+          </>
+        )}
+        {!data.own && (
+          <div className="field">
+            <label htmlFor="r-pract">Practitioner</label>
+            <select id="r-pract" className="input" value={filters.practitioner} onChange={set('practitioner')}>
+              <option value="">All</option>
+              {data.options.practitioners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="r-service">Service</label>
+          <select id="r-service" className="input" value={filters.service} onChange={set('service')}>
+            <option value="">All</option>
+            {data.options.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="r-source">Booking source</label>
+          <select id="r-source" className="input" value={filters.source} onChange={set('source')}>
+            <option value="">All (online, desk, walk-in)</option>
+            {data.options.sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+        </div>
+      </div>
+      {error && <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>}
+
+      {tab === 'overview' && (
+        <>
+          <div className="collect-cards">
+            {[
+              ['Appointments', o.appointments, `${pct(o.onlineShare)} booked online`],
+              ['No-show rate', pct(o.noShowRate), `${o.noShows} no-show${o.noShows === 1 ? '' : 's'}`],
+              ['Collected', money(o.collected), `${pct(o.reconciledShare)} reconciled`],
+              ['Receivables', money(o.receivables), `${o.openInvoices} invoice${o.openInvoices === 1 ? '' : 's'} open`],
+              ['Refunds', money(o.refunds), `${o.refundCount} refund${o.refundCount === 1 ? '' : 's'}`],
+            ].map(([l, v, sub]) => (
+              <section key={l} className="card collect-card" aria-label={l}>
+                <span className="muted small">{l}</span>
+                <strong>{v}</strong>
+                <span className="muted small">{sub}</span>
+              </section>
+            ))}
+          </div>
+          <div className="two-col report-cols mt-16">
+            <section className="card" aria-labelledby="chart-title">
+              <div className="card-title-row">
+                <h2 id="chart-title">Daily collections</h2>
+                <span className="muted small">Confirmed payments</span>
+              </div>
+              <CollectionsChart rows={data.daily.rows} money={money} />
+            </section>
+            <section className="card" aria-labelledby="mix-title">
+              <h2 id="mix-title">Service mix</h2>
+              <Mix rows={data.serviceMix} />
+            </section>
+          </div>
+          <section className="card mt-16" aria-labelledby="pr-title">
+            <h2 id="pr-title">Practitioner revenue and attendance</h2>
+            <PractitionerTable rows={data.practitioners} money={money} />
+          </section>
+        </>
+      )}
+
+      {tab === 'appointments' && (
+        <section className="card" aria-labelledby="ap-title">
+          <h2 id="ap-title">Appointments · {data.appointments.total}</h2>
+          <p className="muted small">
+            {data.appointments.byStatus.filter((s) => s.count).map((s) => `${s.label} ${s.count}`).join(' · ') || 'None'}
+            {' — '}
+            {data.appointments.bySource.map((s) => `${s.label} ${s.count}`).join(' · ')}
+          </p>
+          <ApptTable rows={data.appointments.rows} empty="No appointments in this range." />
+          {data.appointments.truncated && <p className="muted small mt-8">Showing the first 1,000. Export CSV has the same rows; narrow the range for the rest.</p>}
+        </section>
+      )}
+
+      {tab === 'no-shows' && (
+        <section className="card" aria-labelledby="ns-title">
+          <h2 id="ns-title">No-shows · {data.noShows.count}</h2>
+          <p className="muted small">{pct(data.noShows.rate)} of {o.appointments} booked appointments (cancelled ones not counted).</p>
+          <ApptTable rows={data.noShows.rows} empty="No no-shows in this range." />
+        </section>
+      )}
+
+      {tab === 'collections' && (
+        <section className="card" aria-labelledby="dc-title">
+          <h2 id="dc-title">Daily collections</h2>
+          <p className="muted small">Desk payments and gateway-confirmed online payments, less refunds paid out. Pending online payments aren’t counted.</p>
+          <Table
+            head={[['Day'], ...METHODS.map(([, l]) => [l, 1]), ['Refunds', 1], ['Net', 1]]}
+            foot={<tfoot><tr><td><strong>Total</strong></td>{METHODS.map(([k]) => <td key={k} className="num">{money(data.daily.totals[k])}</td>)}<td className="num">{money(data.daily.totals.refunds ? -data.daily.totals.refunds : 0)}</td><td className="num"><strong>{money(data.daily.totals.net)}</strong></td></tr></tfoot>}
+          >
+            {data.daily.rows.map((r) => (
+              <tr key={r.date} className={r.collected || r.refunds ? undefined : 'muted'}>
+                <td>{r.label}</td>
+                {METHODS.map(([k]) => <td key={k} className="num">{money(r[k])}</td>)}
+                <td className="num">{r.refunds ? money(-r.refunds) : money(0)}</td>
+                <td className="num">{money(r.net)}</td>
+              </tr>
+            ))}
+          </Table>
+        </section>
+      )}
+
+      {tab === 'receivables' && (
+        <section className="card" aria-labelledby="rc-title">
+          <h2 id="rc-title">Receivables · {money(data.receivables.total)}</h2>
+          <p className="muted small">Owed now, on issued invoices; the date range doesn’t apply.</p>
+          <div className="collect-cards mt-8 mb-16 buckets">
+            {data.receivables.buckets.map((b) => (
+              <section key={b.label} className="card collect-card" aria-label={b.label}>
+                <span className="muted small">{b.label}</span>
+                <strong>{money(b.amount)}</strong>
+                <span className="muted small">{b.count} invoice{b.count === 1 ? '' : 's'}</span>
+              </section>
+            ))}
+          </div>
+          {data.receivables.rows.length === 0 ? <p className="rooms-empty muted">Nothing is owed.</p> : (
+            <Table head={[['Invoice'], ['Patient'], ['Practitioner'], ['Issued'], ['Days', 1], ['Total', 1], ['Due', 1]]}>
+              {data.receivables.rows.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.number}</td><td><Link to={to(`patients/${r.patientId}`)}>{r.patient}</Link></td><td>{r.practitioner}</td><td>{shortDay(r.issued)}</td>
+                  <td className="num">{r.days}</td><td className="num">{money(r.total)}</td><td className="num">{money(r.due)}</td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </section>
+      )}
+
+      {tab === 'practitioners' && (
+        <section className="card" aria-labelledby="pt-title">
+          <h2 id="pt-title">Practitioner revenue</h2>
+          <p className="muted small">Invoiced: invoices issued in the range. Collected: confirmed payments in the range for their appointments.</p>
+          <PractitionerTable rows={data.practitioners} money={money} />
+        </section>
+      )}
+
+      {tab === 'services' && (
+        <section className="card" aria-labelledby="sm-title">
+          <h2 id="sm-title">Service mix</h2>
+          <p className="muted small">Share of booked appointments (not cancelled); invoiced from invoice lines issued in the range.</p>
+          {data.serviceMix.length === 0 ? <p className="rooms-empty muted">Nothing in this range.</p> : (
+            <Table head={[['Service'], ['Appointments', 1], ['Share', 1], ['Invoiced', 1]]}>
+              {data.serviceMix.map((s) => (
+                <tr key={s.id}><td>{s.name}</td><td className="num">{s.appointments}</td><td className="num">{pct(s.share)}</td><td className="num">{money(s.invoiced)}</td></tr>
+              ))}
+            </Table>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

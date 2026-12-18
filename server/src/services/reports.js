@@ -1,0 +1,243 @@
+// Reports (A01) for owners and managers; practitioners with "own only" see their own figures. One date range (in the
+// clinic's time zone) and filters by practitioner, service and booking source apply to every section:
+// Overview, Appointments, No-shows, Daily collections, Receivables, Practitioner revenue and Service mix.
+//
+// Money counts only confirmed payments: desk payments (recorded offline, reconciled or flagged) and online payments
+// the gateway confirmed. Pending online payments are left out. Refunds are the ones paid out or confirmed by the
+// gateway. Receivables are what is owed now, whatever the range. Payments, refunds and invoices are matched to the
+// filters through their visit's appointment.
+import { query } from '../db.js';
+import { HttpError, validationError } from '../lib/http.js';
+import { addDays, zonedInstant } from '../lib/zonedTime.js';
+import { clinicToday } from './staff.js';
+import { DIRECT_GATEWAY_REFUND } from './billing.js';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id ?? ''));
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const SOURCES = { online: 'Online', desk: 'Desk', walk_in: 'Walk-in' };
+const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
+const METHODS = ['cash', 'upi', 'card', 'bank', 'online'];
+const LIST_LIMIT = 1000;
+
+const scopeOf = (user) => user.permissions?.['reports.view'] ?? 'none';
+
+/** The range and filters, checked. A practitioner with "own only" is always filtered to themself. */
+function filtersOf(clinic, user, q) {
+  const scope = scopeOf(user);
+  if (!['all', 'own'].includes(scope)) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include reports.');
+  const today = clinicToday(clinic);
+  const from = DATE.test(q.from ?? '') ? q.from : `${today.slice(0, 8)}01`;
+  const to = DATE.test(q.to ?? '') ? q.to : today;
+  if (from > to) throw validationError({ to: 'Choose an end on or after the start' });
+  if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) throw validationError({ to: 'Choose a range of a year or less' });
+  const tz = clinic.timezone || 'UTC';
+  return {
+    from, to, today, tz, scope,
+    start: zonedInstant(from, '00:00', tz),
+    end: zonedInstant(addDays(to, 1), '00:00', tz),
+    practitioner: scope === 'own' ? user.id : isUuid(q.practitioner) ? q.practitioner : null,
+    service: isUuid(q.service) ? q.service : null,
+    source: SOURCES[q.source] ? q.source : null,
+  };
+}
+
+/** SQL conditions on an appointment alias, with their parameters numbered from `n`. */
+function apptWhere(f, alias, n) {
+  const parts = [];
+  const params = [];
+  for (const [col, v] of [['practitioner_id', f.practitioner], ['service_id', f.service], ['source', f.source]]) {
+    if (v) {
+      params.push(v);
+      parts.push(`${alias}.${col} = $${n + params.length - 1}`);
+    }
+  }
+  return { sql: parts.length ? ` AND ${parts.join(' AND ')}` : '', params };
+}
+
+const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+function daysOf(from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export async function reports(clinic, user, q = {}) {
+  const f = filtersOf(clinic, user, q);
+  const filtered = !!(f.practitioner || f.service || f.source);
+  const base = [clinic.id, f.start, f.end, f.tz];
+  const w = apptWhere(f, 'a', 5);
+  const w4 = apptWhere(f, 'a', 4);
+  const params = [...base, ...w.params];
+  // Money rows are matched to the filters only through an appointment; without filters every row counts.
+  const join = (filtered ? 'JOIN' : 'LEFT JOIN');
+
+  const [appts, desk, online, creditRefunds, gatewayRefunds, invoiced, items, open, options] = await Promise.all([
+    query(
+      `SELECT a.id, a.starts_at, to_char(a.starts_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, to_char(a.starts_at AT TIME ZONE $4, 'HH24:MI') AS time,
+              a.status, a.source, a.ref, a.deposit_outcome, a.cancel_reason, a.practitioner_id, a.service_id,
+              p.name AS patient, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
+         FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
+         LEFT JOIN clinic_users u ON u.id = a.practitioner_id
+        WHERE a.clinic_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3 AND a.status NOT IN ('held', 'released')
+          AND NOT (a.status = 'cancelled' AND a.cancel_reason = 'Rescheduled')${w.sql}
+        ORDER BY a.starts_at`,
+      params,
+    ),
+    query(
+      `SELECT ip.amount, ip.method, ip.state, to_char(ip.collected_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
+         FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w.sql}
+        WHERE ip.clinic_id = $1 AND ip.method IN ('cash', 'card', 'upi', 'bank') AND ip.collected_at >= $2 AND ip.collected_at < $3`,
+      params,
+    ),
+    query(
+      `SELECT pp.amount, to_char(pp.paid_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
+         FROM patient_payments pp ${join} appointments a ON a.id = pp.appointment_id${w.sql}
+        WHERE pp.clinic_id = $1 AND pp.status IN ('paid', 'refunded') AND pp.paid_at >= $2 AND pp.paid_at < $3`,
+      params,
+    ),
+    query(
+      `SELECT c.amount, to_char(coalesce(c.paid_out_at, c.decided_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
+         FROM credit_notes c JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w.sql}
+        WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status = 'refunded' AND coalesce(c.paid_out_at, c.decided_at) >= $2 AND coalesce(c.paid_out_at, c.decided_at) < $3`,
+      params,
+    ),
+    // Online payments the gateway paid back by itself (see billing.js), on the day they went back.
+    query(
+      `SELECT pp.amount, to_char(pp.refunded_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
+         FROM patient_payments pp ${join} appointments a ON a.id = pp.appointment_id${w.sql}
+        WHERE pp.clinic_id = $1 AND ${DIRECT_GATEWAY_REFUND} AND pp.refunded_at >= $2 AND pp.refunded_at < $3`,
+      params,
+    ),
+    query(
+      `SELECT i.total, a.practitioner_id
+         FROM invoices i LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
+        WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.issued_at >= $2 AND i.issued_at < $3`,
+      [clinic.id, f.start, f.end, ...w4.params],
+    ),
+    query(
+      `SELECT it.service_id, it.name, it.amount
+         FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
+        WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.issued_at >= $2 AND i.issued_at < $3`,
+      [clinic.id, f.start, f.end, ...w4.params],
+    ),
+    // Receivables: owed now, whatever the range.
+    query(
+      `SELECT i.id, i.number, i.total, i.credited, i.paid, i.refunded, i.issued_at, to_char(i.issued_at AT TIME ZONE $2, 'YYYY-MM-DD') AS day,
+              p.id AS patient_id, p.name AS patient, coalesce(u.display_name, u.name) AS practitioner
+         FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN visits v ON v.id = i.visit_id
+         ${join} appointments a ON a.id = v.appointment_id${apptWhere(f, 'a', 3).sql} LEFT JOIN clinic_users u ON u.id = a.practitioner_id
+        WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.total - i.credited - (i.paid - i.refunded) > 0
+        ORDER BY i.issued_at`,
+      [clinic.id, f.tz, ...w.params],
+    ),
+    Promise.all([
+      query(
+        `SELECT u.id, coalesce(u.display_name, u.name) AS name FROM clinic_users u
+          WHERE u.clinic_id = $1 AND (u.is_practitioner OR EXISTS (SELECT 1 FROM appointments a WHERE a.practitioner_id = u.id)) ORDER BY 2`,
+        [clinic.id],
+      ),
+      query('SELECT id, name FROM clinic_services WHERE clinic_id = $1 ORDER BY is_active DESC, lower(name)', [clinic.id]),
+    ]),
+  ]);
+
+  // ---------------------------------------------------------------- appointments
+  const rows = appts.rows.map((a) => ({
+    id: a.id, date: a.day, time: a.time, patient: a.patient ?? '—', service: a.service, practitioner: a.practitioner ?? '—',
+    source: a.source, sourceLabel: SOURCES[a.source] ?? a.source, status: a.status, statusLabel: STATUS[a.status] ?? a.status,
+    ref: a.ref, depositOutcome: a.deposit_outcome, cancelReason: a.cancel_reason, practitionerId: a.practitioner_id, serviceId: a.service_id,
+  }));
+  const count = (pred) => rows.filter(pred).length;
+  const cancelled = count((a) => a.status === 'cancelled');
+  const noShows = rows.filter((a) => a.status === 'no_show');
+  const booked = rows.length - cancelled;
+  const rate = (n, of) => (of ? Math.round((n / of) * 1000) / 10 : 0);
+  const byStatus = Object.keys(STATUS).map((k) => ({ key: k, label: STATUS[k], count: count((a) => a.status === k) }));
+  const bySource = Object.keys(SOURCES).map((k) => ({ key: k, label: SOURCES[k], count: count((a) => a.source === k) }));
+
+  // ---------------------------------------------------------------- money by day
+  const days = daysOf(f.from, f.to);
+  const refunds = { rows: [...creditRefunds.rows, ...gatewayRefunds.rows] };
+  const daily = new Map(days.map((d) => [d, { date: d, label: dayLabel(d), cash: 0, upi: 0, card: 0, bank: 0, online: 0, refunds: 0 }]));
+  const add = (day, k, n) => {
+    const d = daily.get(day);
+    if (d) d[k] = r2(d[k] + Number(n));
+  };
+  for (const p of desk.rows) add(p.day, p.method, p.amount);
+  for (const p of online.rows) add(p.day, 'online', p.amount);
+  for (const r of refunds.rows) add(r.day, 'refunds', r.amount);
+  const dailyRows = [...daily.values()].map((d) => ({ ...d, collected: r2(METHODS.reduce((s, k) => s + d[k], 0)), net: r2(METHODS.reduce((s, k) => s + d[k], 0) - d.refunds) }));
+  const sum = (list, k) => r2(list.reduce((s, x) => s + Number(x[k]), 0));
+  const collected = r2(sum(desk.rows, 'amount') + sum(online.rows, 'amount'));
+  // Reconciled share: desk payments marked reconciled, plus gateway-confirmed online payments.
+  const reconciled = r2(sum(desk.rows.filter((p) => p.state === 'reconciled'), 'amount') + sum(online.rows, 'amount'));
+
+  // ---------------------------------------------------------------- receivables
+  const due = (i) => r2(Number(i.total) - Number(i.credited) - (Number(i.paid) - Number(i.refunded)));
+  const ageOf = (day) => Math.max(0, Math.round((Date.parse(f.today) - Date.parse(day)) / 86_400_000));
+  const BUCKETS = [['0–30 days', 0, 30], ['31–60 days', 31, 60], ['61–90 days', 61, 90], ['Over 90 days', 91, Infinity]];
+  const owing = open.rows.map((i) => ({
+    id: i.id, number: i.number, patientId: i.patient_id, patient: i.patient, practitioner: i.practitioner ?? '—', issued: i.day, total: Number(i.total),
+    due: due(i), days: ageOf(i.day),
+  }));
+  const receivables = {
+    total: sum(owing, 'due'), count: owing.length,
+    buckets: BUCKETS.map(([label, lo, hi]) => {
+      const inIt = owing.filter((i) => i.days >= lo && i.days <= hi);
+      return { label, count: inIt.length, amount: sum(inIt, 'due') };
+    }),
+    rows: owing,
+  };
+
+  // ---------------------------------------------------------------- practitioners
+  const [practitioners, services] = options;
+  const people = new Map(practitioners.rows.map((p) => [p.id, p.name]));
+  const ids = [...new Set([...rows.map((a) => a.practitionerId), ...desk.rows.map((p) => p.practitioner_id), ...online.rows.map((p) => p.practitioner_id),
+    ...invoiced.rows.map((i) => i.practitioner_id)])].filter(Boolean);
+  const byPractitioner = ids.map((id) => {
+    const mine = rows.filter((a) => a.practitionerId === id);
+    const paid = r2(sum(desk.rows.filter((p) => p.practitioner_id === id), 'amount') + sum(online.rows.filter((p) => p.practitioner_id === id), 'amount'));
+    return {
+      id, name: people.get(id) ?? mine[0]?.practitioner ?? 'Former staff', appointments: mine.length,
+      completed: mine.filter((a) => a.status === 'completed').length, noShows: mine.filter((a) => a.status === 'no_show').length,
+      cancelled: mine.filter((a) => a.status === 'cancelled').length,
+      invoiced: sum(invoiced.rows.filter((i) => i.practitioner_id === id), 'total'), collected: paid,
+    };
+  }).sort((a, b) => b.collected - a.collected || b.appointments - a.appointments || a.name.localeCompare(b.name));
+
+  // ---------------------------------------------------------------- service mix (booked, not cancelled)
+  const serviceNames = new Map(services.rows.map((s) => [s.id, s.name]));
+  const mixIds = [...new Set([...rows.filter((a) => a.status !== 'cancelled').map((a) => a.serviceId), ...items.rows.map((i) => i.service_id).filter(Boolean)])];
+  const serviceMix = mixIds.map((id) => {
+    const n = rows.filter((a) => a.status !== 'cancelled' && a.serviceId === id).length;
+    return { id, name: serviceNames.get(id) ?? items.rows.find((i) => i.service_id === id)?.name ?? 'Service', appointments: n, share: rate(n, booked),
+      invoiced: sum(items.rows.filter((i) => i.service_id === id), 'amount') };
+  }).sort((a, b) => b.appointments - a.appointments || b.invoiced - a.invoiced || a.name.localeCompare(b.name));
+
+  return {
+    range: { from: f.from, to: f.to, today: f.today },
+    filters: { practitioner: f.practitioner, service: f.service, source: f.source },
+    own: f.scope === 'own',
+    options: {
+      practitioners: f.scope === 'own' ? practitioners.rows.filter((p) => p.id === user.id) : practitioners.rows,
+      services: services.rows, sources: Object.entries(SOURCES).map(([key, label]) => ({ key, label })),
+    },
+    overview: {
+      appointments: booked, onlineShare: rate(count((a) => a.source === 'online' && a.status !== 'cancelled'), booked),
+      noShows: noShows.length, noShowRate: rate(noShows.length, booked),
+      collected, reconciledShare: rate(reconciled, collected),
+      receivables: receivables.total, openInvoices: receivables.count,
+      refunds: sum(refunds.rows, 'amount'), refundCount: refunds.rows.length,
+    },
+    appointments: { byStatus, bySource, total: rows.length, rows: rows.slice(0, LIST_LIMIT), truncated: rows.length > LIST_LIMIT },
+    noShows: { count: noShows.length, rate: rate(noShows.length, booked), rows: noShows },
+    daily: {
+      rows: dailyRows,
+      totals: Object.fromEntries([...METHODS, 'refunds', 'collected', 'net'].map((k) => [k, sum(dailyRows, k)])),
+    },
+    receivables,
+    practitioners: byPractitioner,
+    serviceMix,
+  };
+}
+

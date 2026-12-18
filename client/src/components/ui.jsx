@@ -1,0 +1,274 @@
+import Icon from './Icon.jsx';
+import { useEffect, useRef, useState } from 'react';
+
+export function Loading({ label }) {
+  return (
+    <div className="loading-block" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span className="muted" style={{ marginLeft: 10 }}>{label ?? 'Loading…'}</span>
+    </div>
+  );
+}
+
+export function ErrorBox({ error, onRetry }) {
+  if (!error) return null;
+  return (
+    <div className="alert error row" role="alert">
+      <span>{error.message ?? String(error)}</span>
+      {onRetry && (
+        <button type="button" className="linklike" onClick={onRetry} style={{ marginLeft: 'auto' }}>
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 'Name *' gets a red asterisk; 'Name (optional)' gets an Optional tag. */
+function FieldLabel({ label }) {
+  if (typeof label !== 'string') return label;
+  let text = label;
+  const required = text.endsWith(' *');
+  if (required) text = text.slice(0, -2);
+  const optional = /\s*\(optional\)$/i.test(text);
+  if (optional) text = text.replace(/\s*\(optional\)$/i, '');
+  return (
+    <>
+      {text}
+      {required && (
+        <>
+          <span className="req" aria-hidden="true">*</span>
+          <span className="sr-only"> (required)</span>
+        </>
+      )}
+      {optional && <span className="opt">Optional</span>}
+    </>
+  );
+}
+
+/** A form card with an icon, title and one-line description. */
+export function Section({ icon, title, desc, aside, children, className = '' }) {
+  return (
+    <section className={`card form-section ${className}`}>
+      <header className="section-head">
+        {icon && (
+          <span className="section-icon" aria-hidden="true">
+            <Icon name={icon} size={18} />
+          </span>
+        )}
+        <div className="section-titles">
+          <h2>{title}</h2>
+          {desc && <p>{desc}</p>}
+        </div>
+        {aside}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function Field({ label, error, hint, children, className = '', htmlFor }) {
+  return (
+    <div className={`field ${error ? 'invalid' : ''} ${className}`}>
+      {label && <label htmlFor={htmlFor}><FieldLabel label={label} /></label>}
+      {children}
+      {error ? <span className="error">{error}</span> : hint ? <span className="hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+export function Stat({ label, value, hint, icon, tone = 'primary' }) {
+  if (!icon) {
+    return (
+      <div className="stat">
+        <div className="label">{label}</div>
+        <div className="value">{value}</div>
+        {hint && <div className="hint">{hint}</div>}
+      </div>
+    );
+  }
+  return (
+    <div className="stat with-icon">
+      <div className="stat-top">
+        <div className="label">{label}</div>
+        <span className={`stat-icon ${tone}`}>
+          <Icon name={icon} size={19} />
+        </span>
+      </div>
+      <div className="value">{value}</div>
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+export function Badge({ tone = 'muted', children }) {
+  return <span className={`badge ${tone}`}>{children}</span>;
+}
+
+export function Checkbox({ checked, onChange, title, desc, disabled, right }) {
+  return (
+    <label className={`check ${disabled ? 'disabled' : ''}`}>
+      <input type="checkbox" checked={!!checked} onChange={(e) => onChange?.(e.target.checked)} disabled={disabled} />
+      <span style={{ flex: 1 }}>
+        <span className="title">{title}</span>
+        {desc && <span className="desc" style={{ display: 'block' }}>{desc}</span>}
+      </span>
+      {right}
+    </label>
+  );
+}
+
+export function Modal({ title, children, onClose, actions }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+        {actions && <div className="actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function CopyField({ value, label = 'Copy' }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked: the field is selectable */
+    }
+  };
+  return (
+    <div className="copy-field">
+      <input className="input" readOnly value={value} onFocus={(e) => e.target.select()} />
+      <button type="button" className="btn" onClick={copy}>
+        {copied ? 'Copied' : label}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A dropdown that holds several choices: a select-style button opens a list of checkboxes.
+ * `options` is [{ value, label }]; `value` is the array of chosen values.
+ */
+export function MultiSelect({ id, options, value, onChange, placeholder = 'Select…' }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const buttonRef = useRef(null);
+  const listId = `${id}-list`;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => !rootRef.current?.contains(e.target) && setOpen(false);
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open]);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && open) {
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+  };
+
+  const toggle = (key, on) => onChange(on ? [...value, key] : value.filter((v) => v !== key));
+  const chosen = options.filter((o) => value.includes(o.value));
+  // "Select all": ticked when every option is chosen, half-ticked when some are; it chooses all, or clears all.
+  const allOn = options.length > 0 && chosen.length === options.length;
+  const allRef = useRef(null);
+  useEffect(() => {
+    if (allRef.current) allRef.current.indeterminate = chosen.length > 0 && !allOn;
+  });
+
+  return (
+    <div className={`multi-select${open ? ' open' : ''}`} ref={rootRef} onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        id={id}
+        ref={buttonRef}
+        className="select multi-select-button"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className={`multi-select-text${chosen.length ? '' : ' placeholder'}`}>
+          {chosen.length ? chosen.map((o) => o.label).join(', ') : placeholder}
+        </span>
+        {chosen.length > 1 && <span className="multi-select-count">{chosen.length}</span>}
+      </button>
+      {open && (
+        <div className="multi-select-list" id={listId} role="group" aria-label={placeholder}>
+          {options.length > 2 && (
+            <label className={`multi-select-option multi-select-all${allOn ? ' on' : ''}`}>
+              <input
+                type="checkbox"
+                ref={allRef}
+                checked={allOn}
+                onChange={() => onChange(allOn ? [] : options.map((o) => o.value))}
+              />
+              <span>Select all</span>
+            </label>
+          )}
+          {options.map((o) => {
+            const on = value.includes(o.value);
+            return (
+              <label key={o.value} className={`multi-select-option${on ? ' on' : ''}`}>
+                <input type="checkbox" checked={on} onChange={(e) => toggle(o.value, e.target.checked)} />
+                <span>{o.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Text fields never start with whitespace: a leading space typed, pasted or left behind by a deletion is dropped. */
+export const noLeadingSpace = (value) => (typeof value === 'string' ? value.replace(/^\s+/, '') : value);
+
+/** Simple form state with server-side field errors. String values never start with whitespace. */
+export function useForm(initial) {
+  const [values, setValues] = useState(initial);
+  const [errors, setErrors] = useState({});
+  const set = (key, value) => {
+    setValues((v) => ({ ...v, [key]: noLeadingSpace(value) }));
+    setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+  };
+  const bind = (key) => ({
+    value: values[key] ?? '',
+    onChange: (e) => set(key, e.target.value),
+    id: key,
+  });
+  return { values, setValues, set, bind, errors, setErrors };
+}
+
+/** Copies a value; shows Copied for a moment. With `iconOnly`, give `label` as the accessible name. */
+export function CopyButton({ value, label = 'Copy', className = 'btn sm', iconOnly = false }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <button type="button" className={className} onClick={copy} aria-label={iconOnly ? (copied ? 'Copied' : label) : undefined} title={iconOnly ? label : undefined}>
+      <Icon name={copied ? 'check' : 'copy'} size={15} />{iconOnly ? null : <> {copied ? 'Copied' : label}</>}
+    </button>
+  );
+}

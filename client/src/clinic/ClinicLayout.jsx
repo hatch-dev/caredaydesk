@@ -1,0 +1,308 @@
+// The signed-in clinic app: a sidebar grouped by area (front desk, clinical, billing, manage) that shows only what the
+// person's role may use, a top bar (patient search, the clinic's date, alerts) and the page.
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { lastActivityAt } from '../api.js';
+import Icon from '../components/Icon.jsx';
+import { initials } from '../components/AdminLayout.jsx';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { useClinic, useClinicData } from './session.jsx';
+import { patientLine, usePatientSearch } from './desk/deskKit.jsx';
+
+const IDLE_MS = 30 * 60_000;
+
+/**
+ * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
+ * who see patients. `match`: the path prefix that marks it active.
+ */
+export const NAV = [
+  {
+    section: 'Front desk',
+    items: [
+      { path: 'today', label: 'Today', end: true },
+      { path: 'calendar', label: 'Calendar', perm: 'calendar.view' },
+      { path: 'patients', label: 'Patients', perm: 'patients.view' },
+    ],
+  },
+  {
+    section: 'Clinical',
+    items: [
+      { path: 'visit-steps', label: 'Visit steps map', perm: 'patients.view' },
+      { path: 'my-visits', label: 'My visits', practitioner: true },
+      { path: 'treatment-plans', label: 'Treatment plans', perm: 'clinical.write' },
+    ],
+  },
+  {
+    section: 'Billing',
+    items: [
+      { path: 'invoices', label: 'Invoices', perm: 'billing.invoices' },
+      // Reception requests refunds here; managers approve them.
+      { path: 'refund-approvals', label: 'Refund approvals', perm: 'billing.invoices' },
+      { path: 'collections', label: 'Collections', perm: 'billing.invoices' },
+    ],
+  },
+  {
+    section: 'Manage',
+    items: [
+      { path: 'reports', label: 'Reports', perm: 'reports.view' },
+      { path: 'setup', label: 'Clinic setup', perm: 'setup.manage' },
+      { path: 'staff', label: 'Staff & roles', perm: 'setup.manage' },
+      { path: 'messages', label: 'Messages', perm: 'messages.reply' },
+      { path: 'audit', label: 'Audit & data', perm: 'audit.view' },
+    ],
+  },
+];
+
+/** A permission is granted when it is anything but "not allowed" (false, 'none' or a 0% limit). */
+export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
+export const canSee = (user, item) => (item.practitioner ? user.isPractitioner : !item.perm || granted(user.permissions?.[item.perm]));
+
+// Reference data for the clinic's forms: countries, its currency, its specialties, room types, days, time zone.
+const MetaContext = createContext(null);
+export const useClinicMeta = () => useContext(MetaContext);
+
+function ClinicBrand({ clinic, to }) {
+  return (
+    <Link to={to} className="brand clinic-brand">
+      <span className="brand-mark clinic-brand-mark" aria-hidden="true">
+        {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
+      </span>
+      <span className="brand-text">
+        <span className="clinic-app-name">CareDayDesk</span>
+        <small className="clinic-brand-name">{clinic.name}</small>
+      </span>
+    </Link>
+  );
+}
+
+/** "Tue 15 Dec 2026 · IST": today in the clinic's time zone, which may differ from this computer's. */
+function clinicDate(timeZone, now = new Date()) {
+  try {
+    const date = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone }).format(now).replace(',', '');
+    const zone = new Intl.DateTimeFormat('en-IN', { timeZone, timeZoneName: 'short' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
+    return zone ? `${date} · ${zone}` : date;
+  } catch {
+    return now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  }
+}
+
+function ClinicDate({ timeZone }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="topbar-date">{clinicDate(timeZone, now)}</span>;
+}
+
+/** Closes a popover on Escape or a click outside it. */
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+/** Patient search by name, mobile or patient ID: opens the record. Enter opens the first match. */
+function PatientSearch() {
+  const { user, to } = useClinic();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [q, setQ] = useState('');
+  const { open, setOpen, ref } = usePopover();
+  const found = usePatientSearch(q);
+  useEffect(() => {
+    setQ('');
+    setOpen(false);
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!granted(user.permissions?.['patients.view'])) return <div className="topbar-search-spacer" />;
+  const ready = q.trim().length >= 2;
+  return (
+    <div className="topbar-search" ref={ref}>
+      <Icon name="search" size={17} />
+      <input
+        type="search"
+        value={q}
+        onChange={(e) => { setQ(e.target.value.replace(/^\s+/, '')); setOpen(true); }}
+        onFocus={() => q && setOpen(true)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && found.patients[0]) navigate(to(`patients/${found.patients[0].id}`)); }}
+        placeholder="Search patients by name, mobile or patient ID"
+        aria-label="Search patients"
+        aria-expanded={open && !!q}
+        aria-controls="patient-search-results"
+      />
+      {open && ready && (
+        <div className="topbar-pop search-pop" id="patient-search-results">
+          {found.patients.length ? (
+            <ul aria-label="Matching patients">
+              {found.patients.slice(0, 8).map((p) => (
+                <li key={p.id}>
+                  <Link to={to(`patients/${p.id}`)}><b>{p.name}</b><span>{patientLine(p)}{p.alerts.length ? ` · ${p.alerts.join(', ')}` : ''}</span></Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="topbar-pop-empty" role="status">{found.busy ? 'Searching…' : 'No patients match.'}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Alerts() {
+  const { to } = useClinic();
+  const location = useLocation();
+  const { data, reload } = useClinicData('/alerts');
+  const { open, setOpen, ref } = usePopover();
+  // Pages change what needs doing (a step saved, an invite resent): check again after each move.
+  useEffect(() => {
+    reload();
+    setOpen(false);
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alerts = data?.alerts ?? [];
+  return (
+    <div className="topbar-alerts" ref={ref}>
+      <button type="button" className={`btn sm${alerts.length ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
+        <Icon name="bell" size={15} /> Alerts{data ? ` · ${alerts.length}` : ''}
+      </button>
+      {open && (
+        <div className="topbar-pop alerts-pop" id="alerts-list">
+          <h2>Alerts</h2>
+          {alerts.length ? (
+            <ul>
+              {alerts.map((a) => (
+                <li key={a.key}>
+                  <Link to={to(a.path)} onClick={() => setOpen(false)}>
+                    <b>{a.title}</b>
+                    <span>{a.detail}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="topbar-pop-empty">Nothing needs your attention.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NavItem({ item, to }) {
+  const location = useLocation();
+  const base = to(item.match ?? item.path);
+  const active = item.match ? location.pathname === base || location.pathname.startsWith(`${base}/`) : undefined;
+  return (
+    <NavLink to={to(item.path)} end={item.end} className={({ isActive }) => ((active ?? isActive) ? 'active' : '')}>
+      <span>{item.label}</span>
+    </NavLink>
+  );
+}
+
+export default function ClinicLayout() {
+  const { info, user, signOut, to } = useClinic();
+  const meta = useClinicData('/meta');
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const closeRef = useRef(null);
+
+  // The server signs staff out after 30 minutes idle; mirror that so an idle front-desk screen locks itself.
+  useEffect(() => {
+    let lastInput = Date.now();
+    const bump = () => (lastInput = Date.now());
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    const timer = setInterval(() => {
+      if (Date.now() - Math.max(lastInput, lastActivityAt) > IDLE_MS) signOut('You were signed out after 30 minutes idle. Sign in again.');
+    }, 30_000);
+    return () => {
+      clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, bump));
+    };
+  }, [signOut]);
+
+  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus();
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [open]);
+
+  const clinic = info.clinic;
+  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => canSee(user, i)) })).filter((s) => s.items.length);
+  return (
+    <div className={`shell clinic-shell${open ? ' nav-open' : ''}`}>
+      <aside className="sidebar clinic-sidebar" id="sidebar" aria-label="Main menu">
+        <div className="sidebar-head">
+          <ClinicBrand clinic={clinic} to={to()} />
+          <button ref={closeRef} type="button" className="icon-btn sidebar-close" onClick={() => setOpen(false)} aria-label="Close menu">
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        <nav className="clinic-nav" aria-label="Main">
+          {sections.map((s) => (
+            <div key={s.section} className="clinic-nav-group">
+              <p className="clinic-nav-section">{s.section}</p>
+              {s.items.map((item) => <NavItem key={item.path} item={item} to={to} />)}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-user clinic-sidebar-user">
+          <div className="sidebar-who">
+            <b>{user?.name}</b>
+            <span>{user?.roleLabel}</span>
+          </div>
+          <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
+            <Icon name="logout" size={18} />
+          </button>
+        </div>
+      </aside>
+      <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
+
+      <div className="shell-main">
+        <header className="mobile-bar">
+          <button type="button" className="icon-btn" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} aria-controls="sidebar">
+            <Icon name="menu" size={22} />
+          </button>
+          <ClinicBrand clinic={clinic} to={to()} />
+          <span className="mobile-bar-spacer" aria-hidden="true" />
+        </header>
+        {meta.error ? (
+          <div className="page"><ErrorBox error={meta.error} onRetry={meta.reload} /></div>
+        ) : !meta.data ? (
+          <Loading />
+        ) : (
+          <MetaContext.Provider value={meta.data}>
+            <div className="clinic-topbar-wrap">
+              <header className="clinic-topbar">
+                <PatientSearch />
+                <div className="clinic-topbar-right">
+                  <ClinicDate timeZone={meta.data.timezone} />
+                  <Alerts />
+                </div>
+              </header>
+            </div>
+            <Outlet />
+          </MetaContext.Provider>
+        )}
+      </div>
+    </div>
+  );
+}

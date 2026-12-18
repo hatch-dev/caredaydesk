@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+server/uploads/
+server/.outbox/
+e2e/report/
+e2e/test-results/
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

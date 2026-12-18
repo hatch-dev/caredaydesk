@@ -1,0 +1,129 @@
+// Staff & roles API of the clinic app, at /api/clinic/:slug/staff. Roles with "Clinic setup, staff and roles" only.
+import { Router } from 'express';
+import { HttpError, clientIp } from '../lib/http.js';
+import { isUuid } from '../services/overview.js';
+import { requireStaffRole } from '../middleware/clinicAuth.js';
+import { createRole, deleteRole, listRoles, resetRole, roleDetail, updateRole } from '../services/roles.js';
+import { query } from '../db.js';
+import { saveSchedule } from '../services/clinicWorkspace.js';
+import { upload } from './drafts.js';
+import {
+  addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, inviteStaff, listStaff, reactivate,
+  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, updateAssists, updateLeave, updateProfile,
+} from '../services/staff.js';
+
+const router = Router({ mergeParams: true });
+router.use(requireStaffRole);
+const uuidParam = (_req, _res, next, id) => {
+  if (!isUuid(id)) throw new HttpError(404, 'NOT_FOUND', "That person isn't on this clinic's staff.");
+  next();
+};
+router.param('id', uuidParam);
+router.param('leaveId', uuidParam);
+
+// Re-read the clinic for each request: another staff member may have changed its hours or specialties.
+const fresh = async (req) => (await query('SELECT * FROM clinics WHERE id = $1', [req.clinic.id])).rows[0];
+const ctx = async (req) => ({ clinic: await fresh(req), user: req.clinicUser, ip: clientIp(req) });
+
+router.get('/', async (req, res) => {
+  const { roles } = await listRoles(req.clinic, req.clinicUser);
+  res.json({ staff: await listStaff(req.clinic.id), seats: await seatUsage(req.clinic.id), roles: roles.map((r) => ({ key: r.key, label: r.name })) });
+});
+
+// ---------------------------------------------------------------- roles & permissions
+router.param('key', (_req, _res, next, key) => {
+  if (!/^[a-z0-9_]{2,40}$/.test(key)) throw new HttpError(404, 'NOT_FOUND', 'That role doesn’t exist. It may have been deleted.');
+  next();
+});
+router.get('/roles', async (req, res) => {
+  res.json(await listRoles(req.clinic, req.clinicUser));
+});
+router.post('/roles', async (req, res) => {
+  res.status(201).json(await createRole(await ctx(req), req.body));
+});
+router.get('/roles/:key', async (req, res) => {
+  res.json(await roleDetail(req.clinic, req.params.key, req.clinicUser));
+});
+router.put('/roles/:key', async (req, res) => {
+  res.json(await updateRole(await ctx(req), req.params.key, req.body));
+});
+router.post('/roles/:key/reset', async (req, res) => {
+  res.json(await resetRole(await ctx(req), req.params.key));
+});
+router.delete('/roles/:key', async (req, res) => {
+  res.json(await deleteRole(await ctx(req), req.params.key));
+});
+
+// ---------------------------------------------------------------- invite
+router.get('/invite-form', async (req, res) => {
+  res.json(await inviteForm(await fresh(req), req.clinicUser));
+});
+/** Step 1 of the invite on its own, so the form can say what's wrong before step 2. */
+router.post('/check', async (req, res) => {
+  await checkDetails(await fresh(req), req.body, req.clinicUser);
+  res.json({ ok: true });
+});
+router.post('/', async (req, res) => {
+  res.status(201).json(await inviteStaff(await ctx(req), req.body));
+});
+
+// ---------------------------------------------------------------- one person
+router.get('/:id', async (req, res) => {
+  res.json(await staffDetail(await fresh(req), req.params.id, req.clinicUser));
+});
+router.put('/:id/role', async (req, res) => {
+  res.json(await changeRole(await ctx(req), req.params.id, req.body));
+});
+router.put('/:id/profile', async (req, res) => {
+  res.json(await updateProfile(await ctx(req), req.params.id, req.body));
+});
+router.put('/:id/assists', async (req, res) => {
+  res.json(await updateAssists(await ctx(req), req.params.id, req.body));
+});
+router.post('/:id/deactivate', async (req, res) => {
+  res.json(await deactivate(await ctx(req), req.params.id, req.body));
+});
+router.post('/:id/reactivate', async (req, res) => {
+  res.json(await reactivate(await ctx(req), req.params.id));
+});
+router.post('/:id/invite', async (req, res) => {
+  res.json(await resendInvite(await ctx(req), req.params.id));
+});
+router.get('/:id/invite-link', async (req, res) => {
+  res.json(await inviteLink(req.clinic, req.params.id));
+});
+router.delete('/:id/invite', async (req, res) => {
+  res.json(await cancelInvite(await ctx(req), req.params.id));
+});
+router.post('/:id/password-reset', async (req, res) => {
+  res.json(await sendPasswordReset(await ctx(req), req.params.id));
+});
+router.post('/:id/sign-out', async (req, res) => {
+  res.json(await signOutEverywhere(await ctx(req), req.params.id));
+});
+router.post('/:id/photo', upload.single('photo'), async (req, res) => {
+  res.json(await setPhoto(await ctx(req), req.params.id, req.file));
+});
+router.delete('/:id/photo', async (req, res) => {
+  res.json(await removePhoto(await ctx(req), req.params.id));
+});
+
+// ---------------------------------------------------------------- working hours and leave
+router.get('/:id/hours', async (req, res) => {
+  res.json(await hoursPage(await fresh(req), req.params.id));
+});
+router.put('/:id/hours', async (req, res) => {
+  const c = await ctx(req);
+  res.json(await saveSchedule(c, req.params.id, req.body));
+});
+router.post('/:id/leave', async (req, res) => {
+  res.status(201).json(await addLeave(await ctx(req), req.params.id, req.body));
+});
+router.put('/:id/leave/:leaveId', async (req, res) => {
+  res.json(await updateLeave(await ctx(req), req.params.id, req.params.leaveId, req.body));
+});
+router.delete('/:id/leave/:leaveId', async (req, res) => {
+  res.json(await deleteLeave(await ctx(req), req.params.id, req.params.leaveId));
+});
+
+export default router;

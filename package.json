@@ -1,0 +1,31 @@
+{
+  "name": "caredaydesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CareDayDesk: clinic management platform (admin panel, API, database).",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm start -w server",
+    "migrate": "npm run migrate -w server",
+    "admin:create": "npm run admin:create -w server --",
+    "admin:reset-2fa": "npm run admin:reset-2fa -w server --",
+    "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test --project=api",
+    "test:e2e:ui": "playwright test --project=ui",
+    "test:e2e:report": "playwright show-report e2e/report"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "concurrently": "^10.1.0",
+    "pg": "8.23.1"
+  }
+}

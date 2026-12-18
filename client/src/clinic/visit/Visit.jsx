@@ -1,0 +1,279 @@
+// The in-clinic visit (V01–V08): the patient strip with alerts, the 8-step bar, and the step's screen. Steps 1 and 8
+// are here; consultation, plan and procedures in VisitClinical.jsx; invoice, payment and receipt in VisitBilling.jsx.
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import Icon from '../../components/Icon.jsx';
+import { ErrorBox, Loading } from '../../components/ui.jsx';
+import { useClinic, useClinicData } from '../session.jsx';
+import { AlertChips, StatusBadge, addDays, longDate } from '../desk/deskKit.jsx';
+import { Consultation, Plan, Procedures } from './VisitClinical.jsx';
+import { Invoice, Payment, Receipt } from './VisitBilling.jsx';
+import { Failure, FieldError, NotForRole, moneyIn, useVisitAction } from './visitKit.jsx';
+
+const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
+
+function StepBar({ steps, current, open, to }) {
+  return (
+    <nav aria-label="Visit steps" className="visit-steps">
+      <ol>
+        {steps.map((s) => (
+          <li key={s.no} className={`${s.no === open ? 'open' : ''} ${s.done ? 'done' : ''} ${s.no === current ? 'current' : ''}`}>
+            <Link to={to(s.no)} aria-current={s.no === open ? 'step' : undefined}>
+              <span className="visit-step-no" aria-hidden="true">{s.done && !s.skipped ? <Icon name="check" size={13} /> : s.no}</span>
+              <span className="visit-step-title">{s.title}{s.skipped && <span className="muted small"> · skipped</span>}</span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+export default function Visit() {
+  const { appointmentId, step } = useParams();
+  const { to } = useClinic();
+  const navigate = useNavigate();
+  const { data, error, reload } = useClinicData(`/visits/${appointmentId}`);
+  const location = useLocation();
+  // Back from booking the next visit or filling a form: what happened there.
+  const [notice, setNotice] = useState(location.state?.notice ?? null);
+  // Bumped after each action so the open step starts again from what was saved.
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    if (location.state?.notice) navigate('.', { replace: true, state: null });
+  }, [location.state, navigate]);
+  const stepTo = useCallback((n) => to(`visits/${appointmentId}/${n}`), [to, appointmentId]);
+  /** After an action: reload, say what happened, and go to `next` (a step number) if given. */
+  const done = useCallback(async (message, next) => {
+    await reload();
+    setRev((n) => n + 1);
+    setNotice(message ?? null);
+    if (next) navigate(stepTo(next));
+    window.scrollTo?.(0, 0);
+  }, [reload, navigate, stepTo]);
+
+  if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (!data) return <Loading />;
+  const open = Math.min(8, Math.max(1, Number(step) || data.current));
+  const { appointment: a, patient: p } = data;
+  const props = { data, done, stepTo, money: moneyIn(data.currency) };
+  const closedOff = ['cancelled', 'no_show'].includes(a.status);
+
+  return (
+    <div className="page desk-page visit-page">
+      <section className="card visit-head">
+        <div className="visit-who">
+          <h1><Link to={to(`patients/${p.id}`)}>{p.name}</Link> <span className="record-line">{[p.patientNo, p.age != null ? `${p.age}${p.gender ? ` ${p.gender[0]}` : ''}` : null].filter(Boolean).join(' · ')}</span></h1>
+          <p className="muted small">{a.when} · {a.service} · {a.practitioner}{a.rooms.length ? ` · ${a.rooms.join(', ')}` : ''}</p>
+          <AlertChips alerts={p.alerts} />
+        </div>
+        <StatusBadge status={a.status} label={a.statusLabel} />
+      </section>
+      <StepBar steps={data.steps} current={data.current} open={open} to={stepTo} />
+      {notice && <div className="alert success mt-16" role="status"><Icon name="check" size={16} /> {notice}</div>}
+      <div className="mt-16" key={`${open}-${rev}`}>
+        {closedOff ? <p className="alert info">This appointment is {a.statusLabel.toLowerCase()}.</p>
+          : open === 1 ? <CheckIn {...props} />
+            : !data.visit ? <p className="alert info">Check the patient in first. <Link to={stepTo(1)}>Go to check-in</Link></p>
+              : open === 2 ? <Consultation {...props} />
+                : open === 3 ? <Plan {...props} />
+                  : open === 4 ? <Procedures {...props} />
+                    : open === 5 ? <Invoice {...props} />
+                      : open === 6 ? <Payment {...props} />
+                        : open === 7 ? <Receipt {...props} />
+                          : <FollowUp {...props} />}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- V01 check-in
+function CheckIn({ data, done, stepTo }) {
+  const { to } = useClinic();
+  const { appointment: a, patient: p, visit } = data;
+  const [confirmed, setConfirmed] = useState(!!visit?.identityConfirmed);
+  const [roomId, setRoomId] = useState(a.roomId ?? '');
+  const [note, setNote] = useState(a.note);
+  const act = useVisitAction(a.id, null);
+  const arrived = a.status !== 'confirmed';
+  const submit = async (e) => {
+    e.preventDefault();
+    const r = await act.run('in', '/check-in', { identityConfirmed: confirmed, roomId: roomId || null, note });
+    if (r) await done(arrived ? 'Saved.' : `${p.name} is checked in.`, arrived ? null : 2);
+  };
+  if (!data.can.checkIn) return <NotForRole what="checking patients in" />;
+  if (!arrived && !a.isToday) return <p className="alert info">Only today’s appointments can be checked in. This one is on {longDate(a.date)}.</p>;
+  return (
+    <form className="two-col visit-cols" onSubmit={submit} noValidate>
+      <div className="desk-col">
+        <section className="card desk-card" aria-labelledby="id-title">
+          <h2 id="id-title">Confirm identity</h2>
+          <dl className="kv left mt-8">
+            <dt>Name</dt><dd>{p.name}</dd>
+            <dt>Date of birth</dt><dd>{DOB(p.dateOfBirth)}</dd>
+            <dt>Mobile</dt><dd>{p.mobile || '—'}</dd>
+            {p.guardian && <><dt>Guardian</dt><dd>{p.guardian.name}</dd></>}
+          </dl>
+          <label className={`check mt-12${act.errors.identityConfirmed ? ' invalid' : ''}`}>
+            <input type="checkbox" checked={confirmed} onChange={(e) => { setConfirmed(e.target.checked); act.clear('identityConfirmed'); }} />
+            <span className="title">The patient confirmed their name, date of birth and mobile</span>
+          </label>
+          <FieldError error={act.errors.identityConfirmed} />
+        </section>
+        <section className="card desk-card" aria-labelledby="before-title">
+          <h2 id="before-title">Before the patient goes in</h2>
+          <ul className="record-list mt-8">
+            {data.checklist.map((r) => (
+              <li key={r.key}>
+                <span>{r.label} <span className="muted small">· {r.detail}</span></span>
+                {r.state === 'missing' && r.formId
+                  ? <Link className="btn sm" to={to(`patients/${p.id}/forms/${r.formId}?visit=${a.id}`)}>Fill now</Link>
+                  : <span className={`badge ${r.state === 'done' ? 'ok' : r.state === 'missing' ? 'warn' : 'muted'}`}>{r.state === 'done' ? 'Done' : r.state === 'missing' ? 'Missing' : 'Note'}</span>}
+              </li>
+            ))}
+            {!data.checklist.length && <li className="muted">Nothing to check.</li>}
+          </ul>
+        </section>
+      </div>
+      <div className="desk-col">
+        <section className="card desk-card" aria-labelledby="arrival-title">
+          <h2 id="arrival-title">Arrival</h2>
+          <dl className="kv left mt-8">
+            <dt>Booked for</dt><dd>{a.time}</dd>
+            {a.arrivedTime && <><dt>Arrived</dt><dd>{a.arrivedTime}{a.lateMin > 5 ? ` · ${a.lateMin} min late` : ' · on time'}</dd></>}
+            <dt>Practitioner</dt><dd>{a.practitioner}</dd>
+          </dl>
+          <div className="field mt-12">
+            <label htmlFor="room">Room</label>
+            <select id="room" className="input" value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+              <option value="">No room</option>
+              {data.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            <FieldError error={act.errors.roomId} />
+          </div>
+          <div className="field">
+            <label htmlFor="desk-note">Note for the practitioner <span className="muted">(optional)</span></label>
+            <textarea id="desk-note" className="textarea" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+            <FieldError error={act.errors.note} />
+          </div>
+          <Failure failure={act.failure} />
+          <div className="row-actions mt-12">
+            <button type="submit" className="btn primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : arrived ? 'Save' : 'Check in: mark Arrived'}</button>
+            {arrived && <Link className="btn" to={stepTo(2)}>Next: consultation</Link>}
+          </div>
+        </section>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------- V08 follow-up
+function FollowUp({ data, done, money }) {
+  const { to } = useClinic();
+  const { appointment: a, patient: p, visit, followUp: f, invoice } = data;
+  const next = f?.nextItem;
+  const [kind, setKind] = useState(visit.followUp?.kind ?? (f?.upcoming ? 'booked' : next ? 'remind' : 'none'));
+  const [remindOn, setRemindOn] = useState(next?.plannedOn && next.plannedOn > a.date ? next.plannedOn : addDays(a.date, 180));
+  const act = useVisitAction(a.id, null);
+  if (!data.can.desk) return <NotForRole what="booking follow-ups" />;
+  if (!visit.signedAt) return <p className="alert info">The practitioner hasn’t signed off the procedures yet.</p>;
+  const book = new URLSearchParams({ patient: p.id, back: `visits/${a.id}/8` });
+  if (next?.serviceId) book.set('service', next.serviceId);
+  if (next?.practitionerId) book.set('practitioner', next.practitionerId);
+  const save = async (e) => {
+    e.preventDefault();
+    const r = await act.run('close', '/close', { kind, remindOn, planItemId: next?.id ?? null });
+    if (r) await done('The visit is closed.');
+  };
+  const closed = visit.closedAt;
+  const KIND = { booked: 'Next visit booked', remind: 'Reminder to book later', none: 'No follow-up needed' };
+  return (
+    <div className="two-col visit-cols">
+      <section className="card desk-card" aria-labelledby="fu-title">
+        <h2 id="fu-title">Follow-up</h2>
+        {closed ? (
+          <p className="mt-8">{KIND[visit.followUp?.kind]}{visit.followUp?.kind === 'remind' && f?.recall ? `: ${f.recall.label}, from ${longDate(f.recall.remindOn)} (listed in Today’s follow-ups to book)` : ''}.
+            {visit.followUp?.kind === 'booked' && f?.upcoming ? ` ${f.upcoming.when}, ${f.upcoming.service}.` : ''}</p>
+        ) : (
+          <form onSubmit={save} noValidate>
+            {next && <p className="muted small mt-8">Next in the treatment plan: <strong>{next.name}</strong>{next.plannedOn ? `, planned ${longDate(next.plannedOn)}` : ''}</p>}
+            <fieldset className="plain-fieldset mt-12">
+              <legend className="field-legend">What happens next</legend>
+              <label className="check"><input type="radio" name="fu" checked={kind === 'booked'} onChange={() => setKind('booked')} />
+                <span className="title">Book the next visit now</span></label>
+              {kind === 'booked' && (
+                <div className="fu-detail">
+                  {f?.upcoming ? <p>Booked: {f.upcoming.when}, {f.upcoming.service} with {f.upcoming.practitioner}.</p> : <p className="muted small">Not booked yet.</p>}
+                  <Link className="btn sm mt-8" to={to(`appointments/new?${book}`)}>{f?.upcoming ? 'Book another' : 'Book next visit'}</Link>
+                </div>
+              )}
+              <label className="check"><input type="radio" name="fu" checked={kind === 'remind'} onChange={() => setKind('remind')} />
+                <span className="title">Remind to book later</span></label>
+              {kind === 'remind' && (
+                <div className="fu-detail field">
+                  <label htmlFor="remind-on">List in “Follow-ups to book” from</label>
+                  <input id="remind-on" type="date" className="input" value={remindOn} onChange={(e) => { setRemindOn(e.target.value); act.clear('remindOn'); }} />
+                  <FieldError error={act.errors.remindOn} />
+                </div>
+              )}
+              <label className="check"><input type="radio" name="fu" checked={kind === 'none'} onChange={() => setKind('none')} />
+                <span className="title">No follow-up needed</span></label>
+            </fieldset>
+            <FieldError error={act.errors.kind} />
+            <Failure failure={act.failure} />
+            <button type="submit" className="btn primary mt-16" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save and close visit'}</button>
+          </form>
+        )}
+      </section>
+      <section className="card desk-card" aria-labelledby="sum-title">
+        <h2 id="sum-title">Visit summary</h2>
+        <dl className="kv left mt-8">
+          <dt>Signed</dt><dd>{new Date(visit.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+          {invoice && <><dt>Invoice</dt><dd>{invoice.number ?? 'Draft'} · {money(invoice.total)} · {invoice.status === 'draft' ? 'not issued' : invoice.paymentStateLabel}</dd></>}
+          {invoice && invoice.balance > 0 && invoice.status !== 'draft' && <><dt>Balance due</dt><dd>{money(invoice.balance)}</dd></>}
+          {invoice?.receipts.length > 0 && <><dt>Receipts</dt><dd>{invoice.receipts.map((r) => r.number).join(', ')}</dd></>}
+        </dl>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- V00 the map
+const MAP = [
+  ['Check-in', 'Reception', 'Arrived', 'Identity, alerts, intake, consent, room'],
+  ['Consultation & charting', 'Practitioner', 'In treatment', 'History, vitals, assessment, notes, diagnosis'],
+  ['Treatment plan', 'Practitioner', 'Plan proposed → accepted', 'Stages, estimate, patient’s acceptance'],
+  ['Procedures completed', 'Practitioner', 'Completed', 'What was done today; signing locks the notes'],
+  ['Invoice', 'Reception', 'Invoice issued', 'Items from step 4, discount, tax, deposit applied'],
+  ['Payment / part-payment', 'Reception', 'Partly paid or paid', 'Several methods; the rest stays on account'],
+  ['Receipt', 'Reception', 'Receipt issued', 'Print, SMS or email; balance shown'],
+  ['Follow-up', 'Reception', 'Visit closed', 'Next visit booked, reminder set, or none needed'],
+];
+export function VisitMap() {
+  const { to } = useClinic();
+  return (
+    <div className="page desk-page">
+      <div className="page-head">
+        <div>
+          <h1>In-clinic visit</h1>
+          <p className="sub">Every visit moves through these eight steps. Open a visit from <Link to={to('today')}>Today</Link> or the <Link to={to('calendar')}>Calendar</Link>; the same step bar shows where it is.</p>
+        </div>
+      </div>
+      <ol className="visit-map">
+        {MAP.map(([title, who, status, what], i) => (
+          <li key={title} className="card">
+            <span className="muted small">{i + 1} · {who}</span>
+            <strong>{title}</strong>
+            <span className="small visit-map-status">{status}</span>
+            <span className="muted small">{what}</span>
+          </li>
+        ))}
+      </ol>
+      <ul className="muted small mt-16 visit-map-notes">
+        <li>No plan needed: the practitioner goes from step 2 to step 4.</li>
+        <li>Nothing done but a consultation: step 4 records the consultation, so the invoice still comes from what was done.</li>
+        <li>Signing at step 4 puts the visit on the desk’s list to bill (the Bill button in Today).</li>
+      </ul>
+    </div>
+  );
+}

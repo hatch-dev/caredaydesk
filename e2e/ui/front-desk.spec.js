@@ -1,0 +1,138 @@
+// Front desk in the browser (R01–R05): register a patient (and a possible duplicate), find them from the top bar, book
+// from their record, a walk-in through the day's queue, and the calendar's side panel with cancel.
+import { test, expect } from '../support/fixtures.js';
+import { resetAuthState } from '../support/db.js';
+import { enrollAdmin, signInPage } from '../support/flows.js';
+import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { makeBookable } from '../support/portal.js';
+
+const C = { name: 'QA Desk UI Dental', slug: 'qa-ui-desk', ownerEmail: 'qa-ui-desk-owner@example.test' };
+const HEADERS = { 'X-Requested-With': 'caredaydesk' };
+let adminSecret;
+let svc;
+
+test.beforeAll(async ({ apiServer }) => {
+  await apiServer.restart();
+  await resetAuthState();
+  ({ secret: adminSecret } = await enrollAdmin());
+});
+test.beforeEach(async ({ page }) => {
+  await removeClinics([C.slug]);
+  await signInPage(page, adminSecret);
+  const owner = await clinicWithOwner(page.request, C);
+  svc = await makeBookable(owner);
+  await page.context().clearCookies();
+  expect((await page.request.post(`/api/clinic/${C.slug}/auth/login`, { headers: HEADERS, data: { email: C.ownerEmail, password: OWNER_PASSWORD } })).ok()).toBe(true);
+  expect((await page.request.post(`/api/clinic/${C.slug}/auth/mfa`, { headers: HEADERS, data: { code: await freshClinicCode(owner.secret, owner.ownerId) } })).ok()).toBe(true);
+});
+test.afterAll(() => removeClinics([C.slug]));
+
+const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
+const todayIn = (tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+async function fillPatient(page, { first, last, dob, mobile }) {
+  await page.getByLabel(/^First name/).fill(first);
+  await page.getByLabel(/^Last name/).fill(last);
+  await page.getByLabel(/^Date of birth/).fill(dob);
+  await page.getByLabel(/^Mobile/).fill(mobile);
+}
+
+test('register, find, book, a walk-in through the queue, and the calendar', async ({ page }) => {
+  const day = addDays(todayIn(), 3);
+
+  await test.step('register a patient with an alert and the privacy notice', async () => {
+    await page.goto(`/clinic/${C.slug}`);
+    await page.getByRole('link', { name: 'Patients', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patients');
+    await expect(page.getByText('No patients yet.')).toBeVisible();
+    await page.getByRole('link', { name: 'Register patient' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Register patient');
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    await expect(page.getByText('Enter the first name')).toBeVisible();
+    await fillPatient(page, { first: 'Priya', last: 'Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await page.getByLabel('Sex / gender').selectOption('Female');
+    await page.getByRole('button', { name: '+ Add alert' }).click();
+    await page.getByLabel('Alert', { exact: true }).fill('Penicillin');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('.alert-chips')).toContainText('Allergy: Penicillin');
+    await page.getByLabel(/accepted by the patient/).check();
+    await shot(page, 'desk-register.png');
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    await expect(page.getByRole('status')).toContainText(/Registered Priya Sharma · CDD-P-\d{5}\./);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
+    await expect(page.locator('.record-head')).toContainText('Allergy: Penicillin');
+    await expect(page.locator('.kv')).toContainText(/Consent.*signed/);
+  });
+
+  await test.step('a possible duplicate is flagged; "Not the same, continue" saves', async () => {
+    await page.goto(`/clinic/${C.slug}/patients/new`);
+    await fillPatient(page, { first: 'P', last: 'Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    const banner = page.locator('.dup-banner');
+    await expect(banner).toContainText('Possible duplicate. Priya Sharma, CDD-P-');
+    await expect(banner.getByRole('link', { name: 'Open existing' })).toBeVisible();
+    await shot(page, 'desk-duplicate.png');
+    await banner.getByRole('button', { name: 'Not the same, continue' }).click();
+    await expect(page.getByRole('status')).toContainText('Registered P Sharma');
+  });
+
+  await test.step('the top-bar search opens the record; Book from there', async () => {
+    const search = page.getByRole('searchbox', { name: 'Search patients' });
+    await search.fill('priya');
+    await page.locator('#patient-search-results').getByRole('link', { name: /Priya Sharma/ }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
+    await page.getByRole('link', { name: 'Book', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book appointment');
+    await expect(page.locator('.picked-patient')).toContainText('Priya Sharma');
+    await page.getByLabel('Service', { exact: true }).selectOption({ label: `${svc.plain.name} · ${svc.plain.duration_min} min` });
+    await page.getByLabel('Date', { exact: true }).fill(day);
+    await page.getByRole('button', { name: '10:00', exact: true }).click();
+    await expect(page.getByText('Available: Dr. QA Owner free at 10:00.')).toBeVisible();
+    await page.getByLabel('Note for practitioner').fill('Sensitivity lower left');
+    await expect(page.locator('.book-summary')).toContainText('Priya Sharma');
+    await shot(page, 'desk-book.png');
+    await page.getByRole('button', { name: 'Confirm booking' }).click();
+    await expect(page.getByRole('status')).toContainText(/Booked: Priya Sharma, .* 10:00 with Dr\. QA Owner\. Ref CDD-\d+\. Confirmation sent by WhatsApp\./);
+    await expect(page.getByRole('region', { name: 'Appointments' }).locator('.table')).toContainText('Scheduled');
+    await shot(page, 'desk-record.png');
+  });
+
+  await test.step('a walk-in joins the queue, is sent in and completed', async () => {
+    await page.getByRole('link', { name: 'Today', exact: true }).click();
+    await page.getByRole('link', { name: '+ Walk-in' }).click();
+    await page.getByLabel('Search by name, mobile or ID').fill('Sharma');
+    await page.locator('.picker-results').getByRole('button', { name: /^P Sharma/ }).click();
+    await page.getByLabel('Service', { exact: true }).selectOption({ label: `${svc.plain.name} · ${svc.plain.duration_min} min` });
+    await page.getByRole('button', { name: 'Add walk-in' }).click();
+    await expect(page.getByRole('status').first()).toContainText('Walk-in added: P Sharma, now with Dr. QA Owner.');
+    const row = page.locator('.queue-table tbody tr').filter({ hasText: 'P Sharma' });
+    await expect(row).toContainText('Walk-in');
+    await expect(row).toContainText('Arrived');
+    await shot(page, 'desk-today.png');
+    await row.getByRole('button', { name: 'Send in P Sharma' }).click();
+    await expect(row).toContainText('In treatment');
+    await row.getByRole('button', { name: 'Complete P Sharma' }).click();
+    await expect(row).toContainText('Completed');
+    await expect(page.locator('.today-stats')).toContainText('Completed1');
+  });
+
+  await test.step('the calendar: the booking in its column, the side panel, cancel with a reason', async () => {
+    await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
+    await expect(page.locator('.cal-col-head')).toContainText('Dr. QA Owner');
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next day' }).click();
+    const block = page.getByRole('button', { name: /^Priya Sharma, 10:00/ });
+    await block.click();
+    const panel = page.getByRole('complementary', { name: 'Appointment' });
+    await expect(panel).toContainText('Sensitivity lower left');
+    await expect(panel.getByRole('link', { name: 'Reschedule' })).toBeVisible();
+    await shot(page, 'desk-calendar.png');
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Reason').selectOption('Patient asked');
+    await dialog.getByRole('button', { name: 'Cancel appointment' }).click();
+    await expect(panel).toContainText('Cancelled');
+    await expect(block).toHaveCount(0);
+  });
+});
