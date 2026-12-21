@@ -66,7 +66,7 @@ export default function ClinicHome() {
 
   return (
     <>
-      <div className={`page${seesToday ? ' home-setup' : ' narrow'}`}>
+      <div className={`page home-setup${seesToday ? '' : ' narrow'}`}>
         <div className="page-head">
           <div>
             <h1>{greeting()}, {firstName(user.name)}</h1>
@@ -80,7 +80,10 @@ export default function ClinicHome() {
             <button type="button" className="linklike" style={{ marginLeft: 'auto' }} onClick={() => setNotice(null)}>Dismiss</button>
           </div>
         )}
-
+      </div>
+      {/* Today's numbers and queue first; the setup steps below them. */}
+      {seesToday && <TodayBoard embedded />}
+      <div className={`page${seesToday ? ' home-setup-steps' : ' narrow home-setup-only'}`}>
         <section className="card setup-card" aria-labelledby="setup-title">
           <div className="setup-head">
             <div>
@@ -106,7 +109,6 @@ export default function ClinicHome() {
           </ol>
         </section>
       </div>
-      {seesToday && <TodayBoard embedded />}
     </>
   );
 }

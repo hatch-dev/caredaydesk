@@ -1470,7 +1470,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .setup-card { padding: 0; overflow: hidden; }
 /* Home while the setup isn't finished: the checklist, then Today right below it at the same width. */
 .page.home-setup { padding-bottom: 0; }
-.today-page.embedded { padding-top: 28px; }
+.today-page.embedded { padding-top: 4px; padding-bottom: 0; }
+.page.home-setup-steps { padding-top: 28px; }
+.page.home-setup-only { padding-top: 0; }
 .setup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 22px 24px 16px; }
 .setup-head h2 { font-size: 19px; }
 .setup-head p { margin-top: 4px; font-size: 14.5px; }
