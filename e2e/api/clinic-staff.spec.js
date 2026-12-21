@@ -261,6 +261,16 @@ test('2-step sign-in: optional for some roles, set up at sign-in when the role n
   // Reception needs 2-step sign-in by default: "Not now" is refused, and so is not agreeing to confidentiality.
   const guest = await newClient();
   expect((await guest.get(`/api/invites/${token}`)).json).toMatchObject({ twoStepRequired: true, user: { roleLabel: 'Reception' } });
+  // ST-06: first the mobile is confirmed with a code by SMS.
+  expect((await guest.get(`/api/invites/${token}`)).json.mobile).toEqual({ masked: expect.stringMatching(/•\d{3}$/), verified: false });
+  expect((await guest.post(`/api/invites/${token}/accept`, { password: STAFF_PASSWORD, agree: true, twoStep: 'later' })).error.fields).toEqual({ mobileCode: 'Confirm your mobile number first' });
+  const sms = await guest.post(`/api/invites/${token}/mobile-code`);
+  expect(sms.json.devCode).toMatch(/^\d{6}$/);
+  expect((await guest.post(`/api/invites/${token}/mobile-code`)).error.code).toBe('TOO_SOON');
+  const badSms = sms.json.devCode === '000000' ? '111111' : '000000';
+  expect((await guest.post(`/api/invites/${token}/mobile-verify`, { code: badSms })).error.fields.mobileCode).toMatch(/didn't match/);
+  expect((await guest.post(`/api/invites/${token}/mobile-verify`, { code: sms.json.devCode })).json).toEqual({ verified: true });
+  expect(await one(`SELECT template, status FROM message_log WHERE template = 'clinic.invite_code' ORDER BY created_at DESC LIMIT 1`)).toEqual({ template: 'clinic.invite_code', status: 'logged' });
   const later = await guest.post(`/api/invites/${token}/accept`, { password: STAFF_PASSWORD, agree: true, twoStep: 'later' });
   expect(later.error.fields).toEqual({ twoStep: 'Your role needs 2-step sign-in. Set it up with your authenticator app.' });
   const noAgree = await guest.post(`/api/invites/${token}/accept`, { password: STAFF_PASSWORD, twoStep: 'later' });
@@ -271,7 +281,7 @@ test('2-step sign-in: optional for some roles, set up at sign-in when the role n
   expect((await guest.get(`/api/invites/${token}`)).json.twoStepRequired).toBe(false);
   const joined = await guest.post(`/api/invites/${token}/accept`, { password: STAFF_PASSWORD, agree: true, twoStep: 'later' });
   expect(joined.json).toMatchObject({ backupCodes: [], twoStep: false });
-  expect(await one('SELECT status, totp_enabled, confidentiality_agreed_at IS NOT NULL AS agreed FROM clinic_users WHERE id = $1', [anitaId])).toEqual({ status: 'active', totp_enabled: false, agreed: true });
+  expect(await one('SELECT status, totp_enabled, confidentiality_agreed_at IS NOT NULL AS agreed, mobile_verified_at IS NOT NULL AS mobile FROM clinic_users WHERE id = $1', [anitaId])).toEqual({ status: 'active', totp_enabled: false, agreed: true, mobile: true });
   expect((await owner.get(at(`/staff/${anitaId}/invite-link`))).error.message, 'nothing to copy once they joined').toBe('They have already joined.');
   expect(await one('SELECT count(*)::int AS n FROM clinic_invites WHERE clinic_user_id = $1 AND token_enc IS NOT NULL', [anitaId]), 'the stored link is gone').toEqual({ n: 0 });
 

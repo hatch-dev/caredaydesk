@@ -350,6 +350,8 @@ test('2-step sign-in: "Not now" when the role allows it, set up at the next sign
   expect((await api('PUT', '/staff/roles/reception', { require2fa: false })).ok()).toBe(true);
   const sent = await (await api('POST', '/staff', { name: 'Anita Rao', email: 'qa-ui-anita@example.test', role: 'reception', mobile: '+91 98450 12346', mobileCountry: 'IN' })).json();
   await page.context().clearCookies();
+  // The mobile check (ST-06) has its own test in accept-invite.spec.js.
+  await q('UPDATE clinic_invites SET mobile_verified_at = now() WHERE clinic_user_id = $1', [sent.staff.id]);
 
   await test.step('the invite: password, confidentiality, and "Not now" makes it one step', async () => {
     await page.goto(new URL(sent.invite.link).pathname);

@@ -33,7 +33,7 @@ test.beforeEach(async ({ apiServer, page }) => {
 });
 test.afterAll(cleanUp);
 
-/** Creates a clinic through the wizard API and gives the owner's invite a token the test knows. */
+/** Creates a clinic through the wizard API and gives the owner's invite a token the test knows (mobile already confirmed). */
 async function createClinic(page) {
   const call = async (method, url, data) => {
     const res = await page.request.fetch(url, { method, headers: HEADERS, data });
@@ -49,7 +49,7 @@ async function createClinic(page) {
   await call('PUT', `/api/drafts/${draft.id}/steps/4`, { fullName: 'Dr QA Invitee', email: OWNER_EMAIL, mobile: '+91 98450 12345', practitionerType: 'dental' });
   const { clinic } = await call('POST', `/api/drafts/${draft.id}/create`, {});
   await q(
-    `UPDATE clinic_invites SET token_hash = $2
+    `UPDATE clinic_invites SET token_hash = $2, mobile_verified_at = now()
       WHERE revoked_at IS NULL AND clinic_user_id = (SELECT id FROM clinic_users WHERE clinic_id = $1 AND role = 'owner')`,
     [clinic.id, sha256(TOKEN)],
   );
@@ -58,6 +58,22 @@ async function createClinic(page) {
 const stepper = (page) => page.getByRole('list', { name: 'Setup progress' });
 const panel = (page) => page.locator('.invite-panel:not([hidden])');
 const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
+
+test('first the mobile is confirmed with a code by SMS (ST-06)', async ({ page }) => {
+  await q(`UPDATE clinic_invites SET mobile_verified_at = NULL WHERE token_hash = $1`, [sha256(TOKEN)]);
+  await page.goto(`/invite/${TOKEN}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your mobile');
+  await expect(page.getByText(/We'll text a code to .*345/)).toBeVisible();
+  const sent = page.waitForResponse((r) => r.url().endsWith('/mobile-code'));
+  await page.getByRole('button', { name: 'Send code' }).click();
+  const { devCode } = await (await sent).json();
+  await page.getByLabel('Digit 1').fill(devCode === '000000' ? '111111' : '000000');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.auth-field-error')).toContainText("didn't match");
+  await page.getByLabel('Digit 1').fill(devCode);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your account');
+});
 
 test('the invite is set up one step at a time: password, QR code, then the code', async ({ page }) => {
   await page.goto(`/invite/${TOKEN}`);

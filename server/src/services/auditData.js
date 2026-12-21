@@ -46,7 +46,7 @@ const LABELS = {
   'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.rescheduled': 'Appointment rescheduled',
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
   'appointment.cancel': 'Appointment cancelled', 'appointment.reassigned': 'Appointment moved to another practitioner',
-  'patient.registered': 'Patient registered', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
+  'patient.registered': 'Patient registered', 'patient.registration_link_sent': 'Self-registration link sent', 'patient.self_registered': 'Patient registered themselves', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
   'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent',
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
@@ -109,6 +109,8 @@ function changeOf(r, cur) {
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;
   if (a === 'patient.updated') return list(m.changed);
   if (a === 'patient.registered') return m.patientNo ?? '';
+  if (a === 'patient.registration_link_sent') return m.channel === 'sms' ? 'By SMS' : 'By email';
+  if (a === 'patient.self_registered') return m.matched ? 'Matched a patient the clinic already has: nothing was changed' : m.patientNo ?? '';
   if (a === 'patient.form_captured') return `${m.form} ${m.version}`;
   if (a.startsWith('waitlist.')) return [m.service, m.when].filter(Boolean).join(' · ');
   if (a === 'data_request.handled') return m.note ?? '';

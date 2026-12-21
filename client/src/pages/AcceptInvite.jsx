@@ -76,6 +76,66 @@ function Stepper({ steps, step, onGo }) {
 // confidential, sets a password and (unless their role leaves it optional and they choose "Not now") 2-step sign-in.
 const kickerOf = (role) => (role === 'owner' ? 'Owner invite' : role === 'admin' ? 'Admin invite' : 'Staff invite');
 
+/** ST-06: before anything else, the mobile on the invite is confirmed with a code by SMS. */
+function ConfirmMobile({ token, invite, onDone }) {
+  const [sent, setSent] = useState(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSent(await api(`/invites/${token}/mobile-code`, { method: 'POST' }));
+      setCode('');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verify = async (e) => {
+    e.preventDefault();
+    if (code.length !== 6) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/invites/${token}/mobile-verify`, { method: 'POST', body: { code } });
+      onDone();
+    } catch (err) {
+      setError(err);
+      setCode('');
+      setBusy(false);
+    }
+  };
+  const staff = !['owner', 'admin'].includes(invite.user.role);
+  return (
+    <AuthPage variant="clinic" onSubmit={verify} aside={<Journey clinic={invite.clinic} staff={staff} />}>
+      <ClinicAuthHead clinic={invite.clinic} kicker={kickerOf(invite.user.role)} title="Confirm your mobile">
+        Hi {invite.user.name}. We'll text a code to {invite.mobile.masked}, the number your invite was sent with.
+      </ClinicAuthHead>
+      {sent && (
+        <>
+          <div className="auth-otp">
+            <OtpInput value={code} onChange={setCode} autoFocus />
+          </div>
+          {error?.fields?.mobileCode && <span className="auth-field-error">{error.fields.mobileCode}</span>}
+        </>
+      )}
+      <AuthAlert>{error && !error.fields?.mobileCode ? error.message : null}</AuthAlert>
+      {sent ? (
+        <>
+          <AuthSubmit busy={busy} busyLabel="Checking…" disabled={code.length !== 6}>Confirm <Icon name="arrow" /></AuthSubmit>
+          <button type="button" className="linklike small mt-8" disabled={busy} onClick={send}>Send a new code</button>
+        </>
+      ) : (
+        <AuthSubmit type="button" busy={busy} busyLabel="Sending…" onClick={send}>Send code <Icon name="arrow" /></AuthSubmit>
+      )}
+      <p className="auth-muted-note">Wrong number? Ask whoever invited you to correct it and resend the invite.</p>
+    </AuthPage>
+  );
+}
+
 export default function AcceptInvite() {
   const { token } = useParams();
   const [invite, setInvite] = useState(null);
@@ -154,6 +214,9 @@ export default function AcceptInvite() {
     );
   }
   if (!invite) return <Loading />;
+  if (invite.mobile && !invite.mobile.verified) {
+    return <ConfirmMobile token={token} invite={invite} onDone={() => setInvite((v) => ({ ...v, mobile: { ...v.mobile, verified: true } }))} />;
+  }
 
   const staff = !['owner', 'admin'].includes(invite?.user.role);
   if (finished) {

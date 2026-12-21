@@ -9,6 +9,7 @@ import { errorHandler, HttpError } from './lib/http.js';
 import { csrfGuard, requireAdmin } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import inviteRoutes from './routes/invites.js';
+import { publicSelfRegistration } from './routes/selfRegistration.js';
 import draftRoutes, { UPLOADS_DIR } from './routes/drafts.js';
 import clinicRoutes from './routes/clinics.js';
 import platformRoutes from './routes/platform.js';
@@ -54,10 +55,11 @@ export function createApp() {
   site.get('/api/health', (_req, res) => res.json({ ok: true }));
   site.use('/api', csrfGuard);
   site.use('/api/auth', limiter(100), authRoutes);
-  site.use('/api/invites', limiter(60), inviteRoutes);
+  site.use('/api/invites', limiter(120), inviteRoutes);
   site.use('/api', limiter(1000), geoRoutes);
   // The patient portal: browsing and booking (no sign-in), then the patient's own bookings and profile.
   site.use('/api/portal/auth', limiter(60));
+  site.use('/api/portal/register', limiter(60), publicSelfRegistration);
   site.use('/api/portal', limiter(1500), portalRoutes);
   // The clinic app: /api/clinic/<clinic slug>/...
   site.use('/api/clinic/:slug', loadClinic);

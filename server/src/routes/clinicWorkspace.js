@@ -25,6 +25,7 @@ import { query } from '../db.js';
 import { outsideHours, roomBookings } from '../services/affected.js';
 import staffRoutes from './clinicStaff.js';
 import deskRoutes from './clinicDesk.js';
+import { deskSelfRegistration } from './selfRegistration.js';
 import billingRoutes from './clinicBilling.js';
 import messageRoutes from './clinicMessages.js';
 import reportRoutes from './clinicReports.js';
@@ -99,6 +100,7 @@ router.get('/alerts', async (req, res) => {
 
 router.use('/staff', staffRoutes);
 router.use(deskRoutes);
+router.use(deskSelfRegistration);
 router.use(billingRoutes);
 router.use(messageRoutes);
 router.use(reportRoutes);

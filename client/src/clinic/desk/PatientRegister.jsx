@@ -94,6 +94,36 @@ function AlertsCard({ alerts, kinds, onChange, error }) {
   );
 }
 
+// FD-23: or the patient fills in their details on their own phone.
+function SendLink() {
+  const { api } = useClinic();
+  const [to, setTo] = useState('');
+  const [state, setState] = useState({ busy: false, sent: null, error: null });
+  const send = async () => {
+    setState({ busy: true, sent: null, error: null });
+    try {
+      const r = await api('/self-registrations', { method: 'POST', body: { to } });
+      setState({ busy: false, sent: r.sentTo, error: null });
+      setTo('');
+    } catch (err) {
+      setState({ busy: false, sent: null, error: err.fields?.to ?? err.message });
+    }
+  };
+  return (
+    <section className="card desk-card" aria-labelledby="link-title">
+      <h2 id="link-title">Or send a link</h2>
+      <p className="muted small mt-8">The patient fills in their own details. The link works once, for 7 days.</p>
+      <div className="row mt-8">
+        <input className="input" aria-label="Patient’s mobile or email" placeholder="Mobile or email" value={to} onChange={(e) => setTo(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }} />
+        <button type="button" className="btn" onClick={send} disabled={state.busy || !to.trim()}>{state.busy ? 'Sending…' : 'Send link'}</button>
+      </div>
+      {state.sent && <p className="alert success mt-8" role="status">Link sent to {state.sent}.</p>}
+      {state.error && <p className="error mt-8" role="alert">{state.error}</p>}
+    </section>
+  );
+}
+
 function PatientForm({ form, record }) {
   const { api, to } = useClinic();
   const navigate = useNavigate();
@@ -247,6 +277,7 @@ function PatientForm({ form, record }) {
             </label>
             <p className="muted small mt-8">Consent records keep the version, the time and who captured it.</p>
           </section>
+          {!editing && <SendLink />}
         </div>
       </div>
     </form>

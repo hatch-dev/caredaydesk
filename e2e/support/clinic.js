@@ -43,6 +43,11 @@ export async function acceptInvite(request, userId, password) {
   const token = `qa-${userId}-${Date.now()}-invite-token`;
   await q('UPDATE clinic_invites SET token_hash = $2 WHERE clinic_user_id = $1 AND revoked_at IS NULL AND accepted_at IS NULL', [userId, sha256(token)]);
   const invite = await call('GET', `/api/invites/${token}`);
+  // ST-06: the mobile is confirmed first (the code is shown outside production).
+  if (invite.mobile && !invite.mobile.verified) {
+    const { devCode } = await call('POST', `/api/invites/${token}/mobile-code`, {});
+    await call('POST', `/api/invites/${token}/mobile-verify`, { code: devCode });
+  }
   const secret = invite.mfa.secret.replace(/\s/g, '');
   const accepted = await call('POST', `/api/invites/${token}/accept`, { password, agree: true, twoStep: 'app', code: totpAt(secret, timeStep()) });
   return { secret, backupCodes: accepted.backupCodes, invite };
