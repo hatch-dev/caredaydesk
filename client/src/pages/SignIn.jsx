@@ -25,9 +25,11 @@ export default function SignIn() {
     setError(null);
     setNotice(null);
     try {
-      await api('/auth/login', { method: 'POST', body: { email, password } });
+      const r = await api('/auth/login', { method: 'POST', body: { email, password } });
       await refresh();
-      navigate('/sign-in/verify', { replace: true, state: location.state });
+      // next "done": two-step is switched off on this server (ADMIN_TWO_STEP=off), so the password was enough.
+      if (r?.next === 'done') navigate(location.state?.from || '/', { replace: true });
+      else navigate('/sign-in/verify', { replace: true, state: location.state });
     } catch (err) {
       setError(err);
       if (err.code === 'INVALID_CREDENTIALS') setPassword('');

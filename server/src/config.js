@@ -49,6 +49,9 @@ export const config = {
   // Sends reminders and follow-up messages every minute. MESSAGE_SCHEDULER=off stops it (the e2e tests run it on demand).
   messageScheduler: env.MESSAGE_SCHEDULER !== 'off',
 
+  // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
+  adminTwoStep: env.ADMIN_TWO_STEP !== 'off',
+
   // Admin panel security rules (S01 / S02)
   sessionIdleMinutes: 15,
   sessionMaxHours: 12,

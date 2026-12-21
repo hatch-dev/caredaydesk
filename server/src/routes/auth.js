@@ -134,10 +134,25 @@ router.post('/login', async (req, res) => {
   const old = req.cookies?.[SESSION_COOKIE];
   if (old) await query('DELETE FROM admin_sessions WHERE token_hash = $1', [sha256(old)]);
   const token = randomToken();
+  const userAgent = req.get('user-agent')?.slice(0, 300) ?? null;
+
+  // Two-step switched off for admins (ADMIN_TWO_STEP=off): the password alone opens a full session.
+  if (!config.adminTwoStep) {
+    await query(
+      `INSERT INTO admin_sessions (token_hash, admin_id, stage, ip, user_agent, last_seen_at, expires_at)
+       VALUES ($1, $2, 'active', $3, $4, now(), now() + make_interval(hours => $5))`,
+      [sha256(token), admin.id, ip, userAgent, config.sessionMaxHours],
+    );
+    await query('UPDATE admins SET last_login_at = now() WHERE id = $1', [admin.id]);
+    res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
+    await audit({ actorId: admin.id, action: 'auth.sign_in', meta: { method: 'password_only' }, ip });
+    return res.json({ next: 'done', email: admin.email });
+  }
+
   await query(
     `INSERT INTO admin_sessions (token_hash, admin_id, stage, ip, user_agent, expires_at)
      VALUES ($1, $2, 'mfa_pending', $3, $4, now() + make_interval(mins => $5))`,
-    [sha256(token), admin.id, ip, req.get('user-agent')?.slice(0, 300) ?? null, config.pendingMfaMinutes],
+    [sha256(token), admin.id, ip, userAgent, config.pendingMfaMinutes],
   );
   res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
   await audit({ actorId: admin.id, action: 'auth.password_ok', ip });
