@@ -141,6 +141,14 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(panel).toContainText('Sensitivity lower left');
     await expect(panel.getByRole('link', { name: 'Reschedule' })).toBeVisible();
     await shot(page, 'desk-calendar.png');
+    // Drag to move (FD-08): the reschedule form opens with the nearest free time to where it was dropped.
+    const col = page.locator('.cal-col').first();
+    const [b, c] = [await block.boundingBox(), await col.boundingBox()];
+    await block.dragTo(col, { sourcePosition: { x: 10, y: 5 }, targetPosition: { x: 10, y: b.y - c.y + 5 + 60 * 1.2 } });
+    await expect(page).toHaveURL(/appointments\/new\?reschedule=.*&time=11:00/);
+    await expect(page.locator('.time-btn.on')).toHaveCount(1);
+    await page.goBack();
+    await block.click();
     await panel.getByRole('button', { name: 'Cancel' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Reason').selectOption('Patient asked');

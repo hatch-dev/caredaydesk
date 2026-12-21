@@ -2,7 +2,7 @@
 // appointments and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one
 // practitioner or room. Choosing an appointment opens it in the side panel with its actions.
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { CancelDialog } from './Today.jsx';
@@ -194,6 +194,18 @@ export default function Calendar() {
   const who = params.get('who') ?? '';
   const { data, error, reload } = useClinicData(week ? `/calendar?view=week&date=${date}&by=${by}&who=${who}` : `/calendar?date=${date}&by=${by}`);
   const [selected, setSelected] = useState(null);
+  const navigate = useNavigate();
+  // FD-08: drag a scheduled booking to another time or practitioner; the reschedule panel opens with the same checks.
+  const [drag, setDrag] = useState(null); // { id, offset }
+  const canDrag = (a) => data?.canBook && a.status === 'confirmed' && by === 'practitioner';
+  const drop = (e, column) => {
+    e.preventDefault();
+    if (!drag) return;
+    const top = e.clientY - e.currentTarget.getBoundingClientRect().top - drag.offset;
+    const m = Math.max(data.from, data.from + Math.round(top / PX / 5) * 5);
+    setDrag(null);
+    navigate(to(`appointments/new?reschedule=${drag.id}&date=${data.date}&practitioner=${column.id}&time=${hhmm(m)}&back=calendar`));
+  };
   const go = (next) => setParams((p) => {
     const n = new URLSearchParams(p);
     Object.entries(next).forEach(([k, v]) => (v ? n.set(k, v) : n.delete(k)));
@@ -259,7 +271,7 @@ export default function Calendar() {
                   {hours.map((m) => <span key={m} style={{ top: (m - data.from) * PX }}>{hhmm(m)}</span>)}
                 </div>
                 {data.columns.map((c) => (
-                  <div key={c.id} className="cal-col" style={{ height }}>
+                  <div key={c.id} className="cal-col" style={{ height }} onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => drop(e, c)}>
                     {hours.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: (m - data.from) * PX }} />)}
                     {closedBands(c.sessions, data.from, data.to).map(([a, b]) => (
                       <div key={a} className="cal-closed" style={{ top: (a - data.from) * PX, height: (b - a) * PX }}>
@@ -276,6 +288,9 @@ export default function Calendar() {
                         <button
                           key={a.id} type="button" className={`cal-appt st-${a.status}${selected === a.id ? ' on' : ''}`} style={{ top, height: h }}
                           onClick={() => setSelected(a.id)} aria-label={`${label}, ${a.time}, ${a.service}, ${a.statusLabel}`}
+                          draggable={canDrag(a)} title={canDrag(a) ? 'Drag to move' : undefined}
+                          onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ id: a.id, offset: e.clientY - e.currentTarget.getBoundingClientRect().top }); }}
+                          onDragEnd={() => setDrag(null)}
                         >
                           <span className="cal-appt-in">
                             <b>{label}{a.walkIn ? ' (walk-in)' : ''}</b>

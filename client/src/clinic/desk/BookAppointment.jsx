@@ -44,7 +44,9 @@ function BookForm({ form, params }) {
   const [mode, setMode] = useState(original ? 'reschedule' : params.get('mode') === 'walk_in' ? 'walk_in' : 'scheduled');
   const [patient, setPatient] = useState(form.patient);
   const [serviceId, setServiceId] = useState(original?.serviceId ?? params.get('service') ?? '');
-  const [practitionerId, setPractitionerId] = useState(original?.practitionerId ?? params.get('practitioner') ?? 'any');
+  // Dropped on the calendar (FD-08): the practitioner and time it was dropped at.
+  const [practitionerId, setPractitionerId] = useState((original && params.get('practitioner')) || (original?.practitionerId ?? params.get('practitioner') ?? 'any'));
+  const [dropped, setDropped] = useState(original ? params.get('time') : null);
   const [date, setDate] = useState(params.get('date') ?? original?.date ?? form.today);
   const [time, setTime] = useState('');
   const [repeat, setRepeat] = useState(false);
@@ -77,6 +79,14 @@ function BookForm({ form, params }) {
     api(query).then((r) => live && setTimes(r), (err) => live && setTimes({ error: err }));
     return () => { live = false; };
   }, [query, api]);
+  // The free time nearest to where it was dropped (within 30 minutes), once.
+  useEffect(() => {
+    if (!dropped || !times?.times) return;
+    const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const near = times.times.filter((t) => t.free && Math.abs(m(t.time) - m(dropped)) <= 30).sort((a, b) => Math.abs(m(a.time) - m(dropped)) - Math.abs(m(b.time) - m(dropped)))[0];
+    if (near) setTime(near.time);
+    setDropped(near ? null : `No free time near ${dropped}. Choose another.`);
+  }, [dropped, times]);
   const chosen = times?.times?.find((t) => t.time === time && t.free);
   useEffect(() => {
     if (times?.times && time && !times.times.some((t) => t.time === time && t.free)) setTime('');
@@ -108,7 +118,7 @@ function BookForm({ form, params }) {
       const notice = `${what}: ${patient.name}, ${walkIn ? 'now' : first.when}${extra} with ${first.practitioner}. Ref ${first.ref}.${sent}`;
       // Booked from a visit's follow-up step: back to it.
       const back = params.get('back');
-      const toVisit = back && /^visits\/[0-9a-f-]{36}\/\d$/.test(back) ? to(back) : null;
+      const toVisit = back === 'calendar' ? to(`calendar?date=${first.date}`) : back && /^visits\/[0-9a-f-]{36}\/\d$/.test(back) ? to(back) : null;
       navigate(toVisit ?? (walkIn || first.date === form.today ? to('today') : to(`patients/${patient.id}`)), { state: { notice } });
     } catch (err) {
       setErrors(err.fields ?? {});
@@ -144,9 +154,11 @@ function BookForm({ form, params }) {
           </div>
         )}
       </div>
-      {original?.insideCutoff && (
-        <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it is up to the clinic; a paid deposit moves with it.</div>
+      {original?.insideCutoff && (original.mayMoveLate
+        ? <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it is up to the clinic; a paid deposit moves with it. The move is logged.</div>
+        : <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.</div>
       )}
+      {dropped?.startsWith('No free') && <div className="alert info mb-16">{dropped}</div>}
 
       <div className="two-col book-cols">
         <div className="desk-col">

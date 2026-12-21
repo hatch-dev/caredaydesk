@@ -33,6 +33,7 @@ export const PERMISSIONS = [
     items: [
       { key: 'calendar.view', label: 'Calendar', hint: 'Whose appointments they see', kind: 'scope', options: SCOPE() },
       { key: 'appointments.manage', label: 'Book, reschedule, cancel', hint: 'Including walk-ins and the waiting list', kind: 'scope', options: SCOPE('Own appointments') },
+      { key: 'appointments.late_move', label: 'Move bookings inside the cutoff', hint: 'After the free-cancellation time; it is logged', kind: 'bool' },
     ],
   },
   {
@@ -84,7 +85,7 @@ export const SYSTEM_ROLES = [
   {
     key: 'manager', name: 'Clinic manager', description: 'Day-to-day running: prices, staff, reports, refund approvals', require2fa: true, bookable: false,
     settings: {
-      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all',
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
       'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
     },
   },
@@ -99,7 +100,7 @@ export const SYSTEM_ROLES = [
   {
     key: 'reception', name: 'Reception', description: 'Registration, bookings, check-in, invoices and payments', require2fa: true, bookable: false,
     settings: {
-      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all',
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
       'billing.invoices': 'full', 'billing.discount': 5,
     },
   },

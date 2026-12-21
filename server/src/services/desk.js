@@ -77,6 +77,8 @@ async function loadAppt(clinic, id, db = { query }) {
 }
 
 /** Inside the free-cancellation window? (The desk may still move or cancel; the patient's deposit follows the policy.) */
+/** FD-08: moving a booking inside the cancellation cutoff needs its own permission. */
+const mayMoveLate = (user) => user.permissions?.['appointments.late_move'] === true;
 const insideCutoff = (clinic, a) => Date.now() > new Date(a.starts_at).getTime() - rulesOf(clinic).freeCancellationHours * 3_600_000;
 
 /**
@@ -99,7 +101,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     patient = await patientBrief(clinic, user, a.patient_id);
     original = {
       id: a.id, ref: a.ref, serviceId: a.service_id, service: s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
-      note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), freeCancellationHours: rulesOf(clinic).freeCancellationHours,
+      note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: rulesOf(clinic).freeCancellationHours,
       series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
     };
   }
@@ -268,6 +270,9 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     if (original.patient_id !== patient.id) throw new HttpError(409, 'CHANGED', 'That booking is for someone else. Reload the page.');
     if (original.status !== 'confirmed') throw new HttpError(409, 'NOT_MOVABLE', `This appointment is ${statusLabel(original.status).toLowerCase()}; only scheduled ones can be moved.`);
     if (!mayTouch(limit, original.practitioner_id)) throw new HttpError(403, 'FORBIDDEN', 'You can only move your own appointments.');
+    if (insideCutoff(clinic, original) && !mayMoveLate(user)) {
+      throw new HttpError(403, 'INSIDE_CUTOFF', 'This booking is inside the cancellation cutoff. Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.');
+    }
     v.mode = 'scheduled';
     v.repeat = null;
   }

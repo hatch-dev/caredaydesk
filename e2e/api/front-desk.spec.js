@@ -322,7 +322,15 @@ test('forms filled at the desk, portal patients join the clinic, and what each r
   // Reception books and registers; without the calendar or patients in their role, they get a plain 403.
   const { client: anita } = await reception(newClient, desk);
   expect((await anita.get(at('/today'))).status).toBe(200);
-  expect((await anita.post(at('/appointments'), { patientId: priya.id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '09:00', notify: false })).status).toBe(201);
+  const byAnita = await anita.post(at('/appointments'), { patientId: priya.id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '09:00', notify: false });
+  expect(byAnita.status).toBe(201);
+  // Moving a booking inside the cancellation cutoff needs "Move bookings inside the cutoff" (FD-08).
+  const lateOne = byAnita.json.appointments[0];
+  await q(`UPDATE appointments SET starts_at = now() + interval '1 hour', ends_at = now() + interval '90 minutes' WHERE id = $1`, [lateOne.id]);
+  await q(`UPDATE clinic_roles SET settings = settings || '{"appointments.late_move": false}' WHERE clinic_id = $1 AND key = 'reception'`, [c.clinicId]);
+  expect((await anita.get(at(`/desk/book?reschedule=${lateOne.id}`))).json.original).toMatchObject({ insideCutoff: true, mayMoveLate: false });
+  const blocked = await anita.post(at('/appointments'), { patientId: priya.id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '10:00', rescheduleOf: lateOne.id, rescheduleReason: 'Patient asked' });
+  expect(blocked.json.error.code).toBe('INSIDE_CUTOFF');
   await q(`UPDATE clinic_roles SET settings = settings || '{"calendar.view": "none", "patients.view": "none", "appointments.manage": "none"}' WHERE clinic_id = $1 AND key = 'reception'`, [c.clinicId]);
   for (const path of ['/today', '/calendar', '/patients', `/patients/${priya.id}`, '/desk/book']) {
     const res = await anita.get(at(path));
