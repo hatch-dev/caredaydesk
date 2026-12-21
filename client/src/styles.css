@@ -630,6 +630,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .invite-journey li.current { background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .invite-journey li > span { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 50%; font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, 0.85); }
 .invite-journey li.current > span { background: #fff; border-color: #fff; color: var(--primary); }
+.invite-journey li.done > span { border-color: transparent; background: rgba(110, 231, 160, 0.22); color: #8ff0b6; }
+.invite-journey li.done b { color: rgba(255, 255, 255, 0.75); }
 .invite-journey b { font-size: 15px; font-weight: 600; }
 .invite-journey p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.68); }
 
@@ -665,6 +667,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 @media (prefers-reduced-motion: reduce) { .invite-panel { animation: none; } }
 .invite-step-count { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); }
 .invite-panel h2 { margin: 0; font-size: 19px; line-height: 1.3; outline: none; }
+.invite-panel h2 + .auth-field { margin-top: 14px; } /* the password step has no text under its heading */
+.invite-url { word-break: normal; overflow-wrap: anywhere; }
 .invite-step-text { margin: 4px 0 18px; font-size: 14.5px; line-height: 1.5; color: var(--text-muted); }
 .invite-step-text b { color: var(--text); }
 .invite-panel .auth-qr { margin-bottom: 8px; }

@@ -35,19 +35,26 @@ function ClinicAside({ clinic }) {
   );
 }
 
-/** The clinic's logo (or initials) and name, then what this screen is for. */
+/** The clinic's logo (or initials) and name, with a few words on what this is (staff sign-in, owner invite…). */
+export function ClinicBrand({ clinic, kicker }) {
+  return (
+    <div className="clinic-auth-brand">
+      <span className="invite-mark" aria-hidden="true">
+        {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
+      </span>
+      <span className="clinic-auth-name">
+        <b>{clinic.name}</b>
+        <span className="invite-kicker">{kicker}</span>
+      </span>
+    </div>
+  );
+}
+
+/** The clinic's brand row, then what this screen is for. */
 export function ClinicAuthHead({ clinic, kicker, title, children }) {
   return (
     <div className="clinic-auth-head">
-      <div className="clinic-auth-brand">
-        <span className="invite-mark" aria-hidden="true">
-          {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
-        </span>
-        <span className="clinic-auth-name">
-          <b>{clinic.name}</b>
-          <span className="invite-kicker">{kicker}</span>
-        </span>
-      </div>
+      <ClinicBrand clinic={clinic} kicker={kicker} />
       <h1>{title}</h1>
       {children && <p className="clinic-auth-lead">{children}</p>}
     </div>

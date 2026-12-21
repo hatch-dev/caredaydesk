@@ -4,22 +4,22 @@ import { api } from '../api.js';
 import { Loading } from '../components/ui.jsx';
 import { AuthAlert, AuthHeader, AuthInput, AuthPage, AuthSubmit, Icon } from '../components/AuthKit.jsx';
 import OtpInput from '../components/OtpInput.jsx';
-import { initials } from '../components/AdminLayout.jsx';
-import { fmtDate, shortUrl } from '../format.js';
+import { fmtDate } from '../format.js';
 import { BackupCodes, QrKey, codeHelp } from './TwoStep.jsx';
 import { PasswordRules } from './ResetPassword.jsx';
 import { PASSWORD_RULES, passwordOk as meetsRules } from '../passwordRules.js';
+import { ClinicAuthHead, ClinicBrand } from '../clinic/ClinicSignIn.jsx';
 
-/** Left panel: where this page sits in getting the clinic going. */
-function Journey({ clinic, staff }) {
+/** Left panel: where this page sits in getting the clinic going; `at` is the current step (0: this page). */
+function Journey({ clinic, staff, at = 0 }) {
   const steps = staff
     ? [
-        ['Secure your account', 'A password and an authenticator app. You are here.'],
+        ['Secure your account', 'A password and, for most roles, an authenticator app.'],
         ['Sign in', 'At your clinic’s own address, with your email, password and a code from the app.'],
         ['Start your day', 'Your menu shows what your role uses at the clinic.'],
       ]
     : [
-        ['Secure your account', 'A password and an authenticator app. You are here.'],
+        ['Secure your account', 'A password and an authenticator app.'],
         ['Set up the clinic', 'A checklist walks you through hours, rooms, prices and schedules.'],
         ['Invite your team', 'Managers, reception, practitioners and nurses, each with their own sign-in.'],
       ];
@@ -29,8 +29,8 @@ function Journey({ clinic, staff }) {
       <h2>{clinic.name} is ready for you</h2>
       <ol>
         {steps.map(([title, text], i) => (
-          <li key={title} className={i === 0 ? 'current' : ''} aria-current={i === 0 ? 'step' : undefined}>
-            <span aria-hidden="true">{i + 1}</span>
+          <li key={title} className={i < at ? 'done' : i === at ? 'current' : ''} aria-current={i === at ? 'step' : undefined}>
+            <span aria-hidden="true">{i < at ? <Icon name="check" size={14} /> : i + 1}</span>
             <div>
               <b>{title}</b>
               <p>{text}</p>
@@ -43,7 +43,7 @@ function Journey({ clinic, staff }) {
 }
 
 const STEPS = [
-  { short: 'Password', title: 'Choose a password', text: 'At least 10 characters, with a capital letter, a number and a special character.' },
+  { short: 'Password', title: 'Choose a password' },
   { short: 'Scan QR', title: 'Scan the QR code', text: 'Open Google Authenticator, Microsoft Authenticator or 1Password and add an account.' },
   { short: 'Enter code', title: 'Enter the 6-digit code' },
 ];
@@ -74,6 +74,8 @@ function Stepper({ steps, step, onGo }) {
 
 // A00 / A03.4: the clinic owner or a member of staff opens the one-time invite link, agrees to keep patient information
 // confidential, sets a password and (unless their role leaves it optional and they choose "Not now") 2-step sign-in.
+const kickerOf = (role) => (role === 'owner' ? 'Owner invite' : role === 'admin' ? 'Admin invite' : 'Staff invite');
+
 export default function AcceptInvite() {
   const { token } = useParams();
   const [invite, setInvite] = useState(null);
@@ -142,6 +144,7 @@ export default function AcceptInvite() {
     return (
       <AuthPage variant="clinic">
         <AuthHeader icon="alert" tone="danger" title="This link can't be used">{loadError.message}</AuthHeader>
+        <p className="auth-muted-note">Invite links work once and for 7 days. Ask whoever invited you to send a new one.</p>
         {loadError.data?.signInUrl && (
           <a href={loadError.data.signInUrl} className="btn primary auth-submit">
             Go to sign-in <Icon name="arrow" />
@@ -152,14 +155,16 @@ export default function AcceptInvite() {
   }
   if (!invite) return <Loading />;
 
+  const staff = !['owner', 'admin'].includes(invite?.user.role);
   if (finished) {
     return (
-      <AuthPage variant="clinic">
-        <AuthHeader icon="check" tone="success" title="You're all set">
-          Your account for <b>{invite.clinic.name}</b> is ready. Bookmark your staff sign-in page:
-        </AuthHeader>
+      <AuthPage variant="clinic" aside={<Journey clinic={invite.clinic} staff={staff} at={1} />}>
+        <ClinicAuthHead clinic={invite.clinic} kicker={kickerOf(invite.user.role)} title="You're all set">
+          Your account is ready. Bookmark your staff sign-in page; it's where you sign in from now on.
+        </ClinicAuthHead>
         {!result.twoStep && <p className="auth-muted-note center">You sign in with your email and password. If your clinic later requires 2-step sign-in, you’ll set it up when you sign in.</p>}
-        <div className="auth-url">{result.signInUrl}</div>
+        {/* Breaks only after a slash, so the address stays readable when it wraps. */}
+        <div className="auth-url invite-url">{result.signInUrl.split('/').map((part, i, all) => <span key={i}>{part}{i < all.length - 1 && <>/<wbr /></>}</span>)}</div>
         <a href={result.signInUrl} className="btn primary auth-submit">
           Open sign-in page <Icon name="arrow" />
         </a>
@@ -174,7 +179,8 @@ export default function AcceptInvite() {
 
   if (result) {
     return (
-      <AuthPage variant="clinic">
+      <AuthPage variant="clinic" aside={<Journey clinic={invite.clinic} staff={staff} />}>
+        <ClinicBrand clinic={invite.clinic} kicker={kickerOf(invite.user.role)} />
         <BackupCodes codes={result.backupCodes} onDone={() => setFinished(true)} doneLabel="Finish" />
       </AuthPage>
     );
@@ -195,35 +201,24 @@ export default function AcceptInvite() {
   }[step];
   return (
     <AuthPage variant="clinic" wide onSubmit={submit} aside={<Journey clinic={clinic} staff={!role} />}>
-      <div className="invite-head">
-        <span className="invite-mark" aria-hidden="true">
-          {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
-        </span>
-        <div>
-          <p className="invite-kicker">{role === 'owner' ? 'Owner invite' : role === 'admin' ? 'Admin invite' : 'Staff invite'}</p>
-          <h1>Set up {clinic.name}</h1>
-        </div>
-      </div>
+      <ClinicAuthHead clinic={clinic} kicker={kickerOf(user.role)} title="Set up your account">
+        {step === 1 && (
+          <span className="invite-lead">
+            Hi {user.name}, {role ? <>you're the {role} of this workspace.</> : <>you've been added as {user.roleLabel.toLowerCase()}.</>}
+          </span>
+        )}
+      </ClinicAuthHead>
       {step === 1 && (
-        <>
-          <p className="invite-lead">
-            Hi {user.name}, {role ? <>you're the {role} of this workspace</> : <>you've been added as {user.roleLabel.toLowerCase()}</>}. Secure your account{steps.length > 1 ? ' in three steps' : ''}, then you're in.
-          </p>
-          <dl className="invite-facts">
-            <div>
-              <dt><Icon name="mail" size={15} /> You'll sign in as</dt>
-              <dd>{user.email}</dd>
-            </div>
-            <div>
-              <dt><Icon name="globe" size={15} /> Workspace</dt>
-              <dd>{shortUrl(clinic.signInUrl)}</dd>
-            </div>
-            <div>
-              <dt><Icon name="clock" size={15} /> Link expires</dt>
-              <dd>{fmtDate(invite.expiresAt)} <span className="muted">· works once</span></dd>
-            </div>
-          </dl>
-        </>
+        <dl className="invite-facts">
+          <div>
+            <dt><Icon name="mail" size={15} /> You'll sign in as</dt>
+            <dd>{user.email}</dd>
+          </div>
+          <div>
+            <dt><Icon name="clock" size={15} /> Link expires</dt>
+            <dd>{fmtDate(invite.expiresAt)} <span className="muted">· works once</span></dd>
+          </div>
+        </dl>
       )}
 
       {steps.length > 1 && <Stepper steps={steps} step={step} onGo={go} />}
@@ -240,9 +235,10 @@ export default function AcceptInvite() {
             hidden={step !== i + 1}
             aria-labelledby={`invite-step-${i + 1}`}
           >
-            {steps.length > 1 && <p className="invite-step-count">Step {i + 1} of {steps.length}</p>}
+            {/* The progress bar shows the step; screen readers hear it with the heading. */}
+            {steps.length > 1 && <p className="invite-step-count sr-only">Step {i + 1} of {steps.length}</p>}
             <h2 id={`invite-step-${i + 1}`} tabIndex={-1}>{st.title}</h2>
-            <p className="invite-step-text">{i === 2 ? codeHelp(invite.mfa) : st.text}</p>
+            {(i === 2 || st.text) && <p className="invite-step-text">{i === 2 ? codeHelp(invite.mfa) : st.text}</p>}
             {i === 0 && (
               <>
                 <AuthInput

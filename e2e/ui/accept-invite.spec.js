@@ -4,10 +4,8 @@ import { test, expect } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
 import { timeStep, totpAt, wrongCode } from '../support/totp.js';
-import { E2E } from '../support/env.js';
 
 // Running locally there is no domain: a clinic's address is the clinic app's plus /clinic/<slug>.
-const LOCAL = new URL(E2E.webUrl).host;
 
 const NAME = 'QA Invite UI Clinic';
 const SLUG = 'qa-invite-ui';
@@ -68,14 +66,14 @@ test('the invite is set up one step at a time: password, QR code, then the code'
   const hint = page.locator('.invite-submit-hint');
 
   await test.step('the header: the clinic, the role and the account', async () => {
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Set up ${NAME}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your account');
+    await expect(page.locator('.clinic-auth-name b')).toHaveText(NAME);
     await expect(page.locator('.invite-kicker')).toHaveText('Owner invite');
     await expect(page.locator('.invite-mark'), 'initials when the clinic has no logo').toHaveText('QI');
     await expect(page.locator('.invite-lead')).toContainText("Hi Dr QA Invitee, you're the owner of this workspace.");
-    await expect(page.locator('.invite-facts dt')).toHaveText(["You'll sign in as", 'Workspace', 'Link expires']);
+    await expect(page.locator('.invite-facts dt')).toHaveText(["You'll sign in as", 'Link expires']);
     await expect(page.locator('.invite-facts dd').nth(0)).toHaveText(OWNER_EMAIL);
-    await expect(page.locator('.invite-facts dd').nth(1)).toHaveText(`${LOCAL}/clinic/${SLUG}`);
-    await expect(page.locator('.invite-facts dd').nth(2)).toContainText('works once');
+    await expect(page.locator('.invite-facts dd').nth(1)).toContainText('works once');
   });
 
   await test.step('the side panel shows where this page sits in getting the clinic going', async () => {
@@ -165,6 +163,14 @@ test('the invite is set up one step at a time: password, QR code, then the code'
     await create.click();
     await expect(page.getByRole('heading', { name: 'Two-step verification is on' })).toBeVisible();
     expect((await one('SELECT status FROM clinic_users WHERE email = $1', [OWNER_EMAIL])).status).toBe('active');
+    await expect(page.locator('.clinic-auth-name b'), 'the clinic stays named on the backup codes').toHaveText(NAME);
+    await shot(page, 'invite-backup-codes.png');
+    await page.getByLabel("I've stored my backup codes safely").check();
+    await page.getByRole('button', { name: 'Finish' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're all set");
+    await expect(page.locator('.invite-journey li[aria-current="step"] b'), 'next: set up the clinic').toHaveText('Set up the clinic');
+    await expect(page.getByRole('link', { name: /Open sign-in page/ })).toBeVisible();
+    await shot(page, 'invite-done.png');
   });
 });
 
@@ -208,7 +214,7 @@ test.describe('phone screen', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test('the invite steps fit without sideways scrolling', async ({ page }) => {
     await page.goto(`/invite/${TOKEN}`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Set up ${NAME}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your account');
     await expect(page.locator('.invite-journey'), 'the side panel is hidden on phones').toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
     await shot(page, 'invite-phone.png');
