@@ -1,13 +1,12 @@
-// The clinic app's landing and home (Today). Everyone lands here. While the setup isn't finished, its owner and
-// managers see the setup steps first; then, for whoever may see reports, the overview charts (HomeCharts.jsx);
-// then Today (R01): the day's queue.
-import { useCallback, useState } from 'react';
+// The clinic app's landing, Dashboard and Today. Owners, managers and practitioners (whoever sets the clinic up or
+// may see reports) land on the Dashboard: a greeting, the setup banner and steps while the setup isn't finished, and
+// the overview charts (HomeCharts.jsx). Everyone else lands on Today (R01): the day's queue.
 import { Link, Navigate } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { greeting } from '../format.js';
 import { useClinic, useClinicData } from './session.jsx';
-import { granted } from './ClinicLayout.jsx';
+import { granted, seesDashboard } from './ClinicLayout.jsx';
 import { TodayBoard } from './desk/Today.jsx';
 import HomeCharts from './HomeCharts.jsx';
 
@@ -42,75 +41,93 @@ function ChecklistItem({ item, n, canManage, to, next }) {
 }
 
 const setupDone = (checklist) => checklist.items.filter((i) => !i.soon).every((i) => i.done);
-/** The clinic's root address: the home screen. */
+
+/** The clinic's root address: each person's home screen. */
 export function ClinicLanding() {
-  return <Navigate to="today" replace />;
+  const { user } = useClinic();
+  return <Navigate to={seesDashboard(user) ? 'dashboard' : 'today'} replace />;
 }
 
+/** Today (R01): the day's queue. Someone who can't see the calendar sees how far the setup is instead. */
 export default function ClinicHome() {
+  const { user, to } = useClinic();
+  const seesToday = granted(user.permissions?.['calendar.view']);
+  const { data, error, reload } = useClinicData(seesToday ? null : '/home');
+  if (seesToday) return <TodayBoard />;
+  if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
+  if (!data) return <Loading />;
+  const { checklist, clinic } = data;
+  return (
+    <div className="page narrow">
+      <Greeting user={user} clinic={clinic} />
+      <SetupCard checklist={checklist} allSet={setupDone(checklist)} pct={Math.round((checklist.done / checklist.total) * 100)} user={user} to={to} />
+    </div>
+  );
+}
+
+function Greeting({ user, clinic }) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{greeting()}, {firstName(user.name)}</h1>
+        <p className="sub">{clinic.name} · {user.roleLabel}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Dashboard: the setup first while it isn't finished, then the overview charts. */
+export function Dashboard() {
   const { user, to, notice, setNotice } = useClinic();
-  const { data, error, reload } = useClinicData('/home');
-  const [changes, setChanges] = useState(0);
-  const queueChanged = useCallback(() => setChanges((n) => n + 1), []);
+  const allowed = seesDashboard(user);
+  const { data, error, reload } = useClinicData(allowed ? '/home' : null);
+  if (!allowed) return <Navigate to={to('today')} replace />;
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { checklist, clinic } = data;
   const allSet = setupDone(checklist);
   const pct = Math.round((checklist.done / checklist.total) * 100);
-  const seesToday = granted(user.permissions?.['calendar.view']);
   const seesCharts = granted(user.permissions?.['reports.view']);
   const showsSetup = !allSet && user.canManageSetup;
-  if (seesToday && !seesCharts && !showsSetup) return <TodayBoard />;
   const nextItem = checklist.items.find((i) => !i.done && !i.soon && !i.blocked && i.path);
-  const nextKey = nextItem?.key;
-  const wide = seesToday || seesCharts;
 
   return (
-    <>
-      <div className={`page home-setup${wide ? '' : ' narrow'}`}>
-        <div className="page-head">
-          <div>
-            <h1>{greeting()}, {firstName(user.name)}</h1>
-            <p className="sub">{clinic.name} · {user.roleLabel}</p>
-          </div>
+    <div className="page dashboard-page">
+      <Greeting user={user} clinic={clinic} />
+
+      {notice && (
+        <div className="alert warn row mb-16" role="status">
+          <span>{notice}</span>
+          <button type="button" className="linklike" style={{ marginLeft: 'auto' }} onClick={() => setNotice(null)}>Dismiss</button>
         </div>
+      )}
 
-        {notice && (
-          <div className="alert warn row mb-16" role="status">
-            <span>{notice}</span>
-            <button type="button" className="linklike" style={{ marginLeft: 'auto' }} onClick={() => setNotice(null)}>Dismiss</button>
+      {showsSetup && (
+        <section className="hero home-hero" aria-labelledby="setup-title">
+          <div className="hero-icon" aria-hidden="true"><Icon name="building" size={28} /></div>
+          <div className="hero-body">
+            <h2 id="setup-title">Set up your clinic</h2>
+            <p>Finish these so your team can start taking bookings. You can come back to any step.</p>
+            <div className="setup-bar-hero" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
           </div>
-        )}
-
-        {/* Setup first, while it isn't finished. */}
-        {showsSetup && (
-          <section className="hero home-hero" aria-labelledby="setup-title">
-            <div className="hero-icon" aria-hidden="true"><Icon name="building" size={28} /></div>
-            <div className="hero-body">
-              <h2 id="setup-title">Set up your clinic</h2>
-              <p>Finish these so your team can start taking bookings. You can come back to any step.</p>
-              <div className="setup-bar-hero" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+          <div className="home-hero-side">
+            <div className="setup-progress" aria-label={`${checklist.done} of ${checklist.total} done`}>
+              <b>{checklist.done}<span>/{checklist.total}</span></b>
+              <span>done</span>
             </div>
-            <div className="home-hero-side">
-              <div className="setup-progress" aria-label={`${checklist.done} of ${checklist.total} done`}>
-                <b>{checklist.done}<span>/{checklist.total}</span></b>
-                <span>done</span>
-              </div>
-              {nextItem && (
-                <Link to={to(nextItem.path)} className="btn hero-btn" aria-label={`Next step: ${nextItem.label.toLowerCase()}`}>
-                  Next: {nextItem.label} <Icon name="arrow" />
-                </Link>
-              )}
-            </div>
-          </section>
-        )}
-        {(showsSetup || (!seesToday && !seesCharts)) && (
-          <SetupCard checklist={checklist} allSet={allSet} pct={pct} user={user} to={to} nextKey={nextKey} bare={showsSetup} />
-        )}
-        {seesCharts && <div className={showsSetup ? 'mt-24' : ''}><HomeCharts changes={changes} /></div>}
-      </div>
-      {seesToday && <TodayBoard embedded counts={!seesCharts} onChange={seesCharts ? queueChanged : undefined} />}
-    </>
+            {nextItem && (
+              <Link to={to(nextItem.path)} className="btn hero-btn" aria-label={`Next step: ${nextItem.label.toLowerCase()}`}>
+                Next: {nextItem.label} <Icon name="arrow" />
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
+      {(showsSetup || !seesCharts) && (
+        <SetupCard checklist={checklist} allSet={allSet} pct={pct} user={user} to={to} nextKey={nextItem?.key} bare={showsSetup} />
+      )}
+      {seesCharts && <div className={showsSetup ? 'mt-24' : ''}><HomeCharts /></div>}
+    </div>
   );
 }
 

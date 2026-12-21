@@ -127,8 +127,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(row).toContainText('In treatment');
     await row.getByRole('button', { name: 'Complete P Sharma' }).click();
     await expect(row).toContainText('Completed');
-    // The owner's home shows today by status as a chart above the queue, and it follows the queue.
-    await expect(page.getByRole('region', { name: 'Today by status' }).locator('.hc-bars')).toContainText('Completed1');
+    await expect(page.locator('.today-stats')).toContainText('Completed1');
   });
 
   await test.step('the calendar: the booking in its column, the side panel, cancel with a reason', async () => {

@@ -239,17 +239,15 @@ function SrTable({ caption, head, rows }) {
   );
 }
 
-/** `changes` goes up whenever the queue below changes, so today's figures follow it. */
-export default function HomeCharts({ changes = 0 }) {
+export default function HomeCharts() {
   const { to } = useClinic();
   const meta = useClinicMeta();
   const { data, error, reload } = useClinicData('/home/stats');
-  const seen = useRef(changes);
+  // Today's figures move with the queue: refresh every minute.
   useEffect(() => {
-    if (seen.current === changes) return;
-    seen.current = changes;
-    reload();
-  }, [changes, reload]);
+    const t = setInterval(reload, 60_000);
+    return () => clearInterval(t);
+  }, [reload]);
   if (error) return <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <div className="hc-grid hc-loading" aria-busy="true">{[0, 1, 2, 3].map((i) => <div key={i} className="card hc-card hc-skeleton" />)}</div>;
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');

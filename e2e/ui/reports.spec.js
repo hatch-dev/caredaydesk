@@ -101,38 +101,41 @@ test('overview, chart, tabs, a filter, a custom range and CSV', async ({ page })
   });
 });
 
-test('owners land on the home: the setup first while it is unfinished, then the charts and the queue', async ({ page }) => {
+test('owners land on the Dashboard: the setup first while it is unfinished, then the charts; Today is the queue', async ({ page }) => {
   // Not finished yet (no rooms, no staff, booking page off): the setup banner and steps on top, then the charts.
   await page.goto(`/clinic/${C.slug}`);
-  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/today$`));
-  await expect(page.locator('.setup-card')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
+  await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
   await expect(page.locator('.home-hero')).toContainText('Set up your clinic');
   for (const name of ['Bookings, last 14 days', 'Revenue, last 14 days', 'Today by status', 'Top services this month']) {
     await expect(page.getByRole('region', { name })).toBeVisible();
   }
-  await expect(page.getByRole('heading', { name: 'Queue' })).toBeVisible();
-  const order = await page.evaluate(() => {
-    const at = (sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? -1;
-    return [at('.home-hero'), at('.setup-card'), at('.hc'), at('#queue-title')];
-  });
+  const order = await page.evaluate(() => ['.home-hero', '.setup-card', '.hc'].map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? -1));
   expect(order.every((y, i) => y > 0 && (i === 0 || y > order[i - 1])), String(order)).toBe(true);
   await expect(page.getByRole('region', { name: 'Top services this month' })).toContainText('No bookings this month yet.');
-  await shot(page, 'clinic-home-setup-charts.png');
+  await expect(page.getByRole('heading', { name: 'Queue' })).toHaveCount(0);
+  await shot(page, 'clinic-dashboard-setup.png');
 
-  // Finished: still the home, now without the setup steps; the charts on top, then the queue. Reports is one click away.
+  // Today is the day's queue with its counts, nothing else.
+  await page.locator('.clinic-nav').getByRole('link', { name: 'Today' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today');
+  await expect(page.locator('.today-stats')).toBeVisible();
+  await expect(page.locator('.setup-card')).toHaveCount(0);
+  await expect(page.locator('.hc')).toHaveCount(0);
+
+  // Finished: the Dashboard without the setup steps, just the charts. Reports is one click away.
   await q(`INSERT INTO clinic_rooms (clinic_id, name, kind) VALUES ($1, 'Chair 1', 'chair')`, [owner.clinicId]);
   const inv = await page.request.post(at('/staff'), { headers: HEADERS, data: { name: 'Anita R', email: 'qa-ui-reports-desk@example.test', role: 'reception', mobile: '+91 98450 74001', mobileCountry: 'IN' } });
   expect(inv.status(), await inv.text()).toBe(201);
   await publish(owner);
   await page.goto(`/clinic/${C.slug}`);
-  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/today$`));
+  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
   await expect(page.getByRole('region', { name: 'Bookings, last 14 days' })).toBeVisible();
   await expect(page.locator('.setup-card')).toHaveCount(0);
   await expect(page.locator('.home-hero')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Queue' })).toBeVisible();
-  await shot(page, 'clinic-home-charts.png');
+  await shot(page, 'clinic-dashboard.png');
   await page.getByRole('link', { name: 'Open reports' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Reports');
   await page.locator('.clinic-brand').first().click();
-  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/today$`));
+  await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
 });

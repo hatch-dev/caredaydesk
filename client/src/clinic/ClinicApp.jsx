@@ -7,7 +7,7 @@ import { ClinicProvider, useClinic } from './session.jsx';
 import { ClinicSignIn, ClinicTwoStepSetup, ClinicVerify } from './ClinicSignIn.jsx';
 import { ClinicForgotPassword, ClinicResetPassword } from './ClinicPassword.jsx';
 import ClinicLayout from './ClinicLayout.jsx';
-import ClinicHome, { ClinicLanding } from './ClinicHome.jsx';
+import ClinicHome, { ClinicLanding, Dashboard } from './ClinicHome.jsx';
 import SetupProfile from './SetupProfile.jsx';
 import SetupRooms from './SetupRooms.jsx';
 import SetupServices from './SetupServices.jsx';
@@ -119,6 +119,7 @@ function ClinicRoutes() {
       <Route path="book" element={<BookingPage />} />
       <Route element={<RequireClinicUser><ClinicLayout /></RequireClinicUser>}>
         <Route index element={<ClinicLanding />} />
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="today" element={<ClinicHome />} />
         <Route path="setup" element={<SetupShell />}>
           <Route index element={<SetupOverview />} />

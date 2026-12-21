@@ -65,8 +65,8 @@ test('the owner signs in to their clinic and works through the setup checklist',
   const setupLink = (name) => page.getByRole('link', { name });
   const item = (label) => page.locator('.setup-item', { has: page.getByRole('heading', { name: new RegExp(`^${label}`) }) });
 
-  await test.step('home: a greeting and the checklist, one item done', async () => {
-    await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/today$`));
+  await test.step('dashboard: a greeting and the checklist, one item done', async () => {
+    await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), QA$/);
     await expect(page.locator('.page-head .sub')).toHaveText(`${C.name} · Owner`);
     await expect(page.locator('.setup-progress')).toHaveAccessibleName('1 of 7 done');
@@ -78,14 +78,15 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await expect(page.locator('.setup-item .btn.primary'), 'one primary button: the next step').toHaveCount(1);
     await expect(item('Clinic profile and hours')).toHaveClass(/\bnext\b/);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Front desk', 'Clinical', 'Billing', 'Manage']);
-    await expect(page.locator('.clinic-nav a.active')).toHaveText('Today');
+    await expect(page.locator('.clinic-nav a').first()).toHaveText('Dashboard');
+    await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
     await expect(page.getByRole('button', { name: /^Alerts · \d+$/ })).toBeVisible();
     await expect(page.locator('.sidebar .clinic-brand-name')).toHaveText(C.name);
     await expect(page.locator('.sidebar-who')).toContainText('Dr QA Owner');
     await shot(page, 'clinic-home-start.png');
   });
 
-  const backHome = () => page.getByRole('link', { name: 'Today', exact: true }).click();
+  const backHome = () => page.getByRole('link', { name: 'Dashboard', exact: true }).click();
 
   await test.step('hours: suggested hours, checked before saving', async () => {
     await setupLink('Set up clinic profile and hours').click();

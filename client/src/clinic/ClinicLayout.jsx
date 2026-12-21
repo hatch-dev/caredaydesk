@@ -13,9 +13,14 @@ const IDLE_MS = 30 * 60_000;
 
 /**
  * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
- * who see patients. `match`: the path prefix that marks it active.
+ * who see patients; `dashboard`: for whoever sets the clinic up or may see reports. `match`: the path prefix that marks it
+ * active. A group without a `section` has no heading.
  */
 export const NAV = [
+  {
+    section: null,
+    items: [{ path: 'dashboard', label: 'Dashboard', end: true, dashboard: true }],
+  },
   {
     section: 'Front desk',
     items: [
@@ -56,7 +61,10 @@ export const NAV = [
 
 /** A permission is granted when it is anything but "not allowed" (false, 'none' or a 0% limit). */
 export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
-export const canSee = (user, item) => (item.practitioner ? user.isPractitioner : !item.perm || granted(user.permissions?.[item.perm]));
+/** The Dashboard (setup steps and overview charts) is for whoever sets the clinic up or may see reports. */
+export const seesDashboard = (user) => !!user?.canManageSetup || granted(user?.permissions?.['reports.view']);
+export const canSee = (user, item) => (item.dashboard ? seesDashboard(user)
+  : item.practitioner ? user.isPractitioner : !item.perm || granted(user.permissions?.[item.perm]));
 
 // Reference data for the clinic's forms: countries, its currency, its specialties, room types, days, time zone.
 const MetaContext = createContext(null);
@@ -258,8 +266,8 @@ export default function ClinicLayout() {
 
         <nav className="clinic-nav" aria-label="Main">
           {sections.map((s) => (
-            <div key={s.section} className="clinic-nav-group">
-              <p className="clinic-nav-section">{s.section}</p>
+            <div key={s.section ?? 'top'} className="clinic-nav-group">
+              {s.section && <p className="clinic-nav-section">{s.section}</p>}
               {s.items.map((item) => <NavItem key={item.path} item={item} to={to} />)}
             </div>
           ))}
