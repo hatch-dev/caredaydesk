@@ -5,7 +5,8 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import { AlertChips, StatusBadge } from './deskKit.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
+import { AlertChips, StatusBadge, formatMoney } from './deskKit.jsx';
 
 const ACTION_LABEL = { check_in: 'Check in', send_in: 'Send in', complete: 'Complete', no_show: 'No-show' };
 const STATUSES = [['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['cancelled', 'Cancelled']];
@@ -101,6 +102,7 @@ function DeskNote({ initial }) {
 
 export function TodayBoard({ embedded = false }) {
   const { api, to } = useClinic();
+  const meta = useClinicMeta();
   const location = useLocation();
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData('/today');
@@ -155,6 +157,7 @@ export function TodayBoard({ embedded = false }) {
     }
   };
 
+  const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
   const rows = data.queue.filter((a) => (showCancelled || status === 'cancelled' || a.status !== 'cancelled') && (!who || a.practitionerId === who) && (!status || a.status === status));
   const Head = embedded ? 'h2' : 'h1';
   return (
@@ -216,7 +219,8 @@ export function TodayBoard({ embedded = false }) {
                         <Link to={to(`patients/${a.patient.id}`)} className="name">{a.patient.name}</Link>
                         {a.walkIn && <span className="badge muted"> Walk-in</span>}
                         <AlertChips alerts={a.patient.alerts} />
-                        <div className="muted small">{[a.patient.patientNo, a.patient.minor ? 'minor' : null, a.deposit?.status === 'paid' ? `deposit ${a.deposit.amount}` : null].filter(Boolean).join(' · ')}</div>
+                        <div className="muted small">{[a.patient.patientNo, a.patient.minor ? 'minor' : null, a.deposit?.status === 'paid' ? `deposit ${money(a.deposit.amount)}` : null].filter(Boolean).join(' · ')}</div>
+                        {a.due > 0 && <div className="small due-line">Due {money(a.due)}</div>}
                         {a.note && <div className="muted small">Note: {a.note}</div>}
                       </td>
                       <td>{a.service}{a.series && <div className="muted small">{a.series}</div>}</td>
@@ -252,6 +256,16 @@ export function TodayBoard({ embedded = false }) {
         </section>
 
         <div className="desk-col">
+          {data.newOnline?.length > 0 && (
+            <section className="card desk-card" aria-labelledby="online-title">
+              <div className="card-title-row"><h2 id="online-title">New online bookings</h2><span className="badge muted">{data.newOnline.length}</span></div>
+              <ul className="record-list mt-8">
+                {data.newOnline.map((b) => (
+                  <li key={b.id}><span><Link to={to(`patients/${b.patientId}`)}>{b.patient}</Link> · {b.service}<span className="muted small"><br />{b.when}</span></span></li>
+                ))}
+              </ul>
+            </section>
+          )}
           {data.attention.length > 0 && (
             <section className="card desk-card" aria-labelledby="attention-title">
               <h2 id="attention-title">Needs attention</h2>

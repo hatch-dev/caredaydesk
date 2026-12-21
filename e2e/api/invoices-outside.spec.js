@@ -135,3 +135,28 @@ test('the "charge" rule bills a no-show at the full price, once; the deposit cou
   expect((await one('SELECT name FROM invoice_items WHERE invoice_id = $1', [inv.id])).name).toBe(`${svc.plain.name} (missed appointment)`);
   expect((await doc.get(at('/booking-rules'))).json.rules.policy).toContain('or if you miss the visit, the full price is charged');
 });
+
+test('the patient record tabs: invoices, plans and activity for one patient; Today shows what they owe', async ({ newClient }) => {
+  const doc = await owner(newClient);
+  const mk = async (firstName, mobile) => (await doc.post(at('/patients'), { firstName, lastName: 'Shah', dateOfBirth: '1980-02-01', gender: 'Male', mobile })).json.patient;
+  const a = await mk('Arjun', '98450 61005');
+  const b = await mk('Bina', '98450 61006');
+  const inv = (await doc.post(at(`/patients/${a.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1 }] })).json;
+  await doc.post(at(`/patients/${b.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1 }] });
+  expect((await doc.get(at(`/invoices?patient=${a.id}`))).json.invoices.map((i) => i.id)).toEqual([inv.id]);
+  expect((await doc.get(at(`/treatment-plans?patient=${a.id}`))).json).toMatchObject({ status: 'all', plans: [] });
+
+  const log = (await doc.get(at(`/audit?patient=${a.id}&period=365d`))).json.rows.map((r) => r.action);
+  expect(log.sort()).toEqual(['invoice.issued', 'patient.registered']);
+  expect(log).toHaveLength(2);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const custom = (await doc.get(at(`/audit?period=custom&from=${today}&to=${today}`))).json;
+  expect(custom).toMatchObject({ period: 'custom', from: today, to: today });
+  expect((await doc.get(at('/audit?period=custom&from=2020-01-01&to=2019-01-01'))).json.period).toBe('7d');
+
+  const walk = await doc.post(at('/appointments'), { patientId: a.id, serviceId: svc.plain.id, mode: 'walk_in' });
+  expect(walk.status, JSON.stringify(walk.json)).toBe(201);
+  const t = (await doc.get(at('/today'))).json;
+  expect(t.queue.find((x) => x.patient.id === a.id).due).toBeGreaterThanOrEqual(500);
+  expect(t.newOnline).toEqual([]);
+});

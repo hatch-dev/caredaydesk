@@ -139,11 +139,24 @@ const PERIODS = { today: 0, '7d': 6, '30d': 29, '90d': 89, '365d': 364 };
 
 function auditFilters(clinic, q) {
   const today = clinicToday(clinic);
-  const period = q.period in PERIODS ? q.period : '7d';
-  const from = addDays(today, -PERIODS[period]);
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  // AD-12: a custom range, From and To (inclusive, up to a year, nothing after today).
+  const custom = q.period === 'custom' && DAY.test(q.from ?? '') && DAY.test(q.to ?? '') && q.from <= q.to && q.to <= today
+    && Date.parse(q.to) - Date.parse(q.from) <= 365 * 86_400_000;
+  const period = custom ? 'custom' : q.period in PERIODS ? q.period : '7d';
+  const from = custom ? q.from : addDays(today, -PERIODS[period]);
+  const to = custom ? q.to : today;
   const tz = clinic.timezone || 'UTC';
   const where = ['l.clinic_id = $1', 'l.created_at >= $2', 'l.created_at < $3'];
-  const params = [clinic.id, zonedInstant(from, '00:00', tz), zonedInstant(addDays(today, 1), '00:00', tz)];
+  const params = [clinic.id, zonedInstant(from, '00:00', tz), zonedInstant(addDays(to, 1), '00:00', tz)];
+  // One patient's activity (the patient record's Activity log): about them, their appointments and their invoices.
+  if (isUuid(q.patient)) {
+    params.push(q.patient);
+    const n = params.length;
+    where.push(`((l.target_type = 'patient' AND l.target_id = $${n}::text)
+      OR (l.target_type = 'appointment' AND l.target_id IN (SELECT id::text FROM appointments WHERE clinic_id = $1 AND patient_id = $${n}::uuid))
+      OR (l.target_type = 'invoice' AND l.target_id IN (SELECT id::text FROM invoices WHERE clinic_id = $1 AND patient_id = $${n}::uuid)))`);
+  }
   if (q.who === 'system') where.push(`l.actor_type IN ('system', 'admin')`);
   else if (isUuid(q.who)) {
     params.push(q.who);
@@ -153,7 +166,7 @@ function auditFilters(clinic, q) {
     params.push(q.area);
     where.push(`${AREA_SQL} = $${params.length}`);
   }
-  return { period, from, to: today, where: where.join(' AND '), params };
+  return { period, from, to, where: where.join(' AND '), params };
 }
 
 /** One page of the trail, newest first (`before`: the last id of the previous page). */

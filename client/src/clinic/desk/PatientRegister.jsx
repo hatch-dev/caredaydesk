@@ -102,6 +102,7 @@ function PatientForm({ form, record }) {
   const p = record?.patient;
   const { values, set, bind, errors, setErrors } = useForm(initialOf(p));
   const saver = useSaver();
+  const [familyOk, setFamilyOk] = useState(false);
   const privacySigned = !!record?.forms.signed.some((s) => form.privacy && s.title === form.privacy.title && s.version === form.privacy.version);
 
   const body = (notDuplicate) => ({
@@ -124,10 +125,16 @@ function PatientForm({ form, record }) {
   };
   const submit = async (e) => {
     e.preventDefault();
-    await save(false);
+    await save(familyOk);
   };
   const dupError = saver.error?.code === 'POSSIBLE_DUPLICATE' ? saver.error.data.candidates : null;
-  const candidates = dupError;
+  const candidates = familyOk ? null : dupError;
+  // FD-19: the same mobile and date of birth can be family (twins, or a child on a parent's mobile).
+  const addAsFamily = () => {
+    const c = candidates[0];
+    set('guardian', c.guardian ?? { id: c.id, name: c.name, patientNo: c.patientNo });
+    setFamilyOk(true);
+  };
   const prefs = values.prefs;
   const setPref = (k, v) => set('prefs', { ...prefs, [k]: v });
 
@@ -153,10 +160,12 @@ function PatientForm({ form, record }) {
           </p>
           <div className="dup-actions">
             <Link to={to(`patients/${candidates[0].id}`)} className="btn sm">Open existing</Link>
+            {!editing && <button type="button" className="btn sm" onClick={addAsFamily} disabled={saver.busy}>Add as family</button>}
             <button type="button" className="btn sm" onClick={() => save(true)} disabled={saver.busy}>Not the same, continue</button>
           </div>
         </div>
       )}
+      {familyOk && values.guardian && <p className="alert info mb-16" role="status">Linked to {values.guardian.name} under Family / guardian. Choose the relationship, then save.</p>}
       {saver.error && !dupError && <p className="mb-16" aria-live="polite"><SaveMessage saver={saver} /></p>}
 
       <div className="two-col even desk-form">

@@ -76,6 +76,10 @@ export async function listInvoices(clinic, user, q = {}) {
   else if (show === 'paid') where.push(`i.status = 'issued' AND i.payment_state = 'paid'`);
   else if (show === 'refunded') where.push(`i.payment_state IN ('refunded', 'part_refunded')`);
   if (q.issued === '1') where.push(`i.status = 'issued'`);
+  if (isUuid(q.patient)) {
+    params.push(q.patient);
+    where.push(`i.patient_id = $${params.length}`);
+  }
   const { rows } = await query(`${INVOICE_SELECT} WHERE ${where.join(' AND ')} ORDER BY coalesce(i.issued_at, i.created_at) DESC LIMIT 100`, params);
   const owing = (await query(
     `SELECT count(*)::int AS n, coalesce(sum(total - credited - (paid - refunded)), 0) AS due FROM invoices

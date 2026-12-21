@@ -77,6 +77,17 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('status')).toContainText('Registered P Sharma');
   });
 
+  await test.step('"Add as family" links the match as guardian and saves without the warning', async () => {
+    await page.goto(`/clinic/${C.slug}/patients/new`);
+    await fillPatient(page, { first: 'Riya', last: 'Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    await page.locator('.dup-banner').getByRole('button', { name: 'Add as family' }).click();
+    await expect(page.locator('.dup-banner')).toHaveCount(0);
+    await expect(page.locator('.picked-patient')).toContainText('Sharma');
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    await expect(page.getByRole('status')).toContainText('Registered Riya Sharma');
+  });
+
   await test.step('the top-bar search opens the record; Book from there', async () => {
     const search = page.getByRole('searchbox', { name: 'Search patients' });
     await search.fill('priya');
@@ -94,7 +105,9 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await shot(page, 'desk-book.png');
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByRole('status')).toContainText(/Booked: Priya Sharma, .* 10:00 with Dr\. QA Owner\. Ref CDD-\d+\. Confirmation sent by WhatsApp\./);
-    await expect(page.getByRole('region', { name: 'Appointments' }).locator('.table')).toContainText('Scheduled');
+    await expect(page.getByRole('region', { name: 'Coming up' })).toContainText(svc.plain.name);
+    await page.getByRole('tab', { name: 'Visits and notes' }).click();
+    await expect(page.getByRole('region', { name: 'Visits and appointments' }).locator('.table')).toContainText('Scheduled');
     await shot(page, 'desk-record.png');
   });
 

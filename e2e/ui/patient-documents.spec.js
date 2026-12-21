@@ -42,8 +42,8 @@ test.afterAll(async () => {
 const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
 
 test('add, open, share and remove a document on the patient record', async ({ page }) => {
-  await page.goto(`/clinic/${C.slug}/patients/${patientId}`);
-  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Documents' }) });
+  await page.goto(`/clinic/${C.slug}/patients/${patientId}?tab=documents`);
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
   await expect(card).toContainText('No documents yet.');
 
   // A file that isn't a PDF or image is refused, with the reason.

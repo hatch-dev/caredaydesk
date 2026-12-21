@@ -86,7 +86,9 @@ export async function treatmentPlans(clinic, user, q = {}) {
     throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include treatment plans.');
   }
   const own = view === 'all' ? null : await ownIds(user);
-  const status = q.status in FILTERS ? q.status : 'open';
+  // One patient's plans (the patient record's Treatment plans tab): every status.
+  const patient = /^[0-9a-f-]{36}$/i.test(String(q.patient ?? '')) ? q.patient : null;
+  const status = patient ? 'all' : q.status in FILTERS ? q.status : 'open';
   const search = String(q.q ?? '').trim().slice(0, 80);
   const params = [clinic.id, own];
   const where = [
@@ -95,6 +97,10 @@ export async function treatmentPlans(clinic, user, q = {}) {
     `($2::uuid[] IS NULL OR tp.created_by = ANY($2) OR EXISTS (SELECT 1 FROM treatment_plan_items x WHERE x.plan_id = tp.id AND x.practitioner_id = ANY($2))
        OR EXISTS (SELECT 1 FROM visits v JOIN appointments a ON a.id = v.appointment_id WHERE v.id = tp.visit_id AND a.practitioner_id = ANY($2)))`,
   ];
+  if (patient) {
+    params.push(patient);
+    where.push(`tp.patient_id = $${params.length}`);
+  }
   if (search) {
     params.push(`%${search.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
     where.push(`(p.name ILIKE $${params.length} OR p.patient_no ILIKE $${params.length} OR tp.title ILIKE $${params.length})`);
@@ -113,7 +119,7 @@ export async function treatmentPlans(clinic, user, q = {}) {
          FROM treatment_plans tp JOIN patients p ON p.id = tp.patient_id LEFT JOIN treatment_plan_items i ON i.plan_id = tp.id
         WHERE ${whereSql} AND tp.status = ANY($${params.length + 1})
         GROUP BY tp.id, p.name, p.patient_no ORDER BY tp.updated_at DESC LIMIT 200`,
-      [...params, FILTERS[status]],
+      [...params, status === 'all' ? Object.values(FILTERS).flat() : FILTERS[status]],
     ),
     query(`SELECT tp.status, count(*)::int AS n FROM treatment_plans tp JOIN patients p ON p.id = tp.patient_id WHERE ${whereSql} GROUP BY tp.status`, params),
   ]);

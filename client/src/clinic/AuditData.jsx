@@ -1,7 +1,7 @@
 // A05 Audit & data: the audit trail (who did what, to which record, what changed; read-only, exportable), the
 // security and retention settings, and patients' requests to close their portal account.
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
@@ -24,7 +24,9 @@ function download(name, rows, tz) {
 function Trail() {
   const { api } = useClinic();
   const meta = useClinicMeta();
-  const [f, setF] = useState({ who: '', area: '', period: '7d' });
+  const [params] = useSearchParams();
+  // From a staff profile: their activity, over the last 30 days.
+  const [f, setF] = useState(() => (params.get('who') ? { who: params.get('who'), area: '', period: '30d', from: '', to: '' } : { who: '', area: '', period: '7d', from: '', to: '' }));
   const [older, setOlder] = useState([]);
   const [more, setMore] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -32,7 +34,16 @@ function Trail() {
   const qs = new URLSearchParams(f).toString();
   const { data, error, reload } = useClinicData(`/audit?${qs}`);
   const set = (k) => (e) => {
-    setF((x) => ({ ...x, [k]: e.target.value }));
+    const value = e.target.value;
+    setF((x) => {
+      const next = { ...x, [k]: value };
+      // A custom range starts as the last 30 days, to change.
+      if (k === 'period' && value === 'custom' && !x.from) {
+        const today = new Date().toISOString().slice(0, 10);
+        Object.assign(next, { from: new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10), to: today });
+      }
+      return next;
+    });
     setOlder([]);
     setMore(null);
   };
@@ -79,7 +90,14 @@ function Trail() {
           </select>
           <select className="input" aria-label="Period" value={f.period} onChange={set('period')}>
             {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            <option value="custom">Custom range</option>
           </select>
+          {f.period === 'custom' && (
+            <>
+              <input className="input" type="date" aria-label="From" value={f.from} max={f.to || undefined} onChange={set('from')} />
+              <input className="input" type="date" aria-label="To" value={f.to} min={f.from || undefined} onChange={set('to')} />
+            </>
+          )}
           <button type="button" className="btn" disabled={busy || !rows.length} onClick={exportLog}>Export audit log</button>
         </div>
       </div>

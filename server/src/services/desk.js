@@ -581,7 +581,10 @@ export async function today(clinic, user) {
   const queue = await dayAppointments(clinic, date, limit, data);
   const counts = { confirmed: 0, arrived: 0, in_treatment: 0, completed: 0, no_show: 0, cancelled: 0 };
   for (const a of queue) if (a.status in counts) counts[a.status]++;
-  const [waitlist, pending, failed, recalls] = await Promise.all([
+  const tz = clinic.timezone || 'UTC';
+  const billing = ['view', 'full'].includes(user.permissions?.['billing.invoices']);
+  const patientIds = [...new Set(queue.map((a) => a.patient?.id).filter(Boolean))];
+  const [waitlist, pending, failed, recalls, dues, overnight] = await Promise.all([
     query(
       `SELECT w.id, w.offered_at, w.offer_at, w.offer_expires_at, w.offer_practitioner_id, w.created_at, p.id AS patient_id, p.name AS patient, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM waitlist_entries w JOIN clinic_services s ON s.id = w.service_id LEFT JOIN patients p ON p.id = w.patient_id
@@ -603,7 +606,24 @@ export async function today(clinic, user) {
         WHERE r.clinic_id = $1 AND r.status = 'due' AND r.remind_on <= $2::date ORDER BY r.remind_on LIMIT 20`,
       [clinic.id, date],
     ),
+    // FD-03: what each patient in the queue still owes on issued invoices.
+    billing && patientIds.length ? query(
+      `SELECT patient_id, sum(greatest(total - credited - (paid - refunded), 0)) AS due FROM invoices
+        WHERE clinic_id = $1 AND status = 'issued' AND patient_id = ANY($2) GROUP BY patient_id`,
+      [clinic.id, patientIds],
+    ) : { rows: [] },
+    // FD-05: online bookings made since 6 pm yesterday, for any day ahead.
+    query(
+      `SELECT a.id, a.starts_at, a.created_at, p.id AS patient_id, p.name AS patient, s.name AS service
+         FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
+        WHERE a.clinic_id = $1 AND a.source = 'online' AND a.status = 'confirmed' AND a.created_at >= $2 AND a.starts_at > now()
+          AND ($3::uuid[] IS NULL OR a.practitioner_id = ANY($3))
+        ORDER BY a.created_at DESC LIMIT 10`,
+      [clinic.id, zonedInstant(addDays(date, -1), '18:00', tz), limit],
+    ),
   ]);
+  const dueOf = new Map(dues.rows.map((r) => [r.patient_id, Math.round(Number(r.due) * 100) / 100]));
+  for (const a of queue) a.due = billing ? (dueOf.get(a.patient?.id) ?? 0) : null;
   const attention = [];
   if (failed.rows[0].n) attention.push({ key: 'messages', text: `${failed.rows[0].n} message${failed.rows[0].n === 1 ? '' : 's'} to patients failed to send in the last day. Call them to confirm.` });
   if (pending.rows.length) {
@@ -621,6 +641,7 @@ export async function today(clinic, user) {
       offeredAt: w.offered_at, offer: offerOf(w, clinic), since: w.created_at,
     })) : null,
     attention,
+    newOnline: overnight.rows.map((r) => ({ id: r.id, patientId: r.patient_id, patient: r.patient ?? 'Patient', service: r.service, when: whenOf(clinic, r.starts_at).label, bookedAt: r.created_at })),
     followUps: recalls.rows.map((r) => ({ id: r.id, label: r.label, remindOn: r.remind_on, serviceId: r.service_id, patientId: r.patient_id, patient: r.patient, patientNo: r.patient_no })),
     deskNote: deskNoteOf(clinic),
     cancelReasons: DESK_CANCEL_REASONS,

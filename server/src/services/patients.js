@@ -201,15 +201,20 @@ async function checkPatient(clinic, user, body, id = null) {
 /** Someone the clinic already has with the same mobile and date of birth, or the same name and date of birth. */
 async function duplicatesOf(clinic, v, id = null) {
   const { rows } = await query(
-    `SELECT p.id, p.name, p.patient_no,
+    `SELECT p.id, p.name, p.patient_no, g.id AS guardian_id, g.name AS guardian_name, g.patient_no AS guardian_no,
             (SELECT max(a.starts_at) FROM appointments a WHERE a.patient_id = p.id AND a.clinic_id = $1 AND a.status IN ('completed', 'arrived', 'in_treatment')) AS last_visit
        FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id LEFT JOIN patient_accounts acc ON acc.id = p.account_id
+       LEFT JOIN patients g ON g.id = p.guardian_id
       WHERE cp.clinic_id = $1 AND p.removed_at IS NULL AND p.date_of_birth = $2::date AND ($5::uuid IS NULL OR p.id <> $5)
         AND (lower(p.name) = lower($3) OR ($4 <> '' AND right(regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g'), 10) = right($4, 10)))
       LIMIT 3`,
     [clinic.id, v.dateOfBirth, v.name, digits(v.mobile), id],
   );
-  return rows.map((r) => ({ id: r.id, name: r.name, patientNo: r.patient_no, lastVisit: r.last_visit }));
+  return rows.map((r) => ({
+    id: r.id, name: r.name, patientNo: r.patient_no, lastVisit: r.last_visit,
+    // FD-19 "Add as family": link the new patient to the same guardian, or to this patient.
+    guardian: r.guardian_id ? { id: r.guardian_id, name: r.guardian_name, patientNo: r.guardian_no } : null,
+  }));
 }
 
 /** Records that the patient accepted the clinic's current privacy notice, captured at the desk. */

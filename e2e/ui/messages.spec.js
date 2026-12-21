@@ -106,6 +106,7 @@ test('settings, wording, the delivery log and the patient record', async ({ page
 
   await test.step('the patient record lists what was sent', async () => {
     await page.getByRole('region', { name: 'Delivery log' }).getByRole('link', { name: 'Kiran Patel' }).first().click();
+    await page.getByRole('tab', { name: 'Messages' }).click();
     const msgs = page.getByRole('region', { name: 'Messages', exact: true });
     await expect(msgs.locator('tbody tr')).toHaveCount(3);
     await expect(msgs).toContainText('Booking confirmation');

@@ -103,7 +103,7 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   const dup = await desk.post(at('/patients'), { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001' });
   expect(dup.status).toBe(409);
   expect(dup.json.error.code).toBe('POSSIBLE_DUPLICATE');
-  expect(dup.json.error.candidates).toEqual([{ id: priya.id, name: 'Priya Sharma', patientNo: priya.patientNo, lastVisit: null }]);
+  expect(dup.json.error.candidates).toEqual([{ id: priya.id, name: 'Priya Sharma', patientNo: priya.patientNo, lastVisit: null, guardian: null }]);
   const twin = await register(desk, { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001', notDuplicate: true });
 
   // Search by name, mobile digits or patient ID.
