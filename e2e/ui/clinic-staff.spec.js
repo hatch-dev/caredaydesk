@@ -386,7 +386,7 @@ test('2-step sign-in: "Not now" when the role allows it, set up at the next sign
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/sign-in/setup-2fa$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your authenticator');
-    await expect(page.locator('.invite-lead')).toContainText(`Your role at ${C.name} needs 2-step sign-in.`);
+    await expect(page.locator('.clinic-auth-lead')).toContainText('Your role needs 2-step sign-in.');
     await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page, 'nothing else opens before it is set up').toHaveURL(new RegExp(`/clinic/${C.slug}/sign-in/setup-2fa$`));
     const key = (await page.locator('.auth-secret').textContent()).replace(/\s/g, '');

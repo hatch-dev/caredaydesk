@@ -162,6 +162,7 @@ test('forgot password: a one-time link by email, the clinic rules for the new pa
     expect(weak.error.fields.password).toBe('Use at least 10 characters');
     expect((await staff.post(inB('/auth/reset'), { token, password: 'longenough1!' })).error.fields.password).toBe('Add a capital letter');
     expect((await staff.post(inA('/auth/reset'), { token, password: NEW })).error.code, "clinic A's address").toBe('RESET_INVALID');
+    expect((await staff.post(inB('/auth/reset'), { token: 'cut-off', password: NEW })).error.code, 'a damaged link').toBe('RESET_INVALID');
   });
 
   await test.step('saving it ends every session and lifts a lock; the old password stops working; the code is still needed', async () => {

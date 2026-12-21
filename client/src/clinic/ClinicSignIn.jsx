@@ -10,17 +10,46 @@ import { Loading } from '../components/ui.jsx';
 import { AuthenticatorSetup, BackupCodes } from '../pages/TwoStep.jsx';
 import { useClinic } from './session.jsx';
 
-/** The clinic's logo (or initials) and name, above both sign-in steps. */
-export function ClinicAuthHead({ clinic, kicker, title }) {
+/**
+ * The frame of every clinic staff access screen (sign-in, code, authenticator, password reset): the clinic's name on
+ * the side panel, so staff can see whose workspace they are signing in to.
+ */
+export function ClinicAuthPage({ clinic, children, ...rest }) {
   return (
-    <div className="invite-head clinic-auth-head">
-      <span className="invite-mark" aria-hidden="true">
-        {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
-      </span>
-      <div>
-        <p className="invite-kicker">{kicker}</p>
-        <h1>{title}</h1>
+    <AuthPage variant="clinic" aside={clinic && <ClinicAside clinic={clinic} />} {...rest}>
+      {children}
+    </AuthPage>
+  );
+}
+
+function ClinicAside({ clinic }) {
+  return (
+    <div className="invite-journey clinic-aside">
+      <p className="invite-journey-kicker">Staff sign-in</p>
+      <h2>{clinic.name}</h2>
+      <ul>
+        <li><Icon name="shield" size={18} /> Only {clinic.name}’s team can sign in here.</li>
+        <li><Icon name="clock" size={18} /> You’re signed out after 30 minutes idle, so a shared desk computer stays safe.</li>
+      </ul>
+    </div>
+  );
+}
+
+/** The clinic's logo (or initials) and name, then what this screen is for. */
+export function ClinicAuthHead({ clinic, kicker, title, children }) {
+  return (
+    <div className="clinic-auth-head">
+      <div className="clinic-auth-brand">
+        <span className="invite-mark" aria-hidden="true">
+          {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
+        </span>
+        <span className="clinic-auth-name">
+          <b>{clinic.name}</b>
+          <span className="invite-kicker">{kicker}</span>
+        </span>
       </div>
+      <h1>{title}</h1>
+      {children && <p className="clinic-auth-lead">{children}</p>}
     </div>
   );
 }
@@ -62,8 +91,8 @@ export function ClinicSignIn() {
   const general = error && !fieldError('email') && !fieldError('password') ? error : null;
 
   return (
-    <AuthPage variant="clinic" onSubmit={submit}>
-      <ClinicAuthHead clinic={clinic} kicker="Sign-in" title={clinic.name} />
+    <ClinicAuthPage clinic={clinic} onSubmit={submit}>
+      <ClinicAuthHead clinic={clinic} kicker="Staff sign-in" title="Welcome back">Sign in with your work email and password.</ClinicAuthHead>
 
       {clinic.suspended && <AuthAlert tone="warn">This workspace is suspended. Contact CareDayDesk support.</AuthAlert>}
       <AuthAlert tone="info">{notice}</AuthAlert>
@@ -102,7 +131,10 @@ export function ClinicSignIn() {
       <AuthSubmit busy={busy} busyLabel="Checking…" disabled={!email || !password}>
         Continue <Icon name="arrow" />
       </AuthSubmit>
-    </AuthPage>
+      <p className="clinic-auth-foot">
+        Are you a patient? <Link to={to('book')} className="auth-link">Book or manage an appointment</Link>
+      </p>
+    </ClinicAuthPage>
   );
 }
 
@@ -145,16 +177,15 @@ export function ClinicVerify() {
   const ready = useBackup ? backupCode.replace(/[^0-9a-f]/gi, '').length >= 10 : code.length === 6;
 
   return (
-    <AuthPage variant="clinic" onSubmit={submit}>
+    <ClinicAuthPage clinic={info.clinic} onSubmit={submit}>
       <AuthBack onClick={() => signOut()} />
-      <ClinicAuthHead clinic={info.clinic} kicker="Two-step verification" title={useBackup ? 'Use a backup code' : 'Enter your code'} />
-      <p className="invite-lead">
+      <ClinicAuthHead clinic={info.clinic} kicker="Two-step verification" title={useBackup ? 'Use a backup code' : 'Enter your code'}>
         {useBackup ? (
           'Enter one of the 10 backup codes you saved when you set up your account.'
         ) : (
-          <>Enter the 6-digit code from your authenticator app for <b>{email}</b>.</>
+          <>Open your authenticator app and enter the 6-digit code for <b>{email}</b>. It changes every 30 seconds.</>
         )}
-      </p>
+      </ClinicAuthHead>
 
       {useBackup ? (
         <AuthInput
@@ -189,7 +220,7 @@ export function ClinicVerify() {
           {useBackup ? 'Use the authenticator code' : 'Lost your phone? Use a backup code'}
         </button>
       </div>
-    </AuthPage>
+    </ClinicAuthPage>
   );
 }
 
@@ -211,7 +242,7 @@ export function ClinicTwoStepSetup() {
 
   if (done) {
     return (
-      <AuthPage variant="clinic">
+      <ClinicAuthPage clinic={info.clinic}>
         <BackupCodes
           codes={done.backupCodes}
           doneLabel="Continue"
@@ -220,7 +251,7 @@ export function ClinicTwoStepSetup() {
             navigate(location.state?.from || to(), { replace: true });
           }}
         />
-      </AuthPage>
+      </ClinicAuthPage>
     );
   }
   if (stage === 'loading') return <Loading />;
@@ -246,10 +277,11 @@ export function ClinicTwoStepSetup() {
   };
 
   return (
-    <AuthPage variant="clinic" onSubmit={submit}>
+    <ClinicAuthPage clinic={info.clinic} onSubmit={submit}>
       <AuthBack onClick={() => signOut()} />
-      <ClinicAuthHead clinic={info.clinic} kicker="Two-step sign-in" title="Set up your authenticator" />
-      <p className="invite-lead">Your role at {info.clinic.name} needs 2-step sign-in. Set it up once; after that you enter a code from the app when you sign in.</p>
+      <ClinicAuthHead clinic={info.clinic} kicker="Two-step sign-in" title="Set up your authenticator">
+        Your role needs 2-step sign-in. Set it up once; after that you enter a code from the app each time you sign in.
+      </ClinicAuthHead>
       {!setup ? (
         error ? <AuthAlert>{error.message}</AuthAlert> : <Loading />
       ) : (
@@ -261,6 +293,6 @@ export function ClinicTwoStepSetup() {
           </AuthSubmit>
         </>
       )}
-    </AuthPage>
+    </ClinicAuthPage>
   );
 }

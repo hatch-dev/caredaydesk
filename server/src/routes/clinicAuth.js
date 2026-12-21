@@ -259,7 +259,9 @@ router.post('/forgot', async (req, res) => {
 });
 
 router.post('/reset', async (req, res) => {
-  const body = parse(z.object({ token: z.string().trim().min(20).max(100), password: strongPassword }), req.body);
+  const body = parse(z.object({
+    // A cut-off or mistyped link is just a link that no longer works, not a form error.
+    token: z.string().trim().max(200).catch(''), password: strongPassword }), req.body);
   const clinic = req.clinic;
   if (clinic.status === 'suspended') throw new HttpError(403, 'SUSPENDED', 'This clinic workspace is suspended. Contact CareDayDesk support.');
   const hash = await hashPassword(body.password);

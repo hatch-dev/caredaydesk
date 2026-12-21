@@ -40,8 +40,11 @@ test('the owner signs in to their clinic and works through the setup checklist',
   await test.step('sign-in: the clinic’s own page, then the code', async () => {
     await page.goto(`/clinic/${C.slug}`);
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/sign-in$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(C.name);
-    await expect(page.locator('.invite-kicker')).toHaveText('Sign-in');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
+    await expect(page.locator('.clinic-auth-name b')).toHaveText(C.name);
+    await expect(page.locator('.invite-kicker')).toHaveText('Staff sign-in');
+    await expect(page.locator('.clinic-aside h2'), 'the side panel names the clinic').toHaveText(C.name);
+    await expect(page.getByRole('link', { name: 'Book or manage an appointment' })).toHaveAttribute('href', `/clinic/${C.slug}/book`);
     await expect(page.locator('.invite-mark')).toHaveText('QS');
     await shot(page, 'clinic-sign-in.png');
 
@@ -54,7 +57,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
 
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/sign-in/verify$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
-    await expect(page.locator('.invite-lead')).toContainText(C.ownerEmail);
+    await expect(page.locator('.clinic-auth-lead')).toContainText(C.ownerEmail);
     await page.getByLabel('Digit 1').fill(await freshClinicCode(owner.secret, owner.ownerId));
     await page.getByRole('button', { name: 'Verify and sign in' }).click();
   });
@@ -219,7 +222,8 @@ test('forgot password: a link by email, a new password, then the code as usual',
   await page.goto(`/clinic/${C.slug}/sign-in`);
   await page.getByRole('link', { name: 'Forgot password?' }).click();
   await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/forgot-password$`));
-  await expect(page.locator('.invite-kicker')).toHaveText('Forgot your password?');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Forgot your password?');
+  await expect(page.locator('.invite-kicker')).toHaveText('Password reset');
   await shot(page, 'clinic-forgot.png');
 
   await page.getByLabel('Work email').fill('nobody@example.test');
@@ -237,7 +241,7 @@ test('forgot password: a link by email, a new password, then the code as usual',
   const link = resetLinkIn(outbox.to(C.ownerEmail)[0]);
 
   await page.goto(link);
-  await expect(page.locator('.invite-kicker')).toHaveText('Choose a new password');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose a new password');
   await page.getByLabel('New password', { exact: true }).fill('fresh-start');
   await page.getByLabel('Repeat new password').fill('fresh-start');
   await expect(page.getByRole('button', { name: /Save new password/ }), 'the rules must pass first').toBeDisabled();
@@ -272,7 +276,7 @@ test.describe('phone screen', () => {
   test('sign-in, home and opening hours fit without sideways scrolling', async ({ page }) => {
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     await page.goto(`/clinic/${C.slug}/sign-in`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(C.name);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
     expect(await overflow()).toBe(false);
     await signInOwner(page);
     await page.goto(`/clinic/${C.slug}`);

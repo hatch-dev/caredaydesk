@@ -2,10 +2,10 @@
 // The new password follows the clinic rules; the authenticator code is still needed to sign in afterwards.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { AuthAlert, AuthBack, AuthHeader, AuthInput, AuthPage, AuthSubmit, Icon } from '../components/AuthKit.jsx';
+import { AuthAlert, AuthBack, AuthInput, AuthSubmit, Icon } from '../components/AuthKit.jsx';
 import { PasswordRules } from '../pages/ResetPassword.jsx';
 import { PASSWORD_RULES, passwordOk } from '../passwordRules.js';
-import { ClinicAuthHead } from './ClinicSignIn.jsx';
+import { ClinicAuthHead, ClinicAuthPage } from './ClinicSignIn.jsx';
 import { useClinic } from './session.jsx';
 
 export function ClinicForgotPassword() {
@@ -31,10 +31,10 @@ export function ClinicForgotPassword() {
 
   if (sent) {
     return (
-      <AuthPage variant="clinic">
-        <AuthHeader icon="mail" tone="success" title="Check your email">
+      <ClinicAuthPage clinic={info.clinic}>
+        <ClinicAuthHead clinic={info.clinic} kicker="Password reset" title="Check your email">
           We've sent a link to <b>{email}</b> to choose a new password. It works for 1 hour.
-        </AuthHeader>
+        </ClinicAuthHead>
         <AuthAlert>{error?.message}</AuthAlert>
         <Link to={to('sign-in')} className="btn primary auth-submit">
           <Icon name="arrowLeft" /> Back to sign-in
@@ -46,15 +46,16 @@ export function ClinicForgotPassword() {
           </button>
           .
         </p>
-      </AuthPage>
+      </ClinicAuthPage>
     );
   }
 
   return (
-    <AuthPage variant="clinic" onSubmit={submit}>
+    <ClinicAuthPage clinic={info.clinic} onSubmit={submit}>
       <AuthBack to={to('sign-in')} />
-      <ClinicAuthHead clinic={info.clinic} kicker="Forgot your password?" title={info.clinic.name} />
-      <p className="invite-lead">Enter your work email and we'll send you a link to choose a new one.</p>
+      <ClinicAuthHead clinic={info.clinic} kicker="Password reset" title="Forgot your password?">
+        Enter your work email and we'll send you a link to choose a new one.
+      </ClinicAuthHead>
       <AuthAlert>{error && !error.fields?.email ? error.message : null}</AuthAlert>
       <AuthInput
         id="email"
@@ -72,7 +73,7 @@ export function ClinicForgotPassword() {
       <AuthSubmit busy={busy} busyLabel="Sending…" disabled={!email}>
         Send reset link <Icon name="arrow" />
       </AuthSubmit>
-    </AuthPage>
+    </ClinicAuthPage>
   );
 }
 
@@ -105,22 +106,23 @@ export function ClinicResetPassword() {
 
   if (expired) {
     return (
-      <AuthPage variant="clinic">
-        <AuthHeader icon="alert" tone="danger" title="This link no longer works">
+      <ClinicAuthPage clinic={info.clinic}>
+        <ClinicAuthHead clinic={info.clinic} kicker="Password reset" title="This link no longer works">
           {error.message}
-        </AuthHeader>
+        </ClinicAuthHead>
         <Link to={to('forgot-password')} className="btn primary auth-submit">
           Send a new link <Icon name="arrow" />
         </Link>
         <AuthBack to={to('sign-in')} />
-      </AuthPage>
+      </ClinicAuthPage>
     );
   }
 
   return (
-    <AuthPage variant="clinic" onSubmit={submit}>
-      <ClinicAuthHead clinic={info.clinic} kicker="Choose a new password" title={info.clinic.name} />
-      <p className="invite-lead">You'll still need the 6-digit code from your authenticator app to sign in.</p>
+    <ClinicAuthPage clinic={info.clinic} onSubmit={submit}>
+      <ClinicAuthHead clinic={info.clinic} kicker="Password reset" title="Choose a new password">
+        After this you sign in with the new password and, as before, the code from your authenticator app.
+      </ClinicAuthHead>
       <AuthAlert>{error && !error.fields?.password ? error.message : null}</AuthAlert>
       <AuthInput
         id="pw"
@@ -148,6 +150,6 @@ export function ClinicResetPassword() {
       <AuthSubmit busy={busy} busyLabel="Saving…" disabled={!valid}>
         Save new password <Icon name="arrow" />
       </AuthSubmit>
-    </AuthPage>
+    </ClinicAuthPage>
   );
 }
