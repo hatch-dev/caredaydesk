@@ -1,9 +1,13 @@
 // The one layout every CareDayDesk email uses. An email is described once (heading, paragraphs, button, details...)
 // and rendered twice: HTML for mail apps and plain text for the text part (and the dev outbox the tests read).
 //
-// The HTML follows email-client rules, not web rules: tables for layout, inline styles only, no web fonts, no
-// external images (the logo is drawn with a table cell), and a hidden preheader for the inbox preview line.
+// The HTML follows email-client rules, not web rules: tables for layout, inline styles only, no web fonts, a hidden
+// preheader for the inbox preview line, and one image: the logo as a PNG served by the app (client/public), since mail
+// apps don't show SVG. Its alt text reads "CareDayDesk" where images are blocked.
+import { config } from '../config.js';
 import { escapeHtml as esc } from './http.js';
+
+export const emailLogoUrl = () => `${config.adminAppUrl}/email-logo.png`;
 
 const C = {
   page: '#f3f4f7',
@@ -105,10 +109,7 @@ function renderHtml({ subject, preheader, tone = 'brand', heading, greeting, par
   <tr><td class="cdd-outer" align="center" style="padding:32px 16px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;font-family:${FONT}">
       <tr><td style="padding:0 4px 20px">
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td align="center" width="36" height="36" bgcolor="${C.brand}" style="width:36px;height:36px;border-radius:10px;background:${C.brand};color:#ffffff;font-size:22px;font-weight:700;line-height:36px;font-family:${FONT}">+</td>
-          <td style="padding-left:10px;font-size:19px;font-weight:700;color:${C.text};font-family:${FONT}">CareDayDesk</td>
-        </tr></table>
+        <img src="${esc(emailLogoUrl())}" width="178" height="30" alt="CareDayDesk" style="display:block;width:178px;height:30px;border:0;outline:none;text-decoration:none;font-family:${FONT};font-size:19px;font-weight:700;line-height:30px;color:#0B2545">
       </td></tr>
       <tr><td bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.border};border-radius:16px;overflow:hidden">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
