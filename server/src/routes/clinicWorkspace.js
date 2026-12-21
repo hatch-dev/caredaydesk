@@ -129,7 +129,7 @@ router.get('/booking-rules', async (req, res) => {
 router.put('/booking-rules', requireSetupRole, async (req, res) => {
   res.json(await saveBookingRules(ctx(req, await fresh(req)), req.body));
 });
-// Emergency booking and "Something else" (specialBookings.js).
+// Emergency booking and "Others" (specialBookings.js).
 router.get('/special-bookings', async (req, res) => {
   res.json(await specialBookings(await fresh(req)));
 });

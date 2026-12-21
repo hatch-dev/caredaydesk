@@ -1,5 +1,5 @@
 // Emergency booking (its own weekly times, kept from regular bookings), several services in one visit, and
-// "Something else" for a patient who doesn't see what they need.
+// "Others", last in the list, where the patient writes the service they want.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
@@ -109,14 +109,14 @@ test('emergency booking: its own times, kept from regular bookings, no notice, a
   expect(later.some((m) => m + plainMin > 13 * 60 && m < 14 * 60)).toBe(true);
 });
 
-test('several services in one visit, and "Something else"', async ({ newClient }) => {
+test('several services in one visit, and "Others"', async ({ newClient }) => {
   const desk = await owner(newClient);
   const res = await desk.put(at('/special-bookings'), { emergency: { enabled: false }, other: { enabled: true, durationMin: 20, price: 300 } });
-  expect(res.json.changed).toContain('Something else');
+  expect(res.json.changed).toContain('Others');
   const patient = await newClient();
   const list = (await patient.get(P(`/c/${C.slug}/services`))).json.services;
   const other = list.find((s) => s.kind === 'other');
-  expect(other).toMatchObject({ name: 'Something else', durationMin: 20, price: 300, deposit: 0 });
+  expect(other).toMatchObject({ name: 'Others', durationMin: 20, price: 300, deposit: 0 });
 
   // Two services: one practitioner who does both, the times and prices added up, both deposits.
   const [a, b] = [svc.plain, svc.withDeposit];
@@ -141,12 +141,13 @@ test('several services in one visit, and "Something else"', async ({ newClient }
   expect((await patient.get(P(`/c/${C.slug}/services/${ids}/practitioners`))).json.practitioners).toEqual([]);
   await q('UPDATE clinic_users SET service_ids = service_ids || $2::uuid WHERE id = $1', [c.ownerId, b.id]);
 
-  // Something else: the patient says what they need.
+  // Others: the service the patient wrote on the list comes with the hold, and can't be left out.
   const slot2 = await freeTime(patient, C.slug, other.id, { n: 3 });
-  const h2 = await hold(patient, C.slug, { serviceId: other.id, practitionerId: 'any', ...slot2 });
-  let r = await patient.post(P(`/holds/${h2.hold.id}/details`), details(), { headers: h2.headers });
-  expect(r.json.error.fields).toEqual({ reason: 'Tell the clinic what you need' });
-  r = await patient.post(P(`/holds/${h2.hold.id}/details`), details({ reason: 'A loose filling' }), { headers: h2.headers });
+  const h2 = await hold(patient, C.slug, { serviceId: other.id, practitionerId: 'any', ...slot2, reason: 'Braces consultation' });
+  expect(h2.hold).toMatchObject({ kind: 'other', service: 'Others', reason: 'Braces consultation' });
+  let r = await patient.post(P(`/holds/${h2.hold.id}/details`), details({ reason: ' ' }), { headers: h2.headers });
+  expect(r.json.error.fields).toEqual({ reason: 'Write the service you need' });
+  r = await patient.post(P(`/holds/${h2.hold.id}/details`), details({ reason: 'Braces consultation' }), { headers: h2.headers });
   expect(r.json.next).toBe('confirmed');
-  expect((await desk.get(at(`/appointments/${h2.hold.id}`))).json.appointment).toMatchObject({ service: 'Something else', reason: 'A loose filling' });
+  expect((await desk.get(at(`/appointments/${h2.hold.id}`))).json.appointment).toMatchObject({ service: 'Others', reason: 'Braces consultation' });
 });

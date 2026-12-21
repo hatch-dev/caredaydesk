@@ -158,7 +158,7 @@ const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['
 const priceIn = (p) => (p == null ? '' : String(p));
 const priceOut = (p) => (p === '' ? null : Number(p));
 
-/** Emergency booking (its own times, kept from regular bookings) and "Something else". Saved on their own. */
+/** Emergency booking (its own times, kept from regular bookings) and "Others". Saved on their own. */
 function SpecialBookings({ can }) {
   const { api } = useClinic();
   const meta = useClinicMeta();
@@ -251,12 +251,12 @@ function SpecialBookings({ can }) {
       </section>
 
       <section className="card setup-form-card mt-16" aria-labelledby="other-title">
-        <h2 id="other-title">Something else</h2>
+        <h2 id="other-title">Others</h2>
         <label className="check">
           <input type="checkbox" checked={v.other.enabled} disabled={!can} onChange={(e) => set('other', 'enabled')(e.target.checked)} />
           <span>
-            <span className="title">Offer “Something else” below the services</span>
-            <span className="desc" style={{ display: 'block' }}>For patients who don’t see what they need. They say what it is, and any practitioner can see them.</span>
+            <span className="title">Offer “Others” at the end of the services</span>
+            <span className="desc" style={{ display: 'block' }}>For patients who don’t find their service. They write the one they want, and any practitioner can see them.</span>
           </span>
         </label>
         {v.other.enabled && visit('other')}
@@ -265,7 +265,7 @@ function SpecialBookings({ can }) {
       {can && (
         <div className="card setup-form-card mt-16">
           <p className="muted small">Changes apply to new bookings.</p>
-          <SaveRow saver={saver} label="Save emergency and Something else" />
+          <SaveRow saver={saver} label="Save emergency and Others" />
         </div>
       )}
     </form>

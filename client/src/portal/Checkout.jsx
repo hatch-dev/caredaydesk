@@ -74,7 +74,7 @@ function Details({ hold, reload }) {
   const [forId, setForId] = useState('self');
   const [v, setV] = useState(blankPerson);
   const [email, setEmail] = useState('');
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(hold.reason ?? '');
   const [agree, setAgree] = useState(false);
   const [reminders, setReminders] = useState({ whatsapp: true, sms: false });
   const [errors, setErrors] = useState({});
@@ -203,9 +203,9 @@ function Details({ hold, reload }) {
                 </div>
               )}
               <div className="field">
-                {/* An emergency or "Something else" booking needs to say what it's for. */}
+                {/* An emergency or "Others" booking needs to say what it's for. */}
                 {hold.kind === 'emergency' || hold.kind === 'other' ? (
-                  <label htmlFor="d-reason">{hold.kind === 'emergency' ? 'What’s the emergency?' : 'What do you need?'}</label>
+                  <label htmlFor="d-reason">{hold.kind === 'emergency' ? 'What’s the emergency?' : 'Which service do you need?'}</label>
                 ) : (
                   <label htmlFor="d-reason">Reason for visit <span className="opt">Optional</span></label>
                 )}

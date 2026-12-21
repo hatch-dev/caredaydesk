@@ -1,8 +1,8 @@
-// Emergency booking and "Something else", set up next to the booking rules. Each is one service of its own kind
+// Emergency booking and "Others", set up next to the booking rules. Each is one service of its own kind
 // (clinic_services.kind) that patients see apart from the clinic's list:
 // - Emergency: booked only in the clinic's weekly emergency times (clinics.settings.emergency), which regular
 //   bookings never use, with no minimum notice. The patient says what the problem is.
-// - Something else: for a patient who doesn't see what they need; they say what it is.
+// - Others: last in the list, for a patient who doesn't see their service; they write the one they want.
 // Both are seen by any practitioner, take no deposit, and can't be booked together with other services.
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
@@ -12,7 +12,7 @@ import { ensureTaxRates } from './taxInvoices.js';
 
 export const SPECIAL = {
   emergency: { name: 'Emergency visit', durationMin: 30 },
-  other: { name: 'Something else', durationMin: 20 },
+  other: { name: 'Others', durationMin: 20 },
 };
 export const SPECIAL_DURATIONS = [10, 15, 20, 30, 45, 60, 90];
 const DAY_LABEL = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
@@ -96,7 +96,7 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
   const was = json(clinic, before);
   const changed = [];
   if (JSON.stringify({ ...was.emergency, times: undefined }) !== JSON.stringify({ ...emergency, windows, times: undefined })) changed.push('Emergency booking');
-  if (JSON.stringify(was.other) !== JSON.stringify(other)) changed.push('Something else');
+  if (JSON.stringify(was.other) !== JSON.stringify(other)) changed.push('Others');
   if (changed.length) {
     await tx(async (t) => {
       for (const [kind, v] of [['emergency', emergency], ['other', other]]) {

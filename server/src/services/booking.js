@@ -92,12 +92,14 @@ export async function placeHold(slug, body, account) {
     return (
       await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
-                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17) RETURNING *`,
+                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label, reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
         [
           clinic.id, account?.id ?? null, original?.patient_id ?? null, service.id, practitionerId, original ? original.chose_practitioner : !!p,
           starts, ends, busy, entry.resources[practitionerId] ?? [], rules.checkoutHoldMinutes, sha256(token),
           service.price, original ? 0 : depositFor(rules, service), original?.id ?? null, service.ids?.slice(1) ?? [], service.ids ? service.name : null,
+          // "Others": the service the patient wrote on the list comes with the hold (the details step shows it).
+          !original && service.kind !== 'regular' ? String(body?.reason ?? '').trim().slice(0, 300) || null : original?.reason ?? null,
         ],
       )
     ).rows[0];
@@ -223,7 +225,7 @@ export async function saveDetails(id, token, account, body) {
   if (!body?.agree) throw validationError({ agree: 'Agree to the clinic’s terms to book' });
   const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
   if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
-    throw validationError({ reason: kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Tell the clinic what you need' });
+    throw validationError({ reason: kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need' });
   }
   const result = await tx(async (t) => {
     const a = await loadAppointment(id, t);

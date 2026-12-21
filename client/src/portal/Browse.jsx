@@ -136,7 +136,8 @@ function ClosedForBooking({ error, slug }) {
 
 /**
  * Step 2 (P02). With emergency booking on, the patient first chooses a regular or an emergency booking. Regular: one
- * service (click it), several in one visit (tick them, then Continue), or "Something else". Emergency: the soonest
+ * service (click it), several in one visit (tick them, then Continue), or "Others" (last: they write the service they
+ * want). Emergency: the soonest
  * emergency time; they say what's wrong at the details step.
  */
 export function ChooseService() {
@@ -145,6 +146,7 @@ export function ChooseService() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
+  const [need, setNeed] = useState(null);
   const navigate = useNavigate();
   if (error && ['NOT_PUBLISHED', 'CLINIC_NOT_FOUND'].includes(error.code)) return <ClosedForBooking error={error} slug={slug} />;
   const clinic = data?.clinic;
@@ -254,15 +256,31 @@ export function ChooseService() {
           </div>
           ))}
           {!services.length && <p className="muted pt-empty">{needle ? 'No services match.' : 'No services can be booked online yet.'}</p>}
-          {other && !needle && (
+          {/* Always last, even when searching: the patient writes the service they want. */}
+          {other && (
             <div className="pt-list">
-              <ChoiceCard onClick={() => go([other.id])}>
-                <span className="pt-choice-body">
-                  <b>Something else</b>
-                  <span className="muted small">Don’t see what you need? Tell the clinic and book a {other.durationMin} min visit.</span>
-                </span>
-                {other.price != null && <span className="pt-price">{money(other.price, clinic.currency)}</span>}
-              </ChoiceCard>
+              {need === null ? (
+                <ChoiceCard onClick={() => setNeed('')}>
+                  <span className="pt-choice-body">
+                    <b>Others</b>
+                    <span className="muted small">Didn’t find your service? Write the one you want.</span>
+                  </span>
+                  {other.price != null && <span className="pt-price">{money(other.price, clinic.currency)}</span>}
+                </ChoiceCard>
+              ) : (
+                <form className="pt-card" onSubmit={(e) => { e.preventDefault(); if (need.trim()) navigate(`/book/${slug}/${other.id}/time?with=any&need=${encodeURIComponent(need.trim())}`); }}>
+                  <b>Others</b>
+                  <div className="field mt-8">
+                    <label htmlFor="other-need">Which service do you need?</label>
+                    <input id="other-need" className="input" maxLength={300} autoFocus placeholder="e.g. braces consultation" value={need} onChange={(e) => setNeed(e.target.value)} />
+                    <span className="hint">The clinic books a {other.durationMin} min visit for it{other.price != null ? ` (${money(other.price, clinic.currency)})` : ''}.</span>
+                  </div>
+                  <div className="row mt-12">
+                    <button type="submit" className="btn primary" disabled={!need.trim()}>Continue</button>
+                    <button type="button" className="btn" onClick={() => setNeed(null)}>Cancel</button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
           {chosen.length > 0 && (
@@ -355,6 +373,7 @@ export function PickTime() {
   const withId = params.get('with') || 'any';
   const holdId = params.get('hold');
   const reschedule = params.get('reschedule');
+  const need = params.get('need');
   const { me } = usePatient();
   const navigate = useNavigate();
   const clinicData = useClinic(slug);
@@ -391,7 +410,7 @@ export function PickTime() {
     setBusy(true);
     setHoldError(null);
     try {
-      const body = { serviceId, practitionerId: withId, date, time, replaceHoldId: holdId || undefined, holdToken: holdTokenOf(holdId) || undefined, rescheduleOf: reschedule || undefined };
+      const body = { serviceId, practitionerId: withId, date, time, replaceHoldId: holdId || undefined, holdToken: holdTokenOf(holdId) || undefined, rescheduleOf: reschedule || undefined, reason: need || undefined };
       const r = await portal(`/c/${slug}/holds`, { method: 'POST', body });
       rememberHold(r.hold.id, r.holdToken);
       navigate(`/book/hold/${r.hold.id}`);
@@ -419,7 +438,7 @@ export function PickTime() {
   const parts = ['Morning', 'Afternoon', 'Evening'].map((p) => ({ part: p, times: (times.data?.times ?? []).filter((t) => t.part === p) })).filter((p) => p.times.length);
   const monthOf = (iso) => dateLabel(iso, { month: 'long', year: 'numeric' });
   const emergency = service?.kind === 'emergency';
-  const back = reschedule ? '/my' : emergency ? `/book/${slug}?type=emergency` : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
+  const back = reschedule ? '/my' : emergency ? `/book/${slug}?type=emergency` : service?.kind === 'other' ? `/book/${slug}?type=regular` : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
   const here = `${window.location.pathname.slice(BASE.length)}${window.location.search}`;
 
   return (

@@ -540,7 +540,7 @@ function apptJson(r, clinic, data, today) {
     status: r.status, statusLabel: held ? 'Held online' : statusLabel(r.status),
     patient: held ? null : { id: r.patient_id, name: r.patient, patientNo: r.patient_no, minor: age != null && age < 18, alerts: alertLabels(r), isNew: r.patient_since && new Date(r.patient_since) > new Date(now - 86_400_000) },
     service: r.service, serviceId: r.service_id, practitionerId: r.practitioner_id, practitioner: r.practitioner,
-    // What the patient said it's for (an emergency or "Something else" always says).
+    // What the patient said it's for (an emergency or "Others" always says).
     reason: r.reason ?? '',
     rooms: roomNames(data, r.resource_ids), roomIds: r.resource_ids ?? [],
     source: r.source, walkIn: r.source === 'walk_in', bookedBy: r.booked_by_name ?? null, bookedAt: r.created_at, note: r.desk_note ?? '',

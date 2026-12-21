@@ -69,7 +69,7 @@ export function requirePublished(c) {
   if (!isPublished(c)) throw new HttpError(409, 'NOT_PUBLISHED', `${c.display_name} doesn’t take online bookings yet. Call ${c.phone} to book.`);
 }
 
-// The clinic's own services; the emergency visit and "Something else" (kind) are listed apart.
+// The clinic's own services; the emergency visit and "Others" (kind) are listed apart.
 const activeServices = (clinicId, kinds = ['regular']) =>
   query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = ANY($2) ORDER BY specialty, lower(name)', [clinicId, kinds]).then((r) => r.rows);
 
@@ -169,7 +169,7 @@ export async function serviceFor(c, id) {
   if (!list.length || list.some((s) => !s)) throw new HttpError(404, 'SERVICE_NOT_FOUND', 'That service isn’t offered any more. Choose another.');
   const off = list.find((s) => !s.online_booking);
   if (off) throw new HttpError(409, 'NOT_ONLINE', `${off.name} is booked by the clinic. Call ${c.phone} to book.`);
-  if (list.length > 1 && list.some((s) => s.kind !== 'regular')) throw new HttpError(422, 'NOT_COMBINED', 'Book an emergency or “Something else” visit on its own.');
+  if (list.length > 1 && list.some((s) => s.kind !== 'regular')) throw new HttpError(422, 'NOT_COMBINED', 'Book an emergency or “Others” visit on its own.');
   return combineServices(list);
 }
 
