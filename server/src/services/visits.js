@@ -95,7 +95,7 @@ const deny = (what) => new HttpError(403, 'FORBIDDEN', `Your role doesn’t incl
 async function loadAppointment(clinic, id, db = { query }) {
   const a = isUuid(id)
     ? (await db.query(
-      `SELECT a.*, s.name AS service, s.specialty, s.price AS service_price, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.specialty, s.price AS service_price, coalesce(u.display_name, u.name) AS practitioner
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE a.id = $1 AND a.clinic_id = $2`,
       [id, clinic.id],
@@ -294,7 +294,7 @@ export async function getVisit(clinic, user, id, ip) {
     out.notes = v ? notesJson(v, can, user) : null;
     out.plan = await planJson(plan);
     const prev = await query(
-      `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.appointment_id <> $3 AND v.signed_at IS NOT NULL ORDER BY a.starts_at DESC LIMIT 5`,
       [clinic.id, a.patient_id, a.id],
@@ -329,7 +329,7 @@ export async function getVisit(clinic, user, id, ip) {
       [open.id],
     )).rows[0] : null;
     const upcoming = (await query(
-      `SELECT a.id, a.starts_at, s.name AS service, coalesce(u.display_name, u.name) AS practitioner FROM appointments a
+      `SELECT a.id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner FROM appointments a
          JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE a.clinic_id = $1 AND a.patient_id = $2 AND a.status = 'confirmed' AND a.starts_at > now() AND a.id <> $3 ORDER BY a.starts_at LIMIT 1`,
       [clinic.id, a.patient_id, a.id],

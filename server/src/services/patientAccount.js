@@ -282,7 +282,7 @@ export async function exportData(account) {
   const [list, bookings, payments, given, forms] = await Promise.all([
     people(account.id),
     query(
-      `SELECT a.ref, a.status, a.starts_at, a.ends_at, s.name AS service, k.display_name AS clinic, p.name AS patient, a.reason, a.intake
+      `SELECT a.ref, a.status, a.starts_at, a.ends_at, coalesce(a.service_label, s.name) AS service, k.display_name AS clinic, p.name AS patient, a.reason, a.intake
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinics k ON k.id = a.clinic_id LEFT JOIN patients p ON p.id = a.patient_id
         WHERE a.account_id = $1 AND a.status NOT IN ('held', 'released') ORDER BY a.starts_at`,
       [account.id],

@@ -9,7 +9,7 @@ import { pool, query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
-import { assignPractitioner, clinicNow, leaveOn, loadBookingData, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
+import { assignPractitioner, clinicNow, combineServices, leaveOn, loadBookingData, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
 import { formsDueFor } from './clinicForms.js';
 import { messageSettings, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
@@ -56,10 +56,13 @@ const money = (n) => (n == null ? null : Number(n));
 async function deskServices(clinic) {
   return (await query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinic.id])).rows;
 }
-async function deskService(clinic, id) {
+async function deskService(clinic, id, extraIds = []) {
   const s = isUuid(id) ? (await query('SELECT * FROM clinic_services WHERE id = $1 AND clinic_id = $2 AND is_active', [id, clinic.id])).rows[0] : null;
   if (!s) throw validationError({ serviceId: 'Choose a service' });
-  return s;
+  if (!extraIds.length) return s;
+  // A booking with several services (booked online) moves with all of them.
+  const rows = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2', [extraIds, clinic.id])).rows;
+  return combineServices([s, ...extraIds.map((x) => rows.find((r) => r.id === x)).filter(Boolean)]);
 }
 /** A practitioner who offers the service ('any' / empty: null). */
 function deskPractitioner(data, service, id) {
@@ -100,7 +103,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     const w = whenOf(clinic, a.starts_at);
     patient = await patientBrief(clinic, user, a.patient_id);
     original = {
-      id: a.id, ref: a.ref, serviceId: a.service_id, service: s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
+      id: a.id, ref: a.ref, serviceId: a.service_id, service: a.service_label ?? s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
       note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: rulesOf(clinic).freeCancellationHours,
       series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
     };
@@ -180,7 +183,9 @@ export const roomNames = (data, ids) => (ids ?? []).map((id) => data.rooms.get(i
 export async function deskTimes(clinic, user, q) {
   const scope = manageScope(user);
   const limit = await limitOf(user, scope);
-  const service = await deskService(clinic, q.serviceId);
+  // Moving a booking (skip): its times are for all of its services.
+  const moving = isUuid(q.skip) ? (await query('SELECT extra_service_ids FROM appointments WHERE id = $1 AND clinic_id = $2', [q.skip, clinic.id])).rows[0] : null;
+  const service = await deskService(clinic, q.serviceId, moving?.extra_service_ids ?? []);
   const date = checkDate(q.date);
   const everyDays = REPEAT_WEEKS.includes(Number(q.everyWeeks)) ? Number(q.everyWeeks) * 7 : 7;
   const count = Math.min(12, Math.max(1, Number(q.count) || 1));
@@ -276,7 +281,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     v.mode = 'scheduled';
     v.repeat = null;
   }
-  const service = await deskService(clinic, original ? original.service_id : v.serviceId);
+  const service = await deskService(clinic, original ? original.service_id : v.serviceId, original?.extra_service_ids ?? []);
   if (v.mode === 'walk_in') {
     v.date = today.date;
     v.repeat = null;
@@ -316,14 +321,14 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       out.push((await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
                                    resource_ids, status, confirmed_at, arrived_at, price, deposit, source, booked_by, desk_note, series_id, series_no, series_of,
-                                   rescheduled_from, reschedules)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING *`,
+                                   rescheduled_from, reschedules, extra_service_ids, service_label, reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING *`,
         [
           clinic.id, account, patient.id, service.id, x.practitionerId, original ? original.chose_practitioner : !!p, x.start, ends, busy,
           x.resources, walk ? 'arrived' : 'confirmed', walk ? new Date() : null, service.price, original ? original.deposit : 0,
           walk ? 'walk_in' : original?.source ?? 'desk', original?.booked_by ?? user.id, v.note || original?.desk_note || null,
           seriesId, visits.length > 1 ? i + 1 : original?.series_no ?? null, visits.length > 1 ? visits.length : original?.series_of ?? null,
-          original?.id ?? null, original ? original.reschedules + 1 : 0,
+          original?.id ?? null, original ? original.reschedules + 1 : 0, service.ids?.slice(1) ?? [], service.ids ? service.name : null, original?.reason ?? null,
         ],
       )).rows[0]);
     }
@@ -505,7 +510,7 @@ export async function setDeskNote({ clinic, user }, id, body) {
 
 // ---------------------------------------------------------------- one day's appointments (R01 queue, R02 calendar)
 const DAY_SELECT = `
-  SELECT a.*, s.name AS service, s.duration_min, coalesce(u.display_name, u.name) AS practitioner,
+  SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, coalesce(u.display_name, u.name) AS practitioner,
          p.name AS patient, p.patient_no, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.account_id AS patient_account, cp.alerts,
          cp.created_at AS patient_since, b.name AS booked_by_name,
          (SELECT json_build_object('signed', v.signed_at IS NOT NULL, 'closed', v.closed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit,
@@ -535,6 +540,8 @@ function apptJson(r, clinic, data, today) {
     status: r.status, statusLabel: held ? 'Held online' : statusLabel(r.status),
     patient: held ? null : { id: r.patient_id, name: r.patient, patientNo: r.patient_no, minor: age != null && age < 18, alerts: alertLabels(r), isNew: r.patient_since && new Date(r.patient_since) > new Date(now - 86_400_000) },
     service: r.service, serviceId: r.service_id, practitionerId: r.practitioner_id, practitioner: r.practitioner,
+    // What the patient said it's for (an emergency or "Something else" always says).
+    reason: r.reason ?? '',
     rooms: roomNames(data, r.resource_ids), roomIds: r.resource_ids ?? [],
     source: r.source, walkIn: r.source === 'walk_in', bookedBy: r.booked_by_name ?? null, bookedAt: r.created_at, note: r.desk_note ?? '',
     series: r.series_of ? `${r.series_no} of ${r.series_of}` : null,
@@ -619,7 +626,7 @@ export async function today(clinic, user) {
     ) : { rows: [] },
     // FD-05: online bookings made since 6 pm yesterday, for any day ahead.
     query(
-      `SELECT a.id, a.starts_at, a.created_at, p.id AS patient_id, p.name AS patient, s.name AS service
+      `SELECT a.id, a.starts_at, a.created_at, p.id AS patient_id, p.name AS patient, coalesce(a.service_label, s.name) AS service
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
         WHERE a.clinic_id = $1 AND a.source = 'online' AND a.status = 'confirmed' AND a.created_at >= $2 AND a.starts_at > now()
           AND ($3::uuid[] IS NULL OR a.practitioner_id = ANY($3))

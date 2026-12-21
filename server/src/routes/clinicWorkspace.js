@@ -13,6 +13,7 @@ import {
 import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
 import { regionFor } from '../services/region.js';
 import { RULE_OPTIONS, rulesJson, saveBookingRules } from '../services/bookingRules.js';
+import { saveSpecialBookings, specialBookings } from '../services/specialBookings.js';
 import { clinicToday } from '../services/staff.js';
 import { TIMINGS, addForm, deleteForm, getForm, listForms, updateForm } from '../services/clinicForms.js';
 import { paymentSettings, savePaymentMethods, setOnlinePayments } from '../services/clinicPayments.js';
@@ -127,6 +128,13 @@ router.get('/booking-rules', async (req, res) => {
 });
 router.put('/booking-rules', requireSetupRole, async (req, res) => {
   res.json(await saveBookingRules(ctx(req, await fresh(req)), req.body));
+});
+// Emergency booking and "Something else" (specialBookings.js).
+router.get('/special-bookings', async (req, res) => {
+  res.json(await specialBookings(await fresh(req)));
+});
+router.put('/special-bookings', requireSetupRole, async (req, res) => {
+  res.json(await saveSpecialBookings(ctx(req, await fresh(req)), req.body));
 });
 
 // ---------------------------------------------------------------- A02.7 tax & invoices

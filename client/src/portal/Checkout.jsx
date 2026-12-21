@@ -203,8 +203,16 @@ function Details({ hold, reload }) {
                 </div>
               )}
               <div className="field">
-                <label htmlFor="d-reason">Reason for visit <span className="opt">Optional</span></label>
-                <input id="d-reason" className="input" placeholder="e.g. sensitivity in lower teeth" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+                {/* An emergency or "Something else" booking needs to say what it's for. */}
+                {hold.kind === 'emergency' || hold.kind === 'other' ? (
+                  <label htmlFor="d-reason">{hold.kind === 'emergency' ? 'What’s the emergency?' : 'What do you need?'}</label>
+                ) : (
+                  <label htmlFor="d-reason">Reason for visit <span className="opt">Optional</span></label>
+                )}
+                <input id="d-reason" className="input" maxLength={300} value={reason} aria-invalid={!!errors.reason}
+                  placeholder={hold.kind === 'emergency' ? 'e.g. severe toothache since last night, swelling' : 'e.g. sensitivity in lower teeth'}
+                  onChange={(e) => { setReason(e.target.value); clearError('reason'); }} />
+                <FieldErr msg={errors.reason} />
               </div>
             </div>
           </section>

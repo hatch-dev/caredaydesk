@@ -1,0 +1,152 @@
+// Emergency booking (its own weekly times, kept from regular bookings), several services in one visit, and
+// "Something else" for a patient who doesn't see what they need.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { one, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { P, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
+import { q } from '../support/db.js';
+
+freshApiServerPerFile();
+
+const C = { name: 'QA Emergency Dental', slug: 'qa-e2e-emergency', ownerEmail: 'qa-emergency-owner@example.test' };
+const MOBILES = ['+91 98450 70001', '+91 98450 70002'];
+const at = (path) => `/api/clinic/${C.slug}${path}`;
+const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const ALL = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const details = (extra = {}) => ({ agree: true, details: { name: 'Meena Rao', dateOfBirth: '1988-02-11', gender: 'Female' }, ...extra });
+let c;
+let svc;
+
+test.beforeAll(async () => {
+  await resetAuthState();
+  const { secret } = await enrollAdmin();
+  await removeClinics([C.slug]);
+  await removePatients(MOBILES);
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), secret);
+  try {
+    c = await clinicWithOwner(admin.ctx, C);
+  } finally {
+    await admin.dispose();
+  }
+  svc = await makeBookable(c);
+  await publish(c);
+});
+test.afterAll(async () => {
+  await removeClinics([C.slug]);
+  await removePatients(MOBILES);
+});
+
+async function owner(newClient) {
+  const client = await newClient();
+  expect((await client.post(at('/auth/login'), { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await client.post(at('/auth/mfa'), { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  return client;
+}
+const timesOf = async (client, ids, date) => (await client.get(P(`/c/${C.slug}/services/${ids}/times?practitioner=any&date=${date}`))).json.times;
+
+test('emergency booking: its own times, kept from regular bookings, no notice, and the patient says what is wrong', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  let res = await desk.get(at('/special-bookings'));
+  expect(res.json).toMatchObject({ emergency: { enabled: false, windows: [] }, other: { enabled: false } });
+
+  // Checked: times are needed, with days, an end after the start, and room for a visit.
+  const put = (emergency, other = { enabled: false }) => desk.put(at('/special-bookings'), { emergency, other });
+  res = await put({ enabled: true, durationMin: 30, windows: [] });
+  expect(res.status).toBe(422);
+  expect(res.json.error.fields['emergency.windows']).toBe('Add the times kept for emergencies');
+  res = await put({ enabled: true, durationMin: 30, windows: [{ days: [], from: '13:00', to: '14:00' }, { days: ['mon'], from: '14:00', to: '13:00' }, { days: ['mon'], from: '13:00', to: '13:15' }] });
+  expect(res.json.error.fields).toEqual({
+    'emergency.windows.0': 'Choose the days',
+    'emergency.windows.1': 'The end must be after the start',
+    'emergency.windows.2': 'Make it at least 30 minutes, the length of an emergency visit',
+  });
+
+  res = await put({ enabled: true, durationMin: 30, price: 800, windows: [{ days: ALL, from: '13:00', to: '14:00' }] });
+  expect(res.status, JSON.stringify(res.json)).toBe(200);
+  expect(res.json).toMatchObject({ changed: ['Emergency booking'], emergency: { enabled: true, durationMin: 30, price: 800, times: 'Every day 13:00–14:00' } });
+  // Not one of the clinic's services in setup.
+  expect((await desk.get(at('/services'))).json.services.map((s) => s.name)).not.toContain('Emergency visit');
+
+  const patient = await newClient();
+  const list = (await patient.get(P(`/c/${C.slug}/services`))).json.services;
+  const emergency = list.find((s) => s.kind === 'emergency');
+  expect(emergency).toMatchObject({ name: 'Emergency visit', durationMin: 30, price: 800, deposit: 0, online: true, times: 'Every day 13:00–14:00' });
+  expect(list.filter((s) => s.kind === 'regular').length).toBe(svc.services.length);
+
+  // A day after tomorrow: regular times stay out of 13:00–14:00, emergency ones stay in it.
+  const { date } = await freeTime(patient, C.slug, svc.plain.id);
+  const plainMin = svc.plain.duration_min;
+  const regular = (await timesOf(patient, svc.plain.id, date)).filter((t) => t.free);
+  expect(regular.length).toBeGreaterThan(0);
+  for (const t of regular) expect(mins(t.time) + plainMin <= 13 * 60 || mins(t.time) >= 14 * 60, t.time).toBe(true);
+  expect(regular.some((t) => t.time === '14:00')).toBe(true);
+  expect((await timesOf(patient, emergency.id, date)).map((t) => t.time)).toEqual(['13:00', '13:30']);
+  // Regular bookings can't be held in it either.
+  const inside = await patient.post(P(`/c/${C.slug}/holds`), { serviceId: svc.plain.id, practitionerId: 'any', date, time: '13:00' });
+  expect(inside.status).toBe(409);
+
+  // Booked: the reason is required; no deposit, so it's confirmed at once.
+  await signInPatient(patient, '98450 70002');
+  const h = await hold(patient, C.slug, { serviceId: emergency.id, practitionerId: 'any', date, time: '13:00' });
+  expect(h.hold).toMatchObject({ kind: 'emergency', service: 'Emergency visit', durationMin: 30, deposit: 0, price: 800 });
+  res = await patient.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  expect(res.json.error.fields).toEqual({ reason: 'Tell the clinic what the emergency is' });
+  res = await patient.post(P(`/holds/${h.hold.id}/details`), details({ reason: 'Broken tooth, bleeding' }), { headers: h.headers });
+  expect(res.json.next, JSON.stringify(res.json)).toBe('confirmed');
+  expect((await timesOf(patient, emergency.id, date)).find((t) => t.time === '13:00').free).toBe(false);
+  // The desk sees what it's for.
+  expect((await desk.get(at(`/appointments/${h.hold.id}`))).json.appointment).toMatchObject({ service: 'Emergency visit', reason: 'Broken tooth, bleeding' });
+
+  // Off again: the emergency visit is gone and regular bookings may use those times.
+  res = await put({ enabled: false, durationMin: 30, price: 800, windows: [{ days: ALL, from: '13:00', to: '14:00' }] });
+  expect(res.json.changed).toEqual(['Emergency booking']);
+  expect((await patient.get(P(`/c/${C.slug}/services`))).json.services.some((s) => s.kind === 'emergency')).toBe(false);
+  expect((await patient.get(P(`/c/${C.slug}/services/${emergency.id}/times?practitioner=any&date=${date}`))).status).toBe(404);
+  const later = (await timesOf(patient, svc.plain.id, date)).filter((t) => t.free).map((t) => mins(t.time));
+  expect(later.some((m) => m + plainMin > 13 * 60 && m < 14 * 60)).toBe(true);
+});
+
+test('several services in one visit, and "Something else"', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const res = await desk.put(at('/special-bookings'), { emergency: { enabled: false }, other: { enabled: true, durationMin: 20, price: 300 } });
+  expect(res.json.changed).toContain('Something else');
+  const patient = await newClient();
+  const list = (await patient.get(P(`/c/${C.slug}/services`))).json.services;
+  const other = list.find((s) => s.kind === 'other');
+  expect(other).toMatchObject({ name: 'Something else', durationMin: 20, price: 300, deposit: 0 });
+
+  // Two services: one practitioner who does both, the times and prices added up, both deposits.
+  const [a, b] = [svc.plain, svc.withDeposit];
+  const ids = `${a.id},${b.id}`;
+  const both = (await patient.get(P(`/c/${C.slug}/services/${ids}/practitioners`))).json;
+  expect(both.service).toMatchObject({ ids: [a.id, b.id], name: `${a.name} + ${b.name}`, durationMin: a.duration_min + b.duration_min, price: 5000, deposit: 300 });
+  expect(both.practitioners.map((p) => p.name)).toEqual(['Dr. QA Owner']);
+  expect((await patient.get(P(`/c/${C.slug}/services/${a.id},${a.id}/practitioners`))).status).toBe(404);
+  expect((await patient.get(P(`/c/${C.slug}/services/${a.id},${other.id}/practitioners`))).json.error.code).toBe('NOT_COMBINED');
+
+  await signInPatient(patient, '98450 70001');
+  const slot = await freeTime(patient, C.slug, ids);
+  const h = await hold(patient, C.slug, { serviceId: ids, practitionerId: 'any', ...slot });
+  expect(h.hold).toMatchObject({ kind: 'regular', service: `${a.name} + ${b.name}`, durationMin: a.duration_min + b.duration_min, price: 5000, deposit: 300 });
+  const row = await one('SELECT service_id, extra_service_ids, service_label, ends_at - starts_at AS len FROM appointments WHERE id = $1', [h.hold.id]);
+  expect(row).toMatchObject({ service_id: a.id, extra_service_ids: [b.id], service_label: `${a.name} + ${b.name}` });
+  // The waiting list is for one service at a time.
+  expect((await patient.post(P(`/c/${C.slug}/waitlist`), { serviceId: ids, practitionerId: 'any' })).json.error.code).toBe('NO_WAITLIST');
+
+  // Nobody does both: no one to book.
+  await q('UPDATE clinic_users SET service_ids = array_remove(service_ids, $2) WHERE id = $1', [c.ownerId, b.id]);
+  expect((await patient.get(P(`/c/${C.slug}/services/${ids}/practitioners`))).json.practitioners).toEqual([]);
+  await q('UPDATE clinic_users SET service_ids = service_ids || $2::uuid WHERE id = $1', [c.ownerId, b.id]);
+
+  // Something else: the patient says what they need.
+  const slot2 = await freeTime(patient, C.slug, other.id, { n: 3 });
+  const h2 = await hold(patient, C.slug, { serviceId: other.id, practitionerId: 'any', ...slot2 });
+  let r = await patient.post(P(`/holds/${h2.hold.id}/details`), details(), { headers: h2.headers });
+  expect(r.json.error.fields).toEqual({ reason: 'Tell the clinic what you need' });
+  r = await patient.post(P(`/holds/${h2.hold.id}/details`), details({ reason: 'A loose filling' }), { headers: h2.headers });
+  expect(r.json.next).toBe('confirmed');
+  expect((await desk.get(at(`/appointments/${h2.hold.id}`))).json.appointment).toMatchObject({ service: 'Something else', reason: 'A loose filling' });
+});

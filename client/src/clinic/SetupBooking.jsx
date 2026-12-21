@@ -76,6 +76,7 @@ export default function SetupBooking() {
   const pick = (id, label, hint) => <Choice id={id} label={label} value={v[id]} options={o[id]} onChange={set(id)} hint={hint} disabled={!can} error={errors[id]} />;
 
   return (
+    <>
     <form onSubmit={submit} noValidate>
       {!can && <ReadOnlyNote />}
       <section className="card setup-form-card" aria-labelledby="online-title">
@@ -145,6 +146,126 @@ export default function SetupBooking() {
         <div className="card setup-form-card mt-16">
           <p className="muted small">Changes apply to new bookings. Existing ones keep their terms.</p>
           <SaveRow saver={saver} />
+        </div>
+      )}
+    </form>
+    <SpecialBookings can={can} />
+    </>
+  );
+}
+
+const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
+const priceIn = (p) => (p == null ? '' : String(p));
+const priceOut = (p) => (p === '' ? null : Number(p));
+
+/** Emergency booking (its own times, kept from regular bookings) and "Something else". Saved on their own. */
+function SpecialBookings({ can }) {
+  const { api } = useClinic();
+  const meta = useClinicMeta();
+  const { data, error, reload } = useClinicData('/special-bookings');
+  const [v, setV] = useState(null);
+  const [errors, setErrors] = useState({});
+  const saver = useSaver();
+  useEffect(() => {
+    if (data) setV({ emergency: { ...data.emergency, price: priceIn(data.emergency.price) }, other: { ...data.other, price: priceIn(data.other.price) } });
+  }, [data]);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data || !v) return null;
+  const set = (kind, k) => (value) => {
+    saver.clear();
+    setErrors({});
+    setV((x) => ({ ...x, [kind]: { ...x[kind], [k]: value } }));
+  };
+  const wins = v.emergency.windows;
+  const setWin = (i, k, value) => set('emergency', 'windows')(wins.map((w, j) => (j === i ? { ...w, [k]: value } : w)));
+  const toggleDay = (i, d) => setWin(i, 'days', wins[i].days.includes(d) ? wins[i].days.filter((x) => x !== d) : [...wins[i].days, d]);
+  const submit = async (e) => {
+    e.preventDefault();
+    await saver.run(
+      () => api('/special-bookings', { method: 'PUT', body: { emergency: { ...v.emergency, price: priceOut(v.emergency.price) }, other: { ...v.other, price: priceOut(v.other.price) } } }),
+      setErrors,
+    );
+  };
+  const visit = (kind) => (
+    <div className="form-grid three mt-12">
+      <div className="field">
+        <label htmlFor={`${kind}-length`}>Visit length</label>
+        <select id={`${kind}-length`} className="select" value={v[kind].durationMin} disabled={!can} onChange={(e) => set(kind, 'durationMin')(Number(e.target.value))}>
+          {data.durations.map((d) => <option key={d} value={d}>{d} min</option>)}
+        </select>
+        {errors[`${kind}.durationMin`] && <span className="error">{errors[`${kind}.durationMin`]}</span>}
+      </div>
+      <div className="field">
+        <label htmlFor={`${kind}-price`}>Fee <span className="opt">Optional</span></label>
+        <div className={`input-suffix ${errors[`${kind}.price`] ? 'bad' : ''}`}>
+          <span className="input-before">{meta.currency.symbol}</span>
+          <input id={`${kind}-price`} inputMode="decimal" value={v[kind].price} disabled={!can} onChange={(e) => set(kind, 'price')(e.target.value.replace(/[^0-9.]/g, ''))} />
+        </div>
+        {errors[`${kind}.price`] && <span className="error">{errors[`${kind}.price`]}</span>}
+      </div>
+    </div>
+  );
+  return (
+    <form onSubmit={submit} noValidate>
+      <section className="card setup-form-card mt-16" aria-labelledby="emergency-title">
+        <h2 id="emergency-title">Emergency booking</h2>
+        <label className="check">
+          <input type="checkbox" checked={v.emergency.enabled} disabled={!can} onChange={(e) => {
+            set('emergency', 'enabled')(e.target.checked);
+            if (e.target.checked && !wins.length) setV((x) => ({ ...x, emergency: { ...x.emergency, enabled: true, windows: [{ days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'], from: '13:00', to: '14:00' }] } }));
+          }} />
+          <span>
+            <span className="title">Take emergency bookings online</span>
+            <span className="desc" style={{ display: 'block' }}>Patients choose a regular or an emergency booking. Emergency visits go only in the times below, and regular bookings never use them.</span>
+          </span>
+        </label>
+        {v.emergency.enabled && (
+          <>
+            {visit('emergency')}
+            <h3 className="mt-16">Emergency times</h3>
+            {wins.map((w, i) => (
+              <div key={i} className="mt-8">
+                <div className="row wrap">
+                  <div className="chips" role="group" aria-label={`Emergency time ${i + 1}: days`}>
+                    {DAYS.map(([d, label]) => (
+                      <label key={d} className={`chip ${w.days.includes(d) ? 'on' : ''}`}>
+                        <input type="checkbox" checked={w.days.includes(d)} disabled={!can} onChange={() => toggleDay(i, d)} />{label}
+                      </label>
+                    ))}
+                  </div>
+                  <input type="time" step={300} className="input" style={{ width: 'auto' }} aria-label={`Emergency time ${i + 1}: from`} value={w.from} disabled={!can} onChange={(e) => setWin(i, 'from', e.target.value)} />
+                  <span>to</span>
+                  <input type="time" step={300} className="input" style={{ width: 'auto' }} aria-label={`Emergency time ${i + 1}: to`} value={w.to} disabled={!can} onChange={(e) => setWin(i, 'to', e.target.value)} />
+                  {can && <button type="button" className="btn sm" onClick={() => set('emergency', 'windows')(wins.filter((_, j) => j !== i))}>Remove</button>}
+                </div>
+                {errors[`emergency.windows.${i}`] && <span className="error">{errors[`emergency.windows.${i}`]}</span>}
+              </div>
+            ))}
+            {errors['emergency.windows'] && <p className="error mt-8">{errors['emergency.windows']}</p>}
+            {can && wins.length < 6 && (
+              <button type="button" className="btn sm mt-8" onClick={() => set('emergency', 'windows')([...wins, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '18:00', to: '19:00' }])}>+ Add a time</button>
+            )}
+            <p className="muted small mt-8">Inside each practitioner’s working hours. No minimum notice and no deposit; the patient says what’s wrong when they book.</p>
+          </>
+        )}
+      </section>
+
+      <section className="card setup-form-card mt-16" aria-labelledby="other-title">
+        <h2 id="other-title">Something else</h2>
+        <label className="check">
+          <input type="checkbox" checked={v.other.enabled} disabled={!can} onChange={(e) => set('other', 'enabled')(e.target.checked)} />
+          <span>
+            <span className="title">Offer “Something else” below the services</span>
+            <span className="desc" style={{ display: 'block' }}>For patients who don’t see what they need. They say what it is, and any practitioner can see them.</span>
+          </span>
+        </label>
+        {v.other.enabled && visit('other')}
+      </section>
+
+      {can && (
+        <div className="card setup-form-card mt-16">
+          <p className="muted small">Changes apply to new bookings.</p>
+          <SaveRow saver={saver} label="Save emergency and Something else" />
         </div>
       )}
     </form>

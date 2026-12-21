@@ -320,7 +320,7 @@ export async function patientRecord(clinic, user, id) {
   const patient = patientJson(r, today);
   const [appointments, family, signed, forms] = await Promise.all([
     query(
-      `SELECT a.id, a.ref, a.status, a.starts_at, a.ends_at, a.source, a.series_no, a.series_of, a.cancel_reason, s.name AS service,
+      `SELECT a.id, a.ref, a.status, a.starts_at, a.ends_at, a.source, a.series_no, a.series_of, a.cancel_reason, coalesce(a.service_label, s.name) AS service,
               coalesce(u.display_name, u.name) AS practitioner, b.name AS booked_by
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
          LEFT JOIN clinic_users b ON b.id = a.booked_by

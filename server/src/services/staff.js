@@ -213,7 +213,7 @@ async function checkProfile(clinic, body) {
   v.specialties = [...new Set(v.specialties)];
   if (v.specialties.some((s) => !clinic.specialties.includes(s))) fields.specialties = 'Choose the clinic’s specialties';
   v.specialty = v.specialties[0];
-  const services = (await query('SELECT id FROM clinic_services WHERE clinic_id = $1 AND specialty = ANY($2) AND is_active', [clinic.id, v.specialties])).rows.map((r) => r.id);
+  const services = (await query(`SELECT id FROM clinic_services WHERE clinic_id = $1 AND specialty = ANY($2) AND is_active AND kind = 'regular'`, [clinic.id, v.specialties])).rows.map((r) => r.id);
   v.serviceIds = [...new Set(v.serviceIds)];
   if (fields.specialties) { /* the services follow once the specialties are right */ } else if (v.serviceIds.some((id) => !services.includes(id))) fields.serviceIds = 'Choose services of their specialty. Reload the page if the list changed.';
   else if (v.showOnline && !v.serviceIds.length) {
@@ -239,7 +239,7 @@ async function checkAssists(clinic, body) {
 
 /** What step 2 of the invite needs: the clinic's specialties with their services, and its practitioners. */
 export async function inviteForm(clinic, viewer) {
-  const services = (await query('SELECT id, specialty, name, duration_min FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY created_at, name', [clinic.id])).rows;
+  const services = (await query(`SELECT id, specialty, name, duration_min FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' ORDER BY created_at, name`, [clinic.id])).rows;
   const practitioners = (
     await query(`SELECT id, name, specialty, specialties, practitioner_type, status FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ORDER BY role = 'owner' DESC, lower(name)`, [clinic.id])
   ).rows;
@@ -337,7 +337,7 @@ export async function staffDetail(clinic, id, viewer) {
   const u = await loadStaff(clinic.id, id);
   const sessions = u.status === 'active' ? await sessionsOf(u.id) : [];
   const services = u.service_ids.length
-    ? (await query('SELECT id, name FROM clinic_services WHERE clinic_id = $1 AND id = ANY($2) ORDER BY created_at, name', [clinic.id, u.service_ids])).rows
+    ? (await query(`SELECT id, name FROM clinic_services WHERE clinic_id = $1 AND id = ANY($2) AND kind = 'regular' ORDER BY created_at, name`, [clinic.id, u.service_ids])).rows
     : [];
   const assists = u.assists.length
     ? (await query('SELECT id, name, status FROM clinic_users WHERE clinic_id = $1 AND id = ANY($2) ORDER BY lower(name)', [clinic.id, u.assists])).rows
@@ -459,7 +459,7 @@ export async function changeRole(ctx, id, body) {
       `UPDATE clinic_users SET role = $2, is_practitioner = $3, specialty = $4, practitioner_type = $5,
               display_name = COALESCE(display_name, CASE WHEN $3 THEN name END),
               service_ids = CASE WHEN $3 AND cardinality(service_ids) = 0
-                                 THEN COALESCE((SELECT array_agg(s.id ORDER BY s.created_at) FROM clinic_services s WHERE s.clinic_id = $6 AND s.specialty = $4 AND s.is_active), '{}')
+                                 THEN COALESCE((SELECT array_agg(s.id ORDER BY s.created_at) FROM clinic_services s WHERE s.clinic_id = $6 AND s.specialty = $4 AND s.is_active AND s.kind = 'regular'), '{}')
                                  ELSE service_ids END
         WHERE id = $1`,
       [u.id, v.role, toPractitioner, specialty ?? null, becoming ? specialtyInfo(specialty).practitioner : u.practitioner_type, clinic.id],

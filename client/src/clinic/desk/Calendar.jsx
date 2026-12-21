@@ -86,6 +86,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
       <dl className="kv mt-8">
         <dt>When</dt><dd>{a.time} to {a.endTime}</dd>
         <dt>Service</dt><dd>{a.service}{a.series ? ` · ${a.series}` : ''}</dd>
+        {a.reason && <><dt>Reason</dt><dd>{a.reason}</dd></>}
         <dt>With</dt><dd>{a.practitioner}</dd>
         {a.rooms.length > 0 && <><dt>Room</dt><dd>{a.rooms.join(', ')}</dd></>}
         <dt>Booked</dt><dd>{a.booked}</dd>

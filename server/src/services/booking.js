@@ -7,7 +7,7 @@ import { query, tx } from '../db.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
-import { assignPractitioner, clinicNow, depositFor, loadBookingData, rulesOf, timesOn } from './availability.js';
+import { assignPractitioner, clinicNow, combineServices, depositFor, loadBookingData, rulesOf, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendBalanceReceipts, settleBalance } from './portalBills.js';
@@ -61,7 +61,8 @@ export async function placeHold(slug, body, account) {
     if (!original || !account || original.account_id !== account.id || original.clinic_id !== clinic.id) throw new HttpError(404, 'NOT_FOUND', 'That booking isn’t on your account.');
     checkReschedule(clinic, original);
   }
-  const service = await serviceFor(clinic, original ? original.service_id : body?.serviceId);
+  // Several services in one visit come as "id,id"; a moved booking keeps all of its own.
+  const service = await serviceFor(clinic, original ? [original.service_id, ...(original.extra_service_ids ?? [])].join(',') : body?.serviceId);
   const date = String(body?.date ?? '');
   const time = String(body?.time ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw validationError({ time: 'Choose a time' });
@@ -91,12 +92,12 @@ export async function placeHold(slug, body, account) {
     return (
       await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
-                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15) RETURNING *`,
+                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17) RETURNING *`,
         [
           clinic.id, account?.id ?? null, original?.patient_id ?? null, service.id, practitionerId, original ? original.chose_practitioner : !!p,
           starts, ends, busy, entry.resources[practitionerId] ?? [], rules.checkoutHoldMinutes, sha256(token),
-          service.price, original ? 0 : depositFor(rules, service), original?.id ?? null,
+          service.price, original ? 0 : depositFor(rules, service), original?.id ?? null, service.ids?.slice(1) ?? [], service.ids ? service.name : null,
         ],
       )
     ).rows[0];
@@ -121,7 +122,7 @@ export async function ownSkips({ holdId, rescheduleOf }, token, account) {
 async function holdJson(a, clinic) {
   const extra = (
     await query(
-      `SELECT s.name AS service, s.duration_min, u.display_name, u.name AS practitioner_name, p.name AS patient
+      `SELECT coalesce(a.service_label, s.name) AS service, s.kind, u.display_name, u.name AS practitioner_name, p.name AS patient
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
          LEFT JOIN patients p ON p.id = a.patient_id WHERE a.id = $1`,
       [a.id],
@@ -154,7 +155,10 @@ async function holdJson(a, clinic) {
     serviceId: a.service_id,
     practitionerId: a.chose_practitioner ? a.practitioner_id : null,
     service: extra.service,
-    durationMin: extra.duration_min,
+    // regular | emergency | other: the last two ask what the problem is.
+    kind: extra.kind,
+    reason: a.reason ?? '',
+    durationMin: Math.round((new Date(a.ends_at) - new Date(a.starts_at)) / 60_000),
     // "Any available" stays that until the booking is confirmed; then the assigned practitioner is shown.
     practitioner: a.chose_practitioner || a.status === 'confirmed' ? extra.display_name || extra.practitioner_name : null,
     chosePractitioner: a.chose_practitioner,
@@ -217,6 +221,10 @@ export async function saveDetails(id, token, account, body) {
   const peek = await loadAppointment(id);
   if (peek?.rescheduled_from) return confirmReschedule(peek, token, account, id);
   if (!body?.agree) throw validationError({ agree: 'Agree to the clinic’s terms to book' });
+  const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
+  if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
+    throw validationError({ reason: kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Tell the clinic what you need' });
+  }
   const result = await tx(async (t) => {
     const a = await loadAppointment(id, t);
     if (!a || !mayUse(a, token, account)) throw new HttpError(404, 'HOLD_NOT_FOUND', 'That booking couldn’t be found. Start again.');
@@ -281,7 +289,7 @@ async function confirm(t, a) {
   await settleWaitlist(t, { ...a, patient_id: patientId });
   // SY-16: booked (or moved) by the patient online, in the clinic's audit trail.
   const r = (await t.query(
-    `SELECT s.name AS service, a.starts_at, a.account_id, a.rescheduled_from, o.starts_at AS old_at, c.timezone
+    `SELECT coalesce(a.service_label, s.name) AS service, a.starts_at, a.account_id, a.rescheduled_from, o.starts_at AS old_at, c.timezone
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinics c ON c.id = a.clinic_id
        LEFT JOIN appointments o ON o.id = a.rescheduled_from WHERE a.id = $1`,
     [a.id],
@@ -441,8 +449,11 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
 /** A late deposit: is the expired hold's time still free for its practitioner and rooms? */
 async function stillFree(t, a) {
   const clinic = (await t.query('SELECT * FROM clinics WHERE id = $1', [a.clinic_id])).rows[0];
-  const service = (await t.query('SELECT * FROM clinic_services WHERE id = $1 AND is_active', [a.service_id])).rows[0];
-  if (!clinic || !service) return false;
+  const ids = [a.service_id, ...(a.extra_service_ids ?? [])];
+  const rows = (await t.query('SELECT * FROM clinic_services WHERE id = ANY($1) AND is_active', [ids])).rows;
+  const list = ids.map((id) => rows.find((r) => r.id === id));
+  if (!clinic || list.some((s) => !s)) return false;
+  const service = combineServices(list);
   const tz = clinic.timezone || 'UTC';
   const { date, time } = localParts(a.starts_at, tz);
   const data = await loadBookingData(clinic, date, date, t);
@@ -463,7 +474,7 @@ export async function receipt(paymentId, account) {
   if (!p.receipt_no) throw new HttpError(404, 'NO_RECEIPT', 'There is no receipt for this payment yet.');
   const r = (
     await query(
-      `SELECT c.display_name, c.address_line, c.city, c.tax_id, c.timezone, c.settings, c.invoice_prefix, a.ref, a.starts_at, s.name AS service, pt.name AS patient
+      `SELECT c.display_name, c.address_line, c.city, c.tax_id, c.timezone, c.settings, c.invoice_prefix, a.ref, a.starts_at, coalesce(a.service_label, s.name) AS service, pt.name AS patient
          FROM patient_payments p JOIN clinics c ON c.id = p.clinic_id LEFT JOIN appointments a ON a.id = p.appointment_id
          LEFT JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients pt ON pt.id = a.patient_id WHERE p.id = $1`,
       [p.id],
@@ -507,7 +518,7 @@ function checkReschedule(clinic, a) {
 
 export async function myBookings(account) {
   const { rows } = await query(
-    `SELECT a.*, s.name AS service, s.duration_min, u.display_name, u.name AS practitioner_name, p.name AS patient, p.relation,
+    `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, u.display_name, u.name AS practitioner_name, p.name AS patient, p.relation,
             c.display_name AS clinic_name, c.slug, c.timezone, c.currency, c.settings, c.phone AS clinic_phone, c.address_line, c.address_line2, c.city,
             (SELECT json_build_object('id', pp.id, 'amount', pp.amount, 'status', pp.status, 'receiptNo', pp.receipt_no) FROM patient_payments pp
               WHERE pp.appointment_id = a.id AND pp.status IN ('paid', 'refunded') ORDER BY pp.created_at DESC LIMIT 1) AS payment
@@ -617,6 +628,7 @@ export async function joinWaitlist(slug, account, body) {
   const clinic = await clinicBySlug(slug);
   if (!rulesOf(clinic).waitlist) throw new HttpError(409, 'NO_WAITLIST', `${clinic.display_name} doesn’t keep a waiting list. Call the clinic.`);
   const service = await serviceFor(clinic, body?.serviceId);
+  if (service.ids || service.kind !== 'regular') throw new HttpError(409, 'NO_WAITLIST', 'The waiting list is for one service at a time. Call the clinic.');
   const today = clinicNow(clinic).date;
   const data = await loadBookingData(clinic, today, addDays(today, 1));
   const p = practitionerFor(data, service, body?.practitionerId);
@@ -646,7 +658,7 @@ export async function leaveWaitlist(id, account) {
 export async function calendarFile(id, account) {
   const r = (
     await query(
-      `SELECT a.*, s.name AS service, c.display_name AS clinic, c.address_line, c.address_line2, c.city FROM appointments a
+      `SELECT a.*, coalesce(a.service_label, s.name) AS service, c.display_name AS clinic, c.address_line, c.address_line2, c.city FROM appointments a
          JOIN clinic_services s ON s.id = a.service_id JOIN clinics c ON c.id = a.clinic_id WHERE a.id = $1 AND a.account_id = $2 AND a.status = 'confirmed'`,
       [id, account.id],
     )

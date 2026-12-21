@@ -134,36 +134,84 @@ function ClosedForBooking({ error, slug }) {
   );
 }
 
-/** Step 2 (P02): the clinic's services. */
+/**
+ * Step 2 (P02). With emergency booking on, the patient first chooses a regular or an emergency booking. Regular: one
+ * service (click it), several in one visit (tick them, then Continue), or "Something else". Emergency: the soonest
+ * emergency time; they say what's wrong at the details step.
+ */
 export function ChooseService() {
   const { slug } = useParams();
   const { data, error, reload } = useClinic(slug);
+  const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
+  const [picked, setPicked] = useState([]);
   const navigate = useNavigate();
   if (error && ['NOT_PUBLISHED', 'CLINIC_NOT_FOUND'].includes(error.code)) return <ClosedForBooking error={error} slug={slug} />;
   const clinic = data?.clinic;
+  const all = data?.services ?? [];
+  const emergency = all.find((s) => s.kind === 'emergency' && s.online);
+  const other = all.find((s) => s.kind === 'other' && s.online);
+  const regular = all.filter((s) => (s.kind ?? 'regular') === 'regular');
+  const type = emergency ? params.get('type') : 'regular';
   const needle = q.trim().toLowerCase();
-  const services = (data?.services ?? []).filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
+  const services = regular.filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
   // Grouped by specialty (the server sends them in that order); a heading only when there is more than one.
   const groups = [];
   for (const s of services) {
     if (groups.at(-1)?.specialty !== s.specialty) groups.push({ specialty: s.specialty, items: [] });
     groups.at(-1).items.push(s);
   }
+  const go = (ids) => navigate(`/book/${slug}/${ids.join(',')}`);
+  const toggle = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  const chosen = picked.map((id) => regular.find((s) => s.id === id)).filter(Boolean);
+  const minutes = chosen.reduce((n, s) => n + s.durationMin, 0);
+  const choose = (t) => setParams(t ? { type: t } : {});
   return (
     <PortalPage
       title={clinic?.name ?? 'Choose a service'}
       subtitle={clinic && (clinic.todayHours ? `Open today ${clinic.todayHours}` : 'Closed today')}
-      back="/book"
+      back={emergency && type ? `/book/${slug}` : '/book'}
       step={2}
       aside={clinic && <Summary rows={[{ label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', '), to: '/book' }]} />}
     >
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
-      {clinic && (
+      {clinic && !type && (
+        <>
+          <h2 className="pt-h2 first">What kind of booking?</h2>
+          <div className="pt-list">
+            <ChoiceCard onClick={() => choose('regular')}>
+              <span className="pt-choice-body">
+                <b>Regular booking</b>
+                <span className="muted small">Check-ups, treatments and other planned visits</span>
+              </span>
+            </ChoiceCard>
+            <ChoiceCard onClick={() => choose('emergency')}>
+              <span className="pt-choice-body">
+                <b>Emergency booking</b>
+                <span className="muted small">Pain, swelling, bleeding or an injury that can’t wait</span>
+                <span className="pt-meta"><Icon name="clock" size={14} />{emergency.times}</span>
+              </span>
+            </ChoiceCard>
+          </div>
+        </>
+      )}
+      {clinic && type === 'emergency' && (
+        <section className="pt-card">
+          <h2 className="pt-h2 first">Emergency booking</h2>
+          <p className="pt-meta"><Icon name="clock" size={14} />{[`${emergency.durationMin} min`, emergency.price != null && `${money(emergency.price, clinic.currency)} fee`].filter(Boolean).join(' · ')}</p>
+          <p className="mt-8">Emergency visits are seen in the clinic’s emergency times: {emergency.times}.</p>
+          <p className="muted small mt-8">You’ll tell the clinic what’s wrong before you confirm. If it’s life-threatening, call your local emergency number now.</p>
+          <div className="pt-cta">
+            <button type="button" className="btn primary lg block" onClick={() => navigate(`/book/${slug}/${emergency.id}/time?with=any`)}>Find the soonest emergency time</button>
+          </div>
+        </section>
+      )}
+      {clinic && type === 'regular' && (
         <>
           <h2 className="pt-h2 first">Choose a service</h2>
-          {data.services.length > 6 && (
+          {regular.length > 1 && <p className="muted small pt-hint">Need more than one? Tick them to book them in one visit.</p>}
+          {regular.length > 6 && (
             <div className="pt-search">
               <Icon name="search" size={17} />
               <input className="input" type="search" placeholder="Search services" aria-label="Search services" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -175,29 +223,57 @@ export function ChooseService() {
             {g.items.map((s) => {
               const facts = [`${s.durationMin} min`, s.online && `${s.practitioners} ${s.practitioners === 1 ? 'practitioner' : 'practitioners'}`].filter(Boolean).join(' · ');
               const price = s.price != null && <span className="pt-price">{money(s.price, clinic.currency)}</span>;
+              const on = picked.includes(s.id);
               return s.online ? (
-                <ChoiceCard key={s.id} onClick={() => navigate(`/book/${slug}/${s.id}`)}>
-                  <span className="pt-choice-body">
-                    <b>{s.name}</b>
-                    <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
-                    {s.deposit > 0 && <span className="pt-tags"><span className="badge warn">{money(s.deposit, clinic.currency)} deposit</span></span>}
-                  </span>
-                  {price}
-                </ChoiceCard>
+                <div key={s.id} className="pt-pick">
+                  <input type="checkbox" className="pt-pick-box" aria-label={`Add ${s.name}`} checked={on} onChange={() => toggle(s.id)} />
+                  {/* Nothing ticked: a click books this service; once some are ticked, a click adds or removes it. */}
+                  <ChoiceCard selected={on} onClick={() => (picked.length ? toggle(s.id) : go([s.id]))}>
+                    <span className="pt-choice-body">
+                      <b>{s.name}</b>
+                      <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
+                      {s.deposit > 0 && <span className="pt-tags"><span className="badge warn">{money(s.deposit, clinic.currency)} deposit</span></span>}
+                    </span>
+                    {price}
+                  </ChoiceCard>
+                </div>
               ) : (
-                <div key={s.id} className="pt-choice off">
-                  <span className="pt-choice-body">
-                    <b>{s.name}</b>
-                    <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
-                    <span className="muted small">Not open for online booking yet. <a href={tel(clinic.phone)}>Call {clinic.phone}</a></span>
-                  </span>
-                  {price}
+                <div key={s.id} className="pt-pick">
+                  <input type="checkbox" className="pt-pick-box" aria-label={`Add ${s.name}`} disabled />
+                  <div className="pt-choice off">
+                    <span className="pt-choice-body">
+                      <b>{s.name}</b>
+                      <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
+                      <span className="muted small">Not open for online booking yet. <a href={tel(clinic.phone)}>Call {clinic.phone}</a></span>
+                    </span>
+                    {price}
+                  </div>
                 </div>
               );
             })}
           </div>
           ))}
           {!services.length && <p className="muted pt-empty">{needle ? 'No services match.' : 'No services can be booked online yet.'}</p>}
+          {other && !needle && (
+            <div className="pt-list">
+              <ChoiceCard onClick={() => go([other.id])}>
+                <span className="pt-choice-body">
+                  <b>Something else</b>
+                  <span className="muted small">Don’t see what you need? Tell the clinic and book a {other.durationMin} min visit.</span>
+                </span>
+                {other.price != null && <span className="pt-price">{money(other.price, clinic.currency)}</span>}
+              </ChoiceCard>
+            </div>
+          )}
+          {chosen.length > 0 && (
+            <div className="pt-cta">
+              <button type="button" className="btn primary lg block" onClick={() => go(picked)}>
+                Continue with {chosen.length === 1 ? '1 service' : `${chosen.length} services`} · {minutes} min
+              </button>
+              <p className="muted small pt-center mt-8">{chosen.map((s) => s.name).join(' + ')}</p>
+            </div>
+          )}
+          {emergency && <p className="pt-foot-link"><button type="button" className="linklike" onClick={() => choose('emergency')}>It’s an emergency</button></p>}
         </>
       )}
     </PortalPage>
@@ -342,7 +418,8 @@ export function PickTime() {
   const day = days.data?.days.find((d) => d.date === date);
   const parts = ['Morning', 'Afternoon', 'Evening'].map((p) => ({ part: p, times: (times.data?.times ?? []).filter((t) => t.part === p) })).filter((p) => p.times.length);
   const monthOf = (iso) => dateLabel(iso, { month: 'long', year: 'numeric' });
-  const back = reschedule ? '/my' : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
+  const emergency = service?.kind === 'emergency';
+  const back = reschedule ? '/my' : emergency ? `/book/${slug}?type=emergency` : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
   const here = `${window.location.pathname.slice(BASE.length)}${window.location.search}`;
 
   return (
@@ -356,7 +433,7 @@ export function PickTime() {
           rows={[
             { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', '), to: '/book' },
             { label: 'Service', value: `${service.name} · ${service.durationMin} min`, to: `/book/${slug}` },
-            { label: 'Practitioner', value: practitioner?.name ?? 'Any available', to: `/book/${slug}/${serviceId}` },
+            { label: 'Practitioner', value: practitioner?.name ?? 'Any available', to: emergency ? null : `/book/${slug}/${serviceId}` },
             time && { label: 'Time', value: `${dateLabel(date)}, ${time}` },
           ]}
         />
@@ -446,7 +523,8 @@ export function PickTime() {
           </div>
           </section>
 
-          {!reschedule && clinic.rules.waitlist !== false && (
+          {/* The waiting list is for one regular service at a time. */}
+          {!reschedule && clinic.rules.waitlist !== false && service.kind === 'regular' && service.ids.length === 1 && (
             <section className="pt-card mt-16" aria-labelledby="wl-title">
               <h2 id="wl-title">No time that works?</h2>
               <p className="muted mt-4">Join the waiting list for this service{practitioner ? ' and practitioner' : ''}. The clinic will contact you if a time opens.</p>

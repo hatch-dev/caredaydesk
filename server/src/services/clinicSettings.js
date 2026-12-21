@@ -251,9 +251,9 @@ export async function setupOverview(clinic) {
     `SELECT
        (SELECT count(*)::int FROM clinic_rooms WHERE clinic_id = $1 AND is_active AND category = 'room') AS rooms,
        (SELECT count(*)::int FROM clinic_rooms WHERE clinic_id = $1 AND is_active AND category = 'equipment') AS equipment,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active) AS services,
-       (SELECT count(DISTINCT specialty)::int FROM clinic_services WHERE clinic_id = $1 AND is_active) AS specialties,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND price IS NULL) AS unpriced,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular') AS services,
+       (SELECT count(DISTINCT specialty)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular') AS specialties,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND price IS NULL) AS unpriced,
        (SELECT count(*)::int FROM clinic_holidays WHERE clinic_id = $1 AND day >= $2::date) AS holidays`,
     [clinic.id, clinicToday(clinic)],
   );
@@ -299,7 +299,7 @@ export async function setupOverview(clinic) {
 async function publishBlocker(clinic) {
   if (clinic.status !== 'active') return 'The clinic workspace isn’t active.';
   if (!Object.values(clinic.opening_hours ?? {}).some((d) => d?.length)) return 'Set the opening hours first.';
-  const services = (await query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND online_booking', [clinic.id])).rows;
+  const services = (await query(`SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND online_booking AND kind = 'regular'`, [clinic.id])).rows;
   if (!services.length) return 'Turn on online booking for at least one service.';
   const today = clinicToday(clinic);
   const data = await loadBookingData(clinic, today, today);

@@ -304,7 +304,7 @@ const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-
 /** Placeholders for an appointment: service, date, time, practitioner, ref. */
 export async function appointmentVars(clinic, appointmentId) {
   const a = (await query(
-    `SELECT a.starts_at, a.ref, a.patient_id, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
+    `SELECT a.starts_at, a.ref, a.patient_id, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN clinic_users u ON u.id = a.practitioner_id WHERE a.id = $1`,
     [appointmentId],
   )).rows[0];

@@ -21,7 +21,7 @@ export async function myVisits(clinic, user, q = {}) {
   const today = clinicNow(clinic).date;
   const date = DATE.test(q.date ?? '') ? q.date : today;
   const rows = (await query(
-    `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, s.name AS service, p.name AS patient,
+    `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, coalesce(a.service_label, s.name) AS service, p.name AS patient,
             to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.account_id, cp.alerts,
             (SELECT json_build_object('signed', v.signed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
@@ -35,7 +35,7 @@ export async function myVisits(clinic, user, q = {}) {
   const [last, plans] = patients.length ? await Promise.all([
     // Each patient's visits before this day (signed), newest first.
     query(
-      `SELECT v.patient_id, a.starts_at, s.name AS service, v.diagnoses, v.restricted, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT v.patient_id, a.starts_at, coalesce(a.service_label, s.name) AS service, v.diagnoses, v.restricted, coalesce(u.display_name, u.name) AS practitioner
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE v.clinic_id = $1 AND v.patient_id = ANY($2) AND v.signed_at IS NOT NULL AND a.starts_at < $3
         ORDER BY a.starts_at DESC`,

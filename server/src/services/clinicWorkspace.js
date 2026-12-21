@@ -305,7 +305,7 @@ export async function listServices(clinicId, id = null) {
        COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'category', r.category, 'isActive', r.is_active)
                                  ORDER BY r.category = 'equipment', lower(r.name))
                    FROM clinic_rooms r WHERE r.clinic_id = s.clinic_id AND r.id = ANY(s.resource_ids)), '[]') AS resources
-       FROM clinic_services s WHERE s.clinic_id = $1 AND ($2::uuid IS NULL OR s.id = $2)
+       FROM clinic_services s WHERE s.clinic_id = $1 AND s.kind = 'regular' AND ($2::uuid IS NULL OR s.id = $2)
       ORDER BY s.specialty, s.created_at, s.name`,
     [clinicId, id],
   );
@@ -507,8 +507,8 @@ export async function setupChecklist(clinic) {
     `SELECT
        (SELECT status FROM clinic_users WHERE clinic_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1) AS owner_status,
        (SELECT count(*)::int FROM clinic_rooms WHERE clinic_id = $1 AND is_active) AS rooms,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active) AS services,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND price IS NULL) AS unpriced,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular') AS services,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND price IS NULL) AS unpriced,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled') AS practitioners,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND role <> 'owner' AND status <> 'disabled') AS staff`,
     [clinic.id],

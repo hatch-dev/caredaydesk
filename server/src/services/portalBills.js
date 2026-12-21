@@ -78,7 +78,7 @@ export async function bills(account, q = {}) {
       [ids],
     ),
     query(
-      `SELECT v.id, a.starts_at, s.name AS service, c.display_name AS clinic, c.timezone, p.name AS patient
+      `SELECT v.id, a.starts_at, coalesce(a.service_label, s.name) AS service, c.display_name AS clinic, c.timezone, p.name AS patient
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
          JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
         WHERE v.patient_id = ANY($1) AND ${SHARED_VISIT} ORDER BY a.starts_at DESC LIMIT 50`,
@@ -349,7 +349,7 @@ export async function sharedDocument(account, id, ip) {
 /** GET /portal/records/visits/:id: the summary of a visit the clinic shared (never the clinical notes). */
 export async function visitSummary(account, id) {
   const v = isUuid(id) && (await query(
-    `SELECT v.id, v.diagnoses, v.prescription, a.starts_at, s.name AS service, coalesce(u.display_name, u.name) AS practitioner,
+    `SELECT v.id, v.diagnoses, v.prescription, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner,
             c.display_name AS clinic, c.phone AS clinic_phone, c.timezone, p.name AS patient
        FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
        JOIN clinic_users u ON u.id = a.practitioner_id JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id

@@ -14,7 +14,7 @@ const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 
 const UPCOMING = `
-  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.practitioner_id, p.name AS patient, s.name AS service,
+  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.practitioner_id, p.name AS patient, coalesce(a.service_label, s.name) AS service,
          coalesce(u.display_name, u.name) AS practitioner
     FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
     LEFT JOIN patients p ON p.id = a.patient_id

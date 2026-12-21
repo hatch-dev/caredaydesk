@@ -157,18 +157,24 @@ export async function payInvoice({ clinic, user, ip }, id, body) {
  * the invoice number, or null when there is nothing to bill (no price, or already billed).
  */
 export async function chargeMissed(t, clinic, a, { by = null, why }) {
-  const s = (await t.query('SELECT id, name, price, tax_rate_id FROM clinic_services WHERE id = $1', [a.service_id])).rows[0];
-  if (!s || !(Number(s.price) > 0)) return null;
+  // Every service of the booking (several when it was booked as one visit).
+  const ids = [a.service_id, ...(a.extra_service_ids ?? [])];
+  const rows = (await t.query('SELECT id, name, price, tax_rate_id FROM clinic_services WHERE id = ANY($1)', [ids])).rows;
+  const lines = ids.map((id) => rows.find((r) => r.id === id)).filter((s) => s && Number(s.price) > 0);
+  if (!lines.length) return null;
   if ((await t.query('SELECT 1 FROM invoices WHERE missed_appointment_id = $1', [a.id])).rows.length) return null;
-  const rate = (await taxRates(t, clinic))(s.tax_rate_id);
+  const rateOf = await taxRates(t, clinic);
   const inv = (await t.query(
     'INSERT INTO invoices (clinic_id, patient_id, prices_include_tax, missed_appointment_id) VALUES ($1, $2, $3, $4) RETURNING id',
     [clinic.id, a.patient_id, invoicingOf(clinic).pricesIncludeTax === true, a.id],
   )).rows[0];
-  await t.query(
-    'INSERT INTO invoice_items (invoice_id, service_id, name, price, tax_name, tax_rate, sort) VALUES ($1, $2, $3, $4, $5, $6, 0)',
-    [inv.id, s.id, `${s.name} (${why})`, Number(s.price), rate.name, Number(rate.rate)],
-  );
+  for (const [i, s] of lines.entries()) {
+    const rate = rateOf(s.tax_rate_id);
+    await t.query(
+      'INSERT INTO invoice_items (invoice_id, service_id, name, price, tax_name, tax_rate, sort) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [inv.id, s.id, `${s.name} (${why})`, Number(s.price), rate.name, Number(rate.rate), i],
+    );
+  }
   await recompute(t, inv.id);
   const total = Number((await t.query('SELECT total FROM invoices WHERE id = $1', [inv.id])).rows[0].total);
   let paid = 0;

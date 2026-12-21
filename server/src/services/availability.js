@@ -22,12 +22,43 @@ export const rulesOf = (clinic) => ({ ...DEFAULT_RULES, ...(clinic.settings?.boo
 /** The deposit to book a service online: the service's own deposit if it has one, else the clinic-wide rule. */
 export function depositFor(rules, service) {
   if (!rules.online) return 0;
+  if (service.parts) return Math.round(service.parts.reduce((n, s) => n + depositFor(rules, s), 0) * 100) / 100;
   if (service.deposit != null) return Number(service.deposit);
   const price = service.price == null ? null : Number(service.price);
   if (rules.depositMode === 'fixed' && rules.depositValue) return price == null ? Number(rules.depositValue) : Math.min(Number(rules.depositValue), price);
   if (rules.depositMode === 'percent' && rules.depositValue && price) return Math.round(price * Number(rules.depositValue)) / 100;
   return 0;
 }
+/**
+ * Several services in one visit, as one service: the names joined, the times and prices added up, the longest buffer,
+ * every room and piece of equipment. The first service is the booking's own (appointments.service_id).
+ */
+export function combineServices(list) {
+  if (list.length === 1) return list[0];
+  const price = list.every((s) => s.price != null) ? list.reduce((n, s) => n + Number(s.price), 0) : null;
+  return {
+    ...list[0],
+    ids: list.map((s) => s.id),
+    parts: list,
+    name: list.map((s) => s.name).join(' + '),
+    description: '',
+    duration_min: list.reduce((n, s) => n + s.duration_min, 0),
+    buffer_min: Math.max(...list.map((s) => s.buffer_min)),
+    resource_ids: [...new Set(list.flatMap((s) => s.resource_ids ?? []))],
+    price,
+    deposit: null,
+  };
+}
+
+/** The clinic's emergency times by weekday ({ mon: [{ from, to }] }); none unless emergency booking is on. */
+export function emergencyWindows(clinic) {
+  const e = clinic.settings?.emergency;
+  const out = {};
+  if (!e?.enabled) return out;
+  for (const w of e.windows ?? []) for (const d of w.days ?? []) (out[d] ??= []).push({ from: w.from, to: w.to });
+  return out;
+}
+
 export const clinicNow = (clinic) => localParts(Date.now(), clinic.timezone || 'UTC');
 
 // Online: the practitioners shown to patients (active: their invite accepted, P03). The desk (opts.desk) books everyone. Someone who hasn't saved hours of
@@ -71,6 +102,7 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
     clinic,
     tz,
     rules: rulesOf(clinic),
+    emergency: emergencyWindows(clinic),
     practitioners: practitioners.rows,
     leaveBy,
     holidays: new Map(holidays.rows.map((h) => [h.day, h])),
@@ -123,7 +155,32 @@ function isFree(data, p, start, until, resources, skip) {
 }
 
 /** Practitioners patients can book for a service. */
-export const offering = (data, service) => data.practitioners.filter((p) => (p.service_ids ?? []).includes(service.id));
+// Emergency visits and "Something else" can be seen by anyone; several services need someone who offers them all.
+export const offering = (data, service) => {
+  if (service.kind && service.kind !== 'regular') return data.practitioners;
+  const ids = service.ids ?? [service.id];
+  return data.practitioners.filter((p) => ids.every((id) => (p.service_ids ?? []).includes(id)));
+};
+
+/**
+ * The parts of a session (in minutes) a service may use: an emergency visit only inside the clinic's emergency times,
+ * anything else only outside them.
+ */
+function piecesOf(data, s, date, service) {
+  const wins = (data.emergency?.[dayKeyOf(date)] ?? []).map((w) => [mins(w.from), mins(w.to)]).sort((x, y) => x[0] - y[0]);
+  const a = mins(s.from);
+  const b = mins(s.to);
+  if (service.kind === 'emergency') return wins.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([x, y]) => x < y);
+  const out = [];
+  let at = a;
+  for (const [x, y] of wins) {
+    if (y <= at || x >= b) continue;
+    if (x > at) out.push([at, x]);
+    at = Math.max(at, y);
+  }
+  if (at < b) out.push([at, b]);
+  return out;
+}
 
 /**
  * The times on one date for a service, with one practitioner or anyone who offers it: [{ time, free, who: [ids] }]
@@ -136,7 +193,8 @@ export function timesOn(data, service, date, { practitionerId = null, skip = [],
   const holiday = data.holidays.get(date);
   if (holiday && !holiday.open_from) return { closed: 'holiday', holiday: holiday.name, times: [] };
   const who = offering(data, service).filter((p) => !practitionerId || p.id === practitionerId);
-  const earliest = now + (notice ?? data.rules.minNoticeHours) * 3_600_000;
+  // An emergency can be seen as soon as there is a free emergency time.
+  const earliest = now + (notice ?? (service.kind === 'emergency' ? 0 : data.rules.minNoticeHours)) * 3_600_000;
   const byTime = new Map();
   let works = false;
   for (const p of who) {
@@ -144,7 +202,7 @@ export function timesOn(data, service, date, { practitionerId = null, skip = [],
       works = true;
       const resources = service.resource_ids?.length ? service.resource_ids : s.roomId ? [s.roomId] : [];
       const usable = resources.every((r) => roomUsable(data.rooms.get(r), date));
-      for (let t = mins(s.from); t + service.duration_min <= mins(s.to); t += service.duration_min + service.buffer_min) {
+      for (const [pa, pb] of piecesOf(data, s, date, service)) for (let t = pa; t + service.duration_min <= pb; t += service.duration_min + service.buffer_min) {
         const time = hhmm(t);
         const start = zonedInstant(date, time, data.tz).getTime();
         if (start < earliest) continue;

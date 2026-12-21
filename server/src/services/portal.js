@@ -5,8 +5,9 @@ import { query } from '../db.js';
 import { SPECIALTIES, isCustomSpecialty, specialtyInfo } from '../catalog.js';
 import { HttpError } from '../lib/http.js';
 import { addDays, dayKeyOf, localParts, mins } from '../lib/zonedTime.js';
-import { clinicNow, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
+import { clinicNow, combineServices, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
+import { emergencyTimesText } from './specialBookings.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 /** How far ahead patients can book (A02.6). */
@@ -68,8 +69,9 @@ export function requirePublished(c) {
   if (!isPublished(c)) throw new HttpError(409, 'NOT_PUBLISHED', `${c.display_name} doesn’t take online bookings yet. Call ${c.phone} to book.`);
 }
 
-const activeServices = (clinicId) =>
-  query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinicId]).then((r) => r.rows);
+// The clinic's own services; the emergency visit and "Something else" (kind) are listed apart.
+const activeServices = (clinicId, kinds = ['regular']) =>
+  query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = ANY($2) ORDER BY specialty, lower(name)', [clinicId, kinds]).then((r) => r.rows);
 
 /** A location from the patient's browser: { latitude, longitude }, or null when missing or not a real place. */
 export function nearOf(lat, lng) {
@@ -131,6 +133,8 @@ export async function searchClinics({ q = '', specialty = '', near = null }) {
 
 const serviceJson = (s, count, rules) => ({
   id: s.id,
+  ids: s.ids ?? [s.id],
+  kind: s.kind ?? 'regular',
   name: s.name,
   description: s.description ?? '',
   specialty: SPECIALTY[s.specialty]?.label ?? s.specialty,
@@ -145,17 +149,28 @@ const serviceJson = (s, count, rules) => ({
 export async function clinicServices(c) {
   const today = clinicNow(c).date;
   const data = await loadBookingData(c, today, today);
-  const services = (await activeServices(c.id)).filter((s) => s.online_booking);
-  return services.map((s) => serviceJson(s, offering(data, s).length, rulesOf(c)));
+  const services = (await activeServices(c.id, ['regular', 'emergency', 'other'])).filter((s) => s.online_booking);
+  const rules = rulesOf(c);
+  // The emergency visit comes with the clinic's emergency times; without any it can't be booked.
+  return services.map((s) => {
+    const json = serviceJson(s, offering(data, s).length, rules);
+    if (s.kind !== 'emergency') return json;
+    const times = emergencyTimesText(c);
+    return { ...json, times, online: json.online && !!times };
+  });
 }
 
+/** One service, or several in one visit ("id,id"): see combineServices. */
 export async function serviceFor(c, id) {
-  const s = /^[0-9a-f-]{36}$/i.test(String(id))
-    ? (await query('SELECT * FROM clinic_services WHERE id = $1 AND clinic_id = $2 AND is_active', [id, c.id])).rows[0]
-    : null;
-  if (!s) throw new HttpError(404, 'SERVICE_NOT_FOUND', 'That service isn’t offered any more. Choose another.');
-  if (!s.online_booking) throw new HttpError(409, 'NOT_ONLINE', `${s.name} is booked by the clinic. Call ${c.phone} to book.`);
-  return s;
+  const ids = String(id ?? '').split(',');
+  const ok = ids.length <= 5 && new Set(ids).size === ids.length && ids.every((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const rows = ok ? (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active', [ids, c.id])).rows : [];
+  const list = ids.map((x) => rows.find((r) => r.id === x));
+  if (!list.length || list.some((s) => !s)) throw new HttpError(404, 'SERVICE_NOT_FOUND', 'That service isn’t offered any more. Choose another.');
+  const off = list.find((s) => !s.online_booking);
+  if (off) throw new HttpError(409, 'NOT_ONLINE', `${off.name} is booked by the clinic. Call ${c.phone} to book.`);
+  if (list.length > 1 && list.some((s) => s.kind !== 'regular')) throw new HttpError(422, 'NOT_COMBINED', 'Book an emergency or “Something else” visit on its own.');
+  return combineServices(list);
 }
 
 /** P03: "Any available" and each practitioner who offers the service, with their next free time. */
