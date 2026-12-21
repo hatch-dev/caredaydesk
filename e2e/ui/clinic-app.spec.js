@@ -171,11 +171,13 @@ test('the owner signs in to their clinic and works through the setup checklist',
   });
 
   await test.step('schedules: the owner’s hours, in Staff & roles, filled in from the clinic’s', async () => {
-    await setupLink('Set up practitioner schedules').click();
+    // Done already: until saved, practitioners work the clinic's opening hours.
+    await expect(page.locator('.setup-item.done', { hasText: 'Working hours set for 1 practitioner.' })).toBeVisible();
+    await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Staff & roles');
     await page.locator('.staff-table tbody tr').filter({ hasText: 'Dr QA Owner' }).getByRole('link', { name: 'Dr QA Owner', exact: true }).click();
     await page.getByRole('link', { name: 'Working hours and leave' }).click();
-    await expect(page.getByText('Filled in from the clinic’s opening hours.')).toBeVisible();
+    await expect(page.getByText('Working the clinic’s opening hours.')).toBeVisible();
     await page.getByRole('button', { name: 'Save hours' }).click();
     await expect(page.locator('.staff-bar')).toContainText(/Saved: Monday/);
     await shot(page, 'clinic-schedules.png');

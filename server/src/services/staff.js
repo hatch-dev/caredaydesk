@@ -373,7 +373,8 @@ export async function staffDetail(clinic, id, viewer) {
             services: services.map((s) => s.name),
             showOnline: u.show_online,
             choosableByName: u.choosable_by_name,
-            workDays: workDays(u.weekly_schedule),
+            workDays: workDays(u.weekly_schedule ?? clinic.opening_hours),
+            // false: they work the clinic's opening hours until hours of their own are saved.
             hoursSet: !!u.weekly_schedule,
             leave: await upcomingLeave(clinic, u.id),
           }

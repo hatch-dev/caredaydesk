@@ -510,7 +510,6 @@ export async function setupChecklist(clinic) {
        (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active) AS services,
        (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND price IS NULL) AS unpriced,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled') AS practitioners,
-       (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' AND weekly_schedule IS NULL) AS unscheduled,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND role <> 'owner' AND status <> 'disabled') AS staff`,
     [clinic.id],
   );
@@ -537,16 +536,13 @@ export async function setupChecklist(clinic) {
           : `All ${plural(n.services, 'service')} have a price.`,
     },
     schedules: {
-      done: n.practitioners > 0 && n.unscheduled === 0,
+      // Until someone saves their own hours they work the clinic's opening hours.
+      done: n.practitioners > 0 && days > 0,
       path: 'staff',
       blocked: !days ? 'Set the opening hours first.' : null,
       detail: !n.practitioners
         ? 'No practitioners yet. Invite them from Staff & roles.'
-        : n.unscheduled === n.practitioners
-          ? `Set the working hours of ${plural(n.practitioners, 'practitioner')}.`
-          : n.unscheduled
-          ? `${n.unscheduled} of ${n.practitioners} practitioners still need working hours.`
-          : `Working hours set for ${plural(n.practitioners, 'practitioner')}.`,
+        : `Working hours set for ${plural(n.practitioners, 'practitioner')}.`,
     },
     staff_invited: {
       done: n.staff > 0,

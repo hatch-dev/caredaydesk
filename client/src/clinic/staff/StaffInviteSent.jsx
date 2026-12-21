@@ -121,8 +121,8 @@ export default function StaffInviteSent() {
         <section className="card staff-card mt-16" aria-labelledby="next-title">
           {s.isPractitioner ? (
             <>
-              <p id="next-title"><b>Next:</b> add their working hours so patients can book them.</p>
-              <Link to={to(`staff/${s.id}/hours`)} className="btn mt-12">Set working hours</Link>
+              <p id="next-title"><b>Next:</b> they work the clinic’s opening hours. Change them if theirs differ.</p>
+              <Link to={to(`staff/${s.id}/hours`)} className="btn mt-12">Working hours</Link>
             </>
           ) : s.assists ? (
             <>

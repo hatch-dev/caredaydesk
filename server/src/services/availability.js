@@ -24,11 +24,12 @@ export function depositFor(rules, service) {
 }
 export const clinicNow = (clinic) => localParts(Date.now(), clinic.timezone || 'UTC');
 
-// Online: the practitioners shown to patients. The desk (opts.desk) books everyone with working hours.
+// Online: the practitioners shown to patients. The desk (opts.desk) books everyone. Someone who hasn't saved hours of
+// their own works the clinic's opening hours (see hoursOf).
 const practitionerSelect = (desk) => `
   SELECT id, name, display_name, specialty, specialties, qualifications, languages, service_ids, weekly_schedule, photo_path, practitioner_type
     FROM clinic_users
-   WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ${desk ? '' : 'AND show_online'} AND weekly_schedule IS NOT NULL`;
+   WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ${desk ? '' : 'AND show_online'}`;
 // Appointments that take up time: booked, held at checkout, and the visit day's arrived / in treatment / completed.
 export const BUSY_STATUSES = ['confirmed', 'arrived', 'in_treatment', 'completed'];
 
@@ -83,9 +84,12 @@ function clip(sessions, holiday) {
     .filter((s) => mins(s.from) < mins(s.to));
 }
 
+/** A practitioner's weekly hours: their own once saved, until then the clinic's opening hours. */
+export const hoursOf = (p, clinic) => p.weekly_schedule ?? clinic?.opening_hours ?? null;
+
 /** A practitioner's sessions on a date: weekly hours, or their leave / changed hours, inside the clinic's holiday hours. */
 export function sessionsOn(data, p, date) {
-  const weekly = p.weekly_schedule?.[dayKeyOf(date)] ?? [];
+  const weekly = hoursOf(p, data.clinic)?.[dayKeyOf(date)] ?? [];
   const own = (data.leaveBy.get(p.id) ?? []).find((l) => l.start_date <= date && l.end_date >= date);
   let sessions = weekly;
   if (own) sessions = own.kind === 'leave' ? [] : (own.sessions ?? []).map((s) => ({ ...s, roomId: weekly[0]?.roomId ?? null }));

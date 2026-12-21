@@ -219,7 +219,7 @@ function Hours({ data, onLeave }) {
                 </button>
               </div>
               <p className="staff-card-sub">Repeats every week. The gap between sessions is a break.</p>
-              {!p.schedule && <div className="alert info mb-12" role="note">Filled in from the clinic’s opening hours. Change what differs and save.</div>}
+              {!p.schedule && <div className="alert info mb-12" role="note">Working the clinic’s opening hours. Change what differs and save.</div>}
               <WeekEditor id="weekly-hours" days={meta.days} value={week} onChange={setWeek} errors={errors} rooms={rooms} limits={data.hours} />
               {errors._ && <p className="error-text mt-8" role="alert">{errors._}</p>}
             </section>

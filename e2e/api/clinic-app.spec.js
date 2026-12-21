@@ -318,7 +318,7 @@ test('setup: opening hours, rooms, prices and schedules each tick the checklist'
     const { practitioners, rooms } = (await owner.get(inA('/schedules'))).json;
     expect(practitioners.map((p) => [p.name, p.practitionerType, p.schedule])).toEqual([['Dr QA Owner', 'Dentist', null]]);
     expect(rooms.map((r) => r.name)).toEqual(['Chair 1']);
-    expect((await checklist()).schedules).toMatchObject({ done: false, detail: 'Set the working hours of 1 practitioner.' });
+    expect((await checklist()).schedules).toMatchObject({ done: true, detail: 'Working hours set for 1 practitioner.' }); // the clinic's hours until saved
 
     const bad = await owner.req('PUT', inA(`/schedules/${a.ownerId}`), {
       body: { schedule: week({ mon: [{ from: '08:00', to: '10:00' }], sun: [{ from: '10:00', to: '12:00' }], tue: [{ from: '09:00', to: '12:00', roomId: '00000000-0000-4000-8000-000000000000' }] }) },

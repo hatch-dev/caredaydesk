@@ -207,7 +207,7 @@ export default function StaffDetail() {
                 <Fact label="Languages">{p.languages.length ? p.languages.join(', ') : <span className="muted">Not added</span>}</Fact>
                 <Fact label="Online booking">{bookingText(p)}</Fact>
                 <Fact label="Working hours">
-                  {p.hoursSet ? [p.workDays, leaveLine(p)].filter(Boolean).join(' · ') : <span className="warn-text">Not set yet{leaveLine(p) ? ` · ${leaveLine(p)}` : ''}</span>}
+                  {[p.workDays, p.hoursSet ? null : 'Clinic hours', leaveLine(p)].filter(Boolean).join(' · ') || <span className="warn-text">Not set yet</span>}
                 </Fact>
                 <Fact label="Services" wide>{p.services.length ? p.services.join(', ') : <span className="warn-text">None ticked</span>}</Fact>
               </dl>

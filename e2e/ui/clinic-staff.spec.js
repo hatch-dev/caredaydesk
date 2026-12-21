@@ -128,7 +128,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await page.getByRole('button', { name: 'Copy invite link' }).click();
     await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/invite\/[\w-]{20,}$/);
-    await expect(page.getByRole('link', { name: 'Set working hours' }), 'a practitioner needs hours next').toBeVisible();
+    await expect(page.getByRole('link', { name: 'Working hours' }), 'the clinic’s hours until changed').toBeVisible();
     await expect(page.getByRole('link', { name: 'Invite another person' })).toBeVisible();
     await shot(page, 'staff-invite-sent.png');
     await page.getByRole('link', { name: 'Back to staff list' }).click();
@@ -143,7 +143,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await expect(profile).toContainText('Physio assessment, Physio session, Sports injury rehab');
     await expect(profile).toContainText('On · shown on the patient booking page');
     await expect(profile).toContainText('English, Hindi, Marathi');
-    await expect(profile).toContainText('Not set yet');
+    await expect(profile).toContainText('Clinic hours');
     await expect(page.locator('.staff-badges')).toContainText('Invited');
     await expect(page.getByText(/^Sent .+ by Dr QA Owner · works until/)).toBeVisible();
     await expect(page.locator('.access-list li')).toContainText(['View patients · All', 'Calendar · Own patients', 'Write notes and treatment plans']);
@@ -155,7 +155,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await page.getByRole('link', { name: 'Working hours and leave' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Working hours and leave');
     await expect(page.locator('.page-head .sub')).toHaveText('Dr. Neha Kulkarni · Physiotherapy · invite not accepted yet');
-    await expect(page.getByText('Filled in from the clinic’s opening hours.')).toBeVisible();
+    await expect(page.getByText('Working the clinic’s opening hours.')).toBeVisible();
     await expect(page.locator('.slot-chips li').first()).toBeVisible();
     await page.getByLabel('Service').selectOption({ label: 'Physio session · 45 min' });
     // Slots start with the first session of the example day (09:00, or 10:00 on a Saturday).
