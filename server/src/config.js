@@ -52,6 +52,15 @@ export const config = {
   // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
   adminTwoStep: env.ADMIN_TWO_STEP !== 'off',
 
+  // Patient documents, encrypted, outside the public uploads folder. Back this folder up with the database.
+  documentsDir: path.resolve(SERVER_ROOT, env.DOCUMENTS_DIR || 'storage/documents'),
+  // Largest document a clinic may upload, in MB.
+  documentMaxMb: Number(env.DOCUMENT_MAX_MB || 10),
+  // ClamAV daemon that checks every uploaded document. Unset: documents are stored unchecked (System health says so).
+  clamd: env.CLAMD_HOST ? { host: env.CLAMD_HOST, port: Number(env.CLAMD_PORT || 3310) } : null,
+  // Written by deploy/backup.sh after each backup; System health reads it.
+  backupStatusFile: env.BACKUP_STATUS_FILE || '',
+
   // Admin panel security rules (S01 / S02)
   sessionIdleMinutes: 15,
   sessionMaxHours: 12,

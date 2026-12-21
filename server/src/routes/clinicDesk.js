@@ -2,6 +2,10 @@
 // /api/clinic/:slug after sign-in. Each service checks the person's role: patients.view / patients.edit for records,
 // calendar.view for the day and the calendar, appointments.manage to book and change appointments.
 import { Router } from 'express';
+import multer from 'multer';
+import { config } from '../config.js';
+import { sendDocument } from '../lib/documentStore.js';
+import { listDocuments, openDocument, removeDocument, shareDocument, uploadDocument } from '../services/documents.js';
 import { HttpError, clientIp } from '../lib/http.js';
 import { isUuid } from '../services/overview.js';
 import { query } from '../db.js';
@@ -12,11 +16,11 @@ import {
   addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
-  checkIn, closeVisit, dismissRecall, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, sendReceipt, signVisit, stepDone, takePayment,
+  checkIn, closeVisit, dismissRecall, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
 } from '../services/visits.js';
 
 const router = Router({ mergeParams: true });
-for (const name of ['patientId', 'appointmentId', 'formId', 'entryId', 'receiptId', 'recallId']) {
+for (const name of ['patientId', 'appointmentId', 'formId', 'entryId', 'receiptId', 'recallId', 'documentId']) {
   router.param(name, (_req, _res, next, id) => {
     if (!isUuid(id)) throw new HttpError(404, 'NOT_FOUND', "That item doesn't exist.");
     next();
@@ -47,7 +51,8 @@ router.post('/patients', async (req, res) => {
   res.status(201).json(await registerPatient(ctx(req, await fresh(req)), req.body));
 });
 router.get('/patients/:patientId', async (req, res) => {
-  res.json(await patientRecord(req.clinic, req.clinicUser, req.params.patientId));
+  const record = await patientRecord(req.clinic, req.clinicUser, req.params.patientId);
+  res.json({ ...record, documents: await listDocuments(req.clinic, req.clinicUser, req.params.patientId) });
 });
 router.put('/patients/:patientId', async (req, res) => {
   res.json(await updatePatient(ctx(req, await fresh(req)), req.params.patientId, req.body));
@@ -57,6 +62,28 @@ router.get('/patients/:patientId/forms/:formId', async (req, res) => {
 });
 router.post('/patients/:patientId/forms/:formId', async (req, res) => {
   res.json(await submitDeskForm(ctx(req), req.params.patientId, req.params.formId, req.body));
+});
+
+// ---------------------------------------------------------------- documents on the record
+const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.documentMaxMb * 1024 * 1024, files: 1, fields: 4 } }).single('file');
+const takeFile = (req, res) => new Promise((resolve, reject) => documentUpload(req, res, (err) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') reject(new HttpError(413, 'FILE_TOO_LARGE', `The file is larger than ${config.documentMaxMb} MB.`, { fields: { file: `Up to ${config.documentMaxMb} MB` } }));
+  else if (err) reject(new HttpError(400, 'BAD_UPLOAD', 'Upload one file at a time.'));
+  else resolve();
+}));
+router.post('/patients/:patientId/documents', async (req, res) => {
+  await takeFile(req, res);
+  res.status(201).json(await uploadDocument(ctx(req), req.params.patientId, req.file, req.body));
+});
+router.get('/patients/:patientId/documents/:documentId', async (req, res) => {
+  const { d, buf } = await openDocument(ctx(req), req.params.patientId, req.params.documentId);
+  sendDocument(res, d, buf, req.query.download === '1');
+});
+router.post('/patients/:patientId/documents/:documentId/share', async (req, res) => {
+  res.json(await shareDocument(ctx(req), req.params.patientId, req.params.documentId, req.body));
+});
+router.delete('/patients/:patientId/documents/:documentId', async (req, res) => {
+  res.json(await removeDocument(ctx(req), req.params.patientId, req.params.documentId));
 });
 
 // ---------------------------------------------------------------- booking
@@ -112,6 +139,7 @@ router.get('/visits/:appointmentId', async (req, res) => {
 });
 visit('/check-in', checkIn);
 visit('/notes', saveNotes);
+visit('/share', shareSummary);
 visit('/plan', savePlan);
 visit('/plan/status', planStatus);
 visit('/step', stepDone);

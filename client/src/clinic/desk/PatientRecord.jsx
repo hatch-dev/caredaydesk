@@ -1,4 +1,4 @@
-// R05 Patient record: who they are (alerts, reminders, guardian), their appointments, details, forms and family.
+// R05 Patient record: who they are (alerts, reminders, guardian), their appointments, details, forms, documents and family.
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -7,6 +7,7 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { StatusBadge, formatMoney, whenIn } from './deskKit.jsx';
+import PatientDocuments from './PatientDocuments.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -115,6 +116,8 @@ export default function PatientRecord() {
               {!forms.due.length && !forms.signed.length && <li className="muted">No forms yet.</li>}
             </ul>
           </section>
+
+          {data.documents && <PatientDocuments key={p.id} patientId={p.id} docs={data.documents} />}
 
           <section className="card desk-card" aria-labelledby="family-title">
             <h2 id="family-title">Family</h2>

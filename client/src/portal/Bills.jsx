@@ -1,7 +1,8 @@
 // P09 Bills & records: what is owed (paid online through the same hosted checkout as deposits), every bill with its
-// receipts, treatment plans waiting for an answer, and the signed forms on file.
+// receipts, treatment plans waiting for an answer, and what the clinic shared: signed forms, documents, visit summaries.
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { BASE } from '../api.js';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { FieldErr, PortalPage, dateLabel, money, portal, usePortal } from './kit.jsx';
 import { SignedIn } from './My.jsx';
@@ -134,12 +135,16 @@ function Bills() {
             {data.records.length ? (
               <div className="pt-rows">
                 {data.records.map((r) => (
-                  <div key={r.id} className="pt-row">
+                  <div key={`${r.type}-${r.id}`} className="pt-row">
                     <div className="pt-row-main">
                       <b>{r.title}</b>
                       <span className="muted small">{[shortDate(r.date), r.clinic, data.people.length ? r.patient : null].filter(Boolean).join(' · ')}</span>
                     </div>
-                    <div className="pt-row-side"><Link to={`/my/records/forms/${r.id}`} aria-label={`View ${r.title}`}>View</Link></div>
+                    <div className="pt-row-side">
+                      {r.type === 'document'
+                        ? <a href={`${BASE}/api/portal/records/documents/${r.id}`} target="_blank" rel="noopener" aria-label={`Open ${r.title}`}>Open</a>
+                        : <Link to={`/my/records/${r.type === 'visit' ? 'visits' : 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -329,6 +334,48 @@ function FormRecord() {
             </dl>
           )}
           <p className="muted small">Signed by {f.signedName ?? f.patient} on {longDate(f.date)}, {f.time} · version {f.version}</p>
+        </section>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- visit summary
+export function MyVisitRecord() {
+  return (
+    <SignedIn title="Visit summary">
+      <VisitRecord />
+    </SignedIn>
+  );
+}
+
+function VisitRecord() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/records/visits/${id}`);
+  const v = data?.summary;
+  return (
+    <PortalPage title={v ? `Visit summary: ${v.service}` : 'Visit summary'} subtitle={v ? `${v.clinic} · ${v.patient}` : undefined} back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {v && (
+        <section className="pt-card pt-stack">
+          <dl className="pt-facts">
+            <div><dt>Date</dt><dd>{longDate(v.date)}, {v.time}</dd></div>
+            <div><dt>Seen by</dt><dd>{v.practitioner}</dd></div>
+            {v.diagnoses.length > 0 && <div><dt>Diagnosis</dt><dd>{v.diagnoses.join('; ')}</dd></div>}
+            {v.procedures.length > 0 && <div><dt>Done today</dt><dd>{v.procedures.join('; ')}</dd></div>}
+          </dl>
+          {v.prescription.length > 0 && (
+            <div>
+              <h2 className="pt-h2 mt-0">Prescription</h2>
+              <ul className="pt-rx">
+                {v.prescription.map((r, i) => (
+                  <li key={i}><b>{r.medicine}</b>{[r.dose, r.frequency, r.duration].some(Boolean) && <span className="muted"> · {[r.dose, r.frequency, r.duration].filter(Boolean).join(' · ')}</span>}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="muted small">Questions about this visit? Call {v.clinic}{v.phone ? ` on ${v.phone}` : ''}.</p>
         </section>
       )}
     </PortalPage>

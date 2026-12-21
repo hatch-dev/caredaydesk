@@ -11,3 +11,4 @@ e2e/test-results/
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+server/storage/

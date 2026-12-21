@@ -5,6 +5,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
+import { readDocument } from '../lib/documentStore.js';
 import { dueOf, PAYMENT_STATE, paymentStateOf } from './billing.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
@@ -14,6 +15,9 @@ const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const dayOf = (at, tz) => (at ? localParts(at, tz || 'UTC').date : null);
 const PROVIDER = 'test'; // see booking.js: only the test provider exists so far
 const CHANGED = 'Your bill changed while you were paying. The full amount is being refunded.';
+
+/** A visit the patient may read: signed, shared by the clinic, and not a restricted note. */
+const SHARED_VISIT = 'v.share_summary AND NOT v.restricted AND v.signed_at IS NOT NULL';
 
 /** The people on the account (self first), and which of them to show. */
 async function peopleOf(account, patient) {
@@ -43,7 +47,7 @@ async function openBills(db, clinicId, ids, lock = false) {
 export async function bills(account, q = {}) {
   const { ppl, ids } = await peopleOf(account, q.patient);
   if (!ids.length) return { people: [], balances: [], bills: [], plans: [], records: [] };
-  const [inv, rec, pending, plans, forms] = await Promise.all([
+  const [inv, rec, pending, plans, forms, docs, visits] = await Promise.all([
     query(`${BILL_SELECT} WHERE i.patient_id = ANY($1) AND i.status = 'issued' ORDER BY i.issued_at DESC LIMIT 200`, [ids]),
     query(
       `SELECT r.id, r.invoice_id, r.number, r.total, r.created_at FROM receipts r JOIN invoices i ON i.id = r.invoice_id
@@ -63,6 +67,20 @@ export async function bills(account, q = {}) {
       `SELECT r.id, r.title, r.kind, r.signed_at, c.display_name AS clinic, c.timezone, p.name AS patient
          FROM patient_form_responses r JOIN clinics c ON c.id = r.clinic_id JOIN patients p ON p.id = r.patient_id
         WHERE r.patient_id = ANY($1) ORDER BY r.signed_at DESC LIMIT 50`,
+      [ids],
+    ),
+    // What the clinic chose to share: documents, and summaries of signed visits.
+    query(
+      `SELECT d.id, d.title, d.shared_at, c.display_name AS clinic, c.timezone, p.name AS patient
+         FROM patient_documents d JOIN clinics c ON c.id = d.clinic_id JOIN patients p ON p.id = d.patient_id
+        WHERE d.patient_id = ANY($1) AND d.shared_at IS NOT NULL AND d.removed_at IS NULL ORDER BY d.shared_at DESC LIMIT 50`,
+      [ids],
+    ),
+    query(
+      `SELECT v.id, a.starts_at, s.name AS service, c.display_name AS clinic, c.timezone, p.name AS patient
+         FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
+         JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
+        WHERE v.patient_id = ANY($1) AND ${SHARED_VISIT} ORDER BY a.starts_at DESC LIMIT 50`,
       [ids],
     ),
   ]);
@@ -99,7 +117,11 @@ export async function bills(account, q = {}) {
     plans: plans.rows.map((p) => ({
       id: p.id, title: p.title, clinic: p.clinic, patient: p.patient, phone: p.clinic_phone, currency: p.currency, stages: Number(p.stages), estimate: Number(p.estimate),
     })),
-    records: forms.rows.map((f) => ({ id: f.id, title: f.title, kind: f.kind, date: dayOf(f.signed_at, f.timezone), clinic: f.clinic, patient: f.patient })),
+    records: [
+      ...forms.rows.map((f) => ({ id: f.id, type: 'form', title: f.title, kind: f.kind, date: dayOf(f.signed_at, f.timezone), clinic: f.clinic, patient: f.patient })),
+      ...docs.rows.map((d) => ({ id: d.id, type: 'document', title: d.title, date: dayOf(d.shared_at, d.timezone), clinic: d.clinic, patient: d.patient })),
+      ...visits.rows.map((v) => ({ id: v.id, type: 'visit', title: `Visit summary: ${v.service}`, date: dayOf(v.starts_at, v.timezone), clinic: v.clinic, patient: v.patient })),
+    ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0)),
   };
 }
 
@@ -284,6 +306,41 @@ export async function signedForm(account, id) {
     form: {
       title: f.title, version: f.version, clinic: f.clinic, patient: f.patient, body: f.body, answers: f.answers ?? [],
       signedName: f.signed_name, date: at.date, time: at.time,
+    },
+  };
+}
+
+// ---------------------------------------------------------------- what the clinic shared
+/** GET /portal/records/documents/:id: a document the clinic shared, decrypted, logged. */
+export async function sharedDocument(account, id, ip) {
+  const d = isUuid(id) && (await query(
+    `SELECT d.* FROM patient_documents d JOIN patients p ON p.id = d.patient_id
+      WHERE d.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL AND d.shared_at IS NOT NULL AND d.removed_at IS NULL`,
+    [id, account.id],
+  )).rows[0];
+  if (!d) throw new HttpError(404, 'NOT_FOUND', 'That document couldn’t be found.');
+  const buf = readDocument(d);
+  await audit({ actorType: 'patient', actorId: account.id, action: 'document.viewed', clinicId: d.clinic_id, targetType: 'patient', targetId: d.patient_id, ip, meta: { title: d.title, document: d.id, by: 'patient' } });
+  return { d, buf };
+}
+
+/** GET /portal/records/visits/:id: the summary of a visit the clinic shared (never the clinical notes). */
+export async function visitSummary(account, id) {
+  const v = isUuid(id) && (await query(
+    `SELECT v.id, v.diagnoses, v.prescription, a.starts_at, s.name AS service, coalesce(u.display_name, u.name) AS practitioner,
+            c.display_name AS clinic, c.phone AS clinic_phone, c.timezone, p.name AS patient
+       FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
+       JOIN clinic_users u ON u.id = a.practitioner_id JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
+      WHERE v.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL AND ${SHARED_VISIT}`,
+    [id, account.id],
+  )).rows[0];
+  if (!v) throw new HttpError(404, 'NOT_FOUND', 'That visit summary couldn’t be found.');
+  const done = (await query('SELECT name, area FROM visit_procedures WHERE visit_id = $1 AND done ORDER BY sort', [v.id])).rows;
+  const at = localParts(v.starts_at, v.timezone || 'UTC');
+  return {
+    summary: {
+      service: v.service, practitioner: v.practitioner, clinic: v.clinic, phone: v.clinic_phone, patient: v.patient, date: at.date, time: at.time,
+      diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: v.prescription ?? [],
     },
   };
 }

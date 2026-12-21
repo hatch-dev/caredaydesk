@@ -3,6 +3,8 @@ import { api } from '../api.js';
 import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
 import { fmtDateTime } from '../format.js';
 
+const size = (n) => (n == null ? '' : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+
 export default function SystemHealth() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -38,15 +40,37 @@ export default function SystemHealth() {
               <div className="mt-4"><Badge tone={tone(data.email.ok)}>{data.email.mode}</Badge></div>
               <div className="hint mt-4">{data.email.mode === 'dev-log' ? 'Written to server/.outbox' : 'SMTP'}</div>
             </div>
-            <div className="stat">
-              <div className="label">SMS</div>
-              <div className="mt-4"><Badge tone={tone(data.sms.ok)}>{data.sms.mode}</Badge></div>
-            </div>
+            {[['SMS', data.sms], ['WhatsApp', data.whatsapp]].map(([label, c]) => (
+              <div className="stat" key={label}>
+                <div className="label">{label}</div>
+                <div className="mt-4"><Badge tone={tone(c.ok)}>{c.mode === 'dev-log' ? 'Not connected' : c.mode}</Badge></div>
+                {c.mode === 'dev-log' && <div className="hint mt-4">Written to server/.outbox, not sent</div>}
+              </div>
+            ))}
             <div className="stat">
               <div className="label">Payments</div>
               <div className="mt-4"><Badge>{data.payments.mode}</Badge></div>
             </div>
             <Stat label="Admin sessions active" value={data.activeAdminSessions} />
+          </div>
+          <div className="stats">
+            <div className="stat">
+              <div className="label">Backups</div>
+              <div className="mt-4"><Badge tone={tone(data.backups.ok)}>{!data.backups.configured ? 'Not set up' : data.backups.ok ? 'Up to date' : 'Needs attention'}</Badge></div>
+              <div className="hint mt-4">
+                {!data.backups.configured ? 'See deploy/README.md, Backups'
+                  : data.backups.lastAt ? `Last ${fmtDateTime(data.backups.lastAt)}${data.backups.lastOk ? '' : ' (failed)'} · ${size((data.backups.dbBytes ?? 0) + (data.backups.filesBytes ?? 0))}`
+                    : data.backups.error}
+              </div>
+              {data.backups.configured && (
+                <div className="hint">{data.backups.restoreTestAt ? `Restore tested ${fmtDateTime(data.backups.restoreTestAt)}${data.backups.restoreTestOk ? '' : ' (failed)'}` : 'Restore not tested yet'}</div>
+              )}
+            </div>
+            <div className="stat">
+              <div className="label">Virus scan of documents</div>
+              <div className="mt-4"><Badge tone={tone(data.virusScan.ok)}>{data.virusScan.mode}</Badge></div>
+            </div>
+            <Stat label="Patient documents" value={data.documents.count} hint={data.documents.count ? `${size(data.documents.bytes)}, encrypted` : null} />
           </div>
           <div className="stats">
             <Stat label="Messages sent (24 h)" value={data.messages24h.sent + data.messages24h.logged} hint={data.messages24h.logged ? `${data.messages24h.logged} in dev log` : null} />

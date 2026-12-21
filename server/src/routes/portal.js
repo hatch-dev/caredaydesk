@@ -13,7 +13,8 @@ import {
 import {
   addFamily, consents, exportData, me, removeFamily, requestClose, saveSelf, savePrefs, sendCode, signOut, updateFamily, verifyCode,
 } from '../services/patientAccount.js';
-import { bills, decidePlan, payBalance, portalPlan, portalReceipt, signedForm } from '../services/portalBills.js';
+import { bills, decidePlan, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
+import { sendDocument } from '../lib/documentStore.js';
 import {
   clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
 } from '../services/portal.js';
@@ -182,6 +183,13 @@ router.post('/plans/:id', requirePatient, async (req, res) => {
 });
 router.get('/records/forms/:id', requirePatient, async (req, res) => {
   res.json(await signedForm(req.patient, req.params.id));
+});
+router.get('/records/visits/:id', requirePatient, async (req, res) => {
+  res.json(await visitSummary(req.patient, req.params.id));
+});
+router.get('/records/documents/:id', requirePatient, async (req, res) => {
+  const { d, buf } = await sharedDocument(req.patient, req.params.id, clientIp(req));
+  sendDocument(res, d, buf, req.query.download === '1');
 });
 
 // The test payment provider's checkout (development only). A real provider calls a signed webhook instead.

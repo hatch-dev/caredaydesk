@@ -2122,6 +2122,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-facts dt { color: var(--text-muted); font-size: 14px; flex: 0 0 auto; }
 .pt-facts dd { margin: 0; text-align: right; font-size: 14.5px; }
 .pt-facts .strong dt, .pt-facts .strong dd { font-weight: 700; color: var(--text); }
+.pt-rx { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14.5px; }
 .pt-icon { width: 48px; height: 48px; border-radius: 50%; display: inline-grid; place-items: center; }
 .pt-icon.ok { background: var(--success-soft); color: var(--success); }
 .pt-icon.warn { background: var(--warn-soft); color: var(--warn); }
@@ -2428,6 +2429,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .record-cols > .card:first-child .card-title-row { padding: 16px 18px 0; }
 .record-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
 .record-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.doc-new { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-muted); }
+.doc-new .field { margin: 0; }
 .desk-fill .field + .field, .desk-fill fieldset + .field, .desk-fill .field + fieldset { margin-top: 14px; }
 .consent-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.55; max-height: 360px; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); }
 

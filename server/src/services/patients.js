@@ -80,7 +80,7 @@ export function patientJson(r, today) {
   };
 }
 
-async function loadPatient(clinic, user, id, db = { query }) {
+export async function loadPatient(clinic, user, id, db = { query }) {
   const scope = patientScope(user);
   const r = isUuid(id)
     ? (await db.query(`${SELECT} WHERE cp.clinic_id = $1 AND p.id = $2 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(3)}` : ''}`,

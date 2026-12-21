@@ -23,7 +23,7 @@ export const AREAS = {
   messages: 'Messages', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
-  ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.', 'patients'],
+  ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.', 'patients'],
   ['waitlist.', 'patients'], ['appointment.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
   ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['staff.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
@@ -42,7 +42,9 @@ const LABELS = {
   'appointment.cancel': 'Appointment cancelled',
   'patient.registered': 'Patient registered', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
   'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent',
-  'visit.viewed_not_treating': 'Clinical record viewed', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
+  'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
+  'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
+  'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
   'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online',
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
@@ -72,6 +74,7 @@ function changeOf(r, cur) {
   if (a === 'appointment.booked' || a === 'appointment.walk_in') return [m.service, m.when, m.visits > 1 ? `${m.visits} visits` : null].filter(Boolean).join(' · ');
   if (a.startsWith('appointment.')) return [m.from && m.to ? `${STATUS[m.from] ?? m.from} → ${STATUS[m.to] ?? m.to}` : null, m.reason, m.deposit ? `deposit ${m.deposit}` : null].filter(Boolean).join(' · ');
   if (a === 'visit.viewed_not_treating') return 'Read-only, not the treating practitioner';
+  if (a.startsWith('document.')) return [m.title, m.by === 'patient' ? 'by the patient, in the portal' : null].filter(Boolean).join(' · ');
   if (a === 'visit.signed') return list(m.procedures) || 'Nothing done';
   if (a === 'visit.closed') return m.followUp ? `Follow-up: ${m.followUp}` : '';
   if (a === 'plan.revised') return `${m.title} → v${m.version}`;

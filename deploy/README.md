@@ -128,9 +128,52 @@ pm2 restart caredaydesk
 | --- | --- |
 | See the logs | `pm2 logs caredaydesk` |
 | Status, memory | `pm2 status` |
-| Back up the database | `pg_dump -U caredaydesk -h localhost caredaydesk \| gzip > ~/backup-$(date +%F).sql.gz` |
-| Back up uploaded logos and photos | `tar czf ~/uploads-$(date +%F).tgz -C /var/www/caredaydesk/server uploads` |
 | Admin lost their 2FA device | `npm run admin:reset-2fa -- --email them@example.com` |
 
-Back up both the database and `server/uploads/` regularly, for example with a nightly cron job, and keep copies off the
-server.
+## Backups
+
+`deploy/backup.sh` backs up the database (`pg_dump`, custom format) and the files (`server/uploads` and the encrypted
+patient documents in `server/storage`), checks that both can be read back, and keeps 14 days.
+`deploy/restore-test.sh` restores the newest backup into a scratch database once a week, checks it, and drops it.
+Both write a status file that the admin panel's **System health** page shows.
+
+Set it up once, as root:
+
+```bash
+chmod +x /var/www/caredaydesk/deploy/*.sh
+cat > /etc/cron.d/caredaydesk-backup <<'CRON'
+30 2 * * * root /var/www/caredaydesk/deploy/backup.sh >> /var/log/caredaydesk-backup.log 2>&1
+30 3 * * 0 root /var/www/caredaydesk/deploy/restore-test.sh >> /var/log/caredaydesk-backup.log 2>&1
+CRON
+echo 'BACKUP_STATUS_FILE=/var/backups/caredaydesk/status.json' >> /var/www/caredaydesk/server/.env
+pm2 restart caredaydesk
+/var/www/caredaydesk/deploy/backup.sh && /var/www/caredaydesk/deploy/restore-test.sh   # the first run, now
+```
+
+The backups are on the same server as the app, so they don't survive losing the server. Copy them somewhere else:
+set `OFFSITE_CMD` in the cron line (it gets the two new files as `$1` and `$2`), for example
+`OFFSITE_CMD='rclone copy "$1" remote:caredaydesk/ && rclone copy "$2" remote:caredaydesk/'`.
+
+Keep a copy of `server/.env` somewhere safe and apart from the backups: the documents are encrypted with a key made
+from its `APP_SECRET`, and can't be opened without it.
+
+### Restoring
+
+Restoring replaces everything in the live database with the backup. Pick the backup (`ls -lt /var/backups/caredaydesk`),
+then:
+
+```bash
+cd /var/www/caredaydesk
+pm2 stop caredaydesk
+B=/var/backups/caredaydesk
+DB=$B/db-YYYYMMDD-HHMMSS.dump; FILES=$B/files-YYYYMMDD-HHMMSS.tar.gz
+runuser -u postgres -- pg_dump --format=custom caredaydesk > $B/before-restore-$(date +%F-%H%M).dump   # a safety copy
+runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=caredaydesk --dbname=caredaydesk < $DB
+mv server/uploads server/uploads.before-restore; mv server/storage server/storage.before-restore
+tar -xzf $FILES -C server            # puts back uploads/ and documents/ ...
+mkdir -p server/storage && mv server/documents server/storage/documents   # ... documents/ goes inside storage/
+npm run migrate                      # if the backup is older than the code
+pm2 start caredaydesk
+```
+
+Check the app, then delete the `.before-restore` folders.

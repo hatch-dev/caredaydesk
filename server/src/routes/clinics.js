@@ -13,6 +13,7 @@ import { sendOwnerInvite } from '../services/invites.js';
 import { getPlan } from '../services/clinicSetup.js';
 import { SECTION_KEYS, practitionerKey, stateCodeOf, updateClinicSection } from '../services/clinicProfile.js';
 import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
+import { discardDocument } from '../lib/documentStore.js';
 import { isUuid, listClinics, listDrafts, platformStats } from '../services/overview.js';
 import { setupChecklist } from '../services/clinicWorkspace.js';
 
@@ -240,14 +241,17 @@ router.post('/clinics/:id/reactivate', async (req, res) => {
 });
 
 // Permanently delete a clinic and everything in it. Super-admins only, and the workspace name must be typed to confirm.
-// Its users, subscription, modules, services, roles, templates, forms and invites go with it (ON DELETE CASCADE);
+// Its users, subscription, modules, services, roles, templates, forms, invites and patient documents (rows and the
+// encrypted files) go with it (ON DELETE CASCADE);
 // the audit trail is kept (clinic_id becomes NULL) and gains a "clinic.deleted" entry naming the clinic.
 router.delete('/clinics/:id', async (req, res) => {
   if (req.admin.role !== 'super_admin') throw new HttpError(403, 'FORBIDDEN', 'Only super-admins can delete a clinic.');
   const { confirmSlug } = parse(z.object({ confirmSlug: z.string({ message: 'Type the workspace name to confirm' }).trim().toLowerCase() }), req.body ?? {});
   const c = await loadClinic(req.params.id);
   if (confirmSlug !== c.slug) throw validationError({ confirmSlug: `Type ${c.slug} to confirm` });
+  let files = [];
   await tx(async (t) => {
+    files = (await t.query('SELECT storage_key FROM patient_documents WHERE clinic_id = $1', [c.id])).rows.map((r) => r.storage_key);
     await audit(
       { actorId: req.admin.id, action: 'clinic.deleted', targetType: 'clinic', targetId: c.id, meta: { name: c.display_name, slug: c.slug }, ip: clientIp(req) },
       t,
@@ -256,6 +260,7 @@ router.delete('/clinics/:id', async (req, res) => {
     await t.query('DELETE FROM clinics WHERE id = $1', [c.id]);
   });
   if (c.logo_path) fs.rm(path.join(UPLOADS_DIR, c.logo_path), { force: true }, () => {});
+  files.forEach(discardDocument);
   res.json({ ok: true, name: c.display_name });
 });
 

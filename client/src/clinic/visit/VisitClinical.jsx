@@ -117,8 +117,11 @@ export function Consultation({ data, done, stepTo }) {
                   <label className="check"><input type="checkbox" checked={f.restricted} onChange={(e) => set('restricted', e.target.checked)} />
                     <span className="title">Restricted note</span><span className="desc">Only {can.restricted === 'author' ? 'you' : 'clinicians allowed restricted notes'} can read it</span></label>
                 )}
-                <label className="check"><input type="checkbox" checked={f.shareSummary} onChange={(e) => set('shareSummary', e.target.checked)} />
-                  <span className="title">Share a visit summary with the patient</span></label>
+                {can.share && !n?.signedAt && (
+                  <label className="check"><input type="checkbox" checked={f.shareSummary && !f.restricted} disabled={f.restricted} onChange={(e) => set('shareSummary', e.target.checked)} />
+                    <span className="title">Share a visit summary with the patient</span>
+                    <span className="desc">{f.restricted ? 'A restricted note isn’t shared' : 'Seen in the patient portal after signing: diagnosis, procedures done, prescription'}</span></label>
+                )}
               </section>
               <section className="card desk-card" aria-labelledby="rx-title">
                 <div className="card-title-row"><h2 id="rx-title">Prescription</h2>
@@ -155,6 +158,12 @@ export function Consultation({ data, done, stepTo }) {
             {!vitalsOnly && <button type="button" className="btn" disabled={!!act.busy} onClick={() => save('skip')}>No plan: go to procedures</button>}
             {!vitalsOnly && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => save('next')}>Next: treatment plan</button>}
           </div>
+        )}
+        {n?.signedAt && can.share && !n.restricted && (
+          <label className="check"><input type="checkbox" checked={f.shareSummary} disabled={!!act.busy}
+            onChange={async (e) => { const r = await act.run('share', '/share', { shared: e.target.checked }); if (r) set('shareSummary', r.shareSummary); }} />
+            <span className="title">Share a visit summary with the patient</span>
+            <span className="desc">Seen in the patient portal: diagnosis, procedures done, prescription</span></label>
         )}
         {locked && n?.signedAt && <Link className="btn" to={stepTo(5)}>Go to invoice</Link>}
       </form>

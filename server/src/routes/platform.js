@@ -7,9 +7,36 @@ import {
 } from '../catalog.js';
 import { config, workspaceAddress } from '../config.js';
 import { query } from '../db.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { deliveryModes } from '../lib/messaging.js';
+import { scannerStatus } from '../lib/documentStore.js';
 
 const router = Router();
+
+/** The last backup and restore test, from the files deploy/backup.sh and deploy/restore-test.sh write. */
+function backupStatus() {
+  if (!config.backupStatusFile) return { configured: false, ok: config.isProd ? false : null };
+  let s;
+  try {
+    s = JSON.parse(fs.readFileSync(config.backupStatusFile, 'utf8'));
+  } catch {
+    return { configured: true, ok: false, error: 'No backup has finished yet' };
+  }
+  let r = {};
+  try {
+    r = JSON.parse(fs.readFileSync(path.join(path.dirname(config.backupStatusFile), 'restore-test.json'), 'utf8'));
+  } catch { /* not run yet */ }
+  s = { ...s, restoreTestAt: r.restoreTestAt, restoreTestOk: r.restoreTestOk };
+  const ageH = (at) => (at ? (Date.now() - new Date(at).getTime()) / 3_600_000 : Infinity);
+  const fresh = s.ok === true && ageH(s.finishedAt) < 26;
+  const restoreFresh = s.restoreTestOk === true && ageH(s.restoreTestAt) < 8 * 24;
+  return {
+    configured: true, ok: fresh && restoreFresh, lastAt: s.finishedAt ?? null, lastOk: s.ok === true, error: s.error || null,
+    dbBytes: s.dbBytes ?? null, filesBytes: s.filesBytes ?? null, keepDays: s.keepDays ?? null, offsite: s.offsite ?? null,
+    restoreTestAt: s.restoreTestAt ?? null, restoreTestOk: s.restoreTestOk ?? null,
+  };
+}
 
 const planJson = (p) => ({
   code: p.code, name: p.name, priceLabel: p.price_label, audience: p.audience, minPractitioners: p.min_practitioners,
@@ -56,10 +83,17 @@ router.get('/system-health', async (_req, res) => {
   ).rows;
   const sessions = (await query(`SELECT count(*)::int AS n FROM admin_sessions WHERE stage = 'active' AND expires_at > now()`)).rows[0].n;
   const modes = deliveryModes();
+  // 'dev-log' only writes messages to a file: fine on a laptop, a failure on a live server.
+  const channelOk = (mode) => (mode === 'dev-log' ? (config.isProd ? false : null) : true);
+  const docs = (await query('SELECT count(*)::int AS n, coalesce(sum(size_bytes), 0)::bigint AS bytes FROM patient_documents WHERE removed_at IS NULL')).rows[0];
   res.json({
     database: { ok: true, latencyMs, version: db.v.split(' ').slice(0, 2).join(' ') },
     email: { mode: modes.email, ok: modes.email !== 'not configured' },
-    sms: { mode: modes.sms, ok: true },
+    sms: { mode: modes.sms, ok: channelOk(modes.sms) },
+    whatsapp: { mode: modes.whatsapp, ok: channelOk(modes.whatsapp) },
+    virusScan: await scannerStatus(),
+    documents: { count: docs.n, bytes: Number(docs.bytes) },
+    backups: backupStatus(),
     payments: { mode: 'Not connected', ok: null },
     messages24h: totals,
     recentFailures: failures.map((f) => ({ ...f, createdAt: f.created_at })),

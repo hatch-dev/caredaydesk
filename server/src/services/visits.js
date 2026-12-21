@@ -83,6 +83,8 @@ async function accessOf(clinic, user, a) {
     vitals: clinicalView && (p['clinical.vitals'] === true || p['clinical.write'] === true),
     write: clinicalView && p['clinical.write'] === true,
     restricted: p['clinical.restricted'] ?? 'none',
+    // Sharing the visit summary into the patient portal (records.share; own: the treating practitioner and assistants).
+    share: clinicalView && (p['records.share'] === 'all' || (p['records.share'] === 'own' && treating)),
     billingView: ['view', 'full'].includes(p['billing.invoices']),
     billing: p['billing.invoices'] === 'full',
     discountLimit: Number(p['billing.discount'] ?? 0),
@@ -425,12 +427,16 @@ export async function saveNotes(ctx, id, body) {
     prescription.forEach((r, i) => { if (!r.medicine) errors[`prescription.${i}.medicine`] = 'Enter the medicine'; });
     if (prescription.length > 30) errors.prescription = 'Up to 30 medicines';
     if (Object.keys(errors).length) throw validationError(errors);
+    const restricted = body?.restricted === true && can.restricted !== 'none';
+    // Only someone with records.share changes what the patient sees; a restricted note is never shared.
+    const share = !restricted && (can.share ? body?.shareSummary === true : v.share_summary);
     await t.query(
       `UPDATE visits SET complaint = $2, history = $3, vitals = $4, assessment = $5, notes = $6, diagnoses = $7, restricted = $8, share_summary = $9,
                          prescription = $10, author_id = coalesce(author_id, $11), updated_at = now() WHERE id = $1`,
       [v.id, complaint, history, JSON.stringify(vitals), JSON.stringify({ template: a.specialty, answers }), notes, JSON.stringify(diagnoses),
-        body?.restricted === true && can.restricted !== 'none', body?.shareSummary === true, JSON.stringify(prescription), user.id],
+        restricted, share, JSON.stringify(prescription), user.id],
     );
+    if (share !== v.share_summary) await summaryShared(t, ctx, a, v, share);
     // The practitioner writing the note: the patient is in treatment.
     if (a.status === 'arrived') {
       await t.query(`UPDATE appointments SET status = 'in_treatment', started_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
@@ -439,6 +445,27 @@ export async function saveNotes(ctx, id, body) {
     if (body?.next === true) await markDone(t, v, 2);
     if (body?.skipPlan === true) { await markDone(t, v, 2); await markDone(t, v, 3, 'skipped'); }
     return { ok: true };
+  });
+}
+
+/** Records who shared (or stopped sharing) the visit summary, and logs it. */
+async function summaryShared(t, { clinic, user, ip }, a, v, share) {
+  await t.query('UPDATE visits SET summary_shared_at = CASE WHEN $2 THEN now() END, summary_shared_by = CASE WHEN $2 THEN $3::uuid END WHERE id = $1', [v.id, share, user.id]);
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: share ? 'visit.summary_shared' : 'visit.summary_unshared', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, title: a.service } }, t);
+}
+
+/** POST /visits/:id/share { shared }: share the visit summary with the patient, or stop; also after the notes are signed. */
+export async function shareSummary(ctx, id, body) {
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.share) throw deny('sharing records with the patient');
+    v = needVisit(v);
+    const share = body?.shared === true;
+    if (share && v.restricted) throw new HttpError(409, 'RESTRICTED', 'A restricted note isn’t shared with the patient.');
+    if (share !== v.share_summary) {
+      await t.query('UPDATE visits SET share_summary = $2, updated_at = now() WHERE id = $1', [v.id, share]);
+      await summaryShared(t, ctx, a, v, share);
+    }
+    return { shareSummary: share };
   });
 }
 

@@ -4,6 +4,7 @@
 //                      The name must end in _e2e or _test, because the tests wipe the auth tables.
 //   E2E_API_PORT       API server port (default 4101)
 //   E2E_WEB_PORT       Vite dev server port (default 5180)
+//   E2E_CLAMD_PORT     port of the stand-in virus scanner the documents tests start (default: API port + 1000)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
@@ -37,12 +38,17 @@ if (!/(_e2e|_test)$/.test(databaseName)) {
 
 const apiPort = Number(process.env.E2E_API_PORT || 4101);
 const webPort = Number(process.env.E2E_WEB_PORT || 5180);
+const clamdPort = Number(process.env.E2E_CLAMD_PORT || apiPort + 1000);
 
 export const E2E = {
   databaseUrl,
   databaseName,
   apiPort,
   webPort,
+  clamdPort,
+  // Patient documents and the backup status the tests write, apart from a dev setup's.
+  documentsDir: path.join(SERVER_DIR, 'storage', `documents-${databaseName}`),
+  backupStatusFile: path.join(ROOT, 'e2e', 'test-results', `backup-${apiPort}`, 'status.json'),
   apiUrl: `http://127.0.0.1:${apiPort}`,
   webUrl: `http://localhost:${webPort}`,
 };
@@ -65,4 +71,9 @@ export const SERVER_ENV = {
   SMS_PROVIDER: 'dev-log',
   WHATSAPP_PROVIDER: 'dev-log',
   MESSAGE_SCHEDULER: 'off', // the tests send due reminders on demand (POST messages/run-due)
+  DOCUMENTS_DIR: E2E.documentsDir,
+  DOCUMENT_MAX_MB: '2',
+  CLAMD_HOST: '127.0.0.1', // the documents tests start a stand-in clamd here; elsewhere uploads aren't tried
+  CLAMD_PORT: String(E2E.clamdPort),
+  BACKUP_STATUS_FILE: E2E.backupStatusFile,
 };
