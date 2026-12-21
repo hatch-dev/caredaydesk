@@ -115,6 +115,7 @@ test('inviting: the details are checked, the email must be free, and each role n
   expect(mail[0]).toContain('Join QA Staff Clinic on CareDayDesk');
   expect(mail[0]).toContain('Dr QA Owner added you to QA Staff Clinic on CareDayDesk as reception.');
   expect(mail[0]).toContain('/invite/');
+  expect(mail[0], 'the set-up link is the only link: no sign-in page to click by mistake').not.toMatch(/Sign-in page|\/clinic\/qa-e2e-[\w-]+/);
 
   // The one staff login on the free plan is now taken; practitioner seats are separate.
   const full = await check({ name: 'Kavya N', email: 'qa-staff-kavya@example.test', role: 'nurse', ...MOBILE });

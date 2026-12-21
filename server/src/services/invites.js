@@ -1,6 +1,6 @@
 // One-time invite links (valid 7 days) through which clinic staff set their password and 2FA: the owner (sent by
 // CareDayDesk when the clinic is created) and the team the clinic invites from Staff & roles.
-import { clinicSignInUrl, config } from '../config.js';
+import { config } from '../config.js';
 import { ROLE_LABELS } from '../lib/clinicRoles.js';
 import { query, tx } from '../db.js';
 import { encrypt, randomToken, sha256 } from '../lib/crypto.js';
@@ -38,7 +38,6 @@ export async function sendOwnerInvite(clinicUserId, admin, { ip = null, sms = tr
   });
 
   const link = `${config.clinicAppUrl}/invite/${token}`;
-  const signIn = clinicSignInUrl(user.slug);
   const isOwner = user.role === 'owner';
   // Invited by their own clinic from Staff & roles (not the CareDayDesk team).
   const isStaff = !isOwner && user.role !== 'admin';
@@ -61,7 +60,6 @@ export async function sendOwnerInvite(clinicUserId, admin, { ip = null, sms = tr
     button: { label: 'Set up my account', url: link },
     details: [
       ['Clinic', user.clinic_name],
-      ['Sign-in page', signIn.replace(/^https?:\/\//, ''), signIn],
       ['Your sign-in email', user.email],
       ...(isStaff ? [['Your role', roleLabel]] : []),
       ['Link expires', `${fmtDate(expiresAt)} (${days} days, works once)`],
