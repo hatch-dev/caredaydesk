@@ -67,7 +67,7 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   expect(page.channels).toEqual({ whatsapp: 'test', sms: 'test', email: 'test' });
   expect(page.canManage).toBe(true);
   expect(page.auto.booking_confirmed).toEqual({ on: true, channels: ['whatsapp', 'sms', 'email'] });
-  expect(page.auto.reminder_2h).toEqual({ on: true, channels: ['sms'] });
+  expect(page.auto.reminder_2h).toEqual({ on: true, channels: ['sms'], timing: 2 });
   expect(page.auto.intake_form.on).toBe(false);
   expect(page).toMatchObject({ optedOnly: true, quiet: { on: true, from: '21:00', to: '08:00' } });
   expect(page.messages.find((m) => m.key === 'receipt')).toMatchObject({ manual: true });
@@ -92,6 +92,14 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   expect(after.quiet).toEqual({ on: false, from: '21:00', to: '08:00' });
   const audit = await one(`SELECT meta FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.updated' ORDER BY created_at DESC LIMIT 1`, [c.clinicId]);
   expect(audit.meta).toMatchObject({ section: 'Messages', changed: 'Reminder 2 hours before: SMS, email; Quiet hours off' });
+
+  // When the timed messages go out (AD-02).
+  expect(page.messages.find((m) => m.key === 'followup_due').timing.options.map((o) => o.label)).toEqual(['1 day before', '2 days before', '3 days before', '7 days before']);
+  const timed = (n) => desk.put(at('/messages/settings'), settings({ auto: { ...after.auto, reminder_24h: { ...after.auto.reminder_24h, timing: n } }, quiet: after.quiet }));
+  expect((await timed(5)).json.error.fields).toEqual({ 'auto.reminder_24h': 'Choose when it is sent' });
+  expect((await timed(48)).json.changed).toEqual(['Reminder 24 hours before: sent 48 hours before']);
+  expect((await desk.get(at('/messages'))).json.auto.reminder_24h.timing).toBe(48);
+  expect((await timed(24)).json.changed).toEqual(['Reminder 24 hours before: sent 24 hours before']);
 
   // Wording: only the message's own placeholders.
   const tpl = after.templates.booking_confirmed;

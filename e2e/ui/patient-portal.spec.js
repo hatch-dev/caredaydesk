@@ -171,6 +171,9 @@ test('book with a deposit: declined, then paid; then add a family member', async
 
   await expect(page.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
   await expect(page.locator('.pt-facts')).toContainText('Deposit paid');
+  await page.getByRole('link', { name: 'Receipt' }).click();
+  await expect(page.getByRole('heading', { name: /^Receipt RCP-/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible();
 
   await page.goto('/my/profile');
   await expect(page.getByRole('heading', { name: 'Priya Sharma' })).toBeVisible();
@@ -180,5 +183,8 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.pt-people')).toContainText('Aarav Sharma');
   await expect(page.locator('.pt-people')).toContainText('Child');
+  // The consents given when booking are listed.
+  await page.getByText('Consents I’ve given').click();
+  await expect(page.locator('details')).toContainText('Privacy notice');
   await shot(page, 'p10-profile.png');
 });

@@ -225,7 +225,16 @@ export default function Messages() {
                 return (
                   <tr key={m.key}>
                     <td className="msg-name">{m.label}{err && <span className="error small"> {err}</span>}</td>
-                    <td>{m.when}</td>
+                    <td>
+                      {m.timing ? (
+                        <>
+                          <select className="input sm" aria-label={`${nameOf(m)}: when`} value={a.timing} disabled={!can} onChange={(e) => change((d) => { d.auto[m.key].timing = Number(e.target.value); return d; })}>
+                            {m.timing.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                          {m.timing.after && <span className="muted small"> {m.timing.after}</span>}
+                        </>
+                      ) : m.when}
+                    </td>
                     {m.manual ? <td colSpan={3} className="muted center">Chosen at the desk</td> : CHANNELS.map(([k, l]) => (
                       <td key={k} className="center">
                         <input type="checkbox" aria-label={`${nameOf(m)} by ${l}`} checked={a.channels.includes(k)} disabled={!can} onChange={() => toggleChannel(m.key, k)} />

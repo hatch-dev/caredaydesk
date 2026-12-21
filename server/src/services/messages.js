@@ -72,6 +72,13 @@ export const MESSAGES = [
   },
 ];
 const MSG = Object.fromEntries(MESSAGES.map((m) => [m.key, m]));
+/** AD-02: when the timed messages go out, chosen on A04. */
+const TIMINGS = {
+  reminder_24h: { options: [12, 24, 48], unit: 'hours', default: 24 },
+  reminder_2h: { options: [1, 2, 3, 4], unit: 'hours', default: 2 },
+  followup_due: { options: [1, 2, 3, 7], unit: 'days', default: 3 },
+};
+const timingLabel = (key, n) => `${n} ${TIMINGS[key].unit === 'days' ? (n === 1 ? 'day' : 'days') : n === 1 ? 'hour' : 'hours'} before`;
 
 // ---------------------------------------------------------------- settings
 /** The clinic's settings with the defaults filled in. */
@@ -81,6 +88,8 @@ export function messageSettings(clinic) {
   for (const m of MESSAGES.filter((x) => !x.manual)) {
     const s = saved.auto?.[m.key] ?? {};
     auto[m.key] = { on: m.always ? true : (s.on ?? !m.off), channels: CHANNELS.filter((c) => (s.channels ?? m.channels).includes(c)) };
+    const tm = TIMINGS[m.key];
+    if (tm) auto[m.key].timing = tm.options.includes(s.timing) ? s.timing : tm.default;
   }
   const templates = {};
   for (const m of MESSAGES) {
@@ -109,7 +118,10 @@ export async function messagesPage(clinic, user) {
   const s = messageSettings(clinic);
   return {
     channels: channelStatus(),
-    messages: MESSAGES.map((m) => ({ key: m.key, label: m.label, when: m.when, always: !!m.always, manual: !!m.manual, vars: m.vars })),
+    messages: MESSAGES.map((m) => ({
+      key: m.key, label: m.label, when: m.when, always: !!m.always, manual: !!m.manual, vars: m.vars,
+      ...(TIMINGS[m.key] ? { timing: { options: TIMINGS[m.key].options.map((n) => ({ value: n, label: timingLabel(m.key, n) })), after: m.key === 'followup_due' ? 'the follow-up date' : '' } } : {}),
+    })),
     ...s,
     sample: sample(clinic),
     canManage: !!user.canManageSetup,
@@ -118,7 +130,7 @@ export async function messagesPage(clinic, user) {
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const settingsSchema = z.object({
-  auto: z.record(z.string(), z.object({ on: z.boolean(), channels: z.array(z.enum(CHANNELS)) })).default({}),
+  auto: z.record(z.string(), z.object({ on: z.boolean(), channels: z.array(z.enum(CHANNELS)), timing: z.number().optional() })).default({}),
   optedOnly: z.boolean(),
   quiet: z.object({ on: z.boolean(), from: z.string(), to: z.string() }),
 });
@@ -140,6 +152,12 @@ export async function saveMessageSettings({ clinic, user, ip }, body) {
     const channels = CHANNELS.filter((c) => s.channels.includes(c));
     if (!channels.length) fields[`auto.${m.key}`] = 'Choose at least one channel';
     auto[m.key] = { on: m.always ? true : s.on, channels };
+    const tm = TIMINGS[m.key];
+    if (tm) {
+      const timing = s.timing ?? before.auto[m.key].timing;
+      if (!tm.options.includes(timing)) fields[`auto.${m.key}`] = 'Choose when it is sent';
+      auto[m.key].timing = timing;
+    }
   }
   if (v.quiet.on) {
     if (!TIME.test(v.quiet.from)) fields['quiet.from'] = 'Enter a time like 21:00';
@@ -156,6 +174,7 @@ export async function saveMessageSettings({ clinic, user, ip }, body) {
     const name = `${m.label}${m.key.startsWith('reminder') ? ` ${m.when}` : ''}`;
     if (a.on !== b.on) changed.push(`${name} turned ${b.on ? 'on' : 'off'}`);
     else if (a.channels.join() !== b.channels.join()) changed.push(`${name}: ${b.channels.map((c) => CHANNEL_LABEL[c]).join(', ')}`);
+    if (a.timing !== b.timing) changed.push(`${name}: sent ${timingLabel(m.key, b.timing)}`);
   }
   if (before.optedOnly !== v.optedOnly) changed.push(v.optedOnly ? 'Only channels the patient opted into' : 'Any channel, not only the ones the patient opted into');
   if (before.quiet.on !== quiet.on || (quiet.on && (before.quiet.from !== quiet.from || before.quiet.to !== quiet.to))) {
@@ -333,8 +352,10 @@ export async function sendDueMessages(clinic, now = new Date()) {
   const s = messageSettings(clinic);
   if (inQuietHours(clinic, s, now)) return { sent: 0, quiet: true };
   let sent = 0;
-  for (const r of REMINDERS) {
-    if (!s.auto[r.key].on) continue;
+  for (const r0 of REMINDERS) {
+    if (!s.auto[r0.key].on) continue;
+    // The chosen timings (AD-02): the first reminder isn't sent once the second one is due.
+    const r = { ...r0, ahead: `${s.auto[r0.key].timing} hours`, notBefore: r0.key === 'reminder_24h' ? `${s.auto.reminder_2h.timing} hours` : r0.notBefore };
     // Claimed before sending, so a reminder goes out once even if the scheduler runs twice. Not for bookings made
     // after the reminder time (the confirmation has just told them).
     const { rows } = await query(
@@ -354,7 +375,7 @@ export async function sendDueMessages(clinic, now = new Date()) {
       `UPDATE patient_recalls r SET reminded_at = $2 FROM clinic_services s
         WHERE r.clinic_id = $1 AND r.status = 'due' AND r.reminded_at IS NULL AND r.remind_on BETWEEN $3::date AND $4::date AND s.id = r.service_id
         RETURNING r.patient_id, r.remind_on::text AS remind_on, s.name AS service`,
-      [clinic.id, now.toISOString(), today, addDays(today, 3)],
+      [clinic.id, now.toISOString(), today, addDays(today, s.auto.followup_due.timing)],
     );
     for (const r of rows) {
       try {

@@ -245,6 +245,34 @@ const personForm = (p) => ({
   allergies: p?.allergies ?? '', conditions: p?.conditions ?? '', relation: p?.relation && p.relation !== 'self' ? p.relation : 'child',
 });
 
+/** PP-28: what the patient agreed to, per clinic (each booking records it again; the latest date is shown). */
+function Consents() {
+  const [open, setOpen] = useState(false);
+  const { data, error } = usePortal(open ? '/me/consents' : null);
+  const byClinic = new Map();
+  for (const c of data?.consents ?? []) {
+    const m = byClinic.get(c.clinic) ?? new Map();
+    if (!m.has(c.detail)) m.set(c.detail, c.givenAt); // newest first from the server
+    byClinic.set(c.clinic, m);
+  }
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="linklike">Consents I’ve given</summary>
+      <ErrorBox error={error} />
+      {open && !data && !error && <Loading />}
+      {data && !byClinic.size && <p className="muted small mt-4">None yet. You agree to a clinic’s terms when you book.</p>}
+      {[...byClinic].map(([clinic, items]) => (
+        <div key={clinic} className="mt-8">
+          <b className="small">{clinic}</b>
+          <ul className="muted small">
+            {[...items].map(([detail, at]) => <li key={detail}>{detail} · {longDate(new Date(at).toISOString())}</li>)}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 function Profile() {
   const { me, reload, setMe } = usePatient();
   const navigate = useNavigate();
@@ -327,6 +355,7 @@ function Profile() {
       <section className="pt-card mt-12" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Privacy</h2>
         <ul className="pt-links mt-8">
+          <li><Consents /></li>
           <li><a href={`${BASE}/api/portal/me/export`} download>Download my data</a></li>
           <li>
             {me.account.closeRequestedAt
