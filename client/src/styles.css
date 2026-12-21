@@ -1451,6 +1451,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 
 /* Home: the setup checklist */
 .setup-card { padding: 0; overflow: hidden; }
+/* Home while the setup isn't finished: the checklist, then Today right below it at the same width. */
+.page.home-setup { padding-bottom: 0; }
+.today-page.embedded { padding-top: 28px; }
 .setup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 22px 24px 16px; }
 .setup-head h2 { font-size: 19px; }
 .setup-head p { margin-top: 4px; font-size: 14.5px; }
@@ -1461,7 +1464,10 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .setup-bar { height: 6px; margin: 0 24px 8px; border-radius: 6px; background: var(--surface-muted); overflow: hidden; }
 .setup-bar span { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #4f7bff, #2f5be7); transition: width 0.3s; }
 .setup-list { margin: 0; padding: 0 0 8px; list-style: none; }
-.setup-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 24px; border-top: 1px solid #eef0f3; }
+.setup-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 11px 24px; border-top: 1px solid #eef0f3; }
+/* The next step to do: the one row with the primary button. */
+.setup-item.next { background: #f6f8ff; box-shadow: inset 3px 0 0 var(--primary); }
+.setup-item.next .setup-item-mark { border-color: var(--primary); color: var(--primary); }
 .setup-item:first-child { border-top: 0; }
 .setup-item-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface); font-size: 13.5px; font-weight: 700; color: var(--text-muted); }
 .setup-item.done .setup-item-mark { border-color: var(--success); background: var(--success); color: #fff; }

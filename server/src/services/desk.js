@@ -580,7 +580,7 @@ export async function today(clinic, user) {
         WHERE pp.clinic_id = $1 AND pp.status = 'pending' AND a.starts_at >= now() - interval '1 day'`,
       [clinic.id],
     ),
-    query(`SELECT count(*)::int AS n FROM message_log WHERE clinic_id = $1 AND status = 'failed' AND created_at > now() - interval '1 day'`, [clinic.id]),
+    query(`SELECT count(*)::int AS n FROM message_log WHERE clinic_id = $1 AND patient_id IS NOT NULL AND status = 'failed' AND created_at > now() - interval '1 day'`, [clinic.id]),
     // Follow-ups to book: "remind to book later" from visit step 8, from their date.
     query(
       `SELECT r.id, r.label, to_char(r.remind_on, 'YYYY-MM-DD') AS remind_on, r.service_id, p.id AS patient_id, p.name AS patient, p.patient_no

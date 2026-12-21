@@ -11,10 +11,11 @@ import { TodayBoard } from './desk/Today.jsx';
 
 const firstName = (name = '') => name.replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?)\s+/i, '').split(/\s+/)[0];
 
-function ChecklistItem({ item, n, canManage, to }) {
+/** One step of the setup. Only the next step to do (`next`) has the primary button, so it's clear where to start. */
+function ChecklistItem({ item, n, canManage, to, next }) {
   const state = item.done ? 'done' : item.soon ? 'soon' : 'todo';
   return (
-    <li className={`setup-item ${state}`}>
+    <li className={`setup-item ${state}${next ? ' next' : ''}`} aria-current={next ? 'step' : undefined}>
       <span className="setup-item-mark" aria-hidden="true">{item.done ? <Icon name="check" size={16} /> : n}</span>
       <div className="setup-item-text">
         <h3>
@@ -27,7 +28,7 @@ function ChecklistItem({ item, n, canManage, to }) {
         {item.soon ? (
           <span className="tag">Coming soon</span>
         ) : item.path && canManage ? (
-          <Link to={to(item.path)} className={`btn sm${item.done || item.blocked ? '' : ' primary'}`} aria-label={`${item.done ? 'Review' : 'Set up'} ${item.label.toLowerCase()}`}>
+          <Link to={to(item.path)} className={`btn sm${next ? ' primary' : ''}`} aria-label={`${item.done ? 'Review' : 'Set up'} ${item.label.toLowerCase()}`}>
             {item.done ? 'Review' : 'Set up'} {!item.done && <Icon name="arrow" size={15} />}
           </Link>
         ) : item.done ? (
@@ -61,10 +62,11 @@ export default function ClinicHome() {
   const pct = Math.round((checklist.done / checklist.total) * 100);
   const seesToday = granted(user.permissions?.['calendar.view']);
   if (seesToday && (allSet || !user.canManageSetup)) return <TodayBoard />;
+  const nextKey = checklist.items.find((i) => !i.done && !i.soon && !i.blocked && i.path)?.key;
 
   return (
     <>
-      <div className="page narrow">
+      <div className={`page${seesToday ? ' home-setup' : ' narrow'}`}>
         <div className="page-head">
           <div>
             <h1>{greeting()}, {firstName(user.name)}</h1>
@@ -99,7 +101,7 @@ export default function ClinicHome() {
           <div className="setup-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
           <ol className="setup-list">
             {checklist.items.map((item, i) => (
-              <ChecklistItem key={item.key} item={item} n={i + 1} canManage={user.canManageSetup} to={to} />
+              <ChecklistItem key={item.key} item={item} n={i + 1} canManage={user.canManageSetup} to={to} next={item.key === nextKey} />
             ))}
           </ol>
         </section>

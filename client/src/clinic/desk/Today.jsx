@@ -158,7 +158,7 @@ export function TodayBoard({ embedded = false }) {
   const rows = data.queue.filter((a) => (showCancelled || status === 'cancelled' || a.status !== 'cancelled') && (!who || a.practitionerId === who) && (!status || a.status === status));
   const Head = embedded ? 'h2' : 'h1';
   return (
-    <div className="page today-page">
+    <div className={`page today-page${embedded ? ' embedded' : ''}`}>
       <div className={embedded ? 'today-head' : 'page-head'}>
         <div>
           <Head>Today</Head>

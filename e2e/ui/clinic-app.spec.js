@@ -72,6 +72,8 @@ test('the owner signs in to their clinic and works through the setup checklist',
       'Practitioner schedules (to do)', 'Staff invited (to do)', 'Booking page published (to do)',
     ]);
     await expect(item('Staff invited')).toContainText('Invite managers, reception, practitioners and nurses.');
+    await expect(page.locator('.setup-item .btn.primary'), 'one primary button: the next step').toHaveCount(1);
+    await expect(item('Clinic profile and hours')).toHaveClass(/\bnext\b/);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Front desk', 'Clinical', 'Billing', 'Manage']);
     await expect(page.locator('.clinic-nav a.active')).toHaveText('Today');
     await expect(page.getByRole('button', { name: /^Alerts · \d+$/ })).toBeVisible();
