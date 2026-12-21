@@ -4,6 +4,8 @@ import { useAuth } from '../auth.jsx';
 import { lastActivityAt } from '../api.js';
 import { MetaProvider } from '../meta.jsx';
 import Icon from './Icon.jsx';
+import logo from '../assets/logo.svg';
+import logoLight from '../assets/logo-light.svg';
 
 const IDLE_MS = 15 * 60_000;
 
@@ -22,13 +24,11 @@ export const initials = (name = '') =>
 
 function Brand() {
   return (
-    <Link to="/" className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        <Icon name="plus" size={18} strokeWidth={2.6} />
-      </span>
-      <span className="brand-text">
-        CareDayDesk <small>Admin</small>
-      </span>
+    <Link to="/" className="brand admin-brand" aria-label="CareDayDesk Admin">
+      {/* The light logo on the dark sidebar, the usual one on the phone's white top bar. */}
+      <img className="brand-logo on-dark" src={logoLight} alt="" />
+      <img className="brand-logo on-light" src={logo} alt="" />
+      <span className="brand-text"><small>Admin</small></span>
     </Link>
   );
 }

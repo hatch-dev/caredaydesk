@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { lastActivityAt } from '../api.js';
 import Icon from '../components/Icon.jsx';
+import logo from '../assets/logo.svg';
 import { initials } from '../components/AdminLayout.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
@@ -77,7 +78,7 @@ function ClinicBrand({ clinic, to }) {
         {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
       </span>
       <span className="brand-text">
-        <span className="clinic-app-name">CareDayDesk</span>
+        <img className="clinic-app-logo" src={logo} alt="CareDayDesk" />
         <small className="clinic-brand-name">{clinic.name}</small>
       </span>
     </Link>

@@ -2907,3 +2907,19 @@ button[aria-busy='true']::after, .btn.busy::after {
   .home-hero-side .hero-btn { width: auto; flex: 1; }
 }
 .hc-empty.wide { left: 52px; }
+
+/* ---------------------------------------------------------------- CareDayDesk logo (assets/logo*.svg) */
+.brand-logo { display: block; height: 26px; width: auto; flex-shrink: 0; }
+.admin-brand { gap: 8px; }
+.admin-brand .brand-text small { margin-left: 0; }
+.brand-logo.on-light { display: none; }
+.mobile-bar .brand-logo.on-dark { display: none; }
+.mobile-bar .brand-logo.on-light { display: block; height: 24px; }
+.clinic-app-logo { display: block; height: 17px; width: auto; max-width: 100%; margin: 1px 0 3px; }
+.pt-logo img { display: block; height: 28px; width: auto; }
+.auth-aside-logo { position: absolute; z-index: 2; top: 36px; left: 44px; height: 34px; width: auto; }
+.auth-phone-logo { display: none; height: 30px; width: auto; margin: 0 auto 20px; }
+@media (max-width: 960px) {
+  .auth-main { flex-direction: column; align-items: center; justify-content: flex-start; }
+  .auth-phone-logo { display: block; }
+}

@@ -1,5 +1,6 @@
 import illustration from '../assets/auth-illustration.svg';
 import Icon from './Icon.jsx';
+import logoLight from '../assets/logo-light.svg';
 
 export { Icon };
 
@@ -12,6 +13,7 @@ const NAMES = { admin: 'CareDayDesk Admin', clinic: 'CareDayDesk' };
 export default function AuthBrand({ variant = 'admin', children }) {
   return (
     <aside className={`auth-aside${children ? ' with-copy' : ''}`} aria-label={NAMES[variant]}>
+      <img className="auth-aside-logo" src={logoLight} alt="" />
       <div className="auth-aside-inner">
         <img className="auth-illustration" src={illustration} alt="" draggable="false" />
         {children}

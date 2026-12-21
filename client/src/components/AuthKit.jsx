@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import AuthBrand, { Icon } from './AuthBrand.jsx';
 import { noLeadingSpace } from './ui.jsx';
+import logo from '../assets/logo.svg';
 
 export { Icon };
 
@@ -13,6 +14,8 @@ export function AuthPage({ children, wide, variant = 'admin', onSubmit, aside })
     <div className="auth-wrap">
       <AuthBrand variant={variant}>{aside}</AuthBrand>
       <main className="auth-main">
+        {/* Phones hide the side panel, so the logo goes above the card there. */}
+        <img className="auth-phone-logo" src={logo} alt="CareDayDesk" />
         <Tag className={`auth-card${wide ? ' wide' : ''}`} onSubmit={onSubmit} noValidate={onSubmit ? true : undefined}>
           {children}
         </Tag>

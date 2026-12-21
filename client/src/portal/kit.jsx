@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Link } from 'react-router';
 import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
+import logo from '../assets/logo.svg';
 import OtpInput from '../components/OtpInput.jsx';
 
 // ---------------------------------------------------------------- data
@@ -108,9 +109,8 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
     <div className="pt">
       <header className="pt-head">
         <div className="pt-head-in">
-          <Link to="/book" className="pt-logo">
-            <span className="pt-brand" aria-hidden="true"><Icon name="sparkle" size={16} /></span>
-            <span>CareDayDesk</span>
+          <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
+            <img src={logo} alt="" />
           </Link>
           {!tabs && <Link to="/my" className="pt-head-link">My bookings</Link>}
         </div>
