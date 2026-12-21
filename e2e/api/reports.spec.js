@@ -144,3 +144,56 @@ test('figures, filters, range checks and who sees what', async ({ newClient }) =
   const desk2 = await staff(newClient, desk, { role: 'reception', email: 'qa-reports-desk@example.test', mobile: '+91 98450 81012' });
   expect((await desk2.get(at('/reports'))).status).toBe(403);
 });
+
+test('the clinic home charts: bookings and revenue by day, today by status, top services', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const ok = async (res, status = 200) => {
+    expect(res.status, JSON.stringify(res.json)).toBe(status);
+    return res.json;
+  };
+  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile }), 201)).patient;
+  const walkIn = async (p, service) => (await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: service.id, mode: 'walk_in' }), 201)).appointments[0].id;
+  const ravi = await patient('Ravi', '98450 82001');
+  const asha = await patient('Asha', '98450 82002');
+
+  // Today: one online visit for two services (completed, 300 paid online), one desk booking, one cancelled.
+  const a1 = await walkIn(ravi, svc.plain);
+  await q(`UPDATE appointments SET status = 'completed', source = 'online', extra_service_ids = $2 WHERE id = $1`, [a1, [svc.withDeposit.id]]);
+  await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, provider_ref, status, receipt_no, paid_at)
+           VALUES ($1, $2, 'deposit', 300, 'INR', 'test', 'pay_home_1', 'paid', 'DEP-H-1', now())`, [c.clinicId, a1]);
+  const a2 = await walkIn(asha, svc.withDeposit);
+  await q(`UPDATE appointments SET status = 'confirmed', source = 'desk' WHERE id = $1`, [a2]);
+  const a3 = await walkIn(asha, svc.plain);
+  await q(`UPDATE appointments SET status = 'cancelled', cancel_reason = 'Patient asked', source = 'desk' WHERE id = $1`, [a3]);
+  // Three days ago: a walk-in.
+  const a4 = await walkIn(ravi, svc.plain);
+  await q(`UPDATE appointments SET status = 'completed', source = 'walk_in', starts_at = starts_at - interval '3 days', ends_at = ends_at - interval '3 days' WHERE id = $1`, [a4]);
+
+  const s = await ok(await desk.get(at('/home/stats')));
+  const today = s.today;
+  expect(s.own).toBe(false);
+  expect(s.bookings.days).toHaveLength(14);
+  expect(s.bookings.days[13]).toMatchObject({ date: today, online: 1, desk: 1, walk_in: 0, total: 2 });
+  expect(s.bookings.days[10]).toMatchObject({ date: addDays(today, -3), online: 0, desk: 0, walk_in: 1, total: 1 });
+  expect(s.bookings.total).toBe(3);
+  expect(s.bookings.sources).toEqual([
+    { key: 'online', label: 'Online', count: 1 }, { key: 'desk', label: 'Desk', count: 1 }, { key: 'walk_in', label: 'Walk-in', count: 1 },
+  ]);
+  expect(s.revenue.days).toHaveLength(14);
+  expect(s.revenue.days[13]).toMatchObject({ date: today, amount: 300 });
+  expect(s.revenue.total).toBe(300);
+  expect(s.todayByStatus.total).toBe(2);
+  expect(Object.fromEntries(s.todayByStatus.statuses.map((x) => [x.key, x.count]))).toEqual({
+    confirmed: 1, arrived: 0, in_treatment: 0, completed: 1, no_show: 0, cancelled: 1,
+  });
+  // Every service of a several-service visit counts; the walk-in three days ago counts if it was this month.
+  const inMonth = addDays(today, -3).slice(0, 7) === today.slice(0, 7);
+  const top = Object.fromEntries(s.topServices.services.map((x) => [x.id, x.count]));
+  expect(top).toEqual({ [svc.plain.id]: inMonth ? 2 : 1, [svc.withDeposit.id]: 2 });
+  expect(s.topServices.appointments).toBe(inMonth ? 3 : 2);
+  expect(s.topServices.from).toBe(`${today.slice(0, 8)}01`);
+
+  // Reception has no reports, so no home charts.
+  const desk2 = await staff(newClient, desk, { role: 'reception', email: 'qa-reports-desk2@example.test', mobile: '+91 98450 82012' });
+  expect((await desk2.get(at('/home/stats'))).status).toBe(403);
+});

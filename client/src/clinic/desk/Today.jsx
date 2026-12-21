@@ -1,6 +1,6 @@
 // R01 Today: the day's counts, the live queue (check in, send in, complete, no-show, cancel, reschedule), what needs
 // attention, the waiting list and a note for everyone at the desk. Refreshes every minute.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
@@ -100,12 +100,17 @@ function DeskNote({ initial }) {
   );
 }
 
-export function TodayBoard({ embedded = false }) {
+export function TodayBoard({ embedded = false, counts = true, onChange }) {
   const { api, to } = useClinic();
   const meta = useClinicMeta();
   const location = useLocation();
   const navigate = useNavigate();
-  const { data, error, reload } = useClinicData('/today');
+  const { data, error, reload: load } = useClinicData('/today');
+  // Whatever changes the queue (and the minute refresh) also tells the home, whose charts count today's visits.
+  const reload = useCallback(async () => {
+    await load();
+    onChange?.();
+  }, [load, onChange]);
   const [who, setWho] = useState('');
   const [status, setStatus] = useState('');
   const [showCancelled, setShowCancelled] = useState(false);
@@ -181,13 +186,16 @@ export function TodayBoard({ embedded = false }) {
       )}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
 
-      <div className="today-stats">
-        {STATUSES.map(([k, label]) => (
-          <div key={k} className="stat"><div className="label">{label}</div><div className="value">{data.counts[k]}</div></div>
-        ))}
-      </div>
+      {/* Left out on the home when its charts already show today by status. */}
+      {counts && (
+        <div className="today-stats">
+          {STATUSES.map(([k, label]) => (
+            <div key={k} className="stat"><div className="label">{label}</div><div className="value">{data.counts[k]}</div></div>
+          ))}
+        </div>
+      )}
 
-      <div className="two-col today-cols mt-16">
+      <div className={`two-col today-cols${counts ? ' mt-16' : ''}`}>
         <section className="card" aria-labelledby="queue-title">
           <div className="card-title-row queue-head">
             <h2 id="queue-title">Queue</h2>

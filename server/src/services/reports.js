@@ -241,3 +241,77 @@ export async function reports(clinic, user, q = {}) {
   };
 }
 
+
+// ---------------------------------------------------------------- home overview (A01 charts on the clinic home)
+/**
+ * The clinic home's four charts, for whoever may see reports (own only: their own figures): appointments by day and
+ * by how they were booked over the last 14 days (cancelled left out), money collected less refunds by day over the
+ * same days (as Reports counts it), today's appointments by status, and the five most booked services this month
+ * (every service of a several-service visit counts).
+ */
+export async function homeStats(clinic, user) {
+  const today = clinicToday(clinic);
+  const from = addDays(today, -13);
+  const month = `${today.slice(0, 8)}01`;
+  const f = filtersOf(clinic, user, { from, to: today });
+  const tz = f.tz;
+  const end = f.end;
+  // $1 clinic, $2 start, $3 end, $4 practitioner (own only); the time zone, where needed, comes last.
+  const own = f.practitioner ? ' AND a.practitioner_id = $4' : '';
+  const params = (start, ...more) => [clinic.id, start, end, ...(f.practitioner ? [f.practitioner] : []), ...more];
+  const last = f.practitioner ? '$5' : '$4';
+  const live = `a.clinic_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3 AND a.status NOT IN ('held', 'released')${own}`;
+  const monthStart = zonedInstant(month, '00:00', tz);
+
+  const [booked, status, top, monthCount, money] = await Promise.all([
+    query(
+      `SELECT to_char(a.starts_at AT TIME ZONE ${last}, 'YYYY-MM-DD') AS day, a.source, count(*)::int AS n
+         FROM appointments a WHERE ${live} AND a.status <> 'cancelled' GROUP BY 1, 2`,
+      params(f.start, tz),
+    ),
+    query(
+      `SELECT a.status, count(*)::int AS n FROM appointments a
+        WHERE ${live} AND NOT (a.status = 'cancelled' AND a.cancel_reason = 'Rescheduled') GROUP BY 1`,
+      params(zonedInstant(today, '00:00', tz)),
+    ),
+    query(
+      `SELECT s.id, s.name, count(*)::int AS n
+         FROM appointments a CROSS JOIN LATERAL unnest(array[a.service_id] || a.extra_service_ids) AS x(id)
+         JOIN clinic_services s ON s.id = x.id
+        WHERE ${live} AND a.status <> 'cancelled'
+        GROUP BY s.id, s.name ORDER BY n DESC, lower(s.name) LIMIT 5`,
+      params(monthStart),
+    ),
+    query(`SELECT count(*)::int AS n FROM appointments a WHERE ${live} AND a.status <> 'cancelled'`, params(monthStart)),
+    reports(clinic, user, { from, to: today }),
+  ]);
+
+  const days = daysOf(from, today);
+  const bookings = days.map((d) => {
+    const of = (src) => booked.rows.find((r) => r.day === d && r.source === src)?.n ?? 0;
+    const row = { date: d, label: dayLabel(d), online: of('online'), desk: of('desk'), walk_in: of('walk_in') };
+    return { ...row, total: row.online + row.desk + row.walk_in };
+  });
+  const totalBooked = bookings.reduce((s, d) => s + d.total, 0);
+  const counts = Object.fromEntries(status.rows.map((r) => [r.status, r.n]));
+  const revenue = money.daily.rows.map((d) => ({ date: d.date, label: d.label, amount: d.net }));
+  return {
+    own: f.scope === 'own',
+    today,
+    bookings: {
+      days: bookings,
+      total: totalBooked,
+      sources: Object.entries(SOURCES).map(([key, label]) => ({ key, label, count: bookings.reduce((s, d) => s + d[key], 0) })),
+    },
+    revenue: { days: revenue, total: money.daily.totals.net },
+    todayByStatus: {
+      total: Object.entries(counts).filter(([k]) => k !== 'cancelled').reduce((s, [, n]) => s + n, 0),
+      statuses: Object.keys(STATUS).map((k) => ({ key: k, label: STATUS[k], count: counts[k] ?? 0 })),
+    },
+    topServices: {
+      from: month,
+      appointments: monthCount.rows[0].n,
+      services: top.rows.map((r) => ({ id: r.id, name: r.name, count: r.n })),
+    },
+  };
+}
