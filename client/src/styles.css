@@ -2485,6 +2485,18 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .cal-key { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 12.5px; font-weight: 600; }
 .cal-key.st-held { border-style: dashed; }
 .cal-panel { position: sticky; top: 12px; }
+/* R02 week view. */
+.cal-date.week { min-width: 150px; }
+.cal-who { width: auto; min-width: 180px; height: 34px; }
+.cal-day-head { border: 0; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.cal-day-head:hover b { color: var(--primary); }
+.cal-day-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cal-day-head.today { background: var(--primary-soft); }
+.cal-day-head.today b { color: var(--primary); }
+.cal-col.today { background: rgba(47, 91, 231, 0.03); }
+.cal-week .cal-appt { padding: 2px 6px; font-size: 12px; }
+.cal-week .cal-appt b { font-size: 12.5px; }
+.cal-week .cal-appt-in { white-space: normal; }
 .cal-actions { display: grid; gap: 8px; }
 .cal-actions-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-actions-row > * { flex: 1 1 120px; justify-content: center; }

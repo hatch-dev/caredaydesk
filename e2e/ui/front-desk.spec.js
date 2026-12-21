@@ -135,4 +135,25 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(panel).toContainText('Cancelled');
     await expect(block).toHaveCount(0);
   });
+
+  await test.step('the week view: Monday to Sunday, an appointment opens in the panel, a day opens from its heading', async () => {
+    await page.getByRole('button', { name: 'Week', exact: true }).click();
+    await expect(page.locator('.cal-day-head')).toHaveCount(7);
+    // Back to this week when the day view was on a later week.
+    const thisWeek = page.getByRole('button', { name: 'Today', exact: true });
+    if (await thisWeek.count()) await thisWeek.click();
+    await expect(page.locator('.cal-day-head.today')).toHaveCount(1);
+    const walkIn = page.getByRole('button', { name: /^P Sharma, / });
+    await walkIn.click();
+    await expect(page.getByRole('complementary', { name: 'Appointment' })).toContainText('P Sharma');
+    await page.getByLabel('Practitioner', { exact: true }).selectOption({ label: 'Dr. QA Owner' });
+    await expect(page).toHaveURL(/who=/);
+    await expect(walkIn).toBeVisible();
+    await shot(page, 'desk-calendar-week.png');
+    const head = page.locator('.cal-day-head.today');
+    const label = (await head.locator('b').textContent()).trim();
+    await head.click();
+    await expect(page.locator('.cal-date')).toHaveText(label);
+    await expect(page.locator('.cal-day-head')).toHaveCount(0);
+  });
 });

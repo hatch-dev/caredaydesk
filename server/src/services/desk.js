@@ -656,6 +656,68 @@ export async function calendarDay(clinic, user, q) {
   };
 }
 
+/** Sessions merged into the fewest stretches: ["09:00-13:00", "12:00-18:00"] → ["09:00-18:00"]. */
+function mergeSessions(list) {
+  const sorted = list.map((x) => [mins(x.from), mins(x.to)]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [f, t] of sorted) {
+    const last = out[out.length - 1];
+    if (last && f <= last[1]) last[1] = Math.max(last[1], t);
+    else out.push([f, t]);
+  }
+  const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return out.map(([f, t]) => ({ from: hm(f), to: hm(t) }));
+}
+
+/**
+ * R02 Calendar, one week (Monday to Sunday): a column per day, for everyone or one practitioner or room. Shading shows
+ * when no one (or not that practitioner) works; the clinic's hours shade the room view.
+ */
+export async function calendarWeek(clinic, user, q) {
+  const scope = calendarScope(user);
+  const limit = await limitOf(user, scope);
+  const now = clinicNow(clinic);
+  const asked = q.date && DATE.test(q.date) ? q.date : now.date;
+  const start = addDays(asked, -((new Date(`${asked}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const by = q.by === 'room' ? 'room' : 'practitioner';
+  const data = await loadDesk(clinic, start, dates[6]);
+  const practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+  const rooms = [...data.rooms.values()].filter((r) => r.is_active).sort((a, b) => a.name.localeCompare(b.name));
+  const options = by === 'room' ? rooms.map((r) => ({ id: r.id, name: r.name })) : practitioners.map((p) => ({ id: p.id, name: practitionerName(p) }));
+  const who = options.some((o) => o.id === q.who) ? q.who : '';
+  const days = [];
+  for (const date of dates) {
+    const holiday = data.holidays.get(date) ?? null;
+    const all = (await dayAppointments(clinic, date, limit, data, { withHolds: true })).filter((a) => a.status !== 'cancelled');
+    let sessions;
+    let leave = false;
+    let appointments;
+    if (by === 'room') {
+      const open = clinic.opening_hours?.[['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]] ?? [];
+      sessions = holiday && !holiday.open_from ? [] : open.map((x) => ({ from: x.from, to: x.to }));
+      appointments = who ? all.filter((a) => a.roomIds.includes(who)) : all.filter((a) => a.roomIds.length);
+    } else if (who) {
+      const p = practitioners.find((x) => x.id === who);
+      sessions = sessionsOn(data, p, date).map((x) => ({ from: x.from, to: x.to }));
+      leave = !sessions.length && !!leaveOn(data, p, date);
+      appointments = all.filter((a) => a.practitionerId === who);
+    } else {
+      sessions = mergeSessions(practitioners.flatMap((p) => sessionsOn(data, p, date)));
+      appointments = all;
+    }
+    days.push({ date, label: dayLabel(date), holiday: holiday ? { name: holiday.name, closed: !holiday.open_from } : null, sessions, leave, appointments });
+  }
+  const allMins = days.flatMap((d) => [...d.sessions.flatMap((x) => [mins(x.from), mins(x.to)]), ...d.appointments.flatMap((a) => [a.startMin, a.endMin])]);
+  const from = allMins.length ? Math.floor(Math.min(...allMins) / 60) * 60 : 9 * 60;
+  const to = allMins.length ? Math.ceil(Math.max(...allMins) / 60) * 60 : 18 * 60;
+  return {
+    view: 'week', date: asked, start, end: dates[6], today: now.date, nowMin: dates.includes(now.date) ? now.minutes : null, by, who, options,
+    from, to: Math.max(to, from + 60), days, cancelReasons: DESK_CANCEL_REASONS,
+    canBook: !!user.permissions?.['appointments.manage'] && user.permissions['appointments.manage'] !== 'none',
+  };
+}
+
 /** One appointment for the calendar's side panel. */
 export async function appointmentDetail(clinic, user, id) {
   const scope = calendarScope(user);

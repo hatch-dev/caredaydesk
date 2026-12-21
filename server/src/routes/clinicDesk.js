@@ -9,7 +9,7 @@ import {
   ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, submitDeskForm, updatePatient,
 } from '../services/patients.js';
 import {
-  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
   checkIn, closeVisit, dismissRecall, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, sendReceipt, signVisit, stepDone, takePayment,
@@ -96,7 +96,8 @@ router.put('/desk-note', async (req, res) => {
   res.json(await saveDeskNote(ctx(req, await fresh(req)), req.body));
 });
 router.get('/calendar', async (req, res) => {
-  res.json(await calendarDay(await fresh(req), req.clinicUser, req.query));
+  const c = await fresh(req);
+  res.json(req.query.view === 'week' ? await calendarWeek(c, req.clinicUser, req.query) : await calendarDay(c, req.clinicUser, req.query));
 });
 router.delete('/recalls/:recallId', async (req, res) => {
   res.json(await dismissRecall(ctx(req), req.params.recallId));

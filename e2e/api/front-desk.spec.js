@@ -268,6 +268,19 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   }
   const detail = (await desk.get(at(`/appointments/${cal.columns[0].appointments[0].id}`))).json.appointment;
   expect(detail).toMatchObject({ patient: { name: 'Priya Sharma' }, booked: expect.stringMatching(/^At the desk by Dr QA Owner · /), actions: ['reschedule', 'cancel'] });
+
+  // The week: Monday to Sunday with the booking on its day; one practitioner's hours shade their days.
+  const week = (await desk.get(at(`/calendar?view=week&date=${addDays(today, 5)}`))).json;
+  expect(week).toMatchObject({ view: 'week', who: '', options: [{ id: c.ownerId, name: 'Dr. QA Owner' }] });
+  expect(week.days).toHaveLength(7);
+  expect(new Date(`${week.start}T00:00:00Z`).getUTCDay(), 'the week starts on Monday').toBe(1);
+  expect(week.days.map((d) => d.date)).toEqual(Array.from({ length: 7 }, (_, i) => addDays(week.start, i)));
+  const bookedDay = week.days.find((d) => d.date === addDays(today, 5));
+  expect(bookedDay.appointments.map((a) => [a.time, a.patient.name])).toEqual(expect.arrayContaining([['09:00', 'Priya Sharma']]));
+  const mine = (await desk.get(at(`/calendar?view=week&date=${addDays(today, 5)}&who=${c.ownerId}`))).json;
+  expect(mine.who).toBe(c.ownerId);
+  expect(mine.days.find((d) => d.date === addDays(today, 5)).sessions).toEqual([{ from: '09:00', to: '18:00' }]);
+  expect((await desk.get(at(`/calendar?view=week&who=nobody`))).json.who, 'an unknown filter shows everyone').toBe('');
 });
 
 test('forms filled at the desk, portal patients join the clinic, and what each role may do', async ({ newClient }) => {
