@@ -83,10 +83,9 @@ test('the clinic turns its booking page on; patients find it and see services, p
   expect(services.json.clinic).toEqual(expect.objectContaining({ name: C.name, todayHours: '09:00 to 18:00' }));
   expect(services.json.services.find((s) => s.id === svc.withDeposit.id)).toEqual(expect.objectContaining({ deposit: 300, price: 4500, online: true, practitioners: 1 }));
 
-  // A service not booked online is listed, greyed, and can't be held.
+  // A service not booked online isn't listed, and can't be held.
   await q('UPDATE clinic_services SET online_booking = false WHERE id = $1', [svc.plain.id]);
-  const greyed = (await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.id === svc.plain.id);
-  expect(greyed.online).toBe(false);
+  expect((await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.id === svc.plain.id)).toBeUndefined();
   expect((await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`))).error.code).toBe('NOT_ONLINE');
   await q('UPDATE clinic_services SET online_booking = true WHERE id = $1', [svc.plain.id]);
 
@@ -194,6 +193,7 @@ test('deposits: a declined payment keeps the hold, a paid one confirms; cancelli
   expect(done).toEqual(expect.objectContaining({ status: 'confirmed', practitioner: 'Dr. QA Owner', payment: expect.objectContaining({ status: 'paid' }) }));
   const receipt = await priya.ctx.fetch(P(`/payments/${pay.id}/receipt`), { headers: { 'X-Requested-With': 'caredaydesk' } });
   expect(await receipt.text()).toMatch(/^Receipt RCP-\d{4}-0001\n[\s\S]*INR 300\.00 \(deposit\)[\s\S]*Patient: Aarav Sharma[\s\S]*Thank you for visiting QA Portal Dental$/);
+  expect((await priya.get(P(`/payments/${pay.id}/receipt?format=json`))).json.lines[0]).toMatch(/^Receipt RCP-\d{4}-0001$/);
 
   const list = await priya.get(P('/bookings'));
   const b = list.json.upcoming[0];
@@ -213,6 +213,10 @@ test('deposits: a declined payment keeps the hold, a paid one confirms; cancelli
   expect(ok.json.status, JSON.stringify(ok.json)).toBe('refunded');
   after = await priya.get(P('/bookings'));
   expect(after.json.past[0]).toEqual(expect.objectContaining({ status: 'cancelled', deposit: expect.objectContaining({ status: 'refunded' }) }));
+  // Booked and cancelled by the patient, in the clinic's audit trail.
+  expect(await q(`SELECT action, actor_type FROM audit_log WHERE target_id = $1 AND action LIKE 'appointment.%' ORDER BY id`, [b.id])).toEqual([
+    { action: 'appointment.booked', actor_type: 'patient' }, { action: 'appointment.cancel', actor_type: 'patient' },
+  ]);
   // The freed time is bookable again.
   const free = await priya.get(P(`/c/${C.slug}/services/${svc.withDeposit.id}/times?practitioner=any&date=${slot.date}`));
   expect(free.json.times.find((t) => t.time === slot.time).free).toBe(true);
@@ -377,6 +381,8 @@ test('waiting list, profile, family members, preferences and data export', async
   expect((await priya.post(P('/me/family'), { name: 'Aarav', relation: 'cousin' })).error.fields.relation).toBeTruthy();
   const kid = await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2016-03-02' });
   expect(kid.json.person).toEqual(expect.objectContaining({ relationLabel: 'Child', age: expect.any(Number) }));
+  // A child has the account holder as guardian.
+  expect(await one('SELECT guardian_id AS g FROM patients WHERE id = $1', [kid.json.person.id])).toEqual({ g: saved.json.self.id });
   const edited = await priya.put(P(`/me/family/${kid.json.person.id}`), { name: 'Aarav S. Sharma', relation: 'child', allergies: 'Peanuts' });
   expect(edited.json.person).toEqual(expect.objectContaining({ name: 'Aarav S. Sharma', allergies: 'Peanuts' }));
   const ravi = await newClient();

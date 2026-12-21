@@ -65,6 +65,9 @@ export async function placeHold(slug, body, account) {
   const date = String(body?.date ?? '');
   const time = String(body?.time ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw validationError({ time: 'Choose a time' });
+  // SY-02: only as far ahead as the clinic takes bookings.
+  const today = clinicNow(clinic).date;
+  if (date < today || date > addDays(today, rules.maxDaysAhead)) throw new HttpError(422, 'BAD_DATE', `Choose a day in the next ${rules.maxDaysAhead} days.`);
   const token = body?.holdToken && typeof body.holdToken === 'string' ? body.holdToken : randomToken(24);
 
   const row = await tx(async (t) => {
@@ -276,6 +279,19 @@ async function confirm(t, a) {
   if (patientId) await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.clinic_id, patientId]);
   // Booked: no longer waiting for this service, and other offers of this time end.
   await settleWaitlist(t, { ...a, patient_id: patientId });
+  // SY-16: booked (or moved) by the patient online, in the clinic's audit trail.
+  const r = (await t.query(
+    `SELECT s.name AS service, a.starts_at, a.account_id, a.rescheduled_from, o.starts_at AS old_at, c.timezone
+       FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinics c ON c.id = a.clinic_id
+       LEFT JOIN appointments o ON o.id = a.rescheduled_from WHERE a.id = $1`,
+    [a.id],
+  )).rows[0];
+  const tz = { timezone: r.timezone };
+  await audit({
+    actorType: 'patient', actorId: r.account_id, action: r.rescheduled_from ? 'appointment.rescheduled' : 'appointment.booked',
+    clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
+    meta: r.rescheduled_from ? { from: fmtWhen(tz, r.old_at), when: fmtWhen(tz, r.starts_at), online: true } : { service: r.service, when: fmtWhen(tz, r.starts_at), online: true },
+  }, t);
 }
 
 /** The moved booking is cancelled once its new time is confirmed; its deposit goes with the new one. */
@@ -584,6 +600,10 @@ export async function cancelBooking(id, account, body) {
     );
     // The "charge" rule: a late cancel is billed at the full price (the deposit counts towards it).
     const charged = inside && rulesOf(clinic).lateCancel === 'charge' ? await chargeMissed(t, clinic, a, { why: 'cancelled late' }) : null;
+    await audit({
+      actorType: 'patient', actorId: account.id, action: 'appointment.cancel', clinicId: clinic.id, targetType: 'appointment', targetId: a.id,
+      meta: { from: 'confirmed', to: 'cancelled', reason: inside ? `${reason} (late)` : reason, ...(depositOutcome ? { deposit: depositOutcome } : {}) },
+    }, t);
     return { depositOutcome, amount: paid ? Number(paid.amount) : 0, ...(charged ? { charged } : {}), clinic, appt: a };
   });
   const { clinic, appt, ...result } = out;

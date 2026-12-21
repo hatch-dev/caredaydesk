@@ -141,11 +141,11 @@ const serviceJson = (s, count, rules) => ({
   online: !!s.online_booking && count > 0,
 });
 
-/** P02: the clinic's services. Those not booked online are listed too, greyed, so patients know to call. */
+/** P02: the clinic's services marked "Patients can book online", by specialty. One nobody offers yet is greyed. */
 export async function clinicServices(c) {
   const today = clinicNow(c).date;
   const data = await loadBookingData(c, today, today);
-  const services = await activeServices(c.id);
+  const services = (await activeServices(c.id)).filter((s) => s.online_booking);
   return services.map((s) => serviceJson(s, offering(data, s).length, rulesOf(c)));
 }
 

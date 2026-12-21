@@ -160,7 +160,7 @@ function BookingCard({ b, onCancel, onBookAgain }) {
           <span className="muted small">
             Deposit {money(b.deposit.amount, cur)}{' '}
             {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : b.depositOutcome === 'refund_pending' ? 'refund on its way (the clinic approves it)' : 'paid'}
-            {b.deposit.receiptNo && <> · <a href={`${BASE}/api/portal/payments/${b.deposit.paymentId}/receipt`} target="_blank" rel="noreferrer">Receipt</a></>}
+            {b.deposit.receiptNo && <> · <Link to={`/my/deposit-receipts/${b.deposit.paymentId}`}>Receipt</Link></>}
           </span>
         )}
         {b.upcoming && b.rescheduleNote && <span className="muted small">{b.rescheduleNote} {b.clinic.phone}</span>}
@@ -313,7 +313,7 @@ function Profile() {
 
       <section className="pt-card mt-12" aria-labelledby="prefs-title">
         <h2 id="prefs-title">Contact preferences</h2>
-        <p className="muted small mt-4">Booking confirmations are always sent by SMS.</p>
+        <p className="muted small mt-4">Booking confirmations are always sent, even with these off.</p>
         <div className="pt-checks mt-8">
           {[['whatsapp', 'Reminders by WhatsApp'], ['sms', 'Reminders by SMS'], ['email', 'Receipts and reminders by email'], ['followups', 'Follow-up reminders from my clinic']].map(([k, label]) => (
             <label key={k} className="pt-check">

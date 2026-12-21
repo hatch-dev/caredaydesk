@@ -144,6 +144,12 @@ export function ChooseService() {
   const clinic = data?.clinic;
   const needle = q.trim().toLowerCase();
   const services = (data?.services ?? []).filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
+  // Grouped by specialty (the server sends them in that order); a heading only when there is more than one.
+  const groups = [];
+  for (const s of services) {
+    if (groups.at(-1)?.specialty !== s.specialty) groups.push({ specialty: s.specialty, items: [] });
+    groups.at(-1).items.push(s);
+  }
   return (
     <PortalPage
       title={clinic?.name ?? 'Choose a service'}
@@ -163,8 +169,10 @@ export function ChooseService() {
               <input className="input" type="search" placeholder="Search services" aria-label="Search services" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           )}
-          <div className="pt-list">
-            {services.map((s) => {
+          {groups.map((g) => (
+          <div key={g.specialty} className="pt-list">
+            {groups.length > 1 && <h3 className="pt-group">{g.specialty}</h3>}
+            {g.items.map((s) => {
               const facts = [`${s.durationMin} min`, s.online && `${s.practitioners} ${s.practitioners === 1 ? 'practitioner' : 'practitioners'}`].filter(Boolean).join(' · ');
               const price = s.price != null && <span className="pt-price">{money(s.price, clinic.currency)}</span>;
               return s.online ? (
@@ -181,14 +189,15 @@ export function ChooseService() {
                   <span className="pt-choice-body">
                     <b>{s.name}</b>
                     <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
-                    <span className="muted small">Booked by the clinic. <a href={tel(clinic.phone)}>Call {clinic.phone}</a></span>
+                    <span className="muted small">Not open for online booking yet. <a href={tel(clinic.phone)}>Call {clinic.phone}</a></span>
                   </span>
                   {price}
                 </div>
               );
             })}
-            {!services.length && <p className="muted pt-empty">No services match.</p>}
           </div>
+          ))}
+          {!services.length && <p className="muted pt-empty">{needle ? 'No services match.' : 'No services can be booked online yet.'}</p>}
         </>
       )}
     </PortalPage>

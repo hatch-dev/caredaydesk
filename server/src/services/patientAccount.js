@@ -197,20 +197,36 @@ export async function saveSelf(account, body, db = { query }) {
         `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions) VALUES ($1, 'self', $2, $3, $4, $5, $6, $7) RETURNING *`,
         [account.id, ...values],
       )).rows[0];
+  // PP-10: the account holder becomes the guardian of the minors on the account.
+  await db.query(
+    `UPDATE patients SET guardian_id = $2 WHERE account_id = $1 AND relation <> 'self' AND guardian_id IS NULL AND date_of_birth > (current_date - interval '18 years')`,
+    [account.id, row.id],
+  );
   if (body?.email !== undefined && (email || null) !== (account.email || null)) {
     await db.query('UPDATE patient_accounts SET email = $2, updated_at = now() WHERE id = $1', [account.id, email || null]);
   }
   return personJson(row);
 }
 
+/**
+ * PP-10: a family member under 18 has the account holder as their guardian (the clinic sees them linked). Until the
+ * account holder saves their own details, the account (its verified mobile) stands in; saveSelf links them then.
+ */
+async function guardianOf(db, account, v) {
+  const years = age(v.dateOfBirth || null);
+  if (years == null || years >= 18) return null;
+  return (await db.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0]?.id ?? null;
+}
+
 export async function addFamily(account, body, db = { query }) {
   const v = parsePerson(body, true);
+  const guardian = await guardianOf(db, account, v);
   const n = (await db.query(`SELECT count(*)::int AS n FROM patients WHERE account_id = $1 AND relation <> 'self' AND removed_at IS NULL`, [account.id])).rows[0].n;
   if (n >= 10) throw validationError({ name: 'You can add up to 10 family members.' });
   const row = (
     await db.query(
-      `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [account.id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null],
+      `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions, guardian_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [account.id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
     )
   ).rows[0];
   return personJson(row);
@@ -225,10 +241,12 @@ async function ownFamily(account, id) {
 export async function updateFamily(account, id, body) {
   await ownFamily(account, id);
   const v = parsePerson(body, true);
+  const guardian = await guardianOf({ query }, account, v);
   const row = (
     await query(
-      `UPDATE patients SET relation = $2, name = $3, date_of_birth = $4, gender = $5, address = $6, allergies = $7, conditions = $8, updated_at = now() WHERE id = $1 RETURNING *`,
-      [id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null],
+      `UPDATE patients SET relation = $2, name = $3, date_of_birth = $4, gender = $5, address = $6, allergies = $7, conditions = $8,
+              guardian_id = CASE WHEN $9::uuid IS NOT NULL THEN $9::uuid ELSE guardian_id END, updated_at = now() WHERE id = $1 RETURNING *`,
+      [id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
     )
   ).rows[0];
   return personJson(row);

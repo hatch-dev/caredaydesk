@@ -262,6 +262,37 @@ function Plan() {
   );
 }
 
+// ---------------------------------------------------------------- deposit receipt (PP-23)
+export function MyDepositReceipt() {
+  return (
+    <SignedIn title="Receipt">
+      <DepositReceipt />
+    </SignedIn>
+  );
+}
+
+function DepositReceipt() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/payments/${id}/receipt?format=json`);
+  const [title, clinic, ...rest] = data?.lines ?? [];
+  return (
+    <PortalPage title="Receipt" back="/my">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Loading />}
+      {data && (
+        <>
+          <section className="pt-card pt-receipt">
+            <b>{clinic}</b>
+            <h2 className="pt-h2">{title}</h2>
+            {rest.filter(Boolean).map((line, i) => <p key={i} className="small">{line}</p>)}
+          </section>
+          <button type="button" className="btn block mt-16 no-print" onClick={() => window.print()}>Download PDF</button>
+        </>
+      )}
+    </PortalPage>
+  );
+}
+
 // ---------------------------------------------------------------- receipt
 export function MyReceipt() {
   return (

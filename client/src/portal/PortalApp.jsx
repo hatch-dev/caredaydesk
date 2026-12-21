@@ -5,7 +5,7 @@ import { ChoosePractitioner, ChooseService, FindClinic, PickTime } from './Brows
 import { Done, HoldPage, TestGateway } from './Checkout.jsx';
 import { MyBookings, MyProfile, MySignIn } from './My.jsx';
 import { FillForm } from './FillForm.jsx';
-import { MyBills, MyFormRecord, MyPlan, MyReceipt, MyVisitRecord } from './Bills.jsx';
+import { MyBills, MyDepositReceipt, MyFormRecord, MyPlan, MyReceipt, MyVisitRecord } from './Bills.jsx';
 
 function PortalShell() {
   return (
@@ -29,6 +29,7 @@ export const portalRoutes = (
     <Route path="/my/bills" element={<MyBills />} />
     <Route path="/my/plans/:id" element={<MyPlan />} />
     <Route path="/my/receipts/:id" element={<MyReceipt />} />
+    <Route path="/my/deposit-receipts/:id" element={<MyDepositReceipt />} />
     <Route path="/my/records/forms/:id" element={<MyFormRecord />} />
     <Route path="/my/records/visits/:id" element={<MyVisitRecord />} />
     <Route path="/my/bookings/:bookingId/forms/:formId" element={<FillForm />} />

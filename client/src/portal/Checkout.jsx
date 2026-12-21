@@ -376,7 +376,7 @@ export function Done() {
       <section className="pt-card pt-center">
         <span className="pt-icon ok" aria-hidden="true"><Icon name="check" size={24} /></span>
         <h2 className="mt-8">{h.rescheduleOf ? 'Your booking is moved' : "You're booked"}</h2>
-        <p className="muted mt-4">We've sent the details by SMS{h.payment ? ' with your receipt' : ''}.</p>
+        <p className="muted mt-4">We've sent you the details.</p>
       </section>
       <section className="pt-card mt-12">
         <dl className="pt-facts">
@@ -387,7 +387,7 @@ export function Done() {
           <div><dt>Patient</dt><dd>{h.patient}</dd></div>
           <div><dt>Clinic</dt><dd>{h.clinic.name}<br /><span className="muted small">{h.clinic.address}</span></dd></div>
           {h.payment?.status === 'paid' && (
-            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <a href={`${BASE}/api/portal/payments/${h.payment.id}/receipt`} target="_blank" rel="noreferrer">Receipt</a></dd></div>
+            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
           )}
         </dl>
       </section>

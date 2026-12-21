@@ -221,6 +221,8 @@ export async function recipientOf(clinic, patientId) {
   const prefs = r.relation === 'self' && r.account_prefs ? { ...(r.prefs ?? {}), ...r.account_prefs } : (r.prefs ?? r.account_prefs ?? DEFAULT_PREFS);
   return {
     id: patientId, name: r.name, firstName: String(r.name).split(/\s+/)[0], mobile: r.mobile, email: r.email, prefs,
+    // The account holder's "Follow-up reminders from my clinic" (P10), for everyone on the account.
+    followups: r.account_prefs?.followups !== false,
     manageLink: r.account_id ? `${config.clinicAppUrl}/my` : clinic.phone ? `call ${clinic.phone}` : 'call the clinic',
   };
 }
@@ -256,6 +258,7 @@ export async function sendAuto(clinic, key, { patientId, vars = {} }) {
   if (!s.auto[key].on) return { sent: [], off: true };
   const to = patientId ? await recipientOf(clinic, patientId) : null;
   if (!to) return { sent: [] };
+  if (key === 'followup_due' && !to.followups) return { sent: [], optedOut: true };
   const all = { ...baseVars(clinic, to), ...vars };
   const tpl = s.templates[key];
   for (const c of channelsFor(s, key, to)) {

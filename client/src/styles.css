@@ -2081,6 +2081,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-chip.on { background: var(--text); border-color: var(--text); color: #fff; }
 
 .pt-list { display: flex; flex-direction: column; gap: 10px; }
+.pt-list + .pt-list { margin-top: 20px; }
+.pt-group { font-size: 13px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0; }
 .pt-choice { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; color: inherit; }
 .pt-choice { box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); transition: border-color 0.15s, box-shadow 0.15s; }
 .pt-choice:hover:not(:disabled):not(.off) { border-color: var(--primary); box-shadow: 0 6px 16px -8px rgba(47, 91, 231, 0.35); }

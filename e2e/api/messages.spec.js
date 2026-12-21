@@ -146,6 +146,13 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   const [followUp] = await logOf('followup_due');
   expect(followUp).toMatchObject({ channel: 'whatsapp' });
   expect(followUp.body).toMatch(new RegExp(`^Priya, your follow-up \\(${svc.plain.name}\\) at QA Messages Dental is due on `));
+  // Turned off in the portal ("Follow-up reminders from my clinic"): not sent.
+  const acc = await one(`INSERT INTO patient_accounts (mobile, prefs) VALUES ('+91 90000 00077', '{"whatsapp": true, "sms": false, "email": true, "followups": false}') RETURNING id`);
+  await q('UPDATE patients SET account_id = $2 WHERE id = $1', [priya.id, acc.id]);
+  await q(`INSERT INTO patient_recalls (clinic_id, patient_id, service_id, label, remind_on) VALUES ($1, $2, $3, 'Check-up', $4)`, [c.clinicId, priya.id, svc.plain.id, addDays(todayIn(tz), 1)]);
+  expect(await run()).toEqual({ sent: 0 });
+  await q('UPDATE patients SET account_id = NULL WHERE id = $1', [priya.id]);
+  await q('DELETE FROM patient_accounts WHERE id = $1', [acc.id]);
 
   // Cancelled at the desk: she is told (WhatsApp).
   const cancel = await desk.post(at(`/appointments/${apptId}/status`), { action: 'cancel', reason: 'Clinic closed' });

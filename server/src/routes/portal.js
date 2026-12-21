@@ -161,8 +161,10 @@ router.get('/payments/:id', requirePatient, async (req, res) => {
   res.json({ payment: await paymentState(req.params.id, req.patient) });
 });
 router.get('/payments/:id/receipt', requirePatient, async (req, res) => {
+  const text = await receipt(req.params.id, req.patient);
+  if (req.query.format === 'json') return res.json({ lines: text.split('\n') }); // the printable page (PP-23)
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.send(await receipt(req.params.id, req.patient));
+  res.send(text);
 });
 
 // ---------------------------------------------------------------- bills & records (P09)
