@@ -117,7 +117,7 @@ export default function Dashboard() {
                               <div style={{ minWidth: 0 }}>
                                 <div className="name">{c.name}</div>
                                 <div className="meta">
-                                  {c.specialties.map((s) => meta.specialty[s]?.label).join(', ')} · created {fmtShortDate(c.createdAt)}
+                                  {c.specialties.map((s) => meta.specialtyOf(s).label).join(', ')} · created {fmtShortDate(c.createdAt)}
                                 </div>
                               </div>
                             </div>

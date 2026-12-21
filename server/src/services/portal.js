@@ -2,7 +2,7 @@
 // each one, and the free days and times.
 import { uploadUrl } from '../config.js';
 import { query } from '../db.js';
-import { SPECIALTIES } from '../catalog.js';
+import { SPECIALTIES, isCustomSpecialty, specialtyInfo } from '../catalog.js';
 import { HttpError } from '../lib/http.js';
 import { addDays, dayKeyOf, localParts, mins } from '../lib/zonedTime.js';
 import { clinicNow, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
@@ -15,7 +15,7 @@ const aheadOf = (c) => rulesOf(c).maxDaysAhead;
 export const isPublished = (c) => c.status === 'active' && !!c.onboarding?.booking_published;
 const areaOf = (c) => [c.address_line2, c.city].filter(Boolean).join(', ') || c.city || '';
 const initials = (name) => name.replace(/^dr\.?\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-const titleOf = (p) => (p.specialties?.length ? p.specialties : [p.specialty]).map((k) => SPECIALTY[k]?.practitioner).filter(Boolean).join(', ') || p.practitioner_type || '';
+const titleOf = (p) => (p.specialties?.length ? p.specialties : [p.specialty]).map((k) => k && specialtyInfo(k).practitioner).filter(Boolean).join(', ') || p.practitioner_type || '';
 
 /** "today 16:15", "tomorrow 09:00", "Wed 11:00", "4 Jan 10:30" from a clinic date and time. */
 export function whenLabel(clinic, { date, time }) {
@@ -119,7 +119,10 @@ export async function searchClinics({ q = '', specialty = '', near = null }) {
   const used = new Set(rows.flatMap((c) => c.specialties ?? []));
   return {
     clinics,
-    specialties: SPECIALTIES.filter((s) => used.has(s.key) || s.key === specialty).map((s) => ({ key: s.key, label: s.label })),
+    specialties: [
+      ...SPECIALTIES.filter((s) => used.has(s.key) || s.key === specialty),
+      ...[...new Set([...used, ...(specialty ? [specialty] : [])])].filter(isCustomSpecialty).sort((a, b) => a.localeCompare(b)).map(specialtyInfo),
+    ].map((s) => ({ key: s.key, label: s.label })),
   };
 }
 

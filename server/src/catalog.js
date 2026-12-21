@@ -28,6 +28,29 @@ export const SPECIALTIES = [
   { key: 'diagnostics', label: 'Diagnostics (lab & imaging)', short: 'Diagnostics', practitioner: 'Pathologist / radiologist' },
 ];
 
+// A clinic can also add a specialty that isn't listed ("Other"). It is stored as its own name ("Speech therapy"), which
+// is then its key, label and practitioner title; it has no starter services, forms or specialty module.
+const SPECIALTY_BY_KEY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
+export const MAX_CUSTOM_SPECIALTIES = 10;
+export const isCustomSpecialty = (key) => !SPECIALTY_BY_KEY[key];
+/** A listed specialty, or a typed-in one described by its name. */
+export const specialtyInfo = (key) => SPECIALTY_BY_KEY[key] ?? { key, label: key, short: key, practitioner: key, custom: true };
+/** A clinic's specialties as described objects: the listed ones in list order, then its own in the order added. */
+export const describeSpecialties = (keys = []) => [
+  ...SPECIALTIES.filter((s) => keys.includes(s.key)),
+  ...keys.filter(isCustomSpecialty).map(specialtyInfo),
+];
+/**
+ * Cleans a typed-in specialty name: spaces tidied, a name that matches a listed specialty (or its key) becomes that
+ * one. Returns the key to store.
+ */
+export function normalizeSpecialty(raw) {
+  const name = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const lower = name.toLowerCase();
+  const listed = SPECIALTIES.find((s) => s.key === lower || s.label.toLowerCase() === lower || s.short.toLowerCase() === lower);
+  return listed ? listed.key : name;
+}
+
 export const MODULES = [
   { key: 'booking', group: 'core', label: 'Booking & calendar', description: 'Public booking page, day/week calendar, waiting list' },
   { key: 'patients', group: 'core', label: 'Patients & records', description: 'Registration, CRM, visit notes, documents, consent' },

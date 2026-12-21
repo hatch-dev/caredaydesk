@@ -1,7 +1,7 @@
 // The clinic app's API (A01 home, A02 setup). Mounted at /api/clinic/:slug after loadClinic.
 // Reading needs a signed-in member of this clinic; changing the setup needs the owner, a manager or a clinic admin.
 import { Router } from 'express';
-import { SPECIALTIES } from '../catalog.js';
+import { describeSpecialties } from '../catalog.js';
 import { clinicSignInUrl } from '../config.js';
 import { WORLD_COUNTRIES } from '../worldCountries.js';
 import { HttpError, clientIp } from '../lib/http.js';
@@ -62,7 +62,7 @@ router.get('/meta', async (req, res) => {
   res.json({
     worldCountries: WORLD_COUNTRIES,
     currency: region.currency,
-    specialties: SPECIALTIES.filter((s) => c.specialties.includes(s.key)).map((s) => ({ key: s.key, label: s.label, practitioner: s.practitioner })),
+    specialties: describeSpecialties(c.specialties).map((s) => ({ key: s.key, label: s.label, practitioner: s.practitioner })),
     roomKinds: ROOM_KINDS,
     days: DAYS.map((d) => ({ key: d, label: DAY_LABEL[d] })),
     timezone: c.timezone,

@@ -21,7 +21,7 @@ export default function StepOwner({ meta, data, save, go }) {
   const [error, setError] = useState(null);
 
   // Only the specialties the clinic offers (step 1), primary first.
-  const practitionerOptions = data.details.specialties.map((k) => meta.specialty[k]).filter(Boolean);
+  const practitionerOptions = data.details.specialties.map(meta.specialtyOf);
 
   const submit = () =>
     runSave(setBusy, setError, async () => {

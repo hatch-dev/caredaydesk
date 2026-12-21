@@ -125,7 +125,7 @@ function Identity({ d, meta, card, onSaved, reload }) {
     specialties: c.specialties, primarySpecialty: c.primarySpecialty ?? '',
   });
   const { busy, error, save } = useSave(c.id, 'identity', onSaved);
-  const chosen = meta.specialties.filter((s) => values.specialties.includes(s.key));
+  const chosen = meta.chosenSpecialties(values.specialties);
   const changeSpecialties = (next) => {
     set('specialties', next);
     const primary = next.includes(values.primarySpecialty) ? values.primarySpecialty : '';
@@ -189,10 +189,11 @@ function Identity({ d, meta, card, onSaved, reload }) {
           >
             <MultiSelect
               id="specialties"
-              options={meta.specialties.map((s) => ({ value: s.key, label: s.label }))}
+              options={meta.specialtyOptions(values.specialties)}
               value={values.specialties}
               onChange={changeSpecialties}
               placeholder="Select specialties"
+              other="Type a specialty"
             />
           </Field>
           <Field label="Primary specialty *" htmlFor="primarySpecialty" error={errors.primarySpecialty}>
@@ -377,7 +378,7 @@ function Owner({ d, meta, card, onSaved }) {
   const { busy, error, save } = useSave(c.id, 'owner', onSaved);
   if (!owner) return null;
   const active = owner.status === 'active';
-  const options = c.specialties.map((k) => meta.specialty[k]).filter(Boolean);
+  const options = c.specialties.map(meta.specialtyOf);
   const invite = owner.invite.acceptedAt
     ? `Accepted ${fmtDate(owner.invite.acceptedAt)}`
     : owner.invite.sentAt

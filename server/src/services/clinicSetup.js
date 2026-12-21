@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import {
   BOOKING_RULES, CORE_MODULE_KEYS, FORMS,
-  MESSAGE_TEMPLATES, MODULES, RESERVED_SLUGS, SERVICE_CATALOG, SPECIALTIES, STEP_LABELS,
+  MAX_CUSTOM_SPECIALTIES, MESSAGE_TEMPLATES, MODULES, RESERVED_SLUGS, SERVICE_CATALOG, STEP_LABELS, isCustomSpecialty, normalizeSpecialty, specialtyInfo,
 } from '../catalog.js';
 import { WORLD_COUNTRIES, WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { listStates, stateLabelFor } from './geo.js';
@@ -49,6 +49,40 @@ export function checkOwnerMobile(value, fields) {
   else value.mobile = phone;
 }
 const email = (msg = 'Enter a valid email') => z.string().trim().toLowerCase().email(msg).max(254);
+/** What is wrong with a specialty to store (a listed key, or a name typed in under "Other"), or null. */
+const specialtyProblem = (key) => {
+  if (!isCustomSpecialty(key)) return null;
+  if (key.length < 2) return 'Type at least 2 characters for the specialty';
+  if (key.length > 60) return 'Keep each specialty under 60 characters';
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} &()\/,.'+-]*$/u.test(key)) return "Use letters, numbers, spaces and & ( ) / , . ' + - in specialty names";
+  return null;
+};
+/** One specialty (the owner's practitioner type): tidied by normalizeSpecialty in catalog.js. */
+export const specialtyKey = z
+  .string({ message: 'Choose a specialty' })
+  .transform(normalizeSpecialty)
+  .superRefine((key, ctx) => {
+    const problem = specialtyProblem(key);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
+/**
+ * The specialties offered: tidied, no duplicates (ignoring case), at least one, at most MAX_CUSTOM_SPECIALTIES typed-in
+ * ones. Problems are reported on the field itself, not on one item, so the form shows them under the picker.
+ */
+export const specialtyList = z
+  .array(z.string(), { message: 'Choose at least one specialty' })
+  .transform((list) => {
+    const keys = list.map(normalizeSpecialty).filter(Boolean);
+    return keys.filter((k, i) => keys.findIndex((x) => x.toLowerCase() === k.toLowerCase()) === i);
+  })
+  .superRefine((list, ctx) => {
+    const problem = list.length ? list.map(specialtyProblem).find(Boolean) : 'Choose at least one specialty';
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    else if (list.filter(isCustomSpecialty).length > MAX_CUSTOM_SPECIALTIES) {
+      ctx.addIssue({ code: 'custom', message: `Add at most ${MAX_CUSTOM_SPECIALTIES} specialties of your own` });
+    }
+  });
+
 const text = (max, msg) => z.string({ message: msg }).trim().max(max, `Use at most ${max} characters`);
 
 // Exported for editing a clinic after creation (services/clinicProfile.js): the same rules as the wizard.
@@ -57,8 +91,8 @@ export const schemas = {
     displayName: text(80, 'Enter the clinic name').min(2, 'Enter the clinic name'),
     legalName: text(120).default(''),
     registrationNo: text(60).default(''),
-    specialties: z.array(z.enum(keys(SPECIALTIES))).min(1, 'Choose at least one specialty'),
-    primarySpecialty: z.string({ message: 'Choose the primary specialty' }).trim().min(1, 'Choose the primary specialty'),
+    specialties: specialtyList,
+    primarySpecialty: z.string({ message: 'Choose the primary specialty' }).trim().min(1, 'Choose the primary specialty').transform(normalizeSpecialty),
     country: z.enum(keys(WORLD_COUNTRIES, 'code'), { message: 'Choose the country' }),
     phone: intlPhone('Enter the clinic phone'),
     email: email(),
@@ -88,7 +122,7 @@ export const schemas = {
     mobile: intlPhone('Enter the owner mobile'),
     // The country picked for the mobile's code (several countries share one, e.g. +1).
     mobileCountry: z.enum(keys(WORLD_COUNTRIES, 'code')).optional(),
-    practitionerType: z.union([z.literal(''), z.enum(keys(SPECIALTIES))]).default(''),
+    practitionerType: z.union([z.literal(''), specialtyKey]).default(''),
     // Only the owner is set up here, and always invited: they add their own team later from Staff & roles.
   }),
 };
@@ -458,7 +492,7 @@ export async function createClinicFromDraft(draftId, admin, { ip }) {
           [
             clinic.id, owner.fullName, owner.email, owner.mobile, !!owner.practitionerType,
             // The owner is always the billing contact; the wizard no longer asks.
-            SPECIALTIES.find((s) => s.key === owner.practitionerType)?.practitioner ?? null, true, owner.practitionerType || null,
+            owner.practitionerType ? specialtyInfo(owner.practitionerType).practitioner : null, true, owner.practitionerType || null,
           ],
         )
       ).rows[0];

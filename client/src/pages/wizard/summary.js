@@ -13,7 +13,7 @@ export function summarize(data, meta) {
     {
       step: 1,
       label: 'Clinic',
-      value: d && `${d.displayName} · ${d.specialties.map((k) => `${meta.specialty[k]?.short}${k === d.primarySpecialty ? ' (primary)' : ''}`).join(', ')}`,
+      value: d && `${d.displayName} · ${d.specialties.map((k) => `${meta.specialtyOf(k).short}${k === d.primarySpecialty ? ' (primary)' : ''}`).join(', ')}`,
     },
     { step: 2, label: 'Workspace', value: w && workspaceAddress(meta, w.slug) },
     { step: 2, label: 'Region', value: w && regionText(w, meta) },

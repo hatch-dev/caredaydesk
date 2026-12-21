@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { SPECIALTIES } from '../catalog.js';
+import { SPECIALTIES, specialtyInfo } from '../catalog.js';
 import { pool, query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -46,7 +46,7 @@ export function deviceOf(ua = '') {
 /** A practitioner's specialties, main one first (older rows have only the main one). */
 export const specialtiesOf = (u) => (u.specialties?.length ? u.specialties : u.specialty ? [u.specialty] : []);
 /** "Dentist", or "Dentist, Physiotherapist" for more than one specialty. */
-export const practitionerLabelOf = (u) => specialtiesOf(u).map((k) => SPECIALTY[k]?.practitioner).filter(Boolean).join(', ') || u.practitioner_type;
+export const practitionerLabelOf = (u) => specialtiesOf(u).map((k) => specialtyInfo(k).practitioner).filter(Boolean).join(', ') || u.practitioner_type;
 
 export const clinicToday = (clinic) => new Intl.DateTimeFormat('en-CA', { timeZone: clinic.timezone || 'UTC' }).format(new Date());
 
@@ -271,7 +271,7 @@ export async function inviteStaff(ctx, body) {
                                    registration_no, languages, service_ids, show_online, choosable_by_name, assists, invited_by, specialties)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
         [
-          clinic.id, d.name, d.email, d.mobile || null, d.role, isPractitioner, profile ? SPECIALTY[profile.specialty]?.practitioner : null,
+          clinic.id, d.name, d.email, d.mobile || null, d.role, isPractitioner, profile ? specialtyInfo(profile.specialty).practitioner : null,
           profile?.specialty ?? null, profile?.displayName ?? null, profile?.qualifications || null, profile?.registrationNo ?? null,
           profile?.languages ?? [], profile?.serviceIds ?? [], profile?.showOnline ?? true, profile?.choosableByName ?? true, assists, user.id,
           profile?.specialties ?? [],
@@ -458,7 +458,7 @@ export async function changeRole(ctx, id, body) {
                                  THEN COALESCE((SELECT array_agg(s.id ORDER BY s.created_at) FROM clinic_services s WHERE s.clinic_id = $6 AND s.specialty = $4 AND s.is_active), '{}')
                                  ELSE service_ids END
         WHERE id = $1`,
-      [u.id, v.role, toPractitioner, specialty ?? null, becoming ? SPECIALTY[specialty]?.practitioner : u.practitioner_type, clinic.id],
+      [u.id, v.role, toPractitioner, specialty ?? null, becoming ? specialtyInfo(specialty).practitioner : u.practitioner_type, clinic.id],
     );
     // A former practitioner no longer assists anyone's list.
     if (!toPractitioner && u.is_practitioner) await t.query('UPDATE clinic_users SET assists = array_remove(assists, $2) WHERE clinic_id = $1', [clinic.id, u.id]);
@@ -491,7 +491,7 @@ export async function updateProfile(ctx, id, body) {
     await t.query(
       `UPDATE clinic_users SET display_name = $2, specialty = $3, practitioner_type = $4, qualifications = $5, registration_no = $6, languages = $7,
               service_ids = $8, show_online = $9, choosable_by_name = $10, specialties = $11 WHERE id = $1`,
-      [u.id, p.displayName, p.specialty, SPECIALTY[p.specialty]?.practitioner, p.qualifications || null, p.registrationNo, p.languages, p.serviceIds, p.showOnline, p.choosableByName, p.specialties],
+      [u.id, p.displayName, p.specialty, specialtyInfo(p.specialty).practitioner, p.qualifications || null, p.registrationNo, p.languages, p.serviceIds, p.showOnline, p.choosableByName, p.specialties],
     );
     await logStaff(t, ctx, 'staff.updated', u, { changed: changed.join(', ') });
   });

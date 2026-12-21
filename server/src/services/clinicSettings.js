@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { SPECIALTIES } from '../catalog.js';
+import { describeSpecialties } from '../catalog.js';
 import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { taxSummary } from './taxInvoices.js';
 import { paymentsSummary } from './clinicPayments.js';
@@ -40,7 +40,7 @@ export async function profileJson(c) {
     registrationNo: c.registration_no,
     about: c.about ?? '',
     logoUrl: logoUrl(c),
-    specialties: SPECIALTIES.filter((s) => c.specialties.includes(s.key)).map((s) => s.label),
+    specialties: describeSpecialties(c.specialties).map((s) => s.label),
     timezone: c.timezone,
     address: {
       country, countryName: WORLD_COUNTRY_BY_CODE[country]?.name ?? country, stateCode: await stateCodeOf(c), state: c.state ?? '', city: c.city,

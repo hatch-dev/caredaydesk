@@ -160,8 +160,14 @@ export function CopyField({ value, label = 'Copy' }) {
  * A dropdown that holds several choices: a select-style button opens a list of checkboxes.
  * `options` is [{ value, label }]; `value` is the array of chosen values.
  */
-export function MultiSelect({ id, options, value, onChange, placeholder = 'Select…' }) {
+/**
+ * Checkboxes in a dropdown. With `other` (e.g. "Type a specialty"), a last row lets people add a choice that isn't
+ * listed: its text becomes the value, and the parent keeps it in `options` while it is chosen.
+ */
+export function MultiSelect({ id, options, value, onChange, placeholder = 'Select…', other = null, otherMax = 60 }) {
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [otherText, setOtherText] = useState('');
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   const listId = `${id}-list`;
@@ -176,6 +182,27 @@ export function MultiSelect({ id, options, value, onChange, placeholder = 'Selec
       document.removeEventListener('focusin', outside);
     };
   }, [open]);
+
+  // A typed choice that matches a listed one (ignoring case) picks that one instead of adding a copy.
+  const addOther = () => {
+    const text = otherText.replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const same = options.find((o) => o.label.toLowerCase() === text.toLowerCase() || String(o.value).toLowerCase() === text.toLowerCase());
+    const key = same ? same.value : text;
+    if (!value.includes(key)) onChange([...value, key]);
+    setOtherText('');
+    setAdding(false);
+  };
+  const onOtherKey = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault(); // not the surrounding form
+      addOther();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      setAdding(false);
+      setOtherText('');
+    }
+  };
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && open) {
@@ -233,6 +260,29 @@ export function MultiSelect({ id, options, value, onChange, placeholder = 'Selec
               </label>
             );
           })}
+          {other && (
+            <div className="multi-select-other">
+              {adding ? (
+                <div className="multi-select-other-row">
+                  <input
+                    className="input"
+                    aria-label={other}
+                    placeholder={other}
+                    value={otherText}
+                    maxLength={otherMax}
+                    autoFocus
+                    onChange={(e) => setOtherText(noLeadingSpace(e.target.value))}
+                    onKeyDown={onOtherKey}
+                  />
+                  <button type="button" className="btn sm primary" disabled={!otherText.trim()} onClick={addOther}>Add</button>
+                </div>
+              ) : (
+                <button type="button" className="multi-select-option multi-select-add" onClick={() => setAdding(true)}>
+                  <Icon name="plus" size={16} /> Other (not in the list)
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

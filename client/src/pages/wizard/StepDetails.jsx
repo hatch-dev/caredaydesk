@@ -41,7 +41,7 @@ export default function StepDetails({ meta, draft, data, save, go, setDraft }) {
     const primary = next.includes(values.primarySpecialty) ? values.primarySpecialty : '';
     set('primarySpecialty', next.length === 1 ? next[0] : primary);
   };
-  const chosenSpecialties = meta.specialties.filter((s) => values.specialties.includes(s.key));
+  const chosenSpecialties = meta.chosenSpecialties(values.specialties);
 
   // Address and phone follow the chosen country: its dialling code, and its names for state and postal code.
   const country = meta.worldCountry[values.country];
@@ -136,10 +136,11 @@ export default function StepDetails({ meta, draft, data, save, go, setDraft }) {
           <Field label="Specialties offered *" htmlFor="specialties" className="row-start" error={errors.specialties}>
             <MultiSelect
               id="specialties"
-              options={meta.specialties.map((s) => ({ value: s.key, label: s.label }))}
+              options={meta.specialtyOptions(values.specialties)}
               value={values.specialties}
               onChange={changeSpecialties}
               placeholder="Select specialties"
+              other="Type a specialty"
             />
           </Field>
           <Field

@@ -1,7 +1,7 @@
 // S13: editing a clinic after creation, section by section, with the same rules as the create-clinic wizard.
 // Workspace name, country, currency and data region are locked after creation (a database trigger enforces it),
 // so none of them is editable here; the clinic's address stays in its country for the same reason.
-import { FORMS, MODULES, SERVICE_CATALOG, SPECIALTIES } from '../catalog.js';
+import { FORMS, MODULES, SERVICE_CATALOG, SPECIALTIES, specialtyInfo } from '../catalog.js';
 import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -9,11 +9,13 @@ import { listStates } from './geo.js';
 import { regionFor } from './region.js';
 import { checkAddress, checkOwnerMobile, checkTax, defaultModules, getPlan, schemas, stateFor } from './clinicSetup.js';
 
-const SPECIALTY_BY_KEY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 const SPECIALTY_MODULE_KEYS = MODULES.filter((m) => m.group === 'specialty').map((m) => m.key);
 
-/** clinic_users.practitioner_type holds the practitioner label ("Dentist"); the forms work with the specialty key. */
-export const practitionerKey = (label) => SPECIALTIES.find((s) => s.practitioner === label)?.key ?? '';
+/**
+ * clinic_users.practitioner_type holds the practitioner label ("Dentist"); the forms work with the specialty key. For a
+ * specialty the clinic typed in, the label is the specialty name, which is also its key.
+ */
+export const practitionerKey = (label) => (label ? SPECIALTIES.find((s) => s.practitioner === label)?.key ?? label : '');
 
 /** The code of the clinic's state in its country's list (only the name is stored). */
 export async function stateCodeOf(clinic) {
@@ -87,7 +89,7 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
     const owner = await ownerOf(c.id);
     const ownerKey = practitionerKey(owner?.practitioner_type);
     if (ownerKey && !value.specialties.includes(ownerKey)) {
-      fields.specialties = `The owner is set up as a ${owner.practitioner_type}: keep ${SPECIALTY_BY_KEY[ownerKey].label} or change the owner's practitioner type first`;
+      fields.specialties = `The owner is set up as a ${owner.practitioner_type}: keep ${specialtyInfo(ownerKey).label} or change the owner's practitioner type first`;
     }
     before = {
       displayName: c.display_name, legalName: c.legal_name ?? '', registrationNo: c.registration_no ?? '',
@@ -181,7 +183,7 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
       await t.query(
         `UPDATE clinic_users SET name = $2, email = $3, mobile = $4, is_practitioner = $5, practitioner_type = $6, specialty = $7,
                 display_name = COALESCE(display_name, CASE WHEN $5 THEN $2 END) WHERE id = $1`,
-        [owner.id, value.fullName, value.email, value.mobile, !!value.practitionerType, SPECIALTY_BY_KEY[value.practitionerType]?.practitioner ?? null, value.practitionerType || null],
+        [owner.id, value.fullName, value.email, value.mobile, !!value.practitionerType, value.practitionerType ? specialtyInfo(value.practitionerType).practitioner : null, value.practitionerType || null],
       );
       if (value.email !== before.email) {
         // A link sent to the old address must stop working; the admin sends a new invite to the new one.

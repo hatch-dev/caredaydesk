@@ -135,7 +135,7 @@ export default function Clinics() {
                                   {c.isPilot && <span className="pilot-tag">Pilot</span>}
                                 </div>
                                 <div className="meta">
-                                  {c.specialties.map((s) => meta.specialty[s]?.short).join(', ')}
+                                  {c.specialties.map((s) => meta.specialtyOf(s).short).join(', ')}
                                   {c.city && ` · ${c.city}`}
                                 </div>
                               </div>

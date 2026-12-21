@@ -45,7 +45,7 @@ export function FindClinic() {
   }, [q]);
   const nearMe = useNearMe();
   const near = nearMe.near ? `&lat=${nearMe.near.lat}&lng=${nearMe.near.lng}` : '';
-  const { data, error, reload } = usePortal(`/clinics?q=${encodeURIComponent(query)}&specialty=${specialty}${near}`);
+  const { data, error, reload } = usePortal(`/clinics?q=${encodeURIComponent(query)}&specialty=${encodeURIComponent(specialty)}${near}`);
   const navigate = useNavigate();
   const where = (c) => [c.distanceKm != null && `${distanceLabel(c.distanceKm)} away`, c.area, c.specialties.join(', ')].filter(Boolean).join(' · ');
 

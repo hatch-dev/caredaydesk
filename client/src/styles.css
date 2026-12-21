@@ -1176,6 +1176,11 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .multi-select-all { position: sticky; top: -6px; z-index: 1; font-weight: 600; margin: -6px -6px 4px; padding: 12px 16px 10px; border-radius: 0; background: var(--surface); box-shadow: 0 1px 0 #e3e6eb; }
 .multi-select-all:hover { background: var(--surface-muted); }
 .multi-select-option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+.multi-select-other { position: sticky; bottom: -6px; z-index: 1; margin: 4px -6px -6px; padding: 6px; background: var(--surface); box-shadow: 0 -1px 0 #e3e6eb; }
+.multi-select-add { width: 100%; border: 0; background: none; font: inherit; font-size: 14.5px; color: var(--primary); font-weight: 600; text-align: left; }
+.multi-select-add:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.multi-select-other-row { display: flex; gap: 8px; align-items: center; padding: 2px 4px; }
+.multi-select-other-row .input { height: 34px; flex: 1; min-width: 0; }
 
 /* Fixed prefix in front of an input, e.g. the country code before a phone number */
 .input-prefix { display: flex; height: 44px; border: 1px solid #d3d7de; border-radius: 10px; overflow: hidden; background: var(--surface); transition: border-color 0.15s, box-shadow 0.15s; }
