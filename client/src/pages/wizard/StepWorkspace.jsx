@@ -144,6 +144,8 @@ export default function StepWorkspace({ meta, data, save, go }) {
               <div><dt>Country</dt><dd><Flag code={region.country.code} /> {region.country.name}</dd></div>
               <div><dt>Currency</dt><dd>{region.currency.code} ({region.currency.symbol})</dd></div>
               <div><dt>Time zone</dt><dd title={zone?.label}>{timezone.replace(/_/g, ' ')}</dd></div>
+              {region.dataRegion && <div><dt>Data region</dt><dd>{region.dataRegion.label}</dd></div>}
+              {region.dateFormat && <div><dt>Date format</dt><dd>{region.dateFormat}</dd></div>}
             </dl>
             {region.timezones.length > 1 && (
               <div className="region-choice">

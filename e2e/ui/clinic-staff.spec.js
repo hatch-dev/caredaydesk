@@ -408,7 +408,7 @@ test('staff without the staff permission don’t see Staff & roles', async ({ pa
   try {
     await page.goto(`/clinic/${C.slug}`);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Front desk', 'Clinical', 'Billing', 'Manage']);
-    await expect(page.locator('.clinic-nav a')).toHaveText(['Today', /Calendar/, /Patients/, /Visit steps map/, /My visits/, /Invoices/, /Refund approvals/, /Collections/, /Messages/]);
+    await expect(page.locator('.clinic-nav a')).toHaveText(['Today', /Calendar/, /Patients/, /Visit steps map/, /My visits/, /My hours and leave/, /Invoices/, /Refund approvals/, /Collections/, /Messages/]);
     await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page.getByText('Your role doesn’t include Staff & roles. Ask the owner or a manager.')).toBeVisible();
     await page.getByRole('link', { name: /Calendar/ }).click();

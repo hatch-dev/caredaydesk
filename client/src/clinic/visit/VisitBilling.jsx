@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 
 const METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
-const REF_LABEL = { cash: 'Reference', card: 'Slip or last 4 digits', upi: 'UTR', bank: 'Transfer reference' };
+const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
 function Totals({ inv, money, draft }) {
@@ -34,26 +34,89 @@ function Stateline({ inv }) {
 }
 
 // ---------------------------------------------------------------- V05 invoice
+/** Add an item to the draft: a service from the catalogue, or anything else (a product) with its own price. */
+function AddLine({ data, act, onAdded }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ serviceId: '', name: '', price: '', qty: '1' });
+  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
+  if (!open) return <button type="button" className="btn sm mt-8" onClick={() => setOpen(true)}>+ Add item</button>;
+  const add = async (e) => {
+    e.preventDefault();
+    const r = await act.run('add', '/invoice/lines', { serviceId: f.serviceId || undefined, name: f.name, price: f.price, qty: Number(f.qty) });
+    if (r) { setOpen(false); setF({ serviceId: '', name: '', price: '', qty: '1' }); await onAdded(); }
+  };
+  return (
+    <form className="add-line mt-8" onSubmit={add} noValidate>
+      <div className="field">
+        <label htmlFor="line-service">Item</label>
+        <select id="line-service" className="input" value={f.serviceId} onChange={(e) => {
+          const c = data.catalog.find((x) => x.id === e.target.value);
+          setF((x) => ({ ...x, serviceId: e.target.value, price: c ? String(c.price) : x.price }));
+        }}>
+          <option value="">Other item (e.g. a product)</option>
+          {data.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </div>
+      {!f.serviceId && (
+        <div className="field">
+          <label htmlFor="line-name">Name</label>
+          <input id="line-name" className="input" maxLength={200} value={f.name} onChange={(e) => set('name', e.target.value)} />
+          <FieldError error={act.errors.name} />
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor="line-price">Price</label>
+        <input id="line-price" className="input narrow" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} />
+        <FieldError error={act.errors.price} />
+      </div>
+      <div className="field">
+        <label htmlFor="line-qty">Qty</label>
+        <input id="line-qty" className="input tiny" inputMode="numeric" value={f.qty} onChange={(e) => set('qty', e.target.value)} />
+        <FieldError error={act.errors.qty} />
+      </div>
+      <div className="row add-line-actions">
+        <button className="btn sm primary" disabled={!!act.busy}>{act.busy === 'add' ? 'Adding…' : 'Add'}</button>
+        <button type="button" className="btn sm" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export function Invoice({ data, done, stepTo, money }) {
   const { appointment: a, invoice: inv, can, patient: p, visit } = data;
-  const [lines, setLines] = useState(() => (inv?.items ?? []).map((i) => ({ id: i.id, qty: String(i.qty), discountPct: String(i.discountPct) })));
+  // Changes not saved yet, by line, so they survive a line being added or removed.
+  const [edits, setEdits] = useState({});
   const [taxId, setTaxId] = useState(inv?.billToTaxId ?? '');
+  const [approval, setApproval] = useState({ by: '', code: '' });
   const act = useVisitAction(a.id, null);
   if (!can.billingView) return <NotForRole what="invoices" />;
   if (!visit.signedAt) return <p className="alert info">The invoice is drafted when the practitioner signs off the procedures (step 4).</p>;
   if (!inv) return <p className="alert info">Nothing was done to bill. <Link to={stepTo(8)}>Go to follow-up</Link></p>;
   const draft = inv.status === 'draft';
   const editable = draft && can.billing;
-  const setLine = (i, k, v) => { setLines((x) => x.map((l, j) => (j === i ? { ...l, [k]: v } : l))); act.clear(`items.${i}.${k}`); };
-  const body = () => ({ items: lines.map((l) => ({ id: l.id, qty: Number(l.qty), discountPct: Number(l.discountPct || 0) })), billToTaxId: taxId });
+  const valueOf = (it, k) => edits[it.id]?.[k] ?? String(k === 'qty' ? it.qty : it.discountPct);
+  const setLine = (it, i, k, v) => { setEdits((x) => ({ ...x, [it.id]: { ...x[it.id], [k]: v } })); act.clear(`items.${i}.${k}`); };
+  // A discount above this person's limit needs a manager's approval with their 2-step code.
+  const overLimit = editable && inv.items.some((it) => Number(valueOf(it, 'discountPct') || 0) > can.discountLimit && Number(valueOf(it, 'discountPct') || 0) !== Number(it.discountPct));
+  const approvers = data.discountApprovers ?? [];
+  const body = () => ({
+    items: inv.items.map((it) => ({ id: it.id, qty: Number(valueOf(it, 'qty')), discountPct: Number(valueOf(it, 'discountPct') || 0) })),
+    billToTaxId: taxId, ...(overLimit ? { approval } : {}),
+  });
+  const saved = async (msg, step) => { setEdits({}); setApproval({ by: '', code: '' }); await done(msg, step); };
   const save = async () => {
     const r = await act.run('save', '/invoice', body());
-    if (r) await done('Invoice updated.');
+    if (r) await saved('Invoice updated.');
   };
   const issue = async () => {
     if (!(await act.run('issue', '/invoice', body()))) return;
     const r = await act.run('issue', '/invoice/issue');
-    if (r) await done(`Invoice ${r.number} issued.`, 6);
+    if (r) await saved(`Invoice ${r.number} issued.`, 6);
+  };
+  const remove = async (it) => {
+    if (!window.confirm(`Remove “${it.name}” from the invoice?`)) return;
+    const r = await act.run(`rm:${it.id}`, '/invoice/lines', { remove: it.id });
+    if (r) await done('Item removed.');
   };
 
   return (
@@ -65,22 +128,48 @@ export function Invoice({ data, done, stepTo, money }) {
       <p className="muted small">Bill to {p.name}{inv.issuedAt ? ` · issued ${when(inv.issuedAt)}` : ''}</p>
       <div className="table-wrap mt-8">
         <table className="table edit-table">
-          <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount %</th><th scope="col">Tax</th><th scope="col">Amount</th></tr></thead>
+          <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount %</th><th scope="col">Tax</th><th scope="col">Amount</th>{editable && <th scope="col"><span className="sr-only">Remove</span></th>}</tr></thead>
           <tbody>
             {inv.items.map((it, i) => (
               <tr key={it.id}>
                 <td>{it.name}</td>
-                <td>{editable ? <><input className="input tiny" inputMode="numeric" aria-label={`Quantity: ${it.name}`} value={lines[i].qty} onChange={(e) => setLine(i, 'qty', e.target.value)} /><FieldError error={act.errors[`items.${i}.qty`]} /></> : it.qty}</td>
+                <td>{editable ? <><input className="input tiny" inputMode="numeric" aria-label={`Quantity: ${it.name}`} value={valueOf(it, 'qty')} onChange={(e) => setLine(it, i, 'qty', e.target.value)} /><FieldError error={act.errors[`items.${i}.qty`]} /></> : it.qty}</td>
                 <td>{money(it.price)}</td>
-                <td>{editable ? <><input className="input tiny" inputMode="decimal" aria-label={`Discount: ${it.name}`} value={lines[i].discountPct} onChange={(e) => setLine(i, 'discountPct', e.target.value)} /><FieldError error={act.errors[`items.${i}.discountPct`]} /></> : `${it.discountPct}%`}</td>
+                <td>{editable ? <><input className="input tiny" inputMode="decimal" aria-label={`Discount: ${it.name}`} value={valueOf(it, 'discountPct')} onChange={(e) => setLine(it, i, 'discountPct', e.target.value)} /><FieldError error={act.errors[`items.${i}.discountPct`]} /></> : `${it.discountPct}%`}</td>
                 <td>{it.taxName} {it.taxRate ? `${it.taxRate}%` : ''}<div className="muted small">{money(it.tax)}</div></td>
                 <td>{money(it.amount)}</td>
+                {editable && <td><button type="button" className="btn sm ghost danger" aria-label={`Remove ${it.name}`} disabled={!!act.busy || inv.items.length < 2} title={inv.items.length < 2 ? 'An invoice needs at least one item' : undefined} onClick={() => remove(it)}>×</button></td>}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {editable && <AddLine data={data} act={act} onAdded={() => done('Item added.')} />}
       {editable && <p className="muted small mt-8">Your discount limit is {can.discountLimit}%. Totals update when you save.</p>}
+      {overLimit && (
+        <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
+          <h3 id="approve-title">Manager approval</h3>
+          <p className="muted small">A discount above {can.discountLimit}% needs a manager’s 2-step code.</p>
+          {approvers.length ? (
+            <div className="form-grid mt-8">
+              <div className="field">
+                <label htmlFor="approve-by">Approved by</label>
+                <select id="approve-by" className="input" value={approval.by} onChange={(e) => { setApproval((x) => ({ ...x, by: e.target.value })); act.clear('approval.by'); }}>
+                  <option value="">Choose…</option>
+                  {approvers.map((u) => <option key={u.id} value={u.id}>{u.name} (up to {u.limit}%)</option>)}
+                </select>
+                <FieldError error={act.errors['approval.by']} />
+              </div>
+              <div className="field">
+                <label htmlFor="approve-code">Their 2-step code</label>
+                <input id="approve-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={approval.code}
+                  onChange={(e) => { setApproval((x) => ({ ...x, code: e.target.value.replace(/\D/g, '') })); act.clear('approval.code'); }} />
+                <FieldError error={act.errors['approval.code']} />
+              </div>
+            </div>
+          ) : <p className="warn-text small mt-8">No one with 2-step sign-in can approve a discount this size.</p>}
+        </div>
+      )}
       <Totals inv={inv} money={money} draft={draft} />
       <div className="field mt-12">
         <label htmlFor="gstin">Patient’s tax number for the invoice <span className="muted">(optional, e.g. GSTIN)</span></label>
@@ -200,9 +289,10 @@ function ReceiptCard({ r, inv, data, money, act }) {
       {data.can.billing && (
         <div className="row-actions mt-12 no-print">
           <button type="button" className="btn sm" onClick={() => window.print()}>Print</button>
+          <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('whatsapp')}>Send by WhatsApp</button>
           <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('sms')}>Send by SMS</button>
           <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('email')}>Send by email</button>
-          {r.sentBy.length > 0 && <span className="muted small">Sent by {r.sentBy.join(' and ').replace('sms', 'SMS')}</span>}
+          {r.sentBy.length > 0 && <span className="muted small">Sent by {r.sentBy.map((c) => ({ sms: 'SMS', whatsapp: 'WhatsApp' }[c] ?? c)).join(' and ')}</span>}
         </div>
       )}
       {sent && <p className="alert success mt-8" role="status">{sent}</p>}

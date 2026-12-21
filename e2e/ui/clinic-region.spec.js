@@ -63,7 +63,7 @@ test('an Indian clinic: everything is set from the country, nothing to fill in',
   await expect(strip(page, 'Country').locator('img.flag')).toBeVisible();
   await expect(strip(page, 'Currency')).toHaveText('INR (₹)');
   await expect(strip(page, 'Time zone')).toHaveText('Asia/Kolkata');
-  await expect(page.locator('.region-strip dt'), 'only country, currency and time zone are shown').toHaveText(['Country', 'Currency', 'Time zone']);
+  await expect(page.locator('.region-strip dt'), 'country, currency, time zone, data region and date format are shown').toHaveText(['Country', 'Currency', 'Time zone', 'Data region', 'Date format']);
   for (const gone of ['Set automatically from the country', 'Data stored in', 'Nothing to fill in here', "can't be changed after creation"]) {
     await expect(page.getByText(gone), gone).toHaveCount(0);
   }

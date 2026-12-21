@@ -168,6 +168,9 @@ const settingsSchema = z.object({
   invoiceFormat: z.string().default(''),
   receiptFormat: z.string().default(''),
   footer: z.string().trim().max(120, 'Use at most 120 characters').default(''),
+  // Start the running number elsewhere, e.g. to carry on from an earlier system. It only moves forward.
+  invoiceNext: z.coerce.number({ message: 'Enter a number' }).int('Enter a whole number').min(1, 'Enter 1 or more').max(99_999_999, 'Enter a smaller number').optional(),
+  receiptNext: z.coerce.number({ message: 'Enter a number' }).int('Enter a whole number').min(1, 'Enter 1 or more').max(99_999_999, 'Enter a smaller number').optional(),
 });
 const LABELS = { taxId: 'Tax number', pricesIncludeTax: 'Prices include tax', invoiceFormat: 'Invoice number', receiptFormat: 'Receipt number', footer: 'Footer note' };
 
@@ -186,11 +189,23 @@ export async function saveTaxSettings({ clinic, user, ip }, body) {
     if (bad) fields[k] = bad;
   }
   if (!fields.invoiceFormat && !fields.receiptFormat && v.invoiceFormat === v.receiptFormat) fields.receiptFormat = 'Use a different format from invoices';
+  const today = clinicToday(clinic);
+  const restart = [];
+  for (const kind of ['invoice', 'receipt']) {
+    const want = v[`${kind}Next`];
+    if (want == null || fields[`${kind}Format`]) continue;
+    const period = periodOf(v[`${kind}Format`], today);
+    const last = await lastNumber(pool, clinic.id, kind, period);
+    if (want === last + 1) continue;
+    if (want <= last) fields[`${kind}Next`] = `${formatNumber(v[`${kind}Format`], last, today)} is already used. Use ${last + 1} or more.`;
+    else restart.push({ kind, period, last: want - 1, label: `Next ${kind} number ${formatNumber(v[`${kind}Format`], want, today)}` });
+  }
   if (Object.keys(fields).length) throw validationError(fields);
 
   const before = { ...invoicingOf(clinic), taxId: clinic.tax_id ?? '' };
   const changed = Object.keys(LABELS).filter((k) => before[k] !== v[k]).map((k) => LABELS[k]);
-  if (!clinic.settings?.invoicing && !changed.length) changed.push('Tax and invoices');
+  if (!clinic.settings?.invoicing && !changed.length && !restart.length) changed.push('Tax and invoices');
+  changed.push(...restart.map((r) => r.label));
   if (changed.length) {
     const invoicing = { pricesIncludeTax: v.pricesIncludeTax, invoiceFormat: v.invoiceFormat, receiptFormat: v.receiptFormat, footer: v.footer };
     await tx(async (t) => {
@@ -198,6 +213,14 @@ export async function saveTaxSettings({ clinic, user, ip }, body) {
         `UPDATE clinics SET tax_id = $2, tax_registered = $3, settings = jsonb_set(coalesce(settings, '{}'), '{invoicing}', $4::jsonb) WHERE id = $1`,
         [clinic.id, v.taxId || null, !!v.taxId, JSON.stringify(invoicing)],
       );
+      // Moved forward only, and checked again here, so two saves at once can't hand out a number twice.
+      for (const r of restart) {
+        await t.query(
+          `INSERT INTO clinic_counters (clinic_id, kind, period, last) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (clinic_id, kind, period) DO UPDATE SET last = greatest(clinic_counters.last, EXCLUDED.last)`,
+          [clinic.id, r.kind, r.period, r.last],
+        );
+      }
       await logChange(t, { clinic, user, ip, changed: changed.join(', ') });
     });
   }

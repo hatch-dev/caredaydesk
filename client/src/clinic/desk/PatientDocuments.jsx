@@ -1,5 +1,6 @@
 // The Documents card of the patient record: reports, scans and letters, encrypted on the server. Opening one is
-// logged; sharing one shows it in the patient portal.
+// logged; sharing one shows it in the patient portal. With `visitId` it is a visit's Attachments card (V02): what is
+// added there belongs to the visit and is on the patient's record too.
 import { useRef, useState } from 'react';
 import { BASE } from '../../api.js';
 import { useClinic } from '../session.jsx';
@@ -8,7 +9,7 @@ const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric',
 const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const titleOf = (name) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ').trim().slice(0, 120);
 
-export default function PatientDocuments({ patientId, docs }) {
+export default function PatientDocuments({ patientId, docs, visitId = null, heading = 'Documents' }) {
   const { api, slug } = useClinic();
   const [items, setItems] = useState(docs.items);
   const [file, setFile] = useState(null);
@@ -49,6 +50,7 @@ export default function PatientDocuments({ patientId, docs }) {
     const form = new FormData();
     form.append('title', title);
     if (share) form.append('share', 'true');
+    if (visitId) form.append('visitId', visitId);
     form.append('file', file);
     const r = await api(base, { method: 'POST', form });
     setItems((x) => [r.document, ...x]);
@@ -67,13 +69,13 @@ export default function PatientDocuments({ patientId, docs }) {
   };
 
   return (
-    <section className="card desk-card" aria-labelledby="docs-title">
+    <section className="card desk-card" aria-labelledby={`docs-title${visitId ? '-visit' : ''}`}>
       <div className="card-title-row">
-        <h2 id="docs-title">Documents</h2>
+        <h2 id={`docs-title${visitId ? '-visit' : ''}`}>{heading}</h2>
         {docs.canUpload && !file && (
           <label className="btn sm">
             Add
-            <input ref={input} type="file" className="sr-only" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={input} type="file" className="sr-only" aria-label={visitId ? 'Add an attachment' : 'Add a document'} accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
           </label>
         )}
       </div>
@@ -110,7 +112,7 @@ export default function PatientDocuments({ patientId, docs }) {
             )}
           </li>
         ))}
-        {!items.length && !file && <li className="muted">No documents yet.</li>}
+        {!items.length && !file && <li className="muted">{visitId ? 'Nothing attached, such as an X-ray or a report.' : 'No documents yet.'}</li>}
       </ul>
     </section>
   );

@@ -26,6 +26,21 @@ import {
 const router = Router({ mergeParams: true });
 
 const TRIES = (n) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
+
+// "Keep me signed in on this device": the 2-step code is skipped there for 30 days (the idle timeout still applies).
+const TRUSTED_COOKIE = 'cdd_trusted';
+const TRUSTED_DAYS = 30;
+const trustedCookieOptions = () => ({ ...clinicCookieOptions(), maxAge: TRUSTED_DAYS * 86_400_000 });
+/** Is this browser trusted by this person, in this clinic? Marks it used. */
+async function trustedDevice(req, clinic, userId) {
+  const token = req.cookies?.[TRUSTED_COOKIE];
+  if (!token) return false;
+  const { rowCount } = await query(
+    'UPDATE clinic_trusted_devices SET last_used_at = now() WHERE token_hash = $1 AND clinic_id = $2 AND clinic_user_id = $3 AND expires_at > now()',
+    [sha256(token), clinic.id, userId],
+  );
+  return rowCount > 0;
+}
 const throttleKey = (clinic, email) => `clinic:${clinic.id}:${email}`;
 
 router.get('/session', async (req, res) => {
@@ -90,8 +105,9 @@ router.post('/login', async (req, res) => {
     const left = config.maxLoginFailures - attempt;
     throw new HttpError(401, 'INVALID_CREDENTIALS', `Email or password is incorrect. ${TRIES(left)}.`, { triesLeft: left });
   }
-  // With 2-step on: the code next. Without: straight in if the role allows it, else set it up first.
-  const stage = user.totp_enabled ? 'mfa_pending' : (await roleRequires2fa(clinic.id, user.role)) ? 'mfa_setup' : 'active';
+  // With 2-step on: the code next, unless this device is trusted. Without: straight in if the role allows it, else set it up first.
+  const trusted = user.totp_enabled && (await trustedDevice(req, clinic, user.id));
+  const stage = user.totp_enabled ? (trusted ? 'active' : 'mfa_pending') : (await roleRequires2fa(clinic.id, user.role)) ? 'mfa_setup' : 'active';
 
   await query('DELETE FROM login_throttle WHERE email = $1', [key]);
   const old = req.cookies?.[CLINIC_SESSION_COOKIE];
@@ -105,7 +121,7 @@ router.post('/login', async (req, res) => {
   res.cookie(CLINIC_SESSION_COOKIE, token, clinicCookieOptions());
   if (stage === 'active') {
     await query('UPDATE clinic_users SET last_login_at = now() WHERE id = $1', [user.id]);
-    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.sign_in', clinicId: clinic.id, meta: { method: 'password' }, ip });
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.sign_in', clinicId: clinic.id, meta: { method: trusted ? 'trusted_device' : 'password' }, ip });
     return res.json({ next: 'done', email: user.email });
   }
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.password_ok', clinicId: clinic.id, ip });
@@ -120,7 +136,7 @@ async function tooManyAttempts(s) {
 
 router.post('/mfa', requireClinicPendingMfa, async (req, res) => {
   const body = parse(
-    z.object({ code: z.string().trim().optional(), backupCode: z.string().trim().max(40).optional() })
+    z.object({ code: z.string().trim().optional(), backupCode: z.string().trim().max(40).optional(), trustDevice: z.boolean().optional() })
       .refine((v) => v.code || v.backupCode, { message: 'Enter the 6-digit code', path: ['code'] }),
     req.body,
   );
@@ -177,6 +193,15 @@ router.post('/mfa', requireClinicPendingMfa, async (req, res) => {
       'INVALID_CODE',
       body.backupCode ? "That backup code didn't work or was already used." : "That code didn't work. Codes change every 30 seconds.",
     );
+  }
+  if (body.trustDevice) {
+    const token = randomToken();
+    await query(
+      'INSERT INTO clinic_trusted_devices (clinic_id, clinic_user_id, token_hash, user_agent, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))',
+      [s.clinic_id, s.clinic_user_id, sha256(token), req.get('user-agent')?.slice(0, 300) ?? null, TRUSTED_DAYS],
+    );
+    res.cookie(TRUSTED_COOKIE, token, trustedCookieOptions());
+    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.device_trusted', clinicId: s.clinic_id, meta: { days: TRUSTED_DAYS }, ip: clientIp(req) });
   }
   res.json({ user: publicClinicUser(s), backupCodesLeft });
 });
@@ -280,6 +305,7 @@ router.post('/reset', async (req, res) => {
     await t.query('UPDATE clinic_password_resets SET used_at = now() WHERE clinic_user_id = $1 AND used_at IS NULL', [u.id]);
     await t.query('UPDATE clinic_users SET password_hash = $1 WHERE id = $2', [hash, u.id]);
     await t.query('DELETE FROM clinic_sessions WHERE clinic_user_id = $1', [u.id]);
+    await t.query('DELETE FROM clinic_trusted_devices WHERE clinic_user_id = $1', [u.id]);
     await t.query('DELETE FROM login_throttle WHERE email = $1', [throttleKey(clinic, u.email.toLowerCase())]);
     await audit({ actorType: 'clinic_user', actorId: u.id, action: 'clinic_auth.password_reset', clinicId: clinic.id, ip: clientIp(req) }, t);
     return u.email;

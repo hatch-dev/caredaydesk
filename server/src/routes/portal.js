@@ -15,6 +15,7 @@ import {
 } from '../services/patientAccount.js';
 import { bills, decidePlan, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
 import { sendDocument } from '../lib/documentStore.js';
+import { declineOffer } from '../services/waitlist.js';
 import {
   clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
 } from '../services/portal.js';
@@ -99,20 +100,20 @@ router.get('/me', async (req, res) => {
   res.json(req.patient ? { signedIn: true, ...(await me(req.patient)) } : { signedIn: false });
 });
 router.put('/me', requirePatient, async (req, res) => {
-  await saveSelf(req.patient, req.body);
+  await saveSelf(req.patient, req.body, undefined, clientIp(req));
   res.json({ signedIn: true, ...(await me({ ...req.patient, email: req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() || null : req.patient.email })) });
 });
 router.put('/me/prefs', requirePatient, async (req, res) => {
-  res.json({ prefs: await savePrefs(req.patient, req.body) });
+  res.json({ prefs: await savePrefs(req.patient, req.body, clientIp(req)) });
 });
 router.post('/me/family', requirePatient, async (req, res) => {
-  res.status(201).json({ person: await addFamily(req.patient, req.body) });
+  res.status(201).json({ person: await addFamily(req.patient, req.body, undefined, clientIp(req)) });
 });
 router.put('/me/family/:id', requirePatient, async (req, res) => {
-  res.json({ person: await updateFamily(req.patient, req.params.id, req.body) });
+  res.json({ person: await updateFamily(req.patient, req.params.id, req.body, clientIp(req)) });
 });
 router.delete('/me/family/:id', requirePatient, async (req, res) => {
-  await removeFamily(req.patient, req.params.id);
+  await removeFamily(req.patient, req.params.id, clientIp(req));
   res.json({ ok: true });
 });
 router.get('/me/consents', requirePatient, async (req, res) => {
@@ -120,10 +121,10 @@ router.get('/me/consents', requirePatient, async (req, res) => {
 });
 router.get('/me/export', requirePatient, async (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="caredaydesk-my-data.json"');
-  res.json(await exportData(req.patient));
+  res.json(await exportData(req.patient, clientIp(req)));
 });
 router.post('/me/close', requirePatient, async (req, res) => {
-  await requestClose(req.patient);
+  await requestClose(req.patient, clientIp(req));
   res.json({ ok: true });
 });
 
@@ -147,6 +148,10 @@ router.get('/bookings/:id/calendar.ics', requirePatient, async (req, res) => {
 });
 router.post('/c/:slug/waitlist', requirePatient, async (req, res) => {
   res.status(201).json(await joinWaitlist(req.params.slug, req.patient, req.body));
+});
+router.post('/waitlist/:id/decline', requirePatient, async (req, res) => {
+  await declineOffer(req.params.id, req.patient, clientIp(req));
+  res.json({ ok: true });
 });
 router.delete('/waitlist/:id', requirePatient, async (req, res) => {
   await leaveWaitlist(req.params.id, req.patient);

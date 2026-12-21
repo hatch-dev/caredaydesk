@@ -16,7 +16,7 @@ import {
   addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
-  checkIn, closeVisit, dismissRecall, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
+  addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
 } from '../services/visits.js';
 
 const router = Router({ mergeParams: true });
@@ -65,7 +65,7 @@ router.post('/patients/:patientId/forms/:formId', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- documents on the record
-const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.documentMaxMb * 1024 * 1024, files: 1, fields: 4 } }).single('file');
+const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.documentMaxMb * 1024 * 1024, files: 1, fields: 5 } }).single('file');
 const takeFile = (req, res) => new Promise((resolve, reject) => documentUpload(req, res, (err) => {
   if (err?.code === 'LIMIT_FILE_SIZE') reject(new HttpError(413, 'FILE_TOO_LARGE', `The file is larger than ${config.documentMaxMb} MB.`, { fields: { file: `Up to ${config.documentMaxMb} MB` } }));
   else if (err) reject(new HttpError(400, 'BAD_UPLOAD', 'Upload one file at a time.'));
@@ -142,8 +142,12 @@ visit('/notes', saveNotes);
 visit('/share', shareSummary);
 visit('/plan', savePlan);
 visit('/plan/status', planStatus);
+visit('/plan/send', sendEstimate);
 visit('/step', stepDone);
 visit('/sign', signVisit);
+visit('/addendum', addAddendum);
+visit('/procedures', saveProcedureDraft);
+visit('/invoice/lines', editInvoiceLines);
 visit('/invoice', saveInvoice);
 visit('/invoice/issue', issueInvoice);
 visit('/payments', takePayment);

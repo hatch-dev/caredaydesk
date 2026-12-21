@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { audit } from '../lib/audit.js';
 import { query, tx } from '../db.js';
 import { hmac, randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
@@ -182,7 +183,30 @@ export function parsePerson(body, family = false) {
 }
 
 /** Saves the account holder's own details (creating "self" on first use) and their email. */
-export async function saveSelf(account, body, db = { query }) {
+/**
+ * Logs a patient's own change to their account (SY-16) in the audit trail of every clinic they belong to (or once,
+ * without a clinic, if they belong to none yet). Never fails the action it records.
+ */
+async function auditAccount(account, action, { patientId = null, meta = {}, ip = null } = {}) {
+  try {
+    const clinics = (await query(
+      `SELECT DISTINCT cp.clinic_id, cp.patient_id FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
+        WHERE p.account_id = $1 ${patientId ? 'AND p.id = $2' : ''}`,
+      patientId ? [account.id, patientId] : [account.id],
+    )).rows;
+    const seen = new Set();
+    for (const c of clinics) {
+      if (seen.has(c.clinic_id)) continue;
+      seen.add(c.clinic_id);
+      await audit({ actorType: 'patient', actorId: account.id, action, clinicId: c.clinic_id, targetType: 'patient', targetId: patientId ?? c.patient_id, meta, ip });
+    }
+    if (!seen.size) await audit({ actorType: 'patient', actorId: account.id, action, targetType: 'patient', targetId: patientId, meta, ip });
+  } catch (err) {
+    console.error('portal audit failed', err);
+  }
+}
+
+export async function saveSelf(account, body, db = { query }, ip = null) {
   const v = parsePerson(body);
   const email = String(body?.email ?? '').trim().toLowerCase();
   if (email && !z.string().email().max(254).safeParse(email).success) throw validationError({ email: 'Enter a valid email address' });
@@ -205,6 +229,8 @@ export async function saveSelf(account, body, db = { query }) {
   if (body?.email !== undefined && (email || null) !== (account.email || null)) {
     await db.query('UPDATE patient_accounts SET email = $2, updated_at = now() WHERE id = $1', [account.id, email || null]);
   }
+  // Logged for the Profile page (which passes the IP); a booking that fills in details isn't a profile change.
+  if (existing && ip) await auditAccount(account, 'portal.profile_updated', { patientId: row.id, ip });
   return personJson(row);
 }
 
@@ -218,7 +244,7 @@ async function guardianOf(db, account, v) {
   return (await db.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0]?.id ?? null;
 }
 
-export async function addFamily(account, body, db = { query }) {
+export async function addFamily(account, body, db = { query }, ip = null) {
   const v = parsePerson(body, true);
   const guardian = await guardianOf(db, account, v);
   const n = (await db.query(`SELECT count(*)::int AS n FROM patients WHERE account_id = $1 AND relation <> 'self' AND removed_at IS NULL`, [account.id])).rows[0].n;
@@ -229,6 +255,7 @@ export async function addFamily(account, body, db = { query }) {
       [account.id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
     )
   ).rows[0];
+  if (ip) await auditAccount(account, 'portal.family_added', { meta: { relation: v.relation }, ip });
   return personJson(row);
 }
 
@@ -238,7 +265,7 @@ async function ownFamily(account, id) {
   return p;
 }
 
-export async function updateFamily(account, id, body) {
+export async function updateFamily(account, id, body, ip = null) {
   await ownFamily(account, id);
   const v = parsePerson(body, true);
   const guardian = await guardianOf({ query }, account, v);
@@ -249,22 +276,25 @@ export async function updateFamily(account, id, body) {
       [id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
     )
   ).rows[0];
+  await auditAccount(account, 'portal.family_updated', { patientId: id, ip });
   return personJson(row);
 }
 
 /** Removes a family member from the account; their past bookings stay with the clinic. */
-export async function removeFamily(account, id) {
+export async function removeFamily(account, id, ip = null) {
   await ownFamily(account, id);
   const upcoming = (await query(`SELECT count(*)::int AS n FROM appointments WHERE patient_id = $1 AND status = 'confirmed' AND starts_at > now()`, [id])).rows[0].n;
   if (upcoming) throw new HttpError(409, 'HAS_BOOKINGS', 'They have upcoming bookings. Cancel those first.');
+  await auditAccount(account, 'portal.family_removed', { patientId: id, ip });
   await query('UPDATE patients SET removed_at = now() WHERE id = $1', [id]);
 }
 
 const PREF_KEYS = ['whatsapp', 'sms', 'email', 'followups'];
-export async function savePrefs(account, body) {
+export async function savePrefs(account, body, ip = null) {
   const prefs = { ...account.prefs };
   for (const k of PREF_KEYS) if (typeof body?.[k] === 'boolean') prefs[k] = body[k];
   await query('UPDATE patient_accounts SET prefs = $2, updated_at = now() WHERE id = $1', [account.id, JSON.stringify(prefs)]);
+  await auditAccount(account, 'portal.prefs_updated', { meta: Object.fromEntries(PREF_KEYS.map((k) => [k, !!prefs[k]])), ip });
   return prefs;
 }
 
@@ -278,7 +308,8 @@ export async function consents(account) {
 }
 
 /** Everything the account holds, for "Download my data". */
-export async function exportData(account) {
+export async function exportData(account, ip = null) {
+  await auditAccount(account, 'portal.data_downloaded', { ip });
   const [list, bookings, payments, given, forms] = await Promise.all([
     people(account.id),
     query(
@@ -307,6 +338,7 @@ export async function exportData(account) {
   };
 }
 
-export async function requestClose(account) {
-  await query('UPDATE patient_accounts SET close_requested_at = coalesce(close_requested_at, now()) WHERE id = $1', [account.id]);
+export async function requestClose(account, ip = null) {
+  const { rowCount } = await query('UPDATE patient_accounts SET close_requested_at = now() WHERE id = $1 AND close_requested_at IS NULL', [account.id]);
+  if (rowCount) await auditAccount(account, 'portal.close_requested', { ip });
 }

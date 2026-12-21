@@ -61,7 +61,10 @@ export async function platformStats() {
               count(*) FILTER (WHERE status <> 'suspended' AND created_at >= date_trunc('month', now()))::int AS added_this_month,
               count(*) FILTER (WHERE status = 'trial')::int AS on_trial,
               count(*) FILTER (WHERE status = 'past_due')::int AS past_due,
-              count(*) FILTER (WHERE status = 'suspended')::int AS suspended
+              count(*) FILTER (WHERE status = 'suspended')::int AS suspended,
+              -- Invite pending (S03): not suspended, and the owner hasn't set up their account yet.
+              count(*) FILTER (WHERE status <> 'suspended' AND EXISTS (
+                SELECT 1 FROM clinic_users u WHERE u.clinic_id = clinics.id AND u.role = 'owner' AND u.status = 'invited'))::int AS invite_pending
          FROM clinics`,
     )
   ).rows[0];
@@ -86,6 +89,7 @@ export async function platformStats() {
     pastDue: counts.past_due,
     pastDueNames,
     suspended: counts.suspended,
+    invitePending: counts.invite_pending,
     drafts: { count: drafts.n, oldest: drafts.oldest },
   };
 }

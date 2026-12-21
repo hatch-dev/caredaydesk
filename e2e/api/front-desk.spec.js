@@ -184,7 +184,10 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, status) VALUES ($1, $2, 'deposit', 300, 'INR', 'test', 'paid')`, [c.clinicId, first.id]);
   const moveForm = (await desk.get(at(`/desk/book?reschedule=${first.id}`))).json;
   expect(moveForm.original).toMatchObject({ id: first.id, date: day, time: '09:00', note: 'Sensitivity lower left', insideCutoff: false });
-  const moved = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '10:00', rescheduleOf: first.id });
+  expect(moveForm.rescheduleReasons).toContain('Patient asked');
+  const noReason = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '10:00', rescheduleOf: first.id });
+  expect(noReason.json.error.fields).toEqual({ rescheduleReason: 'Choose a reason' });
+  const moved = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '10:00', rescheduleOf: first.id, rescheduleReason: 'Patient asked' });
   expect(moved.status, JSON.stringify(moved.json)).toBe(201);
   const newId = moved.json.appointments[0].id;
   expect(await one('SELECT status, cancel_reason, cancelled_by FROM appointments WHERE id = $1', [first.id])).toEqual({ status: 'cancelled', cancel_reason: 'Rescheduled', cancelled_by: 'clinic' });

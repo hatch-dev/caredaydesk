@@ -554,6 +554,7 @@ export async function deactivate(ctx, id, body) {
     }
     await t.query('UPDATE clinic_invites SET revoked_at = now(), token_enc = NULL WHERE clinic_user_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL', [u.id]);
     await t.query('DELETE FROM clinic_sessions WHERE clinic_user_id = $1', [u.id]);
+    await t.query('DELETE FROM clinic_trusted_devices WHERE clinic_user_id = $1', [u.id]);
     await t.query('UPDATE clinic_password_resets SET used_at = now() WHERE clinic_user_id = $1 AND used_at IS NULL', [u.id]);
     await logStaff(t, ctx, 'staff.deactivated', u, { role: roleLabel(u), reason, ...(security ? { reset: 'password and 2-step sign-in' } : {}) });
   });
@@ -644,6 +645,7 @@ export async function signOutEverywhere(ctx, id) {
   const u = await loadStaff(clinic.id, id);
   if (u.id === user.id) throw new HttpError(409, 'SELF', 'Use Sign out in the menu to sign yourself out.');
   const { rowCount } = await query('DELETE FROM clinic_sessions WHERE clinic_user_id = $1', [u.id]);
+  await query('DELETE FROM clinic_trusted_devices WHERE clinic_user_id = $1', [u.id]);
   if (rowCount) await logStaff(pool, ctx, 'staff.signed_out', u, { sessions: rowCount });
   return { sessions: rowCount };
 }

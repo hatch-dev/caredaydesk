@@ -149,6 +149,7 @@ function ClinicRoutes() {
         <Route path="staff/:id/deactivate" element={<RequireStaffRole><StaffDeactivate /></RequireStaffRole>} />
         <Route path="staff/:id/profile" element={<RequireStaffRole><StaffEdit /></RequireStaffRole>} />
         <Route path="staff/:id/hours" element={<RequireStaffRole><StaffHours /></RequireStaffRole>} />
+        <Route path="my-hours" element={<StaffHours own />} />
         <Route path="patients" element={<PatientsList />} />
         <Route path="patients/new" element={<PatientRegister />} />
         <Route path="patients/:id" element={<PatientRecord />} />

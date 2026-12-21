@@ -1,6 +1,6 @@
 // A practitioner's working hours and leave: the weekly hours (inside the clinic's opening hours), leave or changed
 // hours on given dates, and a preview of the slots patients would see on an example day.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import OutsideList from '../OutsideList.jsx';
 import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -54,18 +54,27 @@ function exampleDay(week, leave, holidays, today) {
   return null;
 }
 
-function SlotsPreview({ week, leave, holidays = [], services, today }) {
-  const { to } = useClinic();
-  const { id } = useParams();
+function SlotsPreview({ practitionerId, week, leave, holidays = [], services, today, dirty }) {
+  const { api, to, user } = useClinic();
   const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
   const service = services.find((s) => s.id === serviceId) ?? services[0];
   const example = useMemo(() => exampleDay(week, leave, holidays, today), [week, leave, holidays, today]);
-  const slots = service && example ? slotsFor(example.sessions, service) : [];
+  // Saved hours: the booking engine's own times (bookings, rooms and holds included); unsaved: worked out here.
+  const [engine, setEngine] = useState(null);
+  const date = example?.date;
+  useEffect(() => {
+    setEngine(null);
+    if (dirty || !service || !date) return undefined;
+    let live = true;
+    api(`/staff/${practitionerId}/slots?serviceId=${service.id}&date=${date}`).then((r) => live && setEngine(r)).catch(() => {});
+    return () => { live = false; };
+  }, [api, practitionerId, service, date, dirty]);
+  const slots = engine ? engine.times : service && example ? slotsFor(example.sessions, service).map((time) => ({ time, free: true })) : [];
   return (
     <section className="card staff-card slots-card" aria-labelledby="slots-title">
       <h2 id="slots-title">Slots patients see</h2>
       {!services.length ? (
-        <p className="muted small">No services ticked yet. <Link to={to(`staff/${id}/profile`)}>Tick their services</Link> to see the slots patients would get.</p>
+        <p className="muted small">No services ticked yet. {user.canManageStaff ? <Link to={to(`staff/${practitionerId}/profile`)}>Tick their services</Link> : 'Ask a manager to tick your services'} to see the slots patients would get.</p>
       ) : (
         <>
           <select className="select" value={service.id} onChange={(e) => setServiceId(e.target.value)} aria-label="Service">
@@ -76,7 +85,7 @@ function SlotsPreview({ week, leave, holidays = [], services, today }) {
               <p className="slots-day"><b>{fmtExample(example.date)}</b> example{example.changed ? ' (changed hours)' : ''}</p>
               {slots.length ? (
                 <ul className="slot-chips" aria-label={`Slots on ${fmtExample(example.date)}`}>
-                  {slots.map((t) => <li key={t}>{t}</li>)}
+                  {slots.map((t) => <li key={t.time} className={t.free ? undefined : 'taken'} title={t.free ? undefined : 'Booked'}>{t.time}{t.free ? '' : <span className="sr-only"> (booked)</span>}</li>)}
                 </ul>
               ) : (
                 <p className="muted small">No {service.durationMin}-minute slot fits in {example.sessions.map(span).join(', ')}.</p>
@@ -86,8 +95,9 @@ function SlotsPreview({ week, leave, holidays = [], services, today }) {
             <p className="muted small mt-8">No working day in the next four weeks.</p>
           )}
           <p className="slots-note">
-            Made from the hours on the left (unsaved changes included), minus leave and clinic holidays, using the service’s length
-            ({service.durationMin} min) and buffer ({service.bufferMin} min). Booked appointments are taken out.
+            {dirty
+              ? <>Made from the unsaved hours on the left, minus leave and clinic holidays, using the service’s length ({service.durationMin} min) and buffer ({service.bufferMin} min). Save to see booked times too.</>
+              : <>From the booking engine: the saved hours minus leave and clinic holidays, using the service’s length ({service.durationMin} min) and buffer ({service.bufferMin} min). Booked times are struck through.</>}
           </p>
         </>
       )}
@@ -188,7 +198,7 @@ function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
 }
 
 function Hours({ data, onLeave, onOutside }) {
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const meta = useClinicMeta();
   const p = data.practitioner;
   // Not saved yet: start from the clinic's opening hours.
@@ -258,13 +268,13 @@ function Hours({ data, onLeave, onOutside }) {
           </section>
         </div>
         <aside className="hours-side">
-          <SlotsPreview week={week} leave={data.leave} holidays={data.holidays} services={data.services} today={data.today} />
+          <SlotsPreview practitionerId={p.id} dirty={dirty} week={week} leave={data.leave} holidays={data.holidays} services={data.services} today={data.today} />
         </aside>
       </div>
 
       <div className="card staff-bar sticky">
         <p aria-live="polite">
-          {saver.error || saver.message ? <SaveMessage saver={saver} /> : dirty ? 'Unsaved changes to the weekly hours.' : <>Service lengths and buffers are set in <Link to={to('setup/services')}>Clinic setup</Link>.</>}
+          {saver.error || saver.message ? <SaveMessage saver={saver} /> : dirty ? 'Unsaved changes to the weekly hours.' : <>Service lengths and buffers are set in {user.canManageSetup ? <Link to={to('setup/services')}>Clinic setup</Link> : 'Clinic setup'}.</>}
         </p>
         <button type="button" className="btn" disabled={!dirty || saver.busy} onClick={() => { setWeek(copyWeek(saved)); setErrors({}); saver.clear(); }}>Cancel</button>
         <button type="submit" form="hours-form" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save hours'}</button>
@@ -283,19 +293,20 @@ function Hours({ data, onLeave, onOutside }) {
   );
 }
 
-export default function StaffHours() {
-  const { id } = useParams();
-  const { to } = useClinic();
+export default function StaffHours({ own = false }) {
+  const params = useParams();
+  const { to, user } = useClinic();
+  const id = own ? user.id : params.id;
   const { data, error, reload, setData } = useClinicData(`/staff/${id}/hours`);
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const p = data.practitioner;
   return (
     <div className="page staff-page">
-      <Crumbs items={[['Staff & roles', 'staff'], [p.name, `staff/${p.id}`], ['Working hours']]} />
+      {!own && <Crumbs items={[['Staff & roles', 'staff'], [p.name, `staff/${p.id}`], ['Working hours']]} />}
       <div className="page-head">
         <div>
-          <h1>Working hours and leave</h1>
+          <h1>{own ? 'My hours and leave' : 'Working hours and leave'}</h1>
           <p className="sub">{[p.displayName, p.specialtyLabel].filter(Boolean).join(' · ')}{p.status === 'invited' ? ' · invite not accepted yet' : ''}</p>
         </div>
       </div>
@@ -304,7 +315,7 @@ export default function StaffHours() {
           <span className="empty-icon" aria-hidden="true"><Icon name="clock" size={22} /></span>
           <h2>Set the clinic’s opening hours first</h2>
           <p className="muted">Working hours have to fit inside the clinic’s opening hours.</p>
-          <Link to={to('setup/profile')} className="btn primary mt-12">Set opening hours <Icon name="arrow" size={15} /></Link>
+          {user.canManageSetup && <Link to={to('setup/profile')} className="btn primary mt-12">Set opening hours <Icon name="arrow" size={15} /></Link>}
         </div>
       ) : (
         <>

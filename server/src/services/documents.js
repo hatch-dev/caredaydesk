@@ -30,17 +30,20 @@ export async function documentAccess(clinic, user, patientId) {
 
 const json = (d) => ({
   id: d.id, title: d.title, fileName: d.file_name, mime: d.mime, size: d.size_bytes, uploadedAt: d.created_at, uploadedBy: d.uploaded_by_name ?? null,
-  shared: !!d.shared_at, sharedAt: d.shared_at, scanned: d.scan === 'clean',
+  shared: !!d.shared_at, sharedAt: d.shared_at, scanned: d.scan === 'clean', visitId: d.visit_id ?? null,
 });
 
-/** The Documents card of the patient record, or null for someone who can't see clinical documents. */
-export async function listDocuments(clinic, user, patientId) {
+/**
+ * The Documents card of the patient record, or null for someone who can't see clinical documents. With `visitId`:
+ * only the attachments of that visit (V02).
+ */
+export async function listDocuments(clinic, user, patientId, { visitId = null } = {}) {
   const can = await documentAccess(clinic, user, patientId);
   if (!can.view) return null;
   const rows = (await query(
     `SELECT d.*, coalesce(u.display_name, u.name) AS uploaded_by_name FROM patient_documents d LEFT JOIN clinic_users u ON u.id = d.uploaded_by
-      WHERE d.clinic_id = $1 AND d.patient_id = $2 AND d.removed_at IS NULL ORDER BY d.created_at DESC LIMIT 200`,
-    [clinic.id, patientId],
+      WHERE d.clinic_id = $1 AND d.patient_id = $2 AND d.removed_at IS NULL ${visitId ? 'AND d.visit_id = $3' : ''} ORDER BY d.created_at DESC LIMIT 200`,
+    visitId ? [clinic.id, patientId, visitId] : [clinic.id, patientId],
   )).rows;
   return { items: rows.map(json), canUpload: can.upload, canShare: can.share, maxMb: config.documentMaxMb };
 }
@@ -62,7 +65,7 @@ async function documentOf(clinic, user, patientId, documentId, need) {
 
 const titleFrom = (name) => String(name ?? '').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 
-/** POST /patients/:id/documents (multipart: file, title?, share?). */
+/** POST /patients/:id/documents (multipart: file, title?, share?, visitId?: attach it to one of the patient's visits). */
 export async function uploadDocument({ clinic, user, ip }, patientId, file, body = {}) {
   const { can } = await documentOf(clinic, user, patientId, undefined, 'upload');
   if (!file?.buffer?.length) throw validationError({ file: 'Choose a file' });
@@ -72,6 +75,12 @@ export async function uploadDocument({ clinic, user, ip }, patientId, file, body
   const share = body.share === 'true' || body.share === true;
   if (share && !can.share) throw new HttpError(403, 'FORBIDDEN', 'Your role can’t share records with this patient.');
   const fileName = `${titleFrom(file.originalname) || 'document'}.${type.ext}`;
+  let visitId = null;
+  if (body.visitId) {
+    const visit = isUuid(body.visitId) && (await query('SELECT id FROM visits WHERE id = $1 AND clinic_id = $2 AND patient_id = $3', [body.visitId, clinic.id, patientId])).rows[0];
+    if (!visit) throw validationError({ visitId: 'That visit isn’t on this record' });
+    visitId = visit.id;
+  }
 
   let scan;
   try {
@@ -96,11 +105,11 @@ export async function uploadDocument({ clinic, user, ip }, patientId, file, body
         throw new HttpError(409, 'STORAGE_FULL', `The clinic’s ${lim.storage_gb} GB of document storage is full. Remove documents you no longer need, or ask CareDayDesk for a bigger plan.`);
       }
       const d = (await t.query(
-        `INSERT INTO patient_documents (clinic_id, patient_id, title, file_name, mime, size_bytes, sha256, storage_key, iv, auth_tag, scan, uploaded_by, shared_at, shared_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $13 THEN now() END, CASE WHEN $13 THEN $12::uuid END) RETURNING *`,
-        [clinic.id, patientId, title, fileName, type.mime, file.buffer.length, stored.sha256, stored.storageKey, stored.iv, stored.authTag, scan, user.id, share],
+        `INSERT INTO patient_documents (clinic_id, patient_id, title, file_name, mime, size_bytes, sha256, storage_key, iv, auth_tag, scan, uploaded_by, shared_at, shared_by, visit_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $13 THEN now() END, CASE WHEN $13 THEN $12::uuid END, $14) RETURNING *`,
+        [clinic.id, patientId, title, fileName, type.mime, file.buffer.length, stored.sha256, stored.storageKey, stored.iv, stored.authTag, scan, user.id, share, visitId],
       )).rows[0];
-      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.uploaded', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id, size: d.size_bytes, scan } }, t);
+      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.uploaded', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id, size: d.size_bytes, scan, ...(visitId ? { visit: visitId } : {}) } }, t);
       if (share) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.shared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id } }, t);
       return { document: json({ ...d, uploaded_by_name: user.display_name || user.name }) };
     });

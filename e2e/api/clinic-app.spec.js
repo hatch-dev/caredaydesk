@@ -159,7 +159,7 @@ test('forgot password: a one-time link by email, the clinic rules for the new pa
   await test.step('the new password follows the clinic rules; the link only works at its own clinic', async () => {
     const weak = await staff.post(inB('/auth/reset'), { token, password: 'short' });
     expect(weak.status).toBe(422);
-    expect(weak.error.fields.password).toBe('Use at least 10 characters');
+    expect(weak.error.fields.password).toBe('Use at least 12 characters');
     expect((await staff.post(inB('/auth/reset'), { token, password: 'longenough1!' })).error.fields.password).toBe('Add a capital letter');
     expect((await staff.post(inA('/auth/reset'), { token, password: NEW })).error.code, "clinic A's address").toBe('RESET_INVALID');
     expect((await staff.post(inB('/auth/reset'), { token: 'cut-off', password: NEW })).error.code, 'a damaged link').toBe('RESET_INVALID');

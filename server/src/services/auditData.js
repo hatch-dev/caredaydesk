@@ -47,11 +47,11 @@ const LABELS = {
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
   'appointment.cancel': 'Appointment cancelled', 'appointment.reassigned': 'Appointment moved to another practitioner',
   'patient.registered': 'Patient registered', 'patient.registration_link_sent': 'Self-registration link sent', 'patient.self_registered': 'Patient registered themselves', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
-  'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent',
+  'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent', 'waitlist.offer_declined': 'Waiting-list offer turned down',
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
   'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
-  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online', 'payment.event_rejected': 'Gateway event rejected', 'visit.notes_changed': 'Clinical note changed', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
+  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'plan.estimate_sent': 'Estimate sent to the patient', 'payment.online': 'Paid online', 'payment.event_rejected': 'Gateway event rejected', 'visit.notes_changed': 'Clinical note changed', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
@@ -76,7 +76,7 @@ function changeOf(r, cur) {
   if (a === 'clinic.updated') return [m.section, list(m.changed)].filter(Boolean).join(': ');
   if (a === 'clinic_auth.sign_in') return SIGN_IN[m.method] ?? '';
   if (a === 'clinic_auth.failed' || a === 'clinic_auth.locked') return m.email ? `Email entered: ${m.email}` : '';
-  if (a === 'appointment.rescheduled') return `${m.from} → ${m.when}${m.insideCutoff ? ' (inside the cancellation cutoff)' : ''}`;
+  if (a === 'appointment.rescheduled') return `${m.from} → ${m.when}${m.insideCutoff ? ' (inside the cancellation cutoff)' : ''}${m.reason ? ` · ${m.reason}` : ''}`;
   if (a === 'appointment.booked' || a === 'appointment.walk_in') return [m.service, m.when, m.visits > 1 ? `${m.visits} visits` : null].filter(Boolean).join(' · ');
   if (a.startsWith('appointment.')) return [m.from && m.to ? `${STATUS[m.from] ?? m.from} → ${STATUS[m.to] ?? m.to}` : null, m.reason, m.deposit ? `deposit ${m.deposit}` : null].filter(Boolean).join(' · ');
   if (a === 'visit.viewed_not_treating') return 'Read-only, not the treating practitioner';
@@ -87,6 +87,7 @@ function changeOf(r, cur) {
   if (a === 'invoice.issued') return money(m.total, cur);
   if (a === 'invoice.discount') return list(m.lines);
   if (a === 'plan.accept' || a === 'plan.propose') return `${m.title} · v${m.version}${m.how ? ` · ${m.how === 'portal' ? 'in the patient portal' : m.how}` : ''}`;
+  if (a === 'plan.estimate_sent') return `${m.title} · v${m.version} · ${m.channel === 'whatsapp' ? 'WhatsApp' : m.channel === 'sms' ? 'SMS' : 'email'}`;
   if (a === 'plan.decline') return `${m.title} · v${m.version}${m.reason ? ` · reason: ${m.reason}` : ''}`;
   if (a === 'payment.online') return `${money(m.amount, cur)} · ${list(m.invoices)} · receipt ${list(m.receipts)}`;
   if (a === 'payment.event_rejected') return [m.reason, m.outcome ? `event: ${m.outcome}` : null, m.status ? `payment was ${m.status}` : null].filter(Boolean).join(' · ');

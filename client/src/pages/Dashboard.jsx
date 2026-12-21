@@ -6,7 +6,7 @@ import { useMeta } from '../meta.jsx';
 import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { initials } from '../components/AdminLayout.jsx';
-import { fmtShortDate, greeting, plural, STATUS_LABEL } from '../format.js';
+import { fmtShortDate, greeting, STATUS_LABEL } from '../format.js';
 
 export function DraftList({ drafts, compact }) {
   const total = Object.keys(useMeta().stepLabels).length;
@@ -83,14 +83,12 @@ export default function Dashboard() {
         <>
           <div className="stats kpis">
             <Stat icon="building" tone="primary" label="Active clinics" value={data.stats.live} hint={`${data.stats.addedThisMonth} added this month`} />
-            <Stat
-              icon="clock"
-              tone="warn"
-              label="On trial"
-              value={data.stats.onTrial}
-              hint={data.stats.trialEndingSoon.count ? `${data.stats.trialEndingSoon.count} ends in ${plural(data.stats.trialEndingSoon.minDays, 'day')}` : 'none ending this week'}
-            />
-            <Stat icon="card" tone="danger" label="Past due" value={data.stats.pastDue} hint={data.stats.pastDueNames.length ? data.stats.pastDueNames.join(', ') : 'all paid up'} />
+            <Link to="/clinics?status=invite_pending" className="stat-link">
+              <Stat icon="mail" tone="warn" label="Invite pending" value={data.stats.invitePending} hint={data.stats.invitePending ? 'owner hasn’t set up yet' : 'all owners set up'} />
+            </Link>
+            <Link to="/clinics?status=suspended" className="stat-link">
+              <Stat icon="lock" tone="danger" label="Suspended" value={data.stats.suspended} hint={data.stats.suspended ? 'signed out, booking closed' : 'none'} />
+            </Link>
             <Stat icon="file" tone="violet" label="Setups in draft" value={data.stats.drafts.count} hint={data.stats.drafts.oldest ? `oldest ${fmtShortDate(data.stats.drafts.oldest)}` : 'none'} />
           </div>
 

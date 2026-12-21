@@ -2,6 +2,7 @@
 // 1 check-in · 2 consultation and charting · 3 treatment plan · 4 procedures done (signing locks the notes and
 // completes the appointment) · 5 invoice (issued invoices are never edited) · 6 payment or part-payment · 7 receipt ·
 // 8 follow-up. Every screen gets the whole visit with what this person's role lets them see and do.
+import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
@@ -11,7 +12,9 @@ import { calendarScope, limitOf, mayTouch, ownIds, roomNames, whenOf } from './d
 import { patientCard, statusLabel } from './patients.js';
 import { defaultTaxRateId, invoicingOf, nextNumber } from './taxInvoices.js';
 import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, paymentStateOf } from './billing.js';
-import { clinicToday } from './staff.js';
+import { checkOwnCode, clinicToday } from './staff.js';
+import { listDocuments } from './documents.js';
+import { effectiveSettings, roleKeyOf } from '../lib/clinicRoles.js';
 import { ensureStarterForms } from './clinicForms.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -306,12 +309,34 @@ export async function getVisit(clinic, user, id, ip) {
     out.catalog = (await query('SELECT id, name, price, specialty FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinic.id]))
       .rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? 0 : Number(s.price), specialty: s.specialty }));
     out.practitioners = data.practitioners.map((p) => ({ id: p.id, name: p.display_name || p.name }));
+    // Who can be named as having done a procedure: the practitioners, and the person signed in (a nurse or assistant).
+    out.me = { id: user.id, name: user.display_name || user.name };
+    // Medical history from the record, to start the note with: the last signed history, and the medical alerts.
+    if (v && !v.signed_at && !String(v.history ?? '').trim()) {
+      const last = (await query(
+        `SELECT v.history, v.restricted, v.author_id FROM visits v JOIN appointments a ON a.id = v.appointment_id
+          WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.id <> $3 AND v.signed_at IS NOT NULL AND coalesce(v.history, '') <> '' ORDER BY a.starts_at DESC LIMIT 1`,
+        [clinic.id, a.patient_id, v.id],
+      )).rows[0];
+      const prior = last ? notesJson(last, can, user).history : null;
+      const alerts = patient.alerts?.length ? `Alerts: ${patient.alerts.join(', ')}` : '';
+      out.historyFromRecord = [prior, alerts].filter(Boolean).join('\n') || null;
+    }
+    if (v) {
+      out.attachments = await listDocuments(clinic, user, a.patient_id, { visitId: v.id });
+      out.addenda = (await query(
+        `SELECT d.id, d.body, d.created_at, coalesce(u.display_name, u.name) AS by_name FROM visit_addenda d LEFT JOIN clinic_users u ON u.id = d.author_id
+          WHERE d.visit_id = $1 ORDER BY d.created_at`,
+        [v.id],
+      )).rows.map((d) => ({ id: d.id, text: out.notes?.hidden ? null : d.body, at: d.created_at, by: d.by_name }));
+      out.procedureDraft = v.signed_at ? null : v.procedure_draft ?? null;
+    }
     if (v?.signed_at) {
       out.procedures = (await query(
         `SELECT vp.*, coalesce(u.display_name, u.name) AS by_name FROM visit_procedures vp LEFT JOIN clinic_users u ON u.id = vp.performed_by
           WHERE vp.visit_id = $1 ORDER BY vp.sort`,
         [v.id],
-      )).rows.map((p) => ({ id: p.id, name: p.name, area: p.area, by: p.by_name, notes: p.notes, price: Number(p.price), done: p.done, planned: !!p.plan_item_id }));
+      )).rows.map((p) => ({ id: p.id, name: p.name, area: p.area, by: p.by_name, notes: p.notes, materials: p.materials ?? '', price: Number(p.price), done: p.done, planned: !!p.plan_item_id }));
       out.signoff = { note: v.procedure_note, consentOnFile: v.consent_on_file, aftercareShared: v.aftercare_shared };
     }
     // Opening the note of a patient someone else is treating is allowed for 'all', and logged.
@@ -320,6 +345,16 @@ export async function getVisit(clinic, user, id, ip) {
     }
   }
   if (can.billingView) out.invoice = await invoiceJson(clinic, inv, depositPaid);
+  // Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on.
+  if (can.billing) {
+    out.discountApprovers = (await query(
+      `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, r.settings AS role_settings FROM clinic_users u
+         LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
+        WHERE u.clinic_id = $1 AND u.status = 'active' AND u.totp_enabled AND u.id <> $2 ORDER BY lower(coalesce(u.display_name, u.name))`,
+      [clinic.id, user.id],
+    )).rows.map((u) => ({ id: u.id, name: u.name, limit: Number(effectiveSettings(roleKeyOf(u.role), u.role_settings)['billing.discount'] ?? 0) }))
+      .filter((u) => u.limit > can.discountLimit);
+  }
   if (can.desk || can.billingView) {
     // The next planned procedure, to book (the desk sees its name, not the clinical plan).
     const open = plan ?? await planOf(clinic, a.patient_id);
@@ -667,7 +702,8 @@ export async function signVisit(ctx, id, body) {
       if (it?.done && it?.performedBy && !staff.has(it.performedBy)) errors[`items.${i}.performedBy`] = 'Choose who did it';
       return {
         planItem: pi, service: s, name: pi?.name ?? s?.name ?? '', area: text(it?.area ?? pi?.area, 60, `items.${i}.area`, errors),
-        performedBy: it?.performedBy || a.practitioner_id, notes: text(it?.notes, 500, `items.${i}.notes`, errors), price: r2(price), done: it?.done === true, sort: i,
+        performedBy: it?.performedBy || a.practitioner_id, notes: text(it?.notes, 500, `items.${i}.notes`, errors),
+        materials: text(it?.materials, 300, `items.${i}.materials`, errors), price: r2(price), done: it?.done === true, sort: i,
       };
     });
     const note = text(body?.note, 2000, 'note', errors);
@@ -676,8 +712,8 @@ export async function signVisit(ctx, id, body) {
     const done = rows.filter((r) => r.done);
     for (const r of rows) {
       r.id = (await t.query(
-        `INSERT INTO visit_procedures (visit_id, plan_item_id, service_id, name, area, performed_by, notes, price, done, sort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-        [v.id, r.planItem?.id ?? null, r.service?.id ?? null, r.name, r.area, r.performedBy, r.notes, r.price, r.done, r.sort],
+        `INSERT INTO visit_procedures (visit_id, plan_item_id, service_id, name, area, performed_by, notes, price, done, sort, materials) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [v.id, r.planItem?.id ?? null, r.service?.id ?? null, r.name, r.area, r.performedBy, r.notes, r.price, r.done, r.sort, r.materials || null],
       )).rows[0].id;
       if (r.planItem) await t.query('UPDATE treatment_plan_items SET status = $2, done_visit_id = $3 WHERE id = $1', [r.planItem.id, r.done ? 'done' : 'planned', r.done ? v.id : null]);
     }
@@ -691,7 +727,7 @@ export async function signVisit(ctx, id, body) {
       }
     }
     await t.query(
-      `UPDATE visits SET signed_at = now(), signed_by = $2, procedure_note = $3, consent_on_file = $4, aftercare_shared = $5,
+      `UPDATE visits SET signed_at = now(), signed_by = $2, procedure_note = $3, procedure_draft = NULL, consent_on_file = $4, aftercare_shared = $5,
               done = done || jsonb_build_object('2', coalesce(done->>'2', now()::text), '3', coalesce(done->>'3', 'skipped'), '4', now()::text), updated_at = now()
         WHERE id = $1`,
       [v.id, user.id, note, body?.consentOnFile === true, body?.aftercareShared === true],
@@ -725,6 +761,55 @@ export async function signVisit(ctx, id, body) {
   });
 }
 
+/**
+ * POST /visits/:id/addendum { text }: something added to signed notes (V02). The signed note stays as it was; the
+ * addendum is kept with who wrote it and when, and logged.
+ */
+export async function addAddendum(ctx, id, body) {
+  const { clinic, user, ip } = ctx;
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.write) throw deny('writing visit notes');
+    v = needVisit(v);
+    if (!v.signed_at) throw new HttpError(409, 'NOT_SIGNED', 'The notes aren’t signed yet: change them directly.');
+    if (v.restricted && !(can.restricted === 'all' || (can.restricted === 'author' && v.author_id === user.id))) throw new HttpError(403, 'FORBIDDEN', 'This note is restricted to its author.');
+    const s = String(body?.text ?? '').trim();
+    if (s.length < 3) throw validationError({ text: 'Write the addendum' });
+    if (s.length > 4000) throw validationError({ text: 'Use at most 4000 characters' });
+    const d = (await t.query('INSERT INTO visit_addenda (clinic_id, visit_id, author_id, body) VALUES ($1, $2, $3, $4) RETURNING id, created_at', [clinic.id, v.id, user.id, s])).rows[0];
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.addendum', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, length: s.length } }, t);
+    return { addendum: { id: d.id, text: s, at: d.created_at, by: user.display_name || user.name } };
+  });
+}
+
+/**
+ * POST /visits/:id/procedures { items }: procedures a nurse or assistant performed, recorded before the practitioner
+ * signs (V04). The practitioner's sign-off starts from this list; only signing puts anything on the invoice.
+ */
+export async function saveProcedureDraft(ctx, id, body) {
+  const { clinic, user } = ctx;
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.vitals) throw deny('recording procedures');
+    v = needVisit(v);
+    if (v.signed_at) throw new HttpError(409, 'LOCKED', 'This visit was already signed.');
+    const errors = {};
+    const services = new Set((await t.query('SELECT id FROM clinic_services WHERE clinic_id = $1', [clinic.id])).rows.map((r) => r.id));
+    const staff = new Set((await t.query(`SELECT id FROM clinic_users WHERE clinic_id = $1 AND status <> 'disabled'`, [clinic.id])).rows.map((r) => r.id));
+    const items = (Array.isArray(body?.items) ? body.items : []).slice(0, 60).map((it, i) => {
+      if (!it?.planItemId && !services.has(it?.serviceId)) errors[`items.${i}.serviceId`] = 'Choose a procedure';
+      const performedBy = it?.performedBy || user.id;
+      if (!staff.has(performedBy)) errors[`items.${i}.performedBy`] = 'Choose who did it';
+      return {
+        planItemId: isUuid(it?.planItemId) ? it.planItemId : null, serviceId: isUuid(it?.serviceId) ? it.serviceId : null, name: text(it?.name, 200, `items.${i}.name`, errors),
+        area: text(it?.area, 60, `items.${i}.area`, errors), performedBy, notes: text(it?.notes, 500, `items.${i}.notes`, errors),
+        materials: text(it?.materials, 300, `items.${i}.materials`, errors), price: it?.price ?? '', done: it?.done === true,
+      };
+    });
+    if (Object.keys(errors).length) throw validationError(errors);
+    await t.query('UPDATE visits SET procedure_draft = $2, updated_at = now() WHERE id = $1', [v.id, JSON.stringify({ items, by: user.display_name || user.name, at: new Date().toISOString() })]);
+    return { ok: true };
+  });
+}
+
 // ---------------------------------------------------------------- 5 invoice
 async function draftInvoice(t, v) {
   const inv = (await t.query('SELECT * FROM invoices WHERE visit_id = $1 FOR UPDATE', [needVisit(v).id])).rows[0];
@@ -745,9 +830,35 @@ export async function saveInvoice(ctx, id, body) {
       if (!Number.isInteger(qty) || qty < 1 || qty > 99) errors[`items.${i}.qty`] = 'Enter 1 to 99';
       const pct = Number(it?.discountPct ?? 0);
       if (!(pct >= 0 && pct <= 100)) errors[`items.${i}.discountPct`] = 'Enter 0 to 100';
-      else if (pct > can.discountLimit) errors[`items.${i}.discountPct`] = `Your discount limit is ${can.discountLimit}%. Ask a manager for more.`;
       return { id: it?.id, qty, pct: r2(pct) };
     });
+    // Above the person's own limit: a manager (anyone whose role allows that much) approves with their 2-step code.
+    const over = changes.filter((c) => c.pct > can.discountLimit && c.pct !== Number(items.get(c.id)?.discount_pct));
+    let approvedBy = null;
+    if (over.length && !Object.keys(errors).length) {
+      const most = Math.max(...over.map((c) => c.pct));
+      const by = body?.approval?.by;
+      if (!by) {
+        over.forEach((c) => { errors[`items.${changes.indexOf(c)}.discountPct`] = `Your discount limit is ${can.discountLimit}%. Ask a manager for more.`; });
+        throw validationError(errors, 'A manager needs to approve a discount above your limit.');
+      }
+      const approver = isUuid(by) && (await t.query(
+        `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, r.settings AS role_settings FROM clinic_users u
+           LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
+          WHERE u.id = $1 AND u.clinic_id = $2 AND u.status = 'active'`,
+        [by, ctx.clinic.id],
+      )).rows[0];
+      const limit = approver ? Number(effectiveSettings(roleKeyOf(approver.role), approver.role_settings)['billing.discount'] ?? 0) : 0;
+      if (!approver || approver.id === ctx.user.id) throw validationError({ 'approval.by': 'Choose the manager who approves it' });
+      if (limit < most) throw validationError({ 'approval.by': `${approver.name} can approve up to ${limit}%` });
+      try {
+        await checkOwnCode(t, approver.id, String(body?.approval?.code ?? '').trim());
+      } catch (err) {
+        if (err.extra?.fields?.code) throw validationError({ 'approval.code': err.extra.fields.code });
+        throw err;
+      }
+      approvedBy = approver;
+    }
     const taxId = String(body?.billToTaxId ?? '').trim().toUpperCase();
     if (taxId && !/^[0-9A-Z]{8,20}$/.test(taxId)) errors.billToTaxId = 'Enter a valid tax number (e.g. GSTIN)';
     if (Object.keys(errors).length) throw validationError(errors);
@@ -757,7 +868,7 @@ export async function saveInvoice(ctx, id, body) {
     // Discounts are audited: who gave how much, on what.
     const lines = changes.filter((c) => Number(items.get(c.id).discount_pct) !== c.pct).map((c) => `${items.get(c.id).name}: ${Number(items.get(c.id).discount_pct)}% → ${c.pct}%`);
     if (lines.length) {
-      await audit({ actorType: 'clinic_user', actorId: ctx.user.id, action: 'invoice.discount', clinicId: ctx.clinic.id, targetType: 'invoice', targetId: inv.id, ip: ctx.ip, meta: { lines, limit: can.discountLimit } }, t);
+      await audit({ actorType: 'clinic_user', actorId: ctx.user.id, action: 'invoice.discount', clinicId: ctx.clinic.id, targetType: 'invoice', targetId: inv.id, ip: ctx.ip, meta: { lines, limit: can.discountLimit, ...(approvedBy ? { approvedBy: approvedBy.name } : {}) } }, t);
     }
     return { ok: true };
   });
@@ -803,6 +914,54 @@ export async function issueInvoice(ctx, id) {
 }
 
 // ---------------------------------------------------------------- 6 payment, 7 receipt
+/**
+ * POST /visits/:id/invoice/lines { serviceId? | name, price, qty, taxRateId? }: adds an item, such as a product or an
+ * extra service, to the draft invoice. { remove: lineId } takes a line off. Issued invoices never change.
+ */
+export async function editInvoiceLines(ctx, id, body) {
+  const { clinic, user, ip } = ctx;
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.billing) throw deny('invoices');
+    const inv = await draftInvoice(t, v);
+    if (inv.status !== 'draft') throw new HttpError(409, 'ISSUED', 'An issued invoice can’t be changed.');
+    if (body?.remove) {
+      const row = isUuid(body.remove) && (await t.query('SELECT id, name FROM invoice_items WHERE id = $1 AND invoice_id = $2', [body.remove, inv.id])).rows[0];
+      if (!row) throw new HttpError(404, 'NOT_FOUND', 'That line isn’t on this invoice.');
+      await t.query('DELETE FROM invoice_items WHERE id = $1', [row.id]);
+      await recompute(t, inv.id);
+      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'invoice.line_removed', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { item: row.name } }, t);
+      return { ok: true };
+    }
+    const errors = {};
+    const service = body?.serviceId
+      ? isUuid(body.serviceId) && (await t.query('SELECT id, name, price, tax_rate_id FROM clinic_services WHERE id = $1 AND clinic_id = $2', [body.serviceId, clinic.id])).rows[0]
+      : null;
+    if (body?.serviceId && !service) errors.serviceId = 'Choose a service';
+    const name = service ? service.name : text(body?.name, 200, 'name', errors);
+    if (!name) errors.name = 'Enter what it is';
+    const price = body?.price === '' || body?.price == null ? Number(service?.price ?? NaN) : Number(body.price);
+    if (!(price >= 0) || price > 10_000_000) errors.price = 'Enter the price';
+    const qty = Number(body?.qty ?? 1);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 99) errors.qty = 'Enter 1 to 99';
+    let rateId = service?.tax_rate_id ?? null;
+    if (body?.taxRateId) {
+      const r = isUuid(body.taxRateId) && (await t.query('SELECT id FROM clinic_tax_rates WHERE id = $1 AND clinic_id = $2', [body.taxRateId, clinic.id])).rows[0];
+      if (!r) errors.taxRateId = 'Choose a tax rate';
+      else rateId = r.id;
+    }
+    if (Object.keys(errors).length) throw validationError(errors);
+    const rate = (await taxRates(t, clinic))(rateId);
+    const sort = Number((await t.query('SELECT coalesce(max(sort), -1) + 1 AS n FROM invoice_items WHERE invoice_id = $1', [inv.id])).rows[0].n);
+    await t.query(
+      'INSERT INTO invoice_items (invoice_id, service_id, name, price, qty, tax_name, tax_rate, sort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [inv.id, service?.id ?? null, name, r2(price), qty, rate.name, Number(rate.rate), sort],
+    );
+    await recompute(t, inv.id);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'invoice.line_added', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { item: name, price: r2(price), qty } }, t);
+    return { ok: true };
+  });
+}
+
 export async function takePayment(ctx, id, body) {
   const { clinic, user, ip } = ctx;
   return inVisit(ctx, id, async (t, a, v, can) => {
@@ -819,6 +978,7 @@ export async function takePayment(ctx, id, body) {
       const reference = text(p?.reference, 60, `payments.${i}.reference`, errors);
       if (p?.method === 'upi' && !reference) errors[`payments.${i}.reference`] = 'Enter the UTR';
       if (p?.method === 'bank' && !reference) errors[`payments.${i}.reference`] = 'Enter the transfer reference';
+      if (p?.method === 'card' && !reference) errors[`payments.${i}.reference`] = 'Enter the POS approval code';
       return { method: p?.method, amount, reference };
     });
     if (!rows.length) errors.payments = 'Add a payment';
@@ -858,7 +1018,7 @@ export async function sendReceipt(ctx, id, receiptId, body) {
     return { r, a };
   });
   const channel = body?.channel;
-  if (!['email', 'sms'].includes(channel)) throw validationError({ channel: 'Choose email or SMS' });
+  if (!['whatsapp', 'sms', 'email'].includes(channel)) throw validationError({ channel: 'Choose WhatsApp, SMS or email' });
   const cur = clinic.currency || 'INR';
   const balance = Number(out.r.balance);
   const res = await sendChosen(clinic, 'receipt', {
@@ -873,6 +1033,37 @@ export async function sendReceipt(ctx, id, receiptId, body) {
   await query(`UPDATE receipts SET sent_by = (SELECT jsonb_agg(DISTINCT x) FROM jsonb_array_elements_text(sent_by || to_jsonb($2::text)) x) WHERE id = $1`, [out.r.id, channel]);
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'receipt.sent', clinicId: clinic.id, targetType: 'invoice', targetId: out.r.invoice_id, ip, meta: { receipt: out.r.number, channel } });
   return { ok: true, to: address };
+}
+
+/**
+ * POST /plan/send {channel}: sends the patient their estimate with a link to review and accept it in the portal (CL-11).
+ * A draft plan becomes proposed, since the patient now has it.
+ */
+export async function sendEstimate(ctx, id, body) {
+  const { clinic, user, ip } = ctx;
+  const channel = body?.channel;
+  if (!['whatsapp', 'sms', 'email'].includes(channel)) throw validationError({ channel: 'Choose WhatsApp, SMS or email' });
+  const out = await inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.write) throw deny('treatment plans');
+    const plan = await planOf(clinic, a.patient_id, t);
+    if (!plan) throw new HttpError(409, 'NO_PLAN', 'Add procedures to the plan first.');
+    const sum = (await t.query(`SELECT count(*)::int AS n, coalesce(sum(price), 0) AS total FROM treatment_plan_items WHERE plan_id = $1 AND status <> 'cancelled'`, [plan.id])).rows[0];
+    const total = Number(sum.total);
+    if (!sum.n) throw new HttpError(409, 'EMPTY', 'Add procedures to the plan first.');
+    return { plan, total, patientId: a.patient_id };
+  });
+  const cur = clinic.currency || 'INR';
+  const res = await sendChosen(clinic, 'estimate', {
+    patientId: out.patientId, channel, sentBy: user.id,
+    vars: { plan_title: out.plan.title, amount: `${cur} ${out.total.toFixed(2)}`, plan_link: `${config.clinicAppUrl}/my/plans/${out.plan.id}` },
+  });
+  if (res.status === 'failed') throw new HttpError(502, 'NOT_SENT', 'The message couldn’t be sent. Try again.');
+  if (out.plan.status === 'draft') await query(`UPDATE treatment_plans SET status = 'proposed', updated_at = now() WHERE id = $1 AND status = 'draft'`, [out.plan.id]);
+  await audit({
+    actorType: 'clinic_user', actorId: user.id, action: 'plan.estimate_sent', clinicId: clinic.id, targetType: 'patient', targetId: out.patientId, ip,
+    meta: { title: out.plan.title, version: out.plan.version, channel },
+  });
+  return { ok: true, to: res.to, status: out.plan.status === 'draft' ? 'proposed' : out.plan.status };
 }
 
 // ---------------------------------------------------------------- 8 follow-up

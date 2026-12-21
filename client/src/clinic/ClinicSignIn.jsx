@@ -152,6 +152,7 @@ export function ClinicVerify() {
   const [code, setCode] = useState('');
   const [backupCode, setBackupCode] = useState('');
   const [useBackup, setUseBackup] = useState(false);
+  const [trust, setTrust] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -164,7 +165,7 @@ export function ClinicVerify() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api('/auth/mfa', { method: 'POST', body: useBackup ? { backupCode } : { code } });
+      const r = await api('/auth/mfa', { method: 'POST', body: { ...(useBackup ? { backupCode } : { code }), ...(trust ? { trustDevice: true } : {}) } });
       if (r.backupCodesLeft != null && r.backupCodesLeft <= 3) {
         setNotice(`You have ${r.backupCodesLeft} backup ${r.backupCodesLeft === 1 ? 'code' : 'codes'} left. Keep your phone safe: when they run out, contact CareDayDesk support.`);
       }
@@ -210,6 +211,11 @@ export function ClinicVerify() {
           <OtpInput value={code} onChange={setCode} autoFocus />
         </div>
       )}
+
+      <label className="auth-check">
+        <input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)} />
+        <span>Keep me signed in on this device<small>No code here for 30 days. Only on a device you alone use.</small></span>
+      </label>
 
       <AuthAlert>{error?.message}</AuthAlert>
       <AuthSubmit busy={busy} busyLabel="Verifying…" disabled={!ready}>

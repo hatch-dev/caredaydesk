@@ -1,9 +1,86 @@
 // Visit steps 2–4: consultation and charting (V02), the treatment plan (V03), and procedures done with the sign-off
 // that locks the notes and completes the appointment (V04).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { longDate } from '../desk/deskKit.jsx';
+import PatientDocuments from '../desk/PatientDocuments.jsx';
+import { useClinic } from '../session.jsx';
 import { Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
+
+const AUTOSAVE_MS = 4000;
+const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Saves the draft a few seconds after the last change (V02), quietly: field problems wait for the next Save. Returns
+ * a short status line, and `mark()` to call after a manual save so the same text isn't sent again.
+ */
+function useAutosave(appointmentId, path, value, enabled) {
+  const { api } = useClinic();
+  const last = useRef(JSON.stringify(value));
+  const [status, setStatus] = useState(null);
+  const json = JSON.stringify(value);
+  useEffect(() => {
+    if (!enabled || json === last.current) return undefined;
+    const timer = setTimeout(async () => {
+      setStatus({ busy: true });
+      try {
+        await api(`/visits/${appointmentId}${path}`, { method: 'POST', body: JSON.parse(json) });
+        last.current = json;
+        setStatus({ at: new Date() });
+      } catch {
+        setStatus({ failed: true });
+      }
+    }, AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [api, appointmentId, path, json, enabled]);
+  return { status, mark: () => { last.current = json; setStatus({ at: new Date() }); } };
+}
+
+function AutosaveNote({ status }) {
+  if (!status) return <span className="muted small autosave">Drafts save automatically</span>;
+  if (status.busy) return <span className="muted small autosave" role="status">Saving…</span>;
+  if (status.failed) return <span className="warn-text small autosave" role="status">Not saved yet: use Save draft</span>;
+  return <span className="muted small autosave" role="status">Draft saved {clock(status.at)}</span>;
+}
+
+/** Signed notes stay locked; anything later is added below them, with who and when (V02). */
+function Addenda({ data }) {
+  const { appointment: a, can, notes: n } = data;
+  const [items, setItems] = useState(data.addenda ?? []);
+  const [textValue, setText] = useState('');
+  const act = useVisitAction(a.id, null);
+  if (!n?.signedAt || n.hidden) return null;
+  const add = async (e) => {
+    e.preventDefault();
+    const r = await act.run('add', '/addendum', { text: textValue });
+    if (r) { setItems((x) => [...x, r.addendum]); setText(''); }
+  };
+  return (
+    <section className="card desk-card" aria-labelledby="addenda-title">
+      <h2 id="addenda-title">Addenda</h2>
+      {items.length ? (
+        <ul className="record-list mt-8">
+          {items.map((d) => (
+            <li key={d.id} className="addendum">
+              <span><span className="addendum-text">{d.text}</span><span className="muted small"><br />{d.by} · {new Date(d.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span></span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small mt-8">Nothing added since signing.</p>}
+      {can.write && (
+        <form className="mt-12" onSubmit={add} noValidate>
+          <div className={`field${act.errors.text ? ' invalid' : ''}`}>
+            <label htmlFor="addendum">Add to the signed notes</label>
+            <textarea id="addendum" className="textarea" rows={2} maxLength={4000} value={textValue} onChange={(e) => { setText(e.target.value); act.clear('text'); }} />
+            <FieldError error={act.errors.text} />
+          </div>
+          <Failure failure={act.failure} />
+          <button className="btn sm mt-8" disabled={!!act.busy || !textValue.trim()}>{act.busy ? 'Adding…' : 'Add addendum'}</button>
+        </form>
+      )}
+    </section>
+  );
+}
 
 const VITALS = [['bp', 'BP', '120/80'], ['pulse', 'Pulse', 'bpm'], ['temp', 'Temp', '°'], ['weight', 'Weight', 'kg']];
 const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '' };
@@ -13,14 +90,15 @@ const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', d
 export function Consultation({ data, done, stepTo }) {
   const { appointment: a, notes: n, can } = data;
   const [f, setF] = useState(() => ({
-    complaint: n?.complaint ?? '', history: n?.history ?? '', vitals: { bp: '', pulse: '', temp: '', weight: '', ...n?.vitals },
+    complaint: n?.complaint ?? '', history: n?.history || data.historyFromRecord || '', vitals: { bp: '', pulse: '', temp: '', weight: '', ...n?.vitals },
     assessment: { ...n?.assessment }, notes: n?.notes ?? '', diagnoses: n?.diagnoses ?? [], restricted: !!n?.restricted,
     shareSummary: !!n?.shareSummary, prescription: n?.prescription ?? [],
   }));
   const [dx, setDx] = useState('');
   const act = useVisitAction(a.id, null);
-  if (!can.clinicalView) return <NotForRole what="clinical notes" />;
   const locked = !!n?.signedAt || n?.hidden || !can.vitals;
+  const auto = useAutosave(a.id, '/notes', f, can.clinicalView && !locked && !!data.visit);
+  if (!can.clinicalView) return <NotForRole what="clinical notes" />;
   const vitalsOnly = !can.write;
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
   const setIn = (k, key, v) => { setF((x) => ({ ...x, [k]: { ...x[k], [key]: v } })); act.clear(`${k}.${key}`); };
@@ -32,6 +110,7 @@ export function Consultation({ data, done, stepTo }) {
   };
   const save = async (how) => {
     const r = await act.run(how, '/notes', { ...f, next: how === 'next', skipPlan: how === 'skip' });
+    if (r) auto.mark();
     if (r) await done(how === 'save' ? 'Draft saved.' : null, how === 'next' ? 3 : how === 'skip' ? 4 : null);
   };
 
@@ -53,6 +132,7 @@ export function Consultation({ data, done, stepTo }) {
                 <div className="field">
                   <label htmlFor="history">Medical history</label>
                   <textarea id="history" className="textarea" rows={2} maxLength={4000} value={f.history} onChange={(e) => set('history', e.target.value)} />
+                  {!n?.history && data.historyFromRecord && <span className="hint">Filled in from the record. Check it with the patient.</span>}
                 </div>
               )}
             </section>
@@ -157,6 +237,7 @@ export function Consultation({ data, done, stepTo }) {
             <button type="submit" className="btn" disabled={!!act.busy}>{act.busy === 'save' ? 'Saving…' : vitalsOnly ? 'Save vitals' : 'Save draft'}</button>
             {!vitalsOnly && <button type="button" className="btn" disabled={!!act.busy} onClick={() => save('skip')}>No plan: go to procedures</button>}
             {!vitalsOnly && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => save('next')}>Next: treatment plan</button>}
+            <AutosaveNote status={auto.status} />
           </div>
         )}
         {n?.signedAt && can.share && !n.restricted && (
@@ -167,6 +248,9 @@ export function Consultation({ data, done, stepTo }) {
         )}
         {locked && n?.signedAt && <Link className="btn" to={stepTo(5)}>Go to invoice</Link>}
       </form>
+      <div className="desk-col">
+      <Addenda data={data} />
+      {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
       <section className="card desk-card" aria-labelledby="prev-title">
         <h2 id="prev-title">Previous visits</h2>
         {data.previous.length ? (
@@ -181,11 +265,45 @@ export function Consultation({ data, done, stepTo }) {
           </ul>
         ) : <p className="muted small mt-8">This is the first visit.</p>}
       </section>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- V03 treatment plan
+/** Prints only the estimate: the page gets a class that hides everything else while the print dialog is open. */
+function printEstimate() {
+  document.body.classList.add('printing-estimate');
+  const off = () => { document.body.classList.remove('printing-estimate'); window.removeEventListener('afterprint', off); };
+  window.addEventListener('afterprint', off);
+  window.print();
+}
+
+function EstimatePrint({ data, plan, rows, money }) {
+  const clinic = useClinic().info?.clinic;
+  const nameOf = (r) => r.name || data.catalog.find((c) => c.id === r.serviceId)?.name || 'Procedure';
+  const total = rows.reduce((t, r) => t + (Number(r.price) || 0), 0);
+  return (
+    <div className="estimate-print" aria-hidden="true">
+      <h1>{clinic?.name ?? ''}</h1>
+      <h2>Treatment estimate</h2>
+      <p>{data.patient.name} · {new Date().toLocaleDateString('en-GB', { dateStyle: 'long' })}</p>
+      <p><strong>{plan.title}</strong>{plan.version > 1 ? ` (version ${plan.version})` : ''}</p>
+      <table>
+        <thead><tr><th>Stage</th><th>Procedure</th><th>Tooth / area</th><th>Planned</th><th>Estimate</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            // eslint-disable-next-line react/no-array-index-key
+            <tr key={i}><td>{plan.stages?.[Number(r.stage) - 1]?.title ?? r.stage}</td><td>{nameOf(r)}</td><td>{r.area}</td><td>{r.plannedOn ? longDate(r.plannedOn) : ''}</td><td>{money(Number(r.price) || 0)}</td></tr>
+          ))}
+        </tbody>
+        <tfoot><tr><td colSpan={4}>Total estimate</td><td>{money(total)}</td></tr></tfoot>
+      </table>
+      <p className="estimate-note">This is an estimate. The final bill follows what is done at each visit.</p>
+    </div>
+  );
+}
+
 const planRows = (plan) => (plan?.items ?? []).map((i) => ({
   id: i.id, stage: i.stage, serviceId: i.serviceId ?? '', area: i.area, practitionerId: i.practitionerId ?? '', plannedOn: i.plannedOn ?? '',
   price: String(i.price), today: i.status === 'today', status: i.status, name: i.name,
@@ -200,6 +318,7 @@ export function Plan({ data, done, stepTo, money }) {
   const [how, setHow] = useState('in_clinic');
   const [name, setName] = useState(data.patient.guardian?.name ?? data.patient.name);
   const [reason, setReason] = useState('');
+  const [sendBy, setSendBy] = useState('whatsapp');
   const act = useVisitAction(a.id, null);
   if (!can.clinicalView) return <NotForRole what="treatment plans" />;
   const editable = can.write && !data.visit.signedAt;
@@ -297,7 +416,23 @@ export function Plan({ data, done, stepTo, money }) {
           })}
           {editable && stages.length < 10 && <button type="button" className="btn sm mt-12" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
         </fieldset>
-        <p className="plan-total mt-16"><span className="muted">Estimate</span> <strong>{money(estimate)}</strong></p>
+        <div className="plan-total mt-16">
+          <span><span className="muted">Estimate</span> <strong>{money(estimate)}</strong></span>
+          {plan && live.length > 0 && <button type="button" className="btn sm" disabled={dirty} title={dirty ? 'Save the plan first' : undefined} onClick={() => printEstimate()}>Print estimate</button>}
+          {plan && live.length > 0 && can.write && (
+            <span className="send-estimate">
+              <select className="input sm" aria-label="Send estimate by" value={sendBy} onChange={(e) => setSendBy(e.target.value)} disabled={dirty}>
+                <option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option>
+              </select>
+              <button type="button" className="btn sm" disabled={dirty || !!act.busy} title={dirty ? 'Save the plan first' : undefined}
+                aria-busy={act.busy === 'send' || undefined}
+                onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
+                Send estimate
+              </button>
+            </span>
+          )}
+        </div>
+        {plan && <EstimatePrint data={data} plan={plan} rows={live} money={money} />}
         <Failure failure={act.failure} />
         {editable && (
           <div className="row-actions mt-12">
@@ -350,20 +485,32 @@ export function Plan({ data, done, stepTo, money }) {
 }
 
 // ---------------------------------------------------------------- V04 procedures completed
-function startRows(data) {
+function startRows(data, me) {
   const { plan, appointment: a, catalog } = data;
+  // Recorded earlier by a nurse or assistant: start from their list.
+  if (data.procedureDraft?.items?.length) {
+    return data.procedureDraft.items.map((r) => ({
+      planItemId: r.planItemId, serviceId: r.serviceId ?? '', name: r.name || catalog.find((c) => c.id === r.serviceId)?.name || '', area: r.area ?? '',
+      performedBy: r.performedBy, notes: r.notes ?? '', materials: r.materials ?? '', done: !!r.done,
+      price: r.price === '' || r.price == null ? String(catalog.find((c) => c.id === r.serviceId)?.price ?? (plan?.items ?? []).find((i) => i.id === r.planItemId)?.price ?? 0) : String(r.price),
+    }));
+  }
+  const by = me ?? a.practitionerId;
   const open = (plan?.items ?? []).filter((i) => i.status === 'today' || i.status === 'planned');
-  const rows = open.map((i) => ({ planItemId: i.id, serviceId: i.serviceId, name: i.name, area: i.area, performedBy: a.practitionerId, notes: '', price: String(i.price), done: i.status === 'today' }));
+  const rows = open.map((i) => ({ planItemId: i.id, serviceId: i.serviceId, name: i.name, area: i.area, performedBy: by, notes: '', materials: '', price: String(i.price), done: i.status === 'today' }));
   // Nothing planned for today: the booked service (often just the consultation) is what was done.
   if (!rows.some((r) => r.done)) {
-    rows.unshift({ planItemId: null, serviceId: a.serviceId, name: a.service, area: '', performedBy: a.practitionerId, notes: '', price: String(catalog.find((c) => c.id === a.serviceId)?.price ?? 0), done: true });
+    rows.unshift({ planItemId: null, serviceId: a.serviceId, name: a.service, area: '', performedBy: by, notes: '', materials: '', price: String(catalog.find((c) => c.id === a.serviceId)?.price ?? 0), done: true });
   }
   return rows;
 }
 
 export function Procedures({ data, done, stepTo, money }) {
   const { appointment: a, can, visit } = data;
-  const [rows, setRows] = useState(() => (data.catalog.length ? startRows(data) : []));
+  // A nurse or assistant records what they did for the practitioner to sign; they are named as having done it.
+  const assisting = !can.write && can.vitals;
+  const [rows, setRows] = useState(() => (data.catalog.length ? startRows(data, assisting ? data.me?.id : null) : []));
+  const people = [...(data.practitioners ?? []), ...(data.me && !(data.practitioners ?? []).some((x) => x.id === data.me.id) ? [data.me] : [])];
   const [note, setNote] = useState('');
   const [consent, setConsent] = useState(false);
   const [aftercare, setAftercare] = useState(false);
@@ -376,10 +523,10 @@ export function Procedures({ data, done, stepTo, money }) {
         <p className="muted small">Signed {new Date(visit.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The visit is completed.</p>
         <div className="table-wrap mt-8">
           <table className="table">
-            <thead><tr><th scope="col">Procedure</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Charge</th><th scope="col">Done</th></tr></thead>
+            <thead><tr><th scope="col">Procedure</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Materials</th><th scope="col">Charge</th><th scope="col">Done</th></tr></thead>
             <tbody>
               {data.procedures.map((p) => (
-                <tr key={p.id}><td>{p.name}{p.area ? ` (${p.area})` : ''}</td><td>{p.by}</td><td>{p.notes}</td><td>{money(p.price)}</td><td>{p.done ? 'Done' : 'Not done'}</td></tr>
+                <tr key={p.id}><td>{p.name}{p.area ? ` (${p.area})` : ''}</td><td>{p.by}</td><td>{p.notes}</td><td>{p.materials}</td><td>{money(p.price)}</td><td>{p.done ? 'Done' : 'Not done'}</td></tr>
               ))}
             </tbody>
           </table>
@@ -389,7 +536,7 @@ export function Procedures({ data, done, stepTo, money }) {
       </section>
     );
   }
-  if (!can.write) return <NotForRole what="signing visit notes" />;
+  if (!can.write && !assisting) return <NotForRole what="signing visit notes" />;
   const setRow = (i, k, v) => {
     setRows((x) => x.map((r, j) => {
       if (j !== i) return r;
@@ -404,6 +551,10 @@ export function Procedures({ data, done, stepTo, money }) {
     act.clear(`items.${i}.${k}`);
   };
   const ticked = rows.filter((r) => r.done);
+  const saveDraft = async () => {
+    const r = await act.run('draft', '/procedures', { items: rows.map((x) => ({ ...x, price: x.price === '' ? '' : Number(x.price) })) });
+    if (r) await done('Saved for the practitioner to sign.');
+  };
   const total = ticked.reduce((s, r) => s + (Number(r.price) || 0), 0);
   const sign = async () => {
     const r = await act.run('sign', '/sign', {
@@ -417,12 +568,13 @@ export function Procedures({ data, done, stepTo, money }) {
       <section className="card desk-card" aria-labelledby="proc-title">
         <div className="card-title-row">
           <h2 id="proc-title">Done today</h2>
-          <button type="button" className="btn sm" onClick={() => setRows((x) => [...x, { planItemId: null, serviceId: '', name: '', area: '', performedBy: a.practitionerId, notes: '', price: '0', done: true }])}>+ Add unplanned</button>
+          <button type="button" className="btn sm" onClick={() => setRows((x) => [...x, { planItemId: null, serviceId: '', name: '', area: '', performedBy: assisting ? data.me?.id : a.practitionerId, notes: '', materials: '', price: '0', done: true }])}>+ Add unplanned</button>
         </div>
         <p className="muted small">Only ticked procedures go to the invoice.</p>
+        {data.procedureDraft && !assisting && <p className="alert info mt-8">Recorded by {data.procedureDraft.by}. Check it and sign.</p>}
         <div className="table-wrap mt-8">
           <table className="table edit-table">
-            <thead><tr><th scope="col">Done</th><th scope="col">Procedure</th><th scope="col">Tooth / area</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Charge</th></tr></thead>
+            <thead><tr><th scope="col">Done</th><th scope="col">Procedure</th><th scope="col">Tooth / area</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Materials</th><th scope="col">Charge</th></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 // eslint-disable-next-line react/no-array-index-key
@@ -440,10 +592,11 @@ export function Procedures({ data, done, stepTo, money }) {
                   <td><input className="input narrow" aria-label={`Tooth or area ${i + 1}`} maxLength={60} value={r.area} onChange={(e) => setRow(i, 'area', e.target.value)} /></td>
                   <td>
                     <select className="input" aria-label={`Done by ${i + 1}`} value={r.performedBy} onChange={(e) => setRow(i, 'performedBy', e.target.value)}>
-                      {data.practitioners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </td>
                   <td><input className="input" aria-label={`Notes ${i + 1}`} maxLength={500} value={r.notes} onChange={(e) => setRow(i, 'notes', e.target.value)} /></td>
+                  <td><input className="input" aria-label={`Materials ${i + 1}`} placeholder="e.g. Composite A2" maxLength={300} value={r.materials} onChange={(e) => setRow(i, 'materials', e.target.value)} /><FieldError error={act.errors[`items.${i}.materials`]} /></td>
                   <td><input className="input narrow" inputMode="decimal" aria-label={`Charge ${i + 1}`} value={r.price} onChange={(e) => setRow(i, 'price', e.target.value)} /><FieldError error={act.errors[`items.${i}.price`]} /></td>
                 </tr>
               ))}
@@ -451,6 +604,14 @@ export function Procedures({ data, done, stepTo, money }) {
           </table>
         </div>
       </section>
+      {assisting ? (
+        <section className="card desk-card" aria-labelledby="sign-title">
+          <h2 id="sign-title">For the practitioner</h2>
+          <p className="muted small mt-8">The practitioner checks this list and signs the visit. Nothing is billed until then.</p>
+          <Failure failure={act.failure} />
+          <button type="button" className="btn primary mt-12" disabled={!!act.busy} onClick={saveDraft}>{act.busy ? 'Saving…' : 'Save procedures'}</button>
+        </section>
+      ) : (
       <section className="card desk-card" aria-labelledby="sign-title">
         <h2 id="sign-title">Sign-off</h2>
         <div className="field mt-8">
@@ -464,6 +625,7 @@ export function Procedures({ data, done, stepTo, money }) {
         <Failure failure={act.failure} />
         <button type="button" className="btn primary mt-12" disabled={!!act.busy} onClick={sign}>{act.busy ? 'Signing…' : 'Sign & complete visit'}</button>
       </section>
+      )}
     </div>
   );
 }

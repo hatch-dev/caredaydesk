@@ -54,6 +54,7 @@ function BookForm({ form, params }) {
   const [count, setCount] = useState(4);
   const [notify, setNotify] = useState(true);
   const [note, setNote] = useState(original?.note ?? '');
+  const [moveReason, setMoveReason] = useState('');
   const [times, setTimes] = useState(null);
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
@@ -108,7 +109,7 @@ function BookForm({ form, params }) {
         method: 'POST',
         body: {
           patientId: patient?.id ?? '', serviceId, practitionerId, mode: walkIn ? 'walk_in' : 'scheduled', date, time, note, notify,
-          repeat: n > 1 ? { everyWeeks: Number(everyWeeks), count: n } : null, rescheduleOf: original?.id ?? null,
+          repeat: n > 1 ? { everyWeeks: Number(everyWeeks), count: n } : null, rescheduleOf: original?.id ?? null, rescheduleReason: original ? moveReason : undefined,
         },
       });
       const first = r.appointments[0];
@@ -246,6 +247,14 @@ function BookForm({ form, params }) {
             <h2 id="step-msg">{mode === 'scheduled' ? '4. ' : ''}Messages and note</h2>
             {!walkIn && (
               <label className="inline-check mt-8"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send confirmation (SMS, email)</label>
+            )}
+            {original && (
+              <Field label="Reason for moving" error={errors.rescheduleReason} htmlFor="book-move-reason" className="mt-12">
+                <select id="book-move-reason" className="input" value={moveReason} onChange={(e) => { setMoveReason(e.target.value); setErrors((x) => ({ ...x, rescheduleReason: undefined })); }}>
+                  <option value="">Choose…</option>
+                  {form.rescheduleReasons.map((r) => <option key={r}>{r}</option>)}
+                </select>
+              </Field>
             )}
             <Field label="Note for practitioner" error={errors.note} htmlFor="book-note" className="mt-12">
               <textarea id="book-note" className="input" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value.replace(/^\s+/, ''))} />

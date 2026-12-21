@@ -213,7 +213,7 @@ test.describe('returning admin', () => {
     // Same rules as clinic accounts: 10+ characters, a capital letter, a number and a special character.
     const rules = page.getByRole('list', { name: 'Password rules' });
     await expect(rules.getByRole('listitem')).toHaveText([
-      /At least 10 characters/, /A capital letter/, /A number/, /A special character/, /Both passwords match/,
+      /At least 12 characters/, /A capital letter/, /A number/, /A special character/, /Both passwords match/,
     ]);
     await page.locator('#pw').fill('fresh-reset-pass-77');
     await page.locator('#pw2').fill('fresh-reset-pass-77');

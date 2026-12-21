@@ -23,6 +23,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{2}:\d{2}$/;
 export const DESK_CANCEL_REASONS = ['Patient asked', 'Practitioner unavailable', 'Clinic closed', 'Booked by mistake', 'Other'];
 export const REPEAT_WEEKS = [1, 2, 3, 4];
+export const RESCHEDULE_REASONS = ['Patient asked', 'Practitioner unavailable', 'Clinic closed', 'Other'];
 
 // ---------------------------------------------------------------- who may do what
 function scopeOf(user, key, what) {
@@ -118,6 +119,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
       .map((p) => ({ id: p.id, name: practitionerName(p), serviceIds: p.service_ids ?? [] })),
     waitlist: rulesOf(clinic).waitlist,
     repeatWeeks: REPEAT_WEEKS,
+    rescheduleReasons: RESCHEDULE_REASONS,
     currency: clinic.currency || 'INR',
   };
 }
@@ -223,6 +225,7 @@ const bookSchema = z.object({
   notify: z.boolean().default(true),
   repeat: z.object({ everyWeeks: z.number().int(), count: z.number().int().min(2, 'At least 2 visits').max(12, 'At most 12 visits') }).nullable().default(null),
   rescheduleOf: z.string().nullable().default(null),
+  rescheduleReason: z.string().trim().default(''),
 });
 
 /** The patient's contact for messages: their own mobile / email, the account's, or their guardian's. */
@@ -278,6 +281,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     if (insideCutoff(clinic, original) && !mayMoveLate(user)) {
       throw new HttpError(403, 'INSIDE_CUTOFF', 'This booking is inside the cancellation cutoff. Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.');
     }
+    if (!RESCHEDULE_REASONS.includes(v.rescheduleReason)) throw validationError({ rescheduleReason: 'Choose a reason' });
     v.mode = 'scheduled';
     v.repeat = null;
   }
@@ -350,7 +354,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: original ? 'appointment.rescheduled' : v.mode === 'walk_in' ? 'appointment.walk_in' : 'appointment.booked',
       clinicId: clinic.id, targetType: 'appointment', targetId: out[0].id, ip,
-      meta: { ref: out[0].ref, patient: patient.patientNo, service: service.name, when: first.label, visits: out.length, ...(original ? { from: whenOf(clinic, original.starts_at).label, was: original.ref, insideCutoff: insideCutoff(clinic, original) } : {}) },
+      meta: { ref: out[0].ref, patient: patient.patientNo, service: service.name, when: first.label, visits: out.length, ...(original ? { from: whenOf(clinic, original.starts_at).label, was: original.ref, insideCutoff: insideCutoff(clinic, original), reason: v.rescheduleReason } : {}) },
     }, t);
     return { rows: out };
   });

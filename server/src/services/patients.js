@@ -40,7 +40,9 @@ export function patientScope(user) {
 export function requirePatientEdit(user) {
   if (user.permissions?.['patients.edit'] !== true) throw new HttpError(403, 'FORBIDDEN', 'Your role can’t register or edit patients.');
 }
-const OWN = (n) => `EXISTS (SELECT 1 FROM appointments oa WHERE oa.clinic_id = cp.clinic_id AND oa.patient_id = p.id AND oa.practitioner_id = $${n})`;
+// "Own" patients: those booked with the person, or with a practitioner they assist (a nurse or assistant).
+const OWN = (n) => `EXISTS (SELECT 1 FROM appointments oa WHERE oa.clinic_id = cp.clinic_id AND oa.patient_id = p.id AND oa.practitioner_id = ANY($${n}::uuid[]))`;
+const ownOf = async (user, db = { query }) => [user.id, ...((await db.query('SELECT assists FROM clinic_users WHERE id = $1', [user.id])).rows[0]?.assists ?? [])];
 
 const SELECT = `
   SELECT p.*, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, cp.alerts, cp.prefs, cp.created_at AS since,
@@ -84,7 +86,7 @@ export async function loadPatient(clinic, user, id, db = { query }) {
   const scope = patientScope(user);
   const r = isUuid(id)
     ? (await db.query(`${SELECT} WHERE cp.clinic_id = $1 AND p.id = $2 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(3)}` : ''}`,
-      scope === 'own' ? [clinic.id, id, user.id] : [clinic.id, id])).rows[0]
+      scope === 'own' ? [clinic.id, id, await ownOf(user, db)] : [clinic.id, id])).rows[0]
     : null;
   if (!r) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that patient.');
   return r;
@@ -98,7 +100,7 @@ export async function searchPatients(clinic, user, q) {
   if (text.length < 2) return [];
   const num = digits(text);
   const params = [clinic.id, `%${text.toLowerCase()}%`, num.length >= 3 ? `%${num}%` : null, text.toUpperCase()];
-  if (scope === 'own') params.push(user.id);
+  if (scope === 'own') params.push(await ownOf(user));
   const { rows } = await query(
     `${SELECT}
       WHERE cp.clinic_id = $1 AND p.removed_at IS NULL
@@ -134,7 +136,7 @@ export async function listPatients(clinic, user, q) {
   const scope = patientScope(user);
   const { rows } = await query(
     `${SELECT} WHERE cp.clinic_id = $1 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(2)}` : ''} ORDER BY cp.created_at DESC LIMIT 50`,
-    scope === 'own' ? [clinic.id, user.id] : [clinic.id],
+    scope === 'own' ? [clinic.id, await ownOf(user)] : [clinic.id],
   );
   const today = clinicToday(clinic);
   return rows.map((r) => brief(patientJson(r, today)));
@@ -391,7 +393,8 @@ export async function deskForm(clinic, user, patientId, formId) {
 
 /** Saves what the patient filled in at the desk; the response records who on the staff captured it. */
 export async function submitDeskForm({ clinic, user, ip }, patientId, formId, body) {
-  requirePatientEdit(user);
+  // The desk, or a nurse or assistant ("Record vitals and intake") completing the forms at check-in.
+  if (user.permissions?.['clinical.vitals'] !== true) requirePatientEdit(user);
   const { r, f, done } = await deskFormOf(clinic, user, patientId, formId);
   if (done) throw new HttpError(409, 'ALREADY_DONE', 'This form is already filled in.');
   const { answers, signedName } = checkAnswers(f, body);

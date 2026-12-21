@@ -59,6 +59,12 @@ function Bookings() {
     reload();
   };
   const last = data?.past[0] ?? data?.upcoming.at(-1);
+  const decline = async (id) => {
+    setOfferError(null);
+    await portal(`/waitlist/${id}/decline`, { method: 'POST' }).catch(() => {});
+    setNotice('Offer turned down. You stay on the waiting list.');
+    reload();
+  };
   // A waiting-list offer: booking it holds the time like any other booking (the first to do so gets it).
   const [offerError, setOfferError] = useState(null);
   const bookOffer = async (w) => {
@@ -115,6 +121,7 @@ function Bookings() {
                     </div>
                     <div className="pt-actions">
                       {w.offer && <button type="button" className="btn sm primary" onClick={() => bookOffer(w)}>Book this time</button>}
+                      {w.offer && <button type="button" className="btn sm" onClick={() => decline(w.id)}>Not this time</button>}
                       <button type="button" className="btn sm" onClick={() => leave(w.id)}>Leave</button>
                     </div>
                   </div>

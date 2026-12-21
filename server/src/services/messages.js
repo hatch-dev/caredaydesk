@@ -61,6 +61,12 @@ export const MESSAGES = [
     subject: 'Receipt {receipt_number} from {clinic}',
   },
   {
+    key: 'estimate', label: 'Treatment estimate', when: 'When the practitioner sends it from the treatment plan', manual: true,
+    vars: [...BASE, 'plan_title', 'amount', 'plan_link'],
+    text: '{clinic}: your treatment estimate "{plan_title}" comes to {amount}. Review and accept it here: {plan_link}',
+    subject: 'Your treatment estimate from {clinic}',
+  },
+  {
     key: 'followup_due', label: 'Follow-up due', when: '3 days before the follow-up date', channels: ['whatsapp'], vars: [...BASE, 'service', 'date', 'manage_link'],
     text: '{patient_first_name}, your follow-up ({service}) at {clinic} is due on {date}. To book: {manage_link}',
     subject: 'Follow-up due {date}: {service} at {clinic}',
@@ -108,6 +114,7 @@ const sample = (clinic) => ({
   patient_first_name: 'Priya', clinic: clinic.display_name, clinic_phone: clinic.phone || '', service: 'Check-up', date: 'Mon 21 Dec', time: '10:00',
   practitioner: 'Dr. Mehta', ref: 'CDD-1042', manage_link: `${config.clinicAppUrl}/my`, repeats: '', receipt_number: 'RCP-0001', invoice_number: 'INV-0001',
   amount: `${clinic.currency || 'INR'} 1500.00`, amount_due: 'Paid in full. Thank you.',
+  plan_title: 'Root canal and crown', plan_link: `${config.clinicAppUrl}/my/plans`,
 });
 
 /** Who may open A04: managers, and staff who reply to patient messages (they see the delivery log). */

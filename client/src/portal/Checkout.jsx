@@ -374,7 +374,10 @@ function HoldEnded({ hold }) {
 export function Done() {
   const { id } = useParams();
   const { data, error, reload } = usePortal(`/holds/${id}`, { hold: id });
+  // Forms the service asks for before the visit (P07): the same list as on My bookings.
+  const mine = usePortal('/bookings');
   const h = data?.hold;
+  const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
   if (!h) return <PortalPage title="Booking"><Loading /></PortalPage>;
   if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
@@ -399,6 +402,20 @@ export function Done() {
           )}
         </dl>
       </section>
+      {forms.length > 0 && (
+        <section className="pt-card mt-12 pt-forms-due" aria-labelledby="forms-due">
+          <h2 id="forms-due" className="pt-h2 mt-0">Before your visit</h2>
+          <p className="muted small mt-4">Fill in {forms.length === 1 ? 'this form' : 'these forms'} now to save time at the clinic.</p>
+          <ul className="pt-rows flat mt-8">
+            {forms.map((f) => (
+              <li key={f.id} className="pt-row">
+                <span>{f.title}</span>
+                <Link className="btn sm primary" to={`/my/bookings/${h.id}/forms/${f.id}`}>Fill in</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="pt-actions mt-12">
         <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="clock" size={16} /> Add to calendar</a>
         <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">

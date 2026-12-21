@@ -244,10 +244,10 @@ test('forgot password: a link by email, a new password, then the code as usual',
 
   await page.goto(link);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose a new password');
-  await page.getByLabel('New password', { exact: true }).fill('fresh-start');
-  await page.getByLabel('Repeat new password').fill('fresh-start');
+  await page.getByLabel('New password', { exact: true }).fill('fresh-start-now');
+  await page.getByLabel('Repeat new password').fill('fresh-start-now');
   await expect(page.getByRole('button', { name: /Save new password/ }), 'the rules must pass first').toBeDisabled();
-  await expect(page.locator('.auth-rules li.ok')).toHaveText([/At least 10 characters/, /A special character/, /Both passwords match/]);
+  await expect(page.locator('.auth-rules li.ok')).toHaveText([/At least 12 characters/, /A special character/, /Both passwords match/]);
   await page.getByLabel('New password', { exact: true }).fill(NEW);
   await page.getByLabel('Repeat new password').fill(NEW);
   await expect(page.locator('.auth-rules li:not(.ok)')).toHaveCount(0);

@@ -2,7 +2,7 @@
 
 /** Every account: platform admins and clinic users (server/src/lib/passwords.js). */
 export const PASSWORD_RULES = [
-  ['At least 10 characters', (p) => p.length >= 10],
+  ['At least 12 characters', (p) => p.length >= 12],
   ['A capital letter', (p) => /\p{Lu}/u.test(p)],
   ['A number', (p) => /\p{Nd}/u.test(p)],
   ['A special character', (p) => /[^\p{L}\p{N}\s]/u.test(p)],

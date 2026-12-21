@@ -6,6 +6,16 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Avatar, StatusBadge, inviteSentText } from './staffKit.jsx';
 
+/** "Today, 09:14", "Yesterday", "12 Dec 2026", or "Never". */
+function lastSeen(iso) {
+  if (!iso) return 'Never';
+  const d = new Date(iso);
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days <= 0) return `Today, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 const STATUS_FILTERS = [
   ['current', 'Active and invited', (s) => s.status !== 'disabled'],
   ['active', 'Active', (s) => s.status === 'active'],
@@ -125,7 +135,7 @@ export default function StaffList() {
       <div className="card flush table-wrap">
         <table className="table staff-table">
           <thead>
-            <tr><th>Name</th><th>Role</th><th>Status</th><th><span className="sr-only">Action</span></th></tr>
+            <tr><th>Name</th><th>Role</th><th>2-step</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Action</span></th></tr>
           </thead>
           <tbody>
             {rows.map((s) => (
@@ -143,6 +153,8 @@ export default function StaffList() {
                   {s.roleLabel}
                   {s.isPractitioner && s.practitionerLabel && <div className="meta">{s.practitionerLabel}</div>}
                 </td>
+                <td>{s.status === 'invited' ? <span className="meta">—</span> : s.twoStep ? <span className="badge ok">On</span> : <span className="badge muted">Off</span>}</td>
+                <td className="meta">{lastSeen(s.lastLoginAt)}</td>
                 <td><StatusBadge s={s} /></td>
                 <td className="staff-action">
                   {s.status === 'invited' ? (

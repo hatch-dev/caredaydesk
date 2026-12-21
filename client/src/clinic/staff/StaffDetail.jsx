@@ -280,7 +280,7 @@ export default function StaffDetail() {
                 )}
               </div>
             )}
-            {can.auditLog && s.status !== 'invited' && <p className="staff-side-link"><Link to={to('audit')}>View their activity in the audit log</Link></p>}
+            {can.auditLog && s.status !== 'invited' && <p className="staff-side-link"><Link to={to(`audit?who=${s.id}`)}>View their activity in the audit log</Link></p>}
           </section>
 
           {s.assists && (

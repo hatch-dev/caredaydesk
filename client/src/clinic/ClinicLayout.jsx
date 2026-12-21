@@ -29,6 +29,7 @@ export const NAV = [
     items: [
       { path: 'visit-steps', label: 'Visit steps map', perm: 'patients.view' },
       { path: 'my-visits', label: 'My visits', practitioner: true },
+      { path: 'my-hours', label: 'My hours and leave', practitioner: true },
       { path: 'treatment-plans', label: 'Treatment plans', perm: 'clinical.write' },
     ],
   },

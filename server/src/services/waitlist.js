@@ -4,6 +4,7 @@
 // twice). The desk can also offer the next free time by hand (desk.js offerWaitlist).
 import { query } from '../db.js';
 import { audit } from '../lib/audit.js';
+import { HttpError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
 import { loadBookingData, rulesOf, timesOn } from './availability.js';
 import { sendAuto } from './messages.js';
@@ -95,3 +96,25 @@ export function offerOf(w, clinic) {
   };
 }
 
+
+/**
+ * The patient turns down the time offered (P08): the offer ends, they stay on the waiting list for the next one.
+ * Returns nothing; 404 when the entry isn't theirs or has no live offer.
+ */
+export async function declineOffer(id, account, ip = null) {
+  const w = (
+    await query(
+      `UPDATE waitlist_entries SET offer_expires_at = now(), updated_at = now()
+        WHERE id = $1 AND account_id = $2 AND status = 'waiting' AND offer_expires_at > now()
+        RETURNING clinic_id, patient_id, offer_at, (SELECT name FROM clinic_services WHERE id = service_id) AS service`,
+      [id, account.id]
+    )
+  ).rows[0];
+  if (!w) throw new HttpError(404, 'NOT_FOUND', 'That offer has ended.');
+  const clinic = (await query('SELECT timezone FROM clinics WHERE id = $1', [w.clinic_id])).rows[0];
+  const { date, time } = localParts(new Date(w.offer_at).getTime(), clinic?.timezone || 'UTC');
+  await audit({
+    actorType: 'patient', actorId: account.id, action: 'waitlist.offer_declined', clinicId: w.clinic_id, targetType: 'patient', targetId: w.patient_id, ip,
+    meta: { service: w.service, when: `${dayLabel(date)}, ${time}` },
+  }).catch(() => {});
+}

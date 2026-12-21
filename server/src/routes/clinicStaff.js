@@ -8,6 +8,7 @@ import { query } from '../db.js';
 import { saveSchedule } from '../services/clinicWorkspace.js';
 import { handleUpcoming, outsideHours, upcomingFor } from '../services/affected.js';
 import { upload } from './drafts.js';
+import { loadBookingData, timesOn } from '../services/availability.js';
 import {
   addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, inviteStaff, listStaff, reactivate,
   removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, transferCandidates, transferOwnership, updateAssists,
@@ -15,7 +16,16 @@ import {
 } from '../services/staff.js';
 
 const router = Router({ mergeParams: true });
-router.use(requireStaffRole);
+// A practitioner keeps their own working hours and leave (A03.5a) without Staff & roles; everything else needs it.
+const OWN_SCHEDULE = /^\/([0-9a-f-]{36})\/(hours|leave|slots)(\/|$)/i;
+router.use((req, res, next) => {
+  const own = OWN_SCHEDULE.exec(req.path);
+  if (!own || !req.clinicUser?.isPractitioner || own[1].toLowerCase() !== req.clinicUser.id) return requireStaffRole(req, res, next);
+  if (req.method !== 'GET' && req.clinic.status === 'suspended') {
+    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended and read-only. Contact CareDayDesk support.');
+  }
+  next();
+});
 const uuidParam = (_req, _res, next, id) => {
   if (!isUuid(id)) throw new HttpError(404, 'NOT_FOUND', "That person isn't on this clinic's staff.");
   next();
@@ -130,6 +140,17 @@ router.delete('/:id/photo', async (req, res) => {
 const outside = async (req) => ({ outside: await outsideHours(await fresh(req), { practitionerId: req.params.id }) });
 router.get('/:id/hours', async (req, res) => {
   res.json({ ...(await hoursPage(await fresh(req), req.params.id)), ...(await outside(req)) });
+});
+// The booking engine's times for one service on one day (A03.5a preview): free ones, and those already booked.
+router.get('/:id/slots', async (req, res) => {
+  const clinic = await fresh(req);
+  const { serviceId, date } = req.query;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? ''))) throw new HttpError(422, 'VALIDATION', 'Choose a date');
+  const service = isUuid(serviceId) ? (await query('SELECT * FROM clinic_services WHERE id = $1 AND clinic_id = $2 AND is_active', [serviceId, clinic.id])).rows[0] : null;
+  if (!service) throw new HttpError(404, 'NOT_FOUND', 'That service isn’t offered.');
+  const data = await loadBookingData(clinic, date, date, undefined, { desk: true });
+  const r = timesOn(data, service, date, { practitionerId: req.params.id, notice: 0 });
+  res.json({ date, closed: r.closed, holiday: r.holiday, times: r.times.map((t) => ({ time: t.time, free: t.free })) });
 });
 router.put('/:id/hours', async (req, res) => {
   const c = await ctx(req);

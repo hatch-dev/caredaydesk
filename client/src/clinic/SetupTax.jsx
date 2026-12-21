@@ -18,6 +18,25 @@ function preview(format, today, next) {
 }
 
 const formOf = (d) => ({ taxId: d.taxId, pricesIncludeTax: d.pricesIncludeTax, invoiceFormat: d.invoiceFormat, receiptFormat: d.receiptFormat, footer: d.footer });
+const runningOf = (format, next) => (/\{(YYYY|YY)\}/.test(format) ? (/\{MM\}/.test(format) ? next.monthly : next.yearly) : next.running);
+
+/** "Next: INV-2026-0005 · Change": the running number can be moved forward, e.g. to carry on from an earlier system. */
+function NextNumber({ id, format, today, next, value, onChange, can, error }) {
+  const shown = preview(format, today, value ? { running: value, yearly: value, monthly: value } : next);
+  if (!shown) return 'Use {YYYY}, {MM} and a number like {0001}';
+  if (value == null) {
+    return <>Next: {shown}{can && <> · <button type="button" className="linklike" onClick={() => onChange(String(runningOf(format, next)))}>Change</button></>}</>;
+  }
+  return (
+    <span className="next-number">
+      <label htmlFor={id}>Next number</label>
+      <input id={id} className="input tiny" inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 8))} />
+      <span>{shown}</span>
+      <button type="button" className="linklike" onClick={() => onChange(null)}>Keep</button>
+      {error && <span className="error-text next-number-error" role="alert">{error}</span>}
+    </span>
+  );
+}
 
 export default function SetupTax() {
   const { user, api } = useClinic();
@@ -44,7 +63,9 @@ export default function SetupTax() {
   };
   const submit = async (e) => {
     e.preventDefault();
-    const r = await saver.run(() => api('/tax', { method: 'PUT', body: v }), setErrors);
+    const body = { ...v };
+    for (const k of ['invoiceNext', 'receiptNext']) if (v[k] == null || v[k] === '') delete body[k];
+    const r = await saver.run(() => api('/tax', { method: 'PUT', body }), setErrors);
     if (r) {
       setD(r);
       setV(formOf(r));
@@ -55,8 +76,6 @@ export default function SetupTax() {
     setRate(null);
     setRateMessage(message);
   };
-  const nextInvoice = preview(v.invoiceFormat, d.today, d.next.invoice);
-  const nextReceipt = preview(v.receiptFormat, d.today, d.next.receipt);
 
   return (
     <>
@@ -125,10 +144,12 @@ export default function SetupTax() {
         <section className="card setup-form-card mt-16" aria-labelledby="inv-title">
           <h2 id="inv-title">Invoices and receipts</h2>
           <div className="form-grid three">
-            <Field label="Invoice number" htmlFor="invoiceFormat" error={errors.invoiceFormat} hint={nextInvoice ? `Next: ${nextInvoice}` : 'Use {YYYY}, {MM} and a number like {0001}'}>
+            <Field label="Invoice number" htmlFor="invoiceFormat" error={errors.invoiceFormat}
+              hint={<NextNumber id="invoiceNext" format={v.invoiceFormat} today={d.today} next={d.next.invoice} value={v.invoiceNext} onChange={set('invoiceNext')} can={can} error={errors.invoiceNext} />}>
               <input id="invoiceFormat" className="input" value={v.invoiceFormat} maxLength={40} disabled={!can} onChange={(e) => set('invoiceFormat')(e.target.value)} aria-invalid={!!errors.invoiceFormat} />
             </Field>
-            <Field label="Receipt number" htmlFor="receiptFormat" error={errors.receiptFormat} hint={nextReceipt ? `Next: ${nextReceipt}` : 'Use {YYYY}, {MM} and a number like {0001}'}>
+            <Field label="Receipt number" htmlFor="receiptFormat" error={errors.receiptFormat}
+              hint={<NextNumber id="receiptNext" format={v.receiptFormat} today={d.today} next={d.next.receipt} value={v.receiptNext} onChange={set('receiptNext')} can={can} error={errors.receiptNext} />}>
               <input id="receiptFormat" className="input" value={v.receiptFormat} maxLength={40} disabled={!can} onChange={(e) => set('receiptFormat')(e.target.value)} aria-invalid={!!errors.receiptFormat} />
             </Field>
             <Field label="Footer note" htmlFor="footer" error={errors.footer}>

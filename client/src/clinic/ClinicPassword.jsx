@@ -130,7 +130,7 @@ export function ClinicResetPassword() {
         icon="lock"
         type="password"
         autoComplete="new-password"
-        placeholder="At least 10 characters"
+        placeholder="At least 12 characters"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         error={error?.fields?.password}

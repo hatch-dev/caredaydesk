@@ -115,14 +115,14 @@ test('the invite is set up one step at a time: password, QR code, then the code'
     const rules = page.getByRole('list', { name: 'Password rules' }).getByRole('listitem');
     const passed = page.getByRole('list', { name: 'Password rules' }).locator('li.ok');
     await expect(rules).toHaveText([
-      'At least 10 characters: not yet', 'A capital letter: not yet', 'A number: not yet', 'A special character: not yet', 'Both passwords match: not yet',
+      'At least 12 characters: not yet', 'A capital letter: not yet', 'A number: not yet', 'A special character: not yet', 'Both passwords match: not yet',
     ]);
     for (const [password, ok] of [
-      ['smileclinic', ['At least 10 characters']],
-      ['Smileclinic', ['At least 10 characters', 'A capital letter']],
-      ['Smileclinic2026', ['At least 10 characters', 'A capital letter', 'A number']],
+      ['smileclinics', ['At least 12 characters']],
+      ['Smileclinics', ['At least 12 characters', 'A capital letter']],
+      ['Smileclinic2026', ['At least 12 characters', 'A capital letter', 'A number']],
       ['Sm-1', ['A capital letter', 'A number', 'A special character']],
-      ['Smile-Clinic-2026', ['At least 10 characters', 'A capital letter', 'A number', 'A special character']],
+      ['Smile-Clinic-2026', ['At least 12 characters', 'A capital letter', 'A number', 'A special character']],
     ]) {
       await page.locator('#pw').fill(password);
       await expect(passed, password).toHaveText(ok.map((label) => `${label}: done`));
@@ -192,7 +192,7 @@ test('the invite is set up one step at a time: password, QR code, then the code'
 
 test('the server refuses passwords that break the rules, whatever the page does', async ({ page }) => {
   for (const [password, message] of [
-    ['Sm-1abcde', 'Use at least 10 characters'],
+    ['Sm-1abcde', 'Use at least 12 characters'],
     ['smile-clinic-2026', 'Add a capital letter'],
     ['Smile-Clinic-Pass', 'Add a number'],
     ['SmileClinic2026', 'Add a special character, such as ! @ # or -'],
