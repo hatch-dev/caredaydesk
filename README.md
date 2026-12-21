@@ -60,6 +60,9 @@ npm run admin:reset-2fa -- --email you@company.com   # "Lost your device?": re-e
 npm run build && npm start                           # production: the API also serves client/dist
 ```
 
+Deploying to a server (including under a sub-path such as `/caredaydesk` with `BASE_PATH`): see
+[deploy/README.md](deploy/README.md).
+
 ## End-to-end tests
 
 Playwright tests for the admin auth flow (sign-in, lockout, two-step verification, backup codes, sessions, password reset, the 2FA reset command, audit log) live in `e2e/`.

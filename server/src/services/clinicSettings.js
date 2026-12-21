@@ -9,7 +9,7 @@ import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { taxSummary } from './taxInvoices.js';
 import { paymentsSummary } from './clinicPayments.js';
 import { formsSummary } from './clinicForms.js';
-import { clinicBookingUrl } from '../config.js';
+import { clinicBookingUrl, uploadUrl } from '../config.js';
 import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -21,7 +21,7 @@ import { loadBookingData, offering } from './availability.js';
 import { rulesSummary } from './bookingRules.js';
 
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
-export const logoUrl = (c) => (c.logo_path ? `/uploads/${c.logo_path}` : null);
+export const logoUrl = (c) => (c.logo_path ? uploadUrl(c.logo_path) : null);
 
 /** Change log entry the platform admins see in the clinic's activity log ("Clinic details changed"). */
 const logChange = (t, { clinic, user, ip }, section, changed) =>
@@ -129,7 +129,7 @@ export async function saveLogo(ctx, file, { uploadsDir, sniffLogo }) {
     await logChange(t, ctx, 'Clinic profile', c.logo_path ? 'logo replaced' : 'logo added');
   });
   if (c.logo_path) fs.rm(path.join(uploadsDir, c.logo_path), { force: true }, () => {});
-  return { logoUrl: `/uploads/${rel}` };
+  return { logoUrl: uploadUrl(rel) };
 }
 
 export async function removeLogo(ctx, { uploadsDir }) {

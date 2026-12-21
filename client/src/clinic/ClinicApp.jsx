@@ -1,5 +1,6 @@
 // The clinic app, at /clinic/<clinic slug>/... (each clinic's own subdomain in production).
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
+import { BASE } from '../api.js';
 import { AuthHeader, AuthPage } from '../components/AuthKit.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ClinicProvider, useClinic } from './session.jsx';
@@ -87,7 +88,7 @@ function BookingPage() {
 }
 
 /** An address like this clinic's, for the "doesn't exist" page: "localhost:5173/clinic/clinic-name" here. */
-const exampleAddress = () => `${window.location.host}/clinic/clinic-name`;
+const exampleAddress = () => `${window.location.host}${BASE}/clinic/clinic-name`;
 
 function ClinicRoutes() {
   const { info } = useClinic();

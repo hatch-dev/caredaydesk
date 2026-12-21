@@ -19,8 +19,13 @@ if (appSecret.length < 32) {
 
 if (!env.DATABASE_URL) throw new Error('DATABASE_URL is not set. Copy server/.env.example to server/.env.');
 
+// When the app is served under a sub-path of a shared domain (e.g. https://cloud.example.com/caredaydesk), BASE_PATH is
+// that path ("/caredaydesk"). Empty means the app is at the root of its domain, as when running locally.
+const basePath = (env.BASE_PATH || '').trim().replace(/\/+$/, '').replace(/^(?=[^/])/, '/');
+
 export const config = {
   isProd,
+  basePath,
   port: Number(env.PORT || 4000),
   databaseUrl: env.DATABASE_URL,
   appSecret,
@@ -57,6 +62,11 @@ export const config = {
   clinicSessionIdleMinutes: 30,
   clinicSessionMaxHours: 12,
 };
+
+/** The browser address of an uploaded file (a logo or photo), stored as a path relative to the uploads folder. */
+export const uploadUrl = (rel) => `${config.basePath}/uploads/${rel}`;
+/** The path every cookie is scoped to, so the app's cookies stay out of other apps on a shared domain. */
+export const cookiePath = config.basePath || '/';
 
 /** Where the clinic app actually runs for this clinic: the clinic app's address plus /clinic/<slug>. Used for links. */
 export const clinicAppLink = (slug, path = '') => `${config.clinicAppUrl}/clinic/${slug}${path}`;

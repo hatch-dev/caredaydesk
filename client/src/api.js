@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The path the app is served under: "" at the root of a domain, or e.g. "/caredaydesk" (set by BASE_PATH at build time). */
+export const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+
 let unauthorizedHandler = () => {};
 export const onUnauthorized = (fn) => {
   unauthorizedHandler = fn;
@@ -27,7 +30,7 @@ export async function api(path, { method = 'GET', body, form, headers: extra } =
   lastActivityAt = Date.now();
   let res;
   try {
-    res = await fetch(`/api${path}`, { method, headers, body: payload, credentials: 'same-origin' });
+    res = await fetch(`${BASE}/api${path}`, { method, headers, body: payload, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, { error: { code: 'NETWORK', message: "Can't reach the server. Check your connection and try again." } });
   }

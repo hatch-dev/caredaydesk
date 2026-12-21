@@ -11,7 +11,7 @@ import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { accessGroups, accessLines, effectiveSettings, granted, roleKeyOf } from '../lib/clinicRoles.js';
 import { decrypt } from '../lib/crypto.js';
-import { config } from '../config.js';
+import { config, uploadUrl } from '../config.js';
 import { verifyTotp } from '../lib/totp.js';
 import { loadRole, managesClinic, require2faOf, roleLabelOf, roleOptions } from './roles.js';
 import { checkOwnerMobile } from './clinicSetup.js';
@@ -109,7 +109,7 @@ const staffJson = (u) => ({
   specialty: u.specialty,
   specialties: specialtiesOf(u),
   practitionerLabel: practitionerLabelOf(u),
-  photoUrl: u.photo_path ? `/uploads/${u.photo_path}` : null,
+  photoUrl: u.photo_path ? uploadUrl(u.photo_path) : null,
   deactivatedAt: u.deactivated_at,
   deactivationReason: u.deactivation_reason ?? null,
   invite: u.status === 'invited' && u.invite_sent_at
@@ -636,7 +636,7 @@ export async function setPhoto(ctx, id, file) {
     await logStaff(t, ctx, 'staff.updated', u, { changed: u.photo_path ? 'Photo replaced' : 'Photo added' });
   });
   if (u.photo_path) fs.rm(path.join(UPLOADS_DIR, u.photo_path), { force: true }, () => {});
-  return { photoUrl: `/uploads/${rel}` };
+  return { photoUrl: uploadUrl(rel) };
 }
 
 export async function removePhoto(ctx, id) {

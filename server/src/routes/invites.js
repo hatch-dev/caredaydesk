@@ -3,7 +3,7 @@
 // it ("later"); the owner, managers and roles that require it set it up here.
 import { Router } from 'express';
 import { z } from 'zod';
-import { clinicAppLink, clinicSignInUrl } from '../config.js';
+import { clinicAppLink, clinicSignInUrl, uploadUrl } from '../config.js';
 import { query, tx } from '../db.js';
 import { strongPassword } from '../lib/passwords.js';
 import { decrypt, encrypt, generateBackupCodes, hashBackupCode, hashPassword, sha256 } from '../lib/crypto.js';
@@ -52,7 +52,7 @@ router.get('/:token', async (req, res) => {
     await query('UPDATE clinic_invites SET pending_totp_secret_enc = $1 WHERE id = $2', [encrypt(secret), inv.id]);
   }
   res.json({
-    clinic: { name: inv.clinic_name, slug: inv.slug, signInUrl: clinicSignInUrl(inv.slug), logoUrl: inv.logo_path ? `/uploads/${inv.logo_path}` : null },
+    clinic: { name: inv.clinic_name, slug: inv.slug, signInUrl: clinicSignInUrl(inv.slug), logoUrl: inv.logo_path ? uploadUrl(inv.logo_path) : null },
     user: { name: inv.name, email: inv.email, role: inv.role, roleLabel: inv.role === 'admin' ? ROLE_LABELS.admin : inv.role_name ?? ROLE_LABELS[inv.role] ?? inv.role },
     expiresAt: inv.expires_at,
     twoStepRequired: await roleRequires2fa(inv.clinic_id, inv.role),

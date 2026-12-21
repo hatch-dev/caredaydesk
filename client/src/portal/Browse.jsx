@@ -1,6 +1,7 @@
 // Booking steps 1–4: clinic, service, practitioner (optional), and a time, which is held on Continue.
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ChoiceCard, PortalPage, Summary, dateLabel, holdTokenOf, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
@@ -333,7 +334,7 @@ export function PickTime() {
   const parts = ['Morning', 'Afternoon', 'Evening'].map((p) => ({ part: p, times: (times.data?.times ?? []).filter((t) => t.part === p) })).filter((p) => p.times.length);
   const monthOf = (iso) => dateLabel(iso, { month: 'long', year: 'numeric' });
   const back = reschedule ? '/my' : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
-  const here = `${window.location.pathname}${window.location.search}`;
+  const here = `${window.location.pathname.slice(BASE.length)}${window.location.search}`;
 
   return (
     <PortalPage

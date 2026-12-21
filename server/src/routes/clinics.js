@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { MODULE_BY_KEY } from '../catalog.js';
-import { clinicBookingUrl, clinicSignInUrl } from '../config.js';
+import { clinicBookingUrl, clinicSignInUrl, uploadUrl } from '../config.js';
 import { query, tx } from '../db.js';
 import { HttpError, clientIp, conflict, notFound, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -72,7 +72,7 @@ router.get('/clinics/:id', async (req, res) => {
       id: c.id, name: c.display_name, legalName: c.legal_name, slug: c.slug,
       registrationNo: c.registration_no, specialties: c.specialties, primarySpecialty: c.primary_specialty, phone: c.phone, email: c.email,
       address: { line: c.address_line, line2: c.address_line2, city: c.city, state: c.state, stateCode, postalCode: c.postal_code, country: c.address_country ?? c.country },
-      logoUrl: c.logo_path ? `/uploads/${c.logo_path}` : null,
+      logoUrl: c.logo_path ? uploadUrl(c.logo_path) : null,
       country: c.country, currency: c.currency, timezone: c.timezone, language: c.language, dateFormat: c.date_format,
       dataRegion: c.data_region, taxRegistered: c.tax_registered, taxId: c.tax_id, invoicePrefix: c.invoice_prefix,
       status: c.status, isPilot: c.is_pilot, migrationReviewRequested: c.migration_review_requested,
@@ -139,7 +139,7 @@ router.post('/clinics/:id/logo', upload.single('logo'), async (req, res) => {
     await audit({ actorId: req.admin.id, action: 'clinic.updated', clinicId: c.id, targetType: 'clinic', targetId: c.id, meta: { section: 'Clinic identity', changed: c.logo_path ? 'logo replaced' : 'logo added' }, ip: clientIp(req) }, t);
   });
   if (c.logo_path) fs.rm(path.join(UPLOADS_DIR, c.logo_path), { force: true }, () => {});
-  res.json({ logoUrl: `/uploads/${rel}` });
+  res.json({ logoUrl: uploadUrl(rel) });
 });
 
 router.delete('/clinics/:id/logo', async (req, res) => {

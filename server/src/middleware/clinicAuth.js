@@ -1,6 +1,6 @@
 // Clinic app (A01): which clinic a request is for, and who of its staff is signed in.
 // Every clinic route is under /api/clinic/:slug. A session belongs to one clinic: it is never accepted for another.
-import { config } from '../config.js';
+import { config, cookiePath } from '../config.js';
 import { query } from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/http.js';
@@ -14,7 +14,7 @@ export const clinicCookieOptions = () => ({
   httpOnly: true,
   sameSite: 'strict',
   secure: config.isProd,
-  path: '/',
+  path: cookiePath,
 });
 
 /** Loads the clinic named in the URL into req.clinic. Unknown workspaces are a 404. */

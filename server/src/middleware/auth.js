@@ -1,4 +1,4 @@
-import { config } from '../config.js';
+import { config, cookiePath } from '../config.js';
 import { query } from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/http.js';
@@ -9,7 +9,7 @@ export const sessionCookieOptions = () => ({
   httpOnly: true,
   sameSite: 'strict',
   secure: config.isProd,
-  path: '/',
+  path: cookiePath,
   // No maxAge: a browser-session cookie. "Keep me signed in" is not offered on the admin panel.
 });
 

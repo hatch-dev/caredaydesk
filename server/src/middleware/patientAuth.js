@@ -1,5 +1,5 @@
 // Patient portal sessions: one cookie for the whole platform (a patient may book with several clinics).
-import { config } from '../config.js';
+import { config, cookiePath } from '../config.js';
 import { query } from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/http.js';
@@ -8,7 +8,7 @@ export const PATIENT_COOKIE = 'cdd_patient';
 export const PATIENT_SESSION_DAYS = 30;
 
 // Lax, not strict: patients arrive from links in SMS, WhatsApp and email and should stay signed in.
-export const patientCookieOptions = () => ({ httpOnly: true, sameSite: 'lax', secure: config.isProd, path: '/', maxAge: PATIENT_SESSION_DAYS * 86_400_000 });
+export const patientCookieOptions = () => ({ httpOnly: true, sameSite: 'lax', secure: config.isProd, path: cookiePath, maxAge: PATIENT_SESSION_DAYS * 86_400_000 });
 
 /** The signed-in patient account, or null. Sets req.patient. */
 export async function loadPatient(req, _res, next) {

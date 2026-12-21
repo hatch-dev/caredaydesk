@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { api } from '../../api.js';
+import { BASE, api } from '../../api.js';
 import { Field, MultiSelect, Section, useForm } from '../../components/ui.jsx';
 import Icon from '../../components/Icon.jsx';
 import AddressFields from '../../components/AddressFields.jsx';
@@ -109,7 +109,7 @@ export default function StepDetails({ meta, draft, data, save, go, setDraft }) {
       }
     });
 
-  const logoSrc = preview ?? (draft?.data?.details?.logoPath ? `/uploads/${draft.data.details.logoPath}` : null);
+  const logoSrc = preview ?? (draft?.data?.details?.logoPath ? `${BASE}/uploads/${draft.data.details.logoPath}` : null);
 
   return (
     <StepFrame

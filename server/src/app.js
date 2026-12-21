@@ -23,12 +23,16 @@ export function createApp() {
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
 
-  app.use(helmet());
-  app.use(express.json({ limit: '200kb' }));
-  app.use(cookieParser());
+  // Every route sits under BASE_PATH (empty when the app is at the root of its domain).
+  const site = express.Router();
+  app.use(config.basePath || '/', site);
+
+  site.use(helmet());
+  site.use(express.json({ limit: '200kb' }));
+  site.use(cookieParser());
 
   // Uploaded logos: never executable, even SVGs opened directly.
-  app.use(
+  site.use(
     '/uploads',
     (_req, res, next) => {
       res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
@@ -46,30 +50,30 @@ export function createApp() {
       message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a few minutes and try again.' } },
     });
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true }));
-  app.use('/api', csrfGuard);
-  app.use('/api/auth', limiter(100), authRoutes);
-  app.use('/api/invites', limiter(60), inviteRoutes);
-  app.use('/api', limiter(1000), geoRoutes);
+  site.get('/api/health', (_req, res) => res.json({ ok: true }));
+  site.use('/api', csrfGuard);
+  site.use('/api/auth', limiter(100), authRoutes);
+  site.use('/api/invites', limiter(60), inviteRoutes);
+  site.use('/api', limiter(1000), geoRoutes);
   // The patient portal: browsing and booking (no sign-in), then the patient's own bookings and profile.
-  app.use('/api/portal/auth', limiter(60));
-  app.use('/api/portal', limiter(1500), portalRoutes);
+  site.use('/api/portal/auth', limiter(60));
+  site.use('/api/portal', limiter(1500), portalRoutes);
   // The clinic app: /api/clinic/<clinic slug>/...
-  app.use('/api/clinic/:slug', loadClinic);
-  app.use('/api/clinic/:slug/auth', limiter(100), clinicAuthRoutes);
-  app.use('/api/clinic/:slug', clinicWorkspaceRoutes);
-  app.use('/api', requireAdmin, draftRoutes, clinicRoutes, platformRoutes);
-  app.use('/api', () => {
+  site.use('/api/clinic/:slug', loadClinic);
+  site.use('/api/clinic/:slug/auth', limiter(100), clinicAuthRoutes);
+  site.use('/api/clinic/:slug', clinicWorkspaceRoutes);
+  site.use('/api', requireAdmin, draftRoutes, clinicRoutes, platformRoutes);
+  site.use('/api', () => {
     throw new HttpError(404, 'NOT_FOUND', 'Unknown API route.');
   });
 
   // Production: serve the built React app.
   const dist = path.resolve(SERVER_ROOT, '..', 'client', 'dist');
   if (fs.existsSync(dist)) {
-    app.use(express.static(dist, { index: false }));
-    app.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    site.use(express.static(dist, { index: false }));
+    site.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }
 
-  app.use(errorHandler);
+  site.use(errorHandler);
   return app;
 }

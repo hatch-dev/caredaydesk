@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { api } from '../api.js';
+import { BASE, api } from '../api.js';
 import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, usePatient, usePortal, useCountdown } from './kit.jsx';
 
 const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceId}/time?with=${h.practitionerId ?? 'any'}${extra}`;
@@ -294,7 +294,7 @@ function Deposit({ hold, reload }) {
     setError(null);
     try {
       const r = await portal(`/payments/${hold.payment.id}/checkout`, { method: 'POST' });
-      window.location.assign(r.url);
+      window.location.assign(r.url.startsWith('/') ? `${BASE}${r.url}` : r.url);
     } catch (e) {
       if (e.code === 'HOLD_EXPIRED') return reload();
       setError(e);
@@ -387,12 +387,12 @@ export function Done() {
           <div><dt>Patient</dt><dd>{h.patient}</dd></div>
           <div><dt>Clinic</dt><dd>{h.clinic.name}<br /><span className="muted small">{h.clinic.address}</span></dd></div>
           {h.payment?.status === 'paid' && (
-            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <a href={`/api/portal/payments/${h.payment.id}/receipt`} target="_blank" rel="noreferrer">Receipt</a></dd></div>
+            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <a href={`${BASE}/api/portal/payments/${h.payment.id}/receipt`} target="_blank" rel="noreferrer">Receipt</a></dd></div>
           )}
         </dl>
       </section>
       <div className="pt-actions mt-12">
-        <a className="btn" href={`/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="clock" size={16} /> Add to calendar</a>
+        <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="clock" size={16} /> Add to calendar</a>
         <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">
           <Icon name="globe" size={16} /> Get directions
         </a>

@@ -2,7 +2,7 @@
 // the "what you chose" summary and the mobile sign-in card.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { api } from '../api.js';
+import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import OtpInput from '../components/OtpInput.jsx';
 
@@ -155,7 +155,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
 
 /** Signed-in navigation (bottom on phones). */
 function PortalTabs() {
-  const here = window.location.pathname;
+  const here = window.location.pathname.slice(BASE.length);
   const tabs = [
     { to: '/my', label: 'Bookings', icon: 'clock', on: here === '/my' },
     { to: '/my/bills', label: 'Bills & records', icon: 'receipt', on: here.startsWith('/my/bills') },

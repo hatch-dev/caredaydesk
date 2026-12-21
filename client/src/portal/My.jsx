@@ -1,6 +1,7 @@
 // Signed-in patient pages: My bookings (P08) and Profile & family (P10), and the sign-in page they share.
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { BASE } from '../api.js';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, usePatient, usePortal } from './kit.jsx';
 
@@ -138,7 +139,7 @@ function BookingCard({ b, onCancel, onBookAgain }) {
           <span className="muted small">
             Deposit {money(b.deposit.amount, cur)}{' '}
             {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : 'paid'}
-            {b.deposit.receiptNo && <> · <a href={`/api/portal/payments/${b.deposit.paymentId}/receipt`} target="_blank" rel="noreferrer">Receipt</a></>}
+            {b.deposit.receiptNo && <> · <a href={`${BASE}/api/portal/payments/${b.deposit.paymentId}/receipt`} target="_blank" rel="noreferrer">Receipt</a></>}
           </span>
         )}
         {b.upcoming && b.rescheduleNote && <span className="muted small">{b.rescheduleNote} {b.clinic.phone}</span>}
@@ -305,7 +306,7 @@ function Profile() {
       <section className="pt-card mt-12" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Privacy</h2>
         <ul className="pt-links mt-8">
-          <li><a href="/api/portal/me/export" download>Download my data</a></li>
+          <li><a href={`${BASE}/api/portal/me/export`} download>Download my data</a></li>
           <li>
             {me.account.closeRequestedAt
               ? <span className="muted">Account closure requested on {longDate(new Date(me.account.closeRequestedAt).toISOString())}</span>

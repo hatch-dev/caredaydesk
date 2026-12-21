@@ -1,5 +1,6 @@
 // What patients browse before booking (P01–P04): clinics that take online bookings, their services, who offers
 // each one, and the free days and times.
+import { uploadUrl } from '../config.js';
 import { query } from '../db.js';
 import { SPECIALTIES } from '../catalog.js';
 import { HttpError } from '../lib/http.js';
@@ -40,7 +41,7 @@ export function clinicInfo(c) {
     address: [c.address_line, c.address_line2, c.city, c.postal_code].filter(Boolean).join(', '),
     phone: c.phone,
     email: c.email,
-    logoUrl: c.logo_path ? `/uploads/${c.logo_path}` : null,
+    logoUrl: c.logo_path ? uploadUrl(c.logo_path) : null,
     currency: c.currency,
     timezone: c.timezone,
     today: now.date,
@@ -169,7 +170,7 @@ export async function servicePractitioners(c, service) {
         id: p.id,
         name,
         initials: initials(name),
-        photoUrl: p.photo_path ? `/uploads/${p.photo_path}` : null,
+        photoUrl: p.photo_path ? uploadUrl(p.photo_path) : null,
         title: titleOf(p),
         qualifications: p.qualifications ?? '',
         languages: p.languages ?? [],
