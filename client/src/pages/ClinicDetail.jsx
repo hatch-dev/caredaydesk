@@ -98,6 +98,64 @@ function ExtendTrialModal({ clinic, onClose, reload }) {
   );
 }
 
+/** PA-20: storage and message limits for this clinic. */
+function LimitsModal({ clinic, limits, onClose, reload }) {
+  const [form, setForm] = useState({ storageGb: limits.storageGb, smsPerMonth: limits.smsPerMonth, whatsappPerMonth: limits.whatsappPerMonth });
+  const { busy, error, run } = useAction(clinic.id, reload);
+  const field = (key, label, hint) => (
+    <Field label={label} htmlFor={`lim-${key}`} error={error?.fields?.[key]} hint={hint}>
+      <input id={`lim-${key}`} className="input" type="number" min="0" value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+    </Field>
+  );
+  return (
+    <Modal
+      title="Edit limits"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy} onClick={() => run('limits', { storageGb: Number(form.storageGb), smsPerMonth: Number(form.smsPerMonth), whatsappPerMonth: Number(form.whatsappPerMonth) }, 'PUT').then(onClose, () => {})}>Save</button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        {field('storageGb', 'Document storage (GB)', 'Uploads stop when it is full')}
+        {field('smsPerMonth', 'SMS a month')}
+        {field('whatsappPerMonth', 'WhatsApp messages a month')}
+        {error && !Object.keys(error.fields ?? {}).length && <div className="alert error">{error.message}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+/** PA-19: usage against the clinic's limits. */
+function UsageCard({ d, onEdit }) {
+  const { usage: u, subscription: s } = d;
+  const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
+  const rows = [
+    ['Document storage', `${gb(u.storageBytes)} of ${s.limits.storageGb} GB`, u.storageBytes / (s.limits.storageGb * 1e9 || 1)],
+    ['SMS this month', `${u.sms} of ${s.limits.smsPerMonth}`, u.sms / (s.limits.smsPerMonth || 1)],
+    ['WhatsApp this month', `${u.whatsapp} of ${s.limits.whatsappPerMonth}`, u.whatsapp / (s.limits.whatsappPerMonth || 1)],
+    ['Staff sign-ins', `${u.staff} of ${s.staffLoginsIncluded ?? '—'} included`, s.staffLoginsIncluded ? u.staff / s.staffLoginsIncluded : 0],
+  ];
+  return (
+    <section className="card ready-section mt-16" aria-labelledby="usage-heading">
+      <div className="onboarding-head">
+        <h2 className="ready-title" id="usage-heading">Usage and limits</h2>
+        <button className="btn sm" onClick={onEdit}>Edit limits</button>
+      </div>
+      <dl className="ready-details">
+        {rows.map(([label, value, share]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd><b>{value}</b>{share > 1 && <span className="small error"> · over the limit</span>}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function ChangePlanModal({ clinic, subscription, onClose, reload }) {
   const meta = useMeta();
   const [planCode, setPlanCode] = useState(subscription.planCode);
@@ -439,12 +497,14 @@ export default function ClinicDetail() {
         <>
           <ClinicProfile d={d} reload={load} />
           <OwnerInvite d={d} />
+          <UsageCard d={d} onEdit={() => setModal('limits')} />
         </>
       )}
       {tab === 'activity' && <ActivityTab key={version} id={id} />}
 
       {modal === 'trial' && <ExtendTrialModal clinic={c} onClose={() => setModal(null)} reload={load} />}
       {modal === 'plan' && <ChangePlanModal clinic={c} subscription={d.subscription} onClose={() => setModal(null)} reload={load} />}
+      {modal === 'limits' && <LimitsModal clinic={c} limits={d.subscription.limits} onClose={() => setModal(null)} reload={load} />}
       {modal === 'suspend' && <SuspendModal clinic={c} onClose={() => setModal(null)} reload={load} />}
       {modal === 'delete' && <DeleteModal clinic={c} onClose={() => setModal(null)} />}
       {invite && <InviteSentModal invite={invite} onClose={() => setInvite(null)} />}

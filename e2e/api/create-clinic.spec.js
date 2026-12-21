@@ -405,6 +405,12 @@ test('a clinic is created with its primary specialty and no practice type', asyn
     expect(oneSeat.error.fields.seats).toBe('The Free plan allows exactly 2 seats');
     const stay = await admin.post(`/api/clinics/${clinic.id}/change-plan`, { planCode: 'free', seats: 2, billingCycle: 'yearly' });
     expect(stay.status, JSON.stringify(stay.json)).toBe(200);
+    // Usage and limits (PA-19/20): changed for this clinic, and logged.
+    expect(detail.json.usage).toEqual({ storageBytes: 0, sms: expect.any(Number), whatsapp: expect.any(Number), staff: expect.any(Number) });
+    expect((await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: -1, smsPerMonth: 100, whatsappPerMonth: 100 })).error.fields.storageGb).toBe('Enter 0 or more');
+    const lim = await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800 });
+    expect(lim.json.changed).toEqual(expect.arrayContaining([expect.stringMatching(/^Storage: \d+ GB → 37 GB$/)]));
+    expect((await admin.get(`/api/clinics/${clinic.id}`)).json.subscription.limits).toEqual({ storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800 });
     expect(detail.json.clinic.address).toEqual({
       line: '12, 80 Feet Road', line2: 'Indiranagar', city: 'Bengaluru', state: 'Karnataka', stateCode: 'KA', postalCode: '560038', country: 'IN',
     });

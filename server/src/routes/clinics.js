@@ -65,6 +65,14 @@ router.get('/clinics/:id', async (req, res) => {
     ),
     query('SELECT name FROM admins WHERE id = $1', [c.created_by]),
   ]);
+  // PA-19: what the clinic uses against its limits (messages this calendar month, in the clinic's time zone).
+  const usage = (await query(
+    `SELECT (SELECT coalesce(sum(size_bytes), 0) FROM patient_documents WHERE clinic_id = $1 AND removed_at IS NULL)::bigint AS storage,
+            count(*) FILTER (WHERE channel = 'sms')::int AS sms, count(*) FILTER (WHERE channel = 'whatsapp')::int AS whatsapp
+       FROM message_log WHERE clinic_id = $1 AND status <> 'failed'
+        AND created_at >= date_trunc('month', now() AT TIME ZONE $2) AT TIME ZONE $2`,
+    [c.id, c.timezone || 'UTC'],
+  )).rows[0];
   const s = sub.rows[0];
   const owner = users.rows.find((u) => u.role === 'owner');
   const stateCode = await stateCodeOf(c);
@@ -90,6 +98,10 @@ router.get('/clinics/:id', async (req, res) => {
       limits: { storageGb: s.storage_gb, smsPerMonth: s.sms_per_month, whatsappPerMonth: s.whatsapp_per_month },
     },
     modules: modules.rows.map((m) => m.module_key),
+    usage: {
+      storageBytes: Number(usage.storage), sms: usage.sms, whatsapp: usage.whatsapp,
+      staff: users.rows.filter((u) => u.status !== 'disabled').length,
+    },
     // The clinic's own setup checklist (A02), as its staff see it.
     setup: await setupChecklist(c),
     users: users.rows.map((u) => ({
@@ -233,6 +245,23 @@ router.post('/clinics/:id/change-plan', async (req, res) => {
   );
   await audit({ actorId: req.admin.id, action: 'clinic.plan_changed', clinicId: c.id, meta: body, ip: clientIp(req) });
   res.json({ ok: true });
+});
+
+/** PA-20: the platform limits of one clinic, changed from its plan's defaults. */
+router.put('/clinics/:id/limits', async (req, res) => {
+  const n = (max) => z.coerce.number({ message: 'Enter a number' }).int('Enter a whole number').min(0, 'Enter 0 or more').max(max, `At most ${max}`);
+  const body = parse(z.object({ storageGb: n(10000), smsPerMonth: n(1000000), whatsappPerMonth: n(1000000) }), req.body);
+  const c = await loadClinic(req.params.id);
+  const before = (await query('SELECT storage_gb, sms_per_month, whatsapp_per_month FROM clinic_subscriptions WHERE clinic_id = $1', [c.id])).rows[0];
+  await query(
+    'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4 WHERE clinic_id = $1',
+    [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth],
+  );
+  const changed = [
+    ['Storage', before.storage_gb, body.storageGb, ' GB'], ['SMS a month', before.sms_per_month, body.smsPerMonth, ''], ['WhatsApp a month', before.whatsapp_per_month, body.whatsappPerMonth, ''],
+  ].filter(([, a, b]) => Number(a) !== b).map(([l, a, b, u]) => `${l}: ${a}${u} → ${b}${u}`);
+  if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, meta: { limits: changed }, ip: clientIp(req) });
+  res.json({ ok: true, changed });
 });
 
 router.post('/clinics/:id/suspend', async (req, res) => {
