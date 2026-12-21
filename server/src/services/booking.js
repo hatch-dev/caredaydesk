@@ -10,7 +10,8 @@ import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { assignPractitioner, clinicNow, depositFor, loadBookingData, rulesOf, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
-import { settleBalance } from './portalBills.js';
+import { sendBalanceReceipts, settleBalance } from './portalBills.js';
+import { audit } from '../lib/audit.js';
 import { refundDeposit } from './billing.js';
 import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
@@ -343,7 +344,7 @@ export async function testCheckout(paymentId) {
 
 /**
  * A verified event from the payment provider: 'paid', 'failed' or 'pending'. A payment that arrives after the hold
- * ran out (or the time was taken) is refunded at once: the slot is never double-booked.
+ * ran out books the time if it is still free; if the time was taken it is refunded at once: the slot is never double-booked.
  */
 export async function paymentEvent(paymentId, outcome, providerRef = null) {
   const out = await tx(async (t) => {
@@ -376,17 +377,52 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
       await confirm(t, a);
       return { status: 'paid', confirmed: a.id };
     }
-    // Too late: the time was released. Refund in full; the patient sees a refund note.
+    // Too late: the hold ran out. If the time is still free (and still ahead), it is booked after all.
+    if (a && ['held', 'released'].includes(a.status) && new Date(a.starts_at) > new Date() && (await stillFree(t, a))) {
+      await t.query(
+        `UPDATE patient_payments SET status = 'paid', paid_at = now(), receipt_no = $2, provider_ref = coalesce($3, provider_ref), updated_at = now() WHERE id = $1`,
+        [p.id, receipt, providerRef],
+      );
+      await confirm(t, a);
+      await audit({
+        actorType: 'system', action: 'payment.late_booked', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
+        meta: { amount: Number(p.amount), receipt },
+      }, t);
+      return { status: 'paid', confirmed: a.id };
+    }
+    // The time was taken meanwhile. Refund in full; the patient sees a refund note.
     await t.query(
       `UPDATE patient_payments SET status = 'refunded', paid_at = now(), refunded_at = now(), receipt_no = $2, refund_reason = 'The time was no longer held',
               provider_ref = coalesce($3, provider_ref), updated_at = now() WHERE id = $1`,
       [p.id, receipt, providerRef],
     );
     if (a?.status === 'held') await t.query(`UPDATE appointments SET status = 'released', updated_at = now() WHERE id = $1`, [a.id]);
+    if (a) {
+      await audit({
+        actorType: 'system', action: 'payment.late_refunded', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
+        meta: { amount: Number(p.amount), receipt },
+      }, t);
+    }
     return { status: 'refunded' };
   });
   if (out.confirmed) await sendConfirmation(out.confirmed);
-  return out;
+  if (out.receipts) await sendBalanceReceipts(out.receipts);
+  const { receipts, ...rest } = out;
+  return rest;
+}
+
+/** A late deposit: is the expired hold's time still free for its practitioner and rooms? */
+async function stillFree(t, a) {
+  const clinic = (await t.query('SELECT * FROM clinics WHERE id = $1', [a.clinic_id])).rows[0];
+  const service = (await t.query('SELECT * FROM clinic_services WHERE id = $1 AND is_active', [a.service_id])).rows[0];
+  if (!clinic || !service) return false;
+  const tz = clinic.timezone || 'UTC';
+  const { date, time } = localParts(a.starts_at, tz);
+  const data = await loadBookingData(clinic, date, date, t);
+  const entry = timesOn(data, service, date, { practitionerId: a.practitioner_id, skip: [a.id], notice: 0 }).times.find((x) => x.time === time);
+  if (!entry?.free) return false;
+  await t.query(`UPDATE appointments SET resource_ids = $2, updated_at = now() WHERE id = $1`, [a.id, entry.resources[a.practitioner_id] ?? a.resource_ids ?? []]);
+  return true;
 }
 
 export async function paymentState(paymentId, account) {

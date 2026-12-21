@@ -156,7 +156,9 @@ test('credit notes and refunds, advances, and the day’s collections', async ({
   expect((await doc.post(at('/collections/close'), { date: day.date, cashCounted: 850 })).json.cashOver).toBe(-50);
   day = (await doc.get(at('/collections'))).json;
   expect(day.counts).toMatchObject({ unreconciled: 0, mismatch: 1 });
-  expect(day.closed).toMatchObject({ cashCounted: 850, by: 'Dr QA Owner' });
+  expect(day.closed).toMatchObject({ cashCounted: 850, cashExpected: 900, cashOver: -50, by: 'Dr QA Owner' });
+  // The drawer is compared with the whole day, also when the list is filtered to one person.
+  expect((await doc.get(at(`/collections?staff=${c.ownerId}`))).json.closed).toMatchObject({ cashExpected: 900, cashOver: -50 });
   expect(day.rows.find((r) => r.id === upiRow.id).stateLabel).toBe('Mismatch · bank shows 3100');
 
   // Closed: locked.

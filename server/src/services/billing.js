@@ -448,7 +448,11 @@ export async function collections(clinic, user, q = {}) {
       all: rows.length, unreconciled: rows.filter((r) => r.state === 'recorded_offline').length, mismatch: rows.filter((r) => r.state === 'mismatch').length,
       pendingOnline: pendingOnline.length,
     },
-    closed: closed ? { by: closed.by_name, at: closed.closed_at, cashCounted: Number(closed.cash_counted) } : null,
+    // BL-20: the drawer count against the whole day's cash, as kept when the day was closed (not the staff filter).
+    closed: closed ? {
+      by: closed.by_name, at: closed.closed_at, cashCounted: Number(closed.cash_counted),
+      cashExpected: Number(closed.totals?.cash ?? 0), cashOver: Number(closed.totals?.cashOver ?? r2(Number(closed.cash_counted) - Number(closed.totals?.cash ?? 0))),
+    } : null,
     canReconcile: canApprove(user),
   };
 }

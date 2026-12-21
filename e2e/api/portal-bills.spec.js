@@ -127,6 +127,8 @@ test('bills for the family, paying the balance online, receipts, and what anothe
   expect(b.bills[1].receipts.map((r) => r.amount)).toEqual([600, 1800]);
   const online = await ok(await priya.get(P(`/receipts/${b.bills[0].receipts[0].id}`)));
   expect(online.receipt).toMatchObject({ invoice: 'INV-1057', amount: 900, balance: 0, payments: [expect.objectContaining({ method: 'online', amount: 900 })] });
+  // The patient gets a receipt message for each bill paid.
+  expect(await one(`SELECT count(*)::int AS n FROM message_log WHERE template = 'receipt' AND clinic_id = $1`, [c.clinicId])).toEqual({ n: 2 });
   for (const id of [physio, filling]) expect(await one('SELECT payment_state, paid::float AS paid FROM invoices WHERE id = $1', [id])).toMatchObject({ payment_state: 'paid' });
   expect(await one(`SELECT count(*)::int AS n FROM invoice_payments WHERE patient_payment_id = $1 AND method = 'online' AND state = 'gateway_verified'`, [payId])).toEqual({ n: 2 });
   // Events can arrive twice.

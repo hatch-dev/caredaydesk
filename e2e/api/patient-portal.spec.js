@@ -218,16 +218,31 @@ test('deposits: a declined payment keeps the hold, a paid one confirms; cancelli
   expect(free.json.times.find((t) => t.time === slot.time).free).toBe(true);
 });
 
-test('a payment that arrives after the hold ended is refunded, and the time is not booked', async ({ newClient }) => {
+test('a payment after the hold ended books the time if it is still free, and is refunded if it was taken', async ({ newClient }) => {
   await publish(c);
   const priya = await newClient();
   await signInPatient(priya, PRIYA);
+  // Still free: booked after all, with an audit entry.
+  const s1 = await freeTime(priya, C.slug, svc.withDeposit.id);
+  const h1 = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: 'any', ...s1 });
+  const d1 = await priya.post(P(`/holds/${h1.hold.id}/details`), details(), { headers: h1.headers });
+  await q(`UPDATE appointments SET hold_expires_at = now() - interval '1 second' WHERE id = $1`, [h1.hold.id]);
+  expect((await priya.post(P(`/test-gateway/${d1.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('paid');
+  expect((await one('SELECT status FROM appointments WHERE id = $1', [h1.hold.id])).status).toBe('confirmed');
+  expect((await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'payment.late_booked' AND target_id = $1`, [h1.hold.id])).n).toBe(1);
+  await q(`UPDATE appointments SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [h1.hold.id]);
+  await q(`UPDATE patient_payments SET status = 'refunded', refunded_at = now() WHERE appointment_id = $1`, [h1.hold.id]);
+
+  // Taken meanwhile by another hold: refunded in full, and the time is not booked twice.
   const slot = await freeTime(priya, C.slug, svc.withDeposit.id);
   const h = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: 'any', ...slot });
   const d = await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
   await q(`UPDATE appointments SET hold_expires_at = now() - interval '1 second' WHERE id = $1`, [h.hold.id]);
   expect((await priya.post(P(`/payments/${d.json.hold.payment.id}/checkout`))).error.code).toBe('HOLD_EXPIRED');
+  const { practitioner_id: who } = await one('SELECT practitioner_id FROM appointments WHERE id = $1', [h.hold.id]);
+  const other = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: who, ...slot });
   expect((await priya.post(P(`/test-gateway/${d.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('refunded');
+  await q(`UPDATE appointments SET status = 'released' WHERE id = $1`, [other.hold.id]);
   expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold).toEqual(expect.objectContaining({ status: 'expired', payment: expect.objectContaining({ status: 'refunded' }) }));
   expect((await priya.get(P('/bookings'))).json.upcoming).toEqual([]);
   // Details on an ended hold: pick a time again.

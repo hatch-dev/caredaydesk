@@ -50,7 +50,7 @@ const LABELS = {
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
   'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
-  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online',
+  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',

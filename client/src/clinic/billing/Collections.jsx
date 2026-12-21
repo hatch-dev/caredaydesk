@@ -69,7 +69,7 @@ export default function Collections() {
   const ofMethod = (m) => desk.filter((r) => r.method === m).length;
   const matchLine = (m) => (ofMethod(m) ? `${matched(m)} of ${ofMethod(m)} matched` : 'None');
   const sub = {
-    cash: data.closed ? `Drawer counted ${money(data.closed.cashCounted)}${data.closed.cashCounted !== data.totals.cash ? ` · ${money(Math.abs(data.closed.cashCounted - data.totals.cash))} ${data.closed.cashCounted < data.totals.cash ? 'short' : 'over'}` : ' · matches'}` : matchLine('cash'),
+    cash: data.closed ? `Drawer counted ${money(data.closed.cashCounted)}${data.closed.cashOver ? ` · ${money(Math.abs(data.closed.cashOver))} ${data.closed.cashOver < 0 ? 'short' : 'over'}` : ' · matches'}${staff ? ` (whole day: ${money(data.closed.cashExpected)} expected)` : ''}` : matchLine('cash'),
     upi: matchLine('upi'),
     card: matchLine('card'),
     bank: matchLine('bank'),
@@ -109,15 +109,17 @@ export default function Collections() {
           <p className="sub">Match what was recorded with the cash drawer, POS slips, bank and gateway.</p>
         </div>
       </div>
-      <div className="list-tools mb-16">
+      <div className="list-tools mb-16 no-print">
         <input type="date" className="input" aria-label="Day" max={data.today} value={date || data.date} onChange={(e) => { setDate(e.target.value); setPicked([]); }} />
         <select className="input" aria-label="Collected by" value={staff} onChange={(e) => setStaff(e.target.value)}>
           <option value="">All staff</option>
           {data.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <button type="button" className="btn" onClick={exportCsv} disabled={!data.rows.length}>Export CSV</button>
+        <button type="button" className="btn" onClick={() => window.print()} disabled={!data.rows.length}>Export PDF</button>
         {can && <button type="button" className="btn primary" onClick={() => setAsking({ kind: 'close' })}>Close the day</button>}
       </div>
+      <p className="print-only"><strong>Daily collections · {longDate(data.date)}</strong>{staff ? ` · ${data.staff.find((s) => s.id === staff)?.name ?? ''}` : ''}</p>
       {locked && <p className="alert info mb-16">{longDate(data.date)} was closed by {data.closed.by} on {new Date(data.closed.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Its payments are locked.</p>}
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}

@@ -9,6 +9,7 @@ import { readDocument } from '../lib/documentStore.js';
 import { dueOf, PAYMENT_STATE, paymentStateOf } from './billing.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
+import { sendChosen } from './messages.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -177,6 +178,7 @@ export async function settleBalance(t, p, outcome, providerRef) {
     return { status: 'refunded' };
   }
   const numbers = [];
+  const receipts = [];
   for (const a of allocations) {
     const inv = invoices.find((i) => i.id === a.invoiceId);
     const amount = r2(a.amount);
@@ -186,6 +188,7 @@ export async function settleBalance(t, p, outcome, providerRef) {
       [clinic.id, inv.id, await nextNumber(t, clinic, 'receipt'), amount, Math.max(0, dueOf({ ...inv, paid }))],
     )).rows[0];
     numbers.push(receipt.number);
+    receipts.push({ number: receipt.number, invoice: inv.number, amount, balance: Number(receipt.balance) });
     await t.query(
       `INSERT INTO invoice_payments (clinic_id, invoice_id, receipt_id, patient_payment_id, method, amount, reference, state, collected_at)
        VALUES ($1, $2, $3, $4, 'online', $5, $6, 'gateway_verified', $7)`,
@@ -201,7 +204,26 @@ export async function settleBalance(t, p, outcome, providerRef) {
     actorType: 'system', action: 'payment.online', clinicId: clinic.id, targetType: 'invoice', targetId: allocations[0].invoiceId,
     meta: { amount: Number(p.amount), invoices: invoices.map((i) => i.number), receipts: numbers },
   }, t);
-  return { status: 'paid' };
+  return { status: 'paid', receipts: { clinic, patientId: invoices[0].patient_id, list: receipts } };
+}
+
+/** After an online balance payment: the patient gets each receipt by email, or by SMS when there is no email. Never throws. */
+export async function sendBalanceReceipts({ clinic, patientId, list }) {
+  const cur = clinic.currency || 'INR';
+  for (const r of list) {
+    const vars = {
+      receipt_number: r.number, invoice_number: r.invoice, amount: `${cur} ${r.amount.toFixed(2)}`,
+      amount_due: r.balance > 0 ? `Balance due: ${cur} ${r.balance.toFixed(2)}.` : 'Paid in full. Thank you.',
+    };
+    for (const channel of ['email', 'sms']) {
+      try {
+        await sendChosen(clinic, 'receipt', { patientId, channel, vars, sentBy: null });
+        break;
+      } catch {
+        // No address on this channel (or the send failed): try the next one.
+      }
+    }
+  }
 }
 
 /** GET /portal/receipts/:id: a receipt (desk or online) for one of the account's bills, to print or save as PDF. */
