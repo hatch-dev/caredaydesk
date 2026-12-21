@@ -36,6 +36,10 @@ export function errorHandler(err, req, res, _next) {
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: { code: 'BAD_JSON', message: 'The request body is not valid JSON.' } });
   }
+  // A file that isn't there (an uploaded logo since removed): a plain 404, not a server error.
+  if (err?.status === 404 && err.expose === false) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+  }
   console.error(err);
   res.status(500).json({ error: { code: 'SERVER_ERROR', message: 'Something went wrong on our side. Try again.' } });
 }

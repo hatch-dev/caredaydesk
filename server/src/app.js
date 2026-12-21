@@ -27,7 +27,8 @@ export function createApp() {
   const site = express.Router();
   app.use(config.basePath || '/', site);
 
-  site.use(helmet());
+  // Helmet's defaults, plus blob: images: a logo or photo is previewed from the chosen file before it is uploaded.
+  site.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'] } } }));
   site.use(express.json({ limit: '200kb' }));
   site.use(cookieParser());
 
