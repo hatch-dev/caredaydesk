@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Field, Loading, noLeadingSpace } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Crumbs } from './staffKit.jsx';
+import UpcomingAppointments from './UpcomingAppointments.jsx';
 
 export default function StaffChangeRole() {
   const { id } = useParams();
@@ -16,6 +17,7 @@ export default function StaffChangeRole() {
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [upcoming, setUpcoming] = useState(null);
 
   const loadError = detail.error ?? form.error;
   if (loadError) {
@@ -35,6 +37,8 @@ export default function StaffChangeRole() {
   const set = (k, val) => setV((x) => ({ ...x, [k]: val }));
   const leavingBookable = s.isPractitioner && next && !next.bookable;
   const becomingPractitioner = !s.isPractitioner && next?.bookable;
+  // No longer bookable: their upcoming appointments are moved or cancelled first.
+  const stopsBooking = leavingBookable && !v.keepProfile;
   const needsCode = !!next && (next.managesClinic || !!current?.managesClinic);
   const known = form.data.specialties.some((x) => x.key === s.specialty) ? s.specialty : null;
   const specialty = v.specialty || known || form.data.specialties[0]?.key || '';
@@ -111,6 +115,12 @@ export default function StaffChangeRole() {
               </label>
             </div>
           )}
+          {stopsBooking && (
+            <div className="mt-12">
+              <h3 className="small-head">Upcoming appointments</h3>
+              <UpcomingAppointments staffId={s.id} onCount={setUpcoming} />
+            </div>
+          )}
           {becomingPractitioner && (
             <Field label="Specialty *" htmlFor="change-specialty" error={errors.specialty} hint="Fill in the rest of their profile after the change." className="mt-12">
               <select id="change-specialty" className="select" value={specialty} onChange={(e) => set('specialty', e.target.value)}>
@@ -140,7 +150,7 @@ export default function StaffChangeRole() {
         <div className="card staff-bar">
           <p>Takes effect at their next action.</p>
           <Link to={to(`staff/${s.id}`)} className="btn">Cancel</Link>
-          <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Changing…' : 'Change role'}</button>
+          <button type="submit" className="btn primary" disabled={busy || (stopsBooking && upcoming !== 0)}>{busy ? 'Changing…' : 'Change role'}</button>
         </div>
       </form>
     </div>

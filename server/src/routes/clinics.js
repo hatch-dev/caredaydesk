@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { MODULE_BY_KEY } from '../catalog.js';
-import { clinicBookingUrl, clinicSignInUrl, uploadUrl } from '../config.js';
+import { clinicBookingUrl, clinicSignInUrl, config, uploadUrl } from '../config.js';
+import { decrypt } from '../lib/crypto.js';
 import { query, tx } from '../db.js';
 import { HttpError, clientIp, conflict, notFound, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -155,6 +156,20 @@ router.delete('/clinics/:id/logo', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- actions
+// PA-21: the owner's current invite link, to pass on without sending a new one (earlier links keep working).
+router.get('/clinics/:id/invite-link', async (req, res) => {
+  const c = await loadClinic(req.params.id);
+  const owner = (await query(`SELECT id, status FROM clinic_users WHERE clinic_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1`, [c.id])).rows[0];
+  if (!owner) throw notFound('The clinic owner');
+  if (owner.status === 'active') throw conflict('The owner has already set up their account.');
+  const inv = (await query(
+    `SELECT token_enc, expires_at FROM clinic_invites WHERE clinic_user_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+    [owner.id],
+  )).rows[0];
+  if (!inv?.token_enc || new Date(inv.expires_at) < new Date()) throw conflict('There is no open invite to copy. Resend it to make a new link.');
+  res.json({ link: `${config.clinicAppUrl}/invite/${decrypt(inv.token_enc)}`, expiresAt: inv.expires_at });
+});
+
 router.post('/clinics/:id/resend-invite', async (req, res) => {
   const c = await loadClinic(req.params.id);
   if (c.status === 'suspended') throw conflict('Reactivate the clinic before sending invites.');
@@ -225,6 +240,8 @@ router.post('/clinics/:id/suspend', async (req, res) => {
   const c = await loadClinic(req.params.id);
   if (c.status === 'suspended') throw conflict('This clinic is already suspended.');
   await query(`UPDATE clinics SET status = 'suspended', status_before_suspension = status, suspended_at = now() WHERE id = $1`, [c.id]);
+  // Everyone on its staff is signed out at once; nothing is deleted.
+  await query('DELETE FROM clinic_sessions WHERE clinic_user_id IN (SELECT id FROM clinic_users WHERE clinic_id = $1)', [c.id]);
   await audit({ actorId: req.admin.id, action: 'clinic.suspended', clinicId: c.id, meta: { reason }, ip: clientIp(req) });
   res.json({ ok: true });
 });

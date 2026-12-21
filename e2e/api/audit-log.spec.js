@@ -34,7 +34,7 @@ test('a full round of auth activity leaves the expected audit trail', async ({ n
   const actions = new Set(rows.map((r) => r.action));
   for (const action of [
     'auth.failed', 'auth.locked', 'auth.password_ok', 'auth.mfa_enrolled', 'auth.sign_in', 'auth.sign_out',
-    'auth.mfa_too_many_attempts', 'auth.password_reset_requested', 'auth.password_reset', 'auth.mfa_reset',
+    'auth.mfa_too_many_attempts', 'auth.mfa_failed', 'auth.password_reset_requested', 'auth.password_reset', 'auth.mfa_reset',
   ]) {
     expect(actions.has(action), action).toBe(true);
   }

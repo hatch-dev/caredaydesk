@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
-import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, usePatient, usePortal } from './kit.jsx';
+import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, usePatient, usePortal } from './kit.jsx';
 
 const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -59,6 +59,19 @@ function Bookings() {
     reload();
   };
   const last = data?.past[0] ?? data?.upcoming.at(-1);
+  // A waiting-list offer: booking it holds the time like any other booking (the first to do so gets it).
+  const [offerError, setOfferError] = useState(null);
+  const bookOffer = async (w) => {
+    setOfferError(null);
+    try {
+      const r = await portal(`/c/${w.slug}/holds`, { method: 'POST', body: { serviceId: w.serviceId, practitionerId: w.offer.practitionerId, date: w.offer.date, time: w.offer.time } });
+      rememberHold(r.hold.id, r.holdToken);
+      navigate(`/book/hold/${r.hold.id}`);
+    } catch (e) {
+      setOfferError(e.code === 'TAKEN' ? 'Someone else booked that time first. You stay on the waiting list.' : e.message);
+      reload();
+    }
+  };
 
   return (
     <PortalPage title="My bookings" tabs>
@@ -76,7 +89,7 @@ function Bookings() {
           {notice && <p className="alert success mt-12" role="status">{notice}</p>}
           <div className="pt-list mt-12">
             {list.map((b) => (
-              <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}/${b.serviceId}`)} />
+              <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}`)} />
             ))}
             {!list.length && (
               <p className="muted pt-empty">
@@ -87,15 +100,23 @@ function Bookings() {
           {data.waiting.length > 0 && (
             <section className="mt-24">
               <h2 className="pt-h2">Waiting list</h2>
+              {offerError && <p className="alert error" role="alert">{offerError}</p>}
               <div className="pt-list">
                 {data.waiting.map((w) => (
                   <div key={w.id} className="pt-booking">
                     <div className="pt-booking-main">
                       <b>{w.service}</b>
                       <span className="muted small">{[w.clinic, w.practitioner ?? 'Any practitioner'].join(' · ')}</span>
-                      <span className="muted small">The clinic will contact you if a time opens.</span>
+                      {w.offer ? (
+                        <span className="small pt-offer"><b>Free now: {w.offer.when}{w.offer.practitioner ? ` with ${w.offer.practitioner}` : ''}.</b> The first to book it gets it ({w.offer.minutesLeft} min left).</span>
+                      ) : (
+                        <span className="muted small">We’ll message you when a time opens.</span>
+                      )}
                     </div>
-                    <div className="pt-actions"><button type="button" className="btn sm" onClick={() => leave(w.id)}>Leave</button></div>
+                    <div className="pt-actions">
+                      {w.offer && <button type="button" className="btn sm primary" onClick={() => bookOffer(w)}>Book this time</button>}
+                      <button type="button" className="btn sm" onClick={() => leave(w.id)}>Leave</button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -138,7 +159,7 @@ function BookingCard({ b, onCancel, onBookAgain }) {
         {b.deposit && (
           <span className="muted small">
             Deposit {money(b.deposit.amount, cur)}{' '}
-            {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : 'paid'}
+            {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : b.depositOutcome === 'refund_pending' ? 'refund on its way (the clinic approves it)' : 'paid'}
             {b.deposit.receiptNo && <> · <a href={`${BASE}/api/portal/payments/${b.deposit.paymentId}/receipt`} target="_blank" rel="noreferrer">Receipt</a></>}
           </span>
         )}
@@ -179,7 +200,7 @@ function CancelDialog({ b, reasons, onClose, onDone }) {
     setBusy(true);
     try {
       const r = await portal(`/bookings/${b.id}/cancel`, { method: 'POST', body: { reason } });
-      onDone(r.depositOutcome === 'refunded' ? `Booking cancelled. ${money(r.amount, cur)} will be refunded.` : 'Booking cancelled.');
+      onDone(r.depositOutcome === 'refunded' ? `Booking cancelled. ${money(r.amount, cur)} will be refunded.` : r.depositOutcome === 'refund_pending' ? `Booking cancelled. The clinic will refund ${money(r.amount, cur)} once it is approved.` : 'Booking cancelled.');
     } catch (e) {
       setError(e);
       setBusy(false);

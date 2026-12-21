@@ -19,6 +19,7 @@ import { sendOwnerInvite } from './invites.js';
 import { sendClinicPasswordReset } from './clinicPasswordReset.js';
 import { DAYS, DAY_LABEL, TIME, minutes } from './clinicWorkspace.js';
 import { UPLOADS_DIR } from '../routes/drafts.js';
+import { assertNoUpcoming } from './affected.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -436,7 +437,7 @@ export async function changeRole(ctx, id, body) {
   guardOther(u, user, 'role');
   if (u.status === 'disabled') throw new HttpError(409, 'DEACTIVATED', 'Reactivate them before changing their role.');
   const v = parse(changeRoleSchema, body ?? {});
-  if (v.role === 'owner') throw validationError({ role: 'Ownership can’t be given here. Contact CareDayDesk support to transfer it.' });
+  if (v.role === 'owner') throw validationError({ role: 'To hand over the clinic, the owner uses Transfer ownership on their own profile.' });
   const next = await loadRole(clinic.id, v.role);
   if (!next) throw validationError({ role: 'Choose a role' });
   if (v.role === u.role) throw validationError({ role: `They already have this role (${roleLabel(u)}).` });
@@ -449,6 +450,8 @@ export async function changeRole(ctx, id, body) {
   const becoming = toPractitioner && !u.is_practitioner;
   const specialty = becoming ? (u.specialty && clinic.specialties.includes(u.specialty) && !v.specialty ? u.specialty : v.specialty) : u.specialty;
   if (becoming && !clinic.specialties.includes(specialty)) throw validationError({ specialty: 'Choose their specialty' });
+  // No longer bookable: their upcoming appointments are moved or cancelled first (A03.6).
+  if (u.is_practitioner && !toPractitioner) await assertNoUpcoming(clinic, u, 'changing their role');
   await tx(async (t) => {
     if (needsCode) await checkOwnCode(t, user.id, v.code);
     if (toPractitioner !== u.is_practitioner) await checkSeat(t, clinic.id, toPractitioner);
@@ -541,6 +544,8 @@ export async function deactivate(ctx, id, body) {
   if (v.reason === 'other' && !v.note) throw validationError({ note: 'Say why they are being deactivated' });
   const security = v.reason === 'security';
   const reason = [REASON[v.reason], v.note].filter(Boolean).join(': ');
+  // Every upcoming appointment is moved to someone else or cancelled first (A03.7).
+  if (u.is_practitioner) await assertNoUpcoming(clinic, u, 'deactivating them');
   await tx(async (t) => {
     await t.query(`UPDATE clinic_users SET status = 'disabled', deactivated_at = now(), deactivation_reason = $2 WHERE id = $1`, [u.id, reason]);
     if (security) {
@@ -553,6 +558,36 @@ export async function deactivate(ctx, id, body) {
     await logStaff(t, ctx, 'staff.deactivated', u, { role: roleLabel(u), reason, ...(security ? { reset: 'password and 2-step sign-in' } : {}) });
   });
   return { changed: ['Deactivated', ...(security ? ['Password and 2-step sign-in cleared'] : [])] };
+}
+
+/**
+ * Transfer ownership (A03.11): the owner hands the clinic to an active clinic manager, confirmed with the owner's own
+ * 2-step code. The old owner becomes a clinic manager. The new owner must already use 2-step sign-in (owners need it).
+ */
+export async function transferOwnership(ctx, body) {
+  const { clinic, user } = ctx;
+  if (user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can transfer ownership.');
+  const toId = String(body?.to ?? '');
+  const fields = {};
+  const u = /^[0-9a-f-]{36}$/i.test(toId) ? (await query('SELECT * FROM clinic_users WHERE id = $1 AND clinic_id = $2', [toId, clinic.id])).rows[0] : null;
+  if (!u || roleKeyOf(u.role) !== 'manager' || u.status !== 'active') fields.to = 'Choose an active clinic manager';
+  else if (!u.totp_enabled) fields.to = `${u.name} has to turn on 2-step sign-in first: owners need it.`;
+  if (!body?.code) fields.code = 'Enter the 6-digit code from your authenticator app';
+  if (Object.keys(fields).length) throw validationError(fields);
+  await tx(async (t) => {
+    await checkOwnCode(t, user.id, String(body.code).trim());
+    await t.query(`UPDATE clinic_users SET role = 'manager' WHERE id = $1 AND role = 'owner'`, [user.id]);
+    await t.query(`UPDATE clinic_users SET role = 'owner' WHERE id = $1`, [u.id]);
+    await logStaff(t, ctx, 'staff.ownership_transferred', u, { from: user.name, to: u.name, confirmedWith: '2-step code' });
+  });
+  return { owner: { id: u.id, name: u.name } };
+}
+
+/** Who the owner can hand the clinic to. */
+export async function transferCandidates(clinic, user) {
+  if (user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can transfer ownership.');
+  const { rows } = await query(`SELECT id, name, email, role, totp_enabled FROM clinic_users WHERE clinic_id = $1 AND status = 'active' AND role IN ('manager', 'admin') ORDER BY lower(name)`, [clinic.id]);
+  return { managers: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, twoStep: r.totp_enabled })) };
 }
 
 export async function reactivate(ctx, id) {

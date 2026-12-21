@@ -11,20 +11,26 @@ import { fmtDate, statusLabel } from '../format.js';
 const FILTERS = [
   { value: '', label: 'All' },
   { value: 'active', label: 'Active' },
+  { value: 'invite_pending', label: 'Invite pending' },
   { value: 'trial', label: 'Trial' },
   { value: 'past_due', label: 'Past due' },
   { value: 'suspended', label: 'Suspended' },
 ];
 
+// The owner hasn't set up their account yet (S04 filter).
+const invitePending = (c) => c.status !== 'suspended' && c.owner?.status === 'invited';
+
 // S04 Clinics list
 export default function Clinics() {
   const meta = useMeta();
   // Set by Clinic Detail after a clinic is deleted.
-  const notice = useLocation().state?.notice;
+  const location = useLocation();
+  const notice = location.state?.notice;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  // The dashboard tiles open the list filtered (?status=invite_pending, ?status=suspended).
+  const [status, setStatus] = useState(() => new URLSearchParams(location.search).get('status') ?? '');
 
   const load = useCallback(() => {
     setError(null);
@@ -34,7 +40,10 @@ export default function Clinics() {
 
   const counts = useMemo(() => {
     const c = { '': data?.clinics.length ?? 0 };
-    for (const clinic of data?.clinics ?? []) c[clinic.status] = (c[clinic.status] ?? 0) + 1;
+    for (const clinic of data?.clinics ?? []) {
+      c[clinic.status] = (c[clinic.status] ?? 0) + 1;
+      if (invitePending(clinic)) c.invite_pending = (c.invite_pending ?? 0) + 1;
+    }
     return c;
   }, [data]);
 
@@ -42,7 +51,7 @@ export default function Clinics() {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
     return data.clinics.filter(
-      (c) => (!status || c.status === status) && (!needle || `${c.name} ${c.slug} ${c.city}`.toLowerCase().includes(needle)),
+      (c) => (!status || (status === 'invite_pending' ? invitePending(c) : c.status === status)) && (!needle || `${c.name} ${c.slug} ${c.city}`.toLowerCase().includes(needle)),
     );
   }, [data, q, status]);
 

@@ -176,7 +176,7 @@ function Decide({ c, mode, onClose, onDone, money }) {
         <button type="button" className={`btn ${mode === 'reject' ? 'danger-solid' : 'primary'}`} disabled={busy} onClick={go}>{busy ? '…' : cfg.button}</button>
       </>
     )}>
-      <p className="muted small">{c.kindLabel} · {c.invoice.number} · {c.patient} · {money(c.amount)} · {c.reason}</p>
+      <p className="muted small">{c.kindLabel} · {(c.invoice?.number ?? 'Deposit')} · {c.patient} · {money(c.amount)} · {c.reason}</p>
       <div className={`field mt-12${error ? ' invalid' : ''}`}>
         <label htmlFor="decide-value">{cfg.label}</label>
         <input id="decide-value" className="input" autoFocus inputMode={mode === 'approve' ? 'numeric' : 'text'} autoComplete={mode === 'approve' ? 'one-time-code' : 'off'}
@@ -223,7 +223,7 @@ export default function Refunds() {
                   {data.pending.map((c) => (
                     <tr key={c.id}>
                       <td>{c.requestedBy}<div className="muted small">{when(c.requestedAt)}</div></td>
-                      <td>{c.invoice.number}<div className="muted small">{c.patient} · {c.kind === 'refund' ? c.methodLabel.toLowerCase() : 'credit only'}</div></td>
+                      <td>{(c.invoice?.number ?? 'Deposit')}<div className="muted small">{c.patient} · {c.kind === 'refund' ? c.methodLabel.toLowerCase() : 'credit only'}</div></td>
                       <td>{c.reason}{c.note && <div className="muted small">{c.note}</div>}</td>
                       <td className="num">{money(c.amount)}</td>
                       {data.canApprove && (
@@ -246,7 +246,7 @@ export default function Refunds() {
                 <tbody>
                   {data.recent.map((c) => (
                     <tr key={c.id}>
-                      <td>{c.number}<div className="muted small">{c.invoice.number} · {money(c.amount)}</div></td>
+                      <td>{c.number}<div className="muted small">{(c.invoice?.number ?? 'Deposit')} · {money(c.amount)}</div></td>
                       <td>{c.status === 'rejected' ? 'Rejected' : c.decidedBy}<div className="muted small">{c.decidedAt && when(c.decidedAt)}</div></td>
                       <td>{c.status === 'rejected' ? `Reason: ${c.rejectReason}` : c.paidOut ?? (c.status === 'approved' && data.canRequest
                         ? <button type="button" className="btn sm" aria-label={`Pay out ${c.number}`} onClick={() => setDeciding({ c, mode: 'payout' })}>Pay out</button> : '—')}</td>

@@ -1,5 +1,5 @@
 // Invoices: every invoice, newest first, with what is still owed; a search by number or patient. An invoice opens at
-// its visit's invoice step; "Refund" starts a credit note request (B03).
+// its visit's invoice step (one raised from the patient record opens on its own page); "Refund" starts a credit note request (B03).
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
@@ -43,7 +43,7 @@ export default function Invoices() {
               <tbody>
                 {data.invoices.map((i) => (
                   <tr key={i.id}>
-                    <td>{i.appointmentId ? <Link to={to(`visits/${i.appointmentId}/5`)}>{i.number ?? 'Draft'}</Link> : i.number ?? 'Draft'}</td>
+                    <td>{i.appointmentId ? <Link to={to(`visits/${i.appointmentId}/5`)}>{i.number ?? 'Draft'}</Link> : i.number ? <Link to={to(`invoices/${i.id}`)}>{i.number}</Link> : 'Draft'}</td>
                     <td>{day(i.date)}</td>
                     <td><Link to={to(`patients/${i.patient.id}`)}>{i.patient.name}</Link></td>
                     <td className="num">{money(i.total)}</td>

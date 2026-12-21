@@ -66,8 +66,8 @@ export const MESSAGES = [
     subject: 'Follow-up due {date}: {service} at {clinic}',
   },
   {
-    key: 'waitlist_offer', label: 'Waiting-list offer', when: 'When the desk offers a freed time', channels: ['whatsapp', 'sms'], vars: [...BASE, 'service', 'date', 'time'],
-    text: '{clinic}: a time opened up for {service}: {date} at {time}. Call {clinic_phone} to take it.',
+    key: 'waitlist_offer', label: 'Waiting-list offer', when: 'When a booked time is freed, or the desk offers one', channels: ['whatsapp', 'sms'], vars: [...BASE, 'service', 'date', 'time', 'offer_minutes', 'manage_link'],
+    text: '{clinic}: a time opened up for {service}: {date} at {time}. The first to book it in the next {offer_minutes} gets it: {manage_link} or call {clinic_phone}.',
     subject: 'A time opened up at {clinic}',
   },
 ];

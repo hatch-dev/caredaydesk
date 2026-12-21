@@ -136,7 +136,7 @@ test('the overview, the clinic profile, and hours with holidays', async ({ page 
     await expect(page.getByText('Some fields need attention')).toBeVisible();
     await page.getByLabel('Amount').fill('300');
     await page.getByLabel('Free cancel until').selectOption({ label: '12 hours before' });
-    await expect(page.locator('.policy-preview')).toContainText('Free cancellation up to 12 hours before. After that, any deposit is kept.');
+    await expect(page.locator('.policy-preview')).toContainText('Free cancellation up to 12 hours before. After that, or if you miss the visit, any deposit is kept.');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.locator('.success-text')).toHaveText('Saved: Deposit, Free cancel until.');
     await shot(page, 'setup-booking-rules.png');

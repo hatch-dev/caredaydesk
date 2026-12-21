@@ -196,7 +196,7 @@ test('giving or taking away a manager role needs the owner’s 2-step code; a pr
   expect((await to({ role: 'manager', reason: 'Runs the clinic from January' })).error.fields.code).toBe('Enter the 6-digit code from your authenticator app');
   expect((await to({ role: 'manager', reason: 'Runs the clinic from January', code: '000000' })).error.fields.code).toBe("That code didn't work. Codes change every 30 seconds.");
   expect((await to({ role: 'reception', reason: 'Same' })).error.fields.role).toBe('They already have this role (Reception).');
-  expect((await to({ role: 'owner', reason: 'Hand over' })).error.fields.role).toBe('Ownership can’t be given here. Contact CareDayDesk support to transfer it.');
+  expect((await to({ role: 'owner', reason: 'Hand over' })).error.fields.role).toBe('To hand over the clinic, the owner uses Transfer ownership on their own profile.');
 
   const ok = await to({ role: 'manager', reason: 'Runs the clinic from January', code: await freshClinicCode(c.secret, c.ownerId) });
   expect(ok.json).toEqual({ changed: ['Role: Clinic manager'] });

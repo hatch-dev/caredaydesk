@@ -244,7 +244,7 @@ test.describe('returning admin', () => {
       await page.locator('#email').fill(ADMIN.email);
       await page.locator('#password').fill(`bad-password-${i}`);
       await page.getByRole('button', { name: /Continue/ }).click();
-      await expect(alert(page)).toContainText(i < 5 ? `${5 - i} ${i === 4 ? 'try' : 'tries'} left` : 'Account locked for 30 minutes');
+      await expect(alert(page)).toContainText(i < 5 ? `${5 - i} ${i === 4 ? 'try' : 'tries'} left` : 'Account locked for 15 minutes');
     }
     await snap(page, 'locked');
   });

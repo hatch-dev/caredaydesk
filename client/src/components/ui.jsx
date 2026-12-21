@@ -118,15 +118,42 @@ export function Checkbox({ checked, onChange, title, desc, disabled, right }) {
   );
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({ title, children, onClose, actions }) {
+  const box = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // On open: focus the first field (or the dialog), and the page behind stops scrolling. On close: focus goes back.
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    const before = document.activeElement;
+    const el = box.current;
+    (el?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])') ?? el)?.focus({ preventScroll: true });
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = overflow;
+      if (before instanceof HTMLElement && document.contains(before)) before.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { closeRef.current?.(); return; }
+      if (e.key !== 'Tab' || !box.current) return;
+      // Tab stays inside the dialog.
+      const items = [...box.current.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} style={{ outline: 'none' }}>
         <h2>{title}</h2>
         {children}
         {actions && <div className="actions">{actions}</div>}

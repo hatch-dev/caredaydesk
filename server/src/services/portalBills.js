@@ -48,7 +48,7 @@ export async function bills(account, q = {}) {
   const { ppl, ids } = await peopleOf(account, q.patient);
   if (!ids.length) return { people: [], balances: [], bills: [], plans: [], records: [] };
   const [inv, rec, pending, plans, forms, docs, visits] = await Promise.all([
-    query(`${BILL_SELECT} WHERE i.patient_id = ANY($1) AND i.status = 'issued' ORDER BY i.issued_at DESC LIMIT 200`, [ids]),
+    query(`${BILL_SELECT} WHERE i.patient_id = ANY($1) AND i.status IN ('issued', 'cancelled') ORDER BY i.issued_at DESC LIMIT 200`, [ids]),
     query(
       `SELECT r.id, r.invoice_id, r.number, r.total, r.created_at FROM receipts r JOIN invoices i ON i.id = r.invoice_id
         WHERE i.patient_id = ANY($1) ORDER BY r.created_at`,
@@ -89,7 +89,7 @@ export async function bills(account, q = {}) {
     const due = Math.max(0, dueOf(i));
     return {
       id: i.id, number: i.number, date: dayOf(i.issued_at, i.timezone), clinic: i.clinic, clinicSlug: i.slug, patient: i.patient, items: i.items ?? '',
-      currency: i.currency, total: Number(i.total), due, state: i.payment_state, stateLabel: PAYMENT_STATE[i.payment_state] ?? i.payment_state,
+      currency: i.currency, total: Number(i.total), due, state: i.status === 'cancelled' ? 'cancelled' : i.payment_state, stateLabel: i.status === 'cancelled' ? 'Cancelled' : PAYMENT_STATE[i.payment_state] ?? i.payment_state,
       paying: pendingInvoices.has(i.id),
       receipts: rec.rows.filter((r) => r.invoice_id === i.id).map((r) => ({ id: r.id, number: r.number, amount: Number(r.total), date: dayOf(r.created_at, i.timezone) })),
     };

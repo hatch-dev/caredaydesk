@@ -98,7 +98,7 @@ export async function reports(clinic, user, q = {}) {
     ),
     query(
       `SELECT c.amount, to_char(coalesce(c.paid_out_at, c.decided_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
-         FROM credit_notes c JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w.sql}
+         FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, c.appointment_id)${w.sql}
         WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status = 'refunded' AND coalesce(c.paid_out_at, c.decided_at) >= $2 AND coalesce(c.paid_out_at, c.decided_at) < $3`,
       params,
     ),
@@ -112,13 +112,13 @@ export async function reports(clinic, user, q = {}) {
     query(
       `SELECT i.total, a.practitioner_id
          FROM invoices i LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
-        WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.issued_at >= $2 AND i.issued_at < $3`,
+        WHERE i.clinic_id = $1 AND i.status IN ('issued', 'cancelled') AND i.issued_at >= $2 AND i.issued_at < $3`,
       [clinic.id, f.start, f.end, ...w4.params],
     ),
     query(
       `SELECT it.service_id, it.name, it.amount
          FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
-        WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.issued_at >= $2 AND i.issued_at < $3`,
+        WHERE i.clinic_id = $1 AND i.status IN ('issued', 'cancelled') AND i.issued_at >= $2 AND i.issued_at < $3`,
       [clinic.id, f.start, f.end, ...w4.params],
     ),
     // Receivables: owed now, whatever the range.

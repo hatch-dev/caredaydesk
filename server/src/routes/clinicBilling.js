@@ -8,6 +8,7 @@ import { isUuid } from '../services/overview.js';
 import {
   closeDay, collections, decideCreditNote, flagMismatch, invoicePayments, listInvoices, payOutRefund, reconcile, refundsPage, requestCreditNote,
 } from '../services/billing.js';
+import { getInvoice, invoiceForm, payInvoice, raiseInvoice } from '../services/invoices.js';
 
 const router = Router({ mergeParams: true });
 for (const name of ['invoiceId', 'creditNoteId']) {
@@ -21,6 +22,19 @@ const ctx = async (req) => ({ clinic: await fresh(req), user: req.clinicUser, ip
 
 router.get('/invoices', async (req, res) => {
   res.json(await listInvoices(req.clinic, req.clinicUser, req.query));
+});
+// An invoice outside a visit, from the patient record.
+router.get('/patients/:patientId/new-invoice', async (req, res) => {
+  res.json(await invoiceForm(req.clinic, req.clinicUser, req.params.patientId));
+});
+router.post('/patients/:patientId/invoices', async (req, res) => {
+  res.status(201).json(await raiseInvoice(await ctx(req), req.params.patientId, req.body));
+});
+router.get('/invoices/:invoiceId', async (req, res) => {
+  res.json(await getInvoice(await fresh(req), req.clinicUser, req.params.invoiceId));
+});
+router.post('/invoices/:invoiceId/payments', async (req, res) => {
+  res.json(await payInvoice(await ctx(req), req.params.invoiceId, req.body));
 });
 router.get('/invoices/:invoiceId/payments', async (req, res) => {
   res.json(await invoicePayments(req.clinic, req.clinicUser, req.params.invoiceId));

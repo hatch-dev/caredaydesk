@@ -6,10 +6,12 @@ import { requireStaffRole } from '../middleware/clinicAuth.js';
 import { createRole, deleteRole, listRoles, resetRole, roleDetail, updateRole } from '../services/roles.js';
 import { query } from '../db.js';
 import { saveSchedule } from '../services/clinicWorkspace.js';
+import { handleUpcoming, outsideHours, upcomingFor } from '../services/affected.js';
 import { upload } from './drafts.js';
 import {
   addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, inviteStaff, listStaff, reactivate,
-  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, updateAssists, updateLeave, updateProfile,
+  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, transferCandidates, transferOwnership, updateAssists,
+  updateLeave, updateProfile,
 } from '../services/staff.js';
 
 const router = Router({ mergeParams: true });
@@ -67,6 +69,14 @@ router.post('/', async (req, res) => {
   res.status(201).json(await inviteStaff(await ctx(req), req.body));
 });
 
+// ---------------------------------------------------------------- transfer ownership (A03.11), owner only
+router.get('/transfer-ownership', async (req, res) => {
+  res.json(await transferCandidates(req.clinic, req.clinicUser));
+});
+router.post('/transfer-ownership', async (req, res) => {
+  res.json(await transferOwnership(await ctx(req), req.body));
+});
+
 // ---------------------------------------------------------------- one person
 router.get('/:id', async (req, res) => {
   res.json(await staffDetail(await fresh(req), req.params.id, req.clinicUser));
@@ -79,6 +89,13 @@ router.put('/:id/profile', async (req, res) => {
 });
 router.put('/:id/assists', async (req, res) => {
   res.json(await updateAssists(await ctx(req), req.params.id, req.body));
+});
+// Their upcoming appointments, to move to someone else or cancel before deactivating or a role change (A03.6, A03.7).
+router.get('/:id/upcoming', async (req, res) => {
+  res.json(await upcomingFor(await fresh(req), req.params.id));
+});
+router.post('/:id/upcoming/:apptId', async (req, res) => {
+  res.json(await handleUpcoming(await ctx(req), req.params.id, req.params.apptId, req.body));
 });
 router.post('/:id/deactivate', async (req, res) => {
   res.json(await deactivate(await ctx(req), req.params.id, req.body));
@@ -109,21 +126,23 @@ router.delete('/:id/photo', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- working hours and leave
+// Each answer lists the upcoming bookings now outside their hours, to move or keep (nothing is cancelled by itself).
+const outside = async (req) => ({ outside: await outsideHours(await fresh(req), { practitionerId: req.params.id }) });
 router.get('/:id/hours', async (req, res) => {
-  res.json(await hoursPage(await fresh(req), req.params.id));
+  res.json({ ...(await hoursPage(await fresh(req), req.params.id)), ...(await outside(req)) });
 });
 router.put('/:id/hours', async (req, res) => {
   const c = await ctx(req);
-  res.json(await saveSchedule(c, req.params.id, req.body));
+  res.json({ ...(await saveSchedule(c, req.params.id, req.body)), ...(await outside(req)) });
 });
 router.post('/:id/leave', async (req, res) => {
-  res.status(201).json(await addLeave(await ctx(req), req.params.id, req.body));
+  res.status(201).json({ ...(await addLeave(await ctx(req), req.params.id, req.body)), ...(await outside(req)) });
 });
 router.put('/:id/leave/:leaveId', async (req, res) => {
-  res.json(await updateLeave(await ctx(req), req.params.id, req.params.leaveId, req.body));
+  res.json({ ...(await updateLeave(await ctx(req), req.params.id, req.params.leaveId, req.body)), ...(await outside(req)) });
 });
 router.delete('/:id/leave/:leaveId', async (req, res) => {
-  res.json(await deleteLeave(await ctx(req), req.params.id, req.params.leaveId));
+  res.json({ ...(await deleteLeave(await ctx(req), req.params.id, req.params.leaveId)), ...(await outside(req)) });
 });
 
 export default router;

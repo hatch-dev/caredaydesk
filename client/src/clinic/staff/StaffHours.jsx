@@ -1,6 +1,7 @@
 // A practitioner's working hours and leave: the weekly hours (inside the clinic's opening hours), leave or changed
 // hours on given dates, and a preview of the slots patients would see on an example day.
 import { useMemo, useState } from 'react';
+import OutsideList from '../OutsideList.jsx';
 import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
@@ -86,7 +87,7 @@ function SlotsPreview({ week, leave, holidays = [], services, today }) {
           )}
           <p className="slots-note">
             Made from the hours on the left (unsaved changes included), minus leave and clinic holidays, using the service’s length
-            ({service.durationMin} min) and buffer ({service.bufferMin} min). Booked appointments will be taken out once online booking opens.
+            ({service.durationMin} min) and buffer ({service.bufferMin} min). Booked appointments are taken out.
           </p>
         </>
       )}
@@ -110,7 +111,7 @@ function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
     setBusy(true);
     setError(null);
     try {
-      onSaved((await fn()).leave);
+      onSaved(await fn());
     } catch (err) {
       setErrors(err.fields ?? {});
       setError(err);
@@ -186,7 +187,7 @@ function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
   );
 }
 
-function Hours({ data, onLeave }) {
+function Hours({ data, onLeave, onOutside }) {
   const { api, to } = useClinic();
   const meta = useClinicMeta();
   const p = data.practitioner;
@@ -203,7 +204,10 @@ function Hours({ data, onLeave }) {
   const submit = async (e) => {
     e.preventDefault();
     const r = await saver.run(() => api(`/staff/${p.id}/hours`, { method: 'PUT', body: { schedule: week } }), setErrors);
-    if (r) setSaved(copyWeek(week));
+    if (r) {
+      setSaved(copyWeek(week));
+      onOutside(r.outside);
+    }
   };
 
   return (
@@ -272,7 +276,7 @@ function Hours({ data, onLeave }) {
           entry={dialog.id ? dialog : null}
           today={data.today}
           onClose={() => setDialog(null)}
-          onSaved={(leave) => { setDialog(null); onLeave(leave); }}
+          onSaved={(r) => { setDialog(null); onLeave(r.leave, r.outside); }}
         />
       )}
     </>
@@ -303,7 +307,10 @@ export default function StaffHours() {
           <Link to={to('setup/profile')} className="btn primary mt-12">Set opening hours <Icon name="arrow" size={15} /></Link>
         </div>
       ) : (
-        <Hours data={data} onLeave={(leave) => setData({ ...data, leave })} />
+        <>
+          <Hours data={data} onLeave={(leave, outside) => setData({ ...data, leave, outside })} onOutside={(outside) => setData({ ...data, outside })} />
+          <OutsideList items={data.outside} />
+        </>
       )}
     </div>
   );

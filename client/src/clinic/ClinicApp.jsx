@@ -29,6 +29,7 @@ import StaffInvite from './staff/StaffInvite.jsx';
 import StaffDetail from './staff/StaffDetail.jsx';
 import StaffEdit from './staff/StaffEdit.jsx';
 import StaffHours from './staff/StaffHours.jsx';
+import StaffTransfer from './staff/StaffTransfer.jsx';
 import PatientsList from './desk/PatientsList.jsx';
 import PatientRegister from './desk/PatientRegister.jsx';
 import PatientRecord from './desk/PatientRecord.jsx';
@@ -39,6 +40,8 @@ import Visit, { VisitMap } from './visit/Visit.jsx';
 import MyVisits from './clinical/MyVisits.jsx';
 import TreatmentPlans from './clinical/TreatmentPlans.jsx';
 import Invoices from './billing/Invoices.jsx';
+import InvoiceNew from './billing/InvoiceNew.jsx';
+import InvoiceView from './billing/InvoiceView.jsx';
 import Refunds from './billing/Refunds.jsx';
 import Collections from './billing/Collections.jsx';
 import Messages from './Messages.jsx';
@@ -139,6 +142,7 @@ function ClinicRoutes() {
         <Route path="staff/roles/new" element={<RequireStaffRole><CreateRole /></RequireStaffRole>} />
         <Route path="staff/roles/:key" element={<RequireStaffRole><RoleEditor /></RequireStaffRole>} />
         <Route path="staff/invite" element={<RequireStaffRole><StaffInvite /></RequireStaffRole>} />
+        <Route path="staff/transfer-ownership" element={<RequireStaffRole><StaffTransfer /></RequireStaffRole>} />
         <Route path="staff/:id" element={<RequireStaffRole><StaffDetail /></RequireStaffRole>} />
         <Route path="staff/:id/role" element={<RequireStaffRole><StaffChangeRole /></RequireStaffRole>} />
         <Route path="staff/:id/invite-sent" element={<RequireStaffRole><StaffInviteSent /></RequireStaffRole>} />
@@ -157,6 +161,8 @@ function ClinicRoutes() {
         <Route path="my-visits" element={<MyVisits />} />
         <Route path="treatment-plans" element={<TreatmentPlans />} />
         <Route path="invoices" element={<Invoices />} />
+        <Route path="invoices/:invoiceId" element={<InvoiceView />} />
+        <Route path="patients/:id/invoice" element={<InvoiceNew />} />
         <Route path="refund-approvals" element={<Refunds />} />
         <Route path="collections" element={<Collections />} />
         <Route path="messages" element={<Messages />} />

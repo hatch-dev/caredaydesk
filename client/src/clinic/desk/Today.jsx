@@ -265,7 +265,7 @@ export function TodayBoard({ embedded = false }) {
                 <ul className="record-list mt-8">
                   {data.waitlist.map((w) => (
                     <li key={w.id}>
-                      <span>{w.patient} · {w.service} · {w.practitioner}{w.offeredAt && <span className="muted small"> · offered</span>}</span>
+                      <span>{w.patient} · {w.service} · {w.practitioner}{w.offer ? <span className="muted small"> · offered {w.offer.when}, {w.offer.minutesLeft} min left</span> : w.offeredAt && <span className="muted small"> · offered</span>}</span>
                       {data.canBook && <button type="button" className="btn sm" onClick={() => offer(w)}>Offer slot</button>}
                     </li>
                   ))}
@@ -297,7 +297,7 @@ export function TodayBoard({ embedded = false }) {
       {cancelling && (
         <CancelDialog
           appt={cancelling} reasons={data.cancelReasons} onClose={() => setCancelling(null)}
-          onDone={(r) => { setMessage(`Cancelled ${cancelling.patient.name}, ${cancelling.time}.${r.depositOutcome === 'refunded' ? ' The deposit is refunded.' : ''}`); setCancelling(null); reload(); }}
+          onDone={(r) => { setMessage(`Cancelled ${cancelling.patient.name}, ${cancelling.time}.${r.depositOutcome === 'refunded' ? ' The deposit is refunded.' : r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`); setCancelling(null); reload(); }}
         />
       )}
     </div>

@@ -2682,3 +2682,156 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .my-visits td { vertical-align: top; }
 .plan-bar { display: block; width: 72px; height: 6px; margin-top: 6px; border-radius: 3px; background: var(--surface-muted); overflow: hidden; }
 .plan-bar > span { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
+
+/* Bookings a change leaves out: outside new hours, or a practitioner's upcoming list to move or cancel */
+.outside-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.outside-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.upcoming-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.select.sm { height: 32px; padding: 0 28px 0 8px; font-size: 13px; width: auto; }
+.small-head { font-size: 14px; margin: 0; }
+
+/* Tax & invoices: moving the next number forward */
+.next-number { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.next-number label { font-weight: 600; color: var(--text); }
+.next-number .input.tiny { width: 96px; height: 32px; }
+.next-number-error { flex-basis: 100%; font-size: 12.5px; }
+
+/* Sign-in: keep me signed in on this device */
+.auth-check { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 2px; font-size: 14px; color: var(--text); cursor: pointer; }
+.auth-check input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); flex-shrink: 0; }
+.auth-check small { display: block; color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
+
+/* ---------------------------------------------------------------- visit: addenda, estimate, invoice items, approval */
+.addendum-text { white-space: pre-wrap; }
+.autosave { align-self: center; margin-left: auto; }
+.plan-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.add-line { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 2fr) 120px 80px auto; gap: 10px; align-items: end; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-muted); }
+.add-line .field { margin: 0; }
+.add-line-actions { gap: 8px; padding-bottom: 2px; }
+@media (max-width: 760px) { .add-line { grid-template-columns: 1fr 1fr; } .add-line-actions { grid-column: 1 / -1; } }
+.approval-box { padding: 14px; border: 1px solid #f4dcb5; border-left: 3px solid #d08a2a; border-radius: 10px; background: var(--warn-soft); }
+.approval-box h3 { font-size: 14px; }
+.estimate-print { display: none; }
+@media print {
+  body.printing-estimate * { visibility: hidden; }
+  body.printing-estimate .estimate-print, body.printing-estimate .estimate-print * { visibility: visible; }
+  body.printing-estimate .estimate-print { display: block; position: absolute; inset: 0 auto auto 0; width: 100%; padding: 24px; color: #000; background: #fff; }
+  .estimate-print h1 { font-size: 20px; margin-bottom: 4px; }
+  .estimate-print h2 { font-size: 16px; margin: 0 0 12px; }
+  .estimate-print p { margin: 0 0 8px; }
+  .estimate-print table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  .estimate-print th, .estimate-print td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ccc; }
+  .estimate-print tfoot td { font-weight: 700; border-bottom: 0; }
+  .estimate-print .estimate-note { margin-top: 16px; font-size: 12px; color: #444; }
+}
+
+/* ================================================================ polish: depth, motion and states (all panels)
+   Same layout and content everywhere; this layer only adds soft elevation, hover/press/focus feedback and short
+   entrance animations. Motion is switched off for people who ask for reduced motion. */
+:root {
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.07), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 6px 16px -4px rgba(16, 24, 40, 0.1), 0 2px 6px -2px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 24px 48px -12px rgba(16, 24, 40, 0.22);
+  --ring: 0 0 0 3px rgba(47, 91, 231, 0.28);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html { scroll-behavior: smooth; }
+::selection { background: rgba(47, 91, 231, 0.18); }
+body { text-rendering: optimizeLegibility; font-feature-settings: 'cv11', 'ss01'; }
+h1 { letter-spacing: -0.015em; }
+h2 { letter-spacing: -0.005em; }
+.value, .stat .value, .table td { font-variant-numeric: tabular-nums; }
+
+/* Thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #c9ccd2 transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: #c9ccd2; border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background-color: #aeb3bc; }
+
+/* Cards and stats sit slightly above the page */
+.card, .stat { box-shadow: var(--shadow-xs); }
+.stat { transition: box-shadow 0.18s var(--ease), transform 0.18s var(--ease), border-color 0.18s; }
+a.stat:hover, a > .stat:hover, .stat.clickable:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); border-color: var(--border-strong); }
+
+/* Buttons: smooth hover, a small press, and a clear keyboard ring */
+.btn { transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.08s; box-shadow: var(--shadow-xs); }
+.btn:hover:not(:disabled) { border-color: #aeb3bc; }
+.btn:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+.btn.primary { box-shadow: 0 1px 2px rgba(47, 91, 231, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.btn.primary:hover:not(:disabled) { border-color: var(--primary-hover); box-shadow: 0 4px 12px -4px rgba(47, 91, 231, 0.55); }
+.btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: #f1b8b2; }
+.btn.danger-solid:hover:not(:disabled) { background: #9a1d14; border-color: #9a1d14; }
+.btn:focus-visible, .linklike:focus-visible, .chip:focus-visible, a:focus-visible, summary:focus-visible,
+[role='tab']:focus-visible, .tabs a:focus-visible, .tabs button:focus-visible {
+  outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm);
+}
+.btn.primary:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--primary); }
+.linklike { text-underline-offset: 2px; transition: color 0.15s; }
+.linklike:hover { color: var(--primary-hover); }
+a { text-underline-offset: 2px; }
+
+/* Checkboxes, radios and chips follow the pointer */
+.radio-row label:hover, .radio-col label:hover { border-color: #aeb3bc; }
+.radio-row label:has(input:checked), .radio-col label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.chip:active { transform: scale(0.98); }
+
+/* Tables: header stays readable, rows highlight under the pointer */
+.table th { font-size: 12.5px; letter-spacing: 0.02em; }
+.table tbody tr { transition: background-color 0.12s; }
+.table tbody tr:hover td { background: #f8f9fb; }
+.table tbody tr:has(a:focus-visible) td, .table tbody tr:has(button:focus-visible) td { background: var(--primary-soft); }
+
+/* Feedback: a coloured edge, and new messages fade in so they're noticed */
+.alert { border: 1px solid transparent; border-left-width: 3px; animation: ui-fade-in 0.22s var(--ease); }
+.alert.error { border-color: #f6cdc8; border-left-color: var(--danger); }
+.alert.warn { border-color: #f4dcb5; border-left-color: #d08a2a; }
+.alert.success { border-color: #bfe3cb; border-left-color: #2f9a58; }
+.alert.info { border-color: var(--border); border-left-color: var(--border-strong); }
+.badge { letter-spacing: 0.01em; }
+
+/* Dialogs: blurred page behind, the dialog rises in */
+.modal-backdrop { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: ui-fade-in 0.16s ease-out; }
+.modal { box-shadow: var(--shadow-lg); border: 1px solid var(--border); animation: ui-rise 0.22s var(--ease); }
+
+/* Pop-overs and dropdowns open with a short fade */
+.topbar-pop, .multipick-list, .search-select-list, .multi-select-list { animation: ui-drop 0.14s var(--ease); }
+
+/* Sidebar links: a gentle nudge on hover */
+.clinic-nav a { transition: background-color 0.12s, color 0.12s, padding-left 0.15s var(--ease); }
+.clinic-nav a:hover:not(.active) { padding-left: 13px; }
+.clinic-nav a svg { transition: color 0.12s; }
+.clinic-nav a:hover svg { color: var(--primary); }
+
+/* Top-bar search lifts when in use */
+.topbar-search input { transition: border-color 0.15s, box-shadow 0.15s; box-shadow: var(--shadow-xs); }
+.topbar-search input:hover { border-color: #aeb3bc; }
+.topbar-search input:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+
+/* Each page's content fades in when you open it */
+.page, .pt-main, .wizard-main { animation: ui-page-in 0.24s var(--ease); }
+
+/* Loading */
+.loading-block { color: var(--text-muted); gap: 4px; }
+.spinner { border-width: 2.5px; }
+button[aria-busy='true'], .btn.busy { position: relative; color: transparent !important; pointer-events: none; }
+button[aria-busy='true']::after, .btn.busy::after {
+  content: ''; position: absolute; inset: 0; margin: auto; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid currentColor; border-color: rgba(255, 255, 255, 0.6); border-top-color: #fff; animation: spin 0.7s linear infinite;
+}
+.btn:not(.primary):not(.danger-solid)[aria-busy='true']::after { border-color: var(--border-strong); border-top-color: var(--primary); }
+
+@keyframes ui-fade-in { from { opacity: 0; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+@keyframes ui-drop { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ui-page-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .alert, .modal-backdrop, .modal, .topbar-pop, .multipick-list, .search-select-list, .multi-select-list, .page, .pt-main, .wizard-main { animation: none; }
+  .btn, .stat, .clinic-nav a { transition: none; }
+  .btn:active:not(:disabled), a.stat:hover, a > .stat:hover { transform: none; }
+}
+@media print {
+  .card, .stat, .btn { box-shadow: none; }
+  .page, .pt-main, .wizard-main { animation: none; }
+}

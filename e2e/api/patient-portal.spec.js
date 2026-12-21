@@ -199,9 +199,19 @@ test('deposits: a declined payment keeps the hold, a paid one confirms; cancelli
   const b = list.json.upcoming[0];
   expect(b).toEqual(expect.objectContaining({ forSelf: false, patient: 'Aarav Sharma', deposit: expect.objectContaining({ amount: 300, status: 'paid' }) }));
   expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'nope' })).error.fields.reason).toBeTruthy();
-  expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'Feeling better' })).json).toEqual({ depositOutcome: 'refunded', amount: 300 });
-  const after = await priya.get(P('/bookings'));
+  expect((await priya.post(P(`/bookings/${b.id}/cancel`), { reason: 'Feeling better' })).json).toEqual({ depositOutcome: 'refund_pending', amount: 300 });
+  let after = await priya.get(P('/bookings'));
   expect(after.json.upcoming).toEqual([]);
+  expect(after.json.past[0]).toEqual(expect.objectContaining({ status: 'cancelled', deposit: expect.objectContaining({ status: 'paid' }) }));
+  // The refund waits in the clinic's queue until a manager approves it with their 2-step code.
+  const owner = await newClient();
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/login`, { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/mfa`, { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  const queue = (await owner.get(`/api/clinic/${C.slug}/refunds`)).json.pending;
+  expect(queue).toEqual([expect.objectContaining({ amount: 300, deposit: true, invoice: null, reason: 'Cancelled within policy' })]);
+  const ok = await owner.post(`/api/clinic/${C.slug}/credit-notes/${queue[0].id}/decide`, { action: 'approve', code: await freshClinicCode(c.secret, c.ownerId) });
+  expect(ok.json.status, JSON.stringify(ok.json)).toBe('refunded');
+  after = await priya.get(P('/bookings'));
   expect(after.json.past[0]).toEqual(expect.objectContaining({ status: 'cancelled', deposit: expect.objectContaining({ status: 'refunded' }) }));
   // The freed time is bookable again.
   const free = await priya.get(P(`/c/${C.slug}/services/${svc.withDeposit.id}/times?practitioner=any&date=${slot.date}`));
@@ -271,7 +281,7 @@ test('booking rules: set once for the clinic; patients get the notice window, de
 
   const start = (await owner.get(R)).json;
   expect(start.rules).toEqual(expect.objectContaining({ minNoticeHours: 2, maxDaysAhead: 60, depositMode: 'none', freeCancellationHours: 24, rescheduleLimit: 1, waitlist: true }));
-  expect(start.rules.policy).toBe('Free cancellation up to 1 day before. After that, any deposit is kept.');
+  expect(start.rules.policy).toBe('Free cancellation up to 1 day before. After that, or if you miss the visit, any deposit is kept. You can move a booking online once, until then.');
   expect(start.options.minNoticeHours).toContain(0);
   let setup = (await owner.get(`/api/clinic/${C.slug}/setup`)).json.overview.sections.find((s) => s.key === 'booking');
   expect(setup).toEqual(expect.objectContaining({ done: true, detail: '2 h notice · free cancel until 24 h before' })); // the starter rules
@@ -282,7 +292,7 @@ test('booking rules: set once for the clinic; patients get the notice window, de
   expect((await owner.put(R, { ...rules, minNoticeHours: 3 })).error.fields).toEqual({ minNoticeHours: 'Choose the minimum notice' });
   const saved = (await owner.put(R, rules)).json;
   expect(saved.changed).toEqual(['Minimum notice', 'Book up to', 'Slot hold', 'Deposit', 'Free cancel until', 'Late cancel or no-show', 'Patient reschedules', 'Waiting list']);
-  expect(saved.rules.policy).toBe('Free cancellation up to 4 hours before. After that, any deposit is still refunded.');
+  expect(saved.rules.policy).toBe('Free cancellation up to 4 hours before. After that, any deposit is still refunded. To move a booking, call the clinic.');
   expect((await owner.put(R, rules)).json.changed).toEqual([]);
   setup = (await owner.get(`/api/clinic/${C.slug}/setup`)).json.overview.sections.find((s) => s.key === 'booking');
   expect(setup).toEqual(expect.objectContaining({ done: true, detail: '0 h notice · free cancel until 4 h before · 20% deposit' }));

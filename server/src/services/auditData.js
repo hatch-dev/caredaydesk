@@ -24,7 +24,7 @@ export const AREAS = {
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.', 'patients'],
-  ['waitlist.', 'patients'], ['appointment.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
+  ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
   ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['staff.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
@@ -34,12 +34,17 @@ const AREA_SQL = `(CASE ${AREA_PREFIX.map(([p, a]) => `WHEN l.action LIKE '${p}%
 
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 const LABELS = {
+  'visit.addendum': 'Addendum to signed notes', 'invoice.line_added': 'Invoice item added', 'invoice.line_removed': 'Invoice item removed',
+  'clinic_auth.device_trusted': 'Device trusted for sign-in', 'portal.profile_updated': 'Patient updated their profile',
+  'portal.prefs_updated': 'Patient changed contact preferences', 'portal.family_added': 'Patient added a family member',
+  'portal.family_updated': 'Patient updated a family member', 'portal.family_removed': 'Patient removed a family member',
+  'portal.data_downloaded': 'Patient downloaded their data', 'portal.close_requested': 'Patient asked to close their account',
   'clinic_auth.sign_in': 'Signed in', 'clinic_auth.password_ok': 'Password accepted', 'clinic_auth.failed': 'Sign-in failed', 'clinic_auth.locked': 'Locked out',
   'clinic_auth.sign_out': 'Signed out', 'clinic_auth.mfa_too_many_attempts': 'Too many wrong codes', 'clinic_auth.two_step_set_up': '2-step sign-in set up',
   'clinic_auth.password_reset_requested': 'Password reset requested', 'clinic_auth.password_reset': 'Password reset',
   'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.rescheduled': 'Appointment rescheduled',
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
-  'appointment.cancel': 'Appointment cancelled',
+  'appointment.cancel': 'Appointment cancelled', 'appointment.reassigned': 'Appointment moved to another practitioner',
   'patient.registered': 'Patient registered', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
   'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent',
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
@@ -51,7 +56,7 @@ const LABELS = {
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
   'message.resent': 'Message sent again',
   'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.deactivated': 'Staff deactivated',
-  'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager',
+  'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager', 'staff.ownership_transferred': 'Ownership transferred',
   'role.created': 'Role created', 'role.updated': 'Role permissions changed', 'role.reset': 'Role reset to default', 'role.deleted': 'Role deleted',
   'clinic.updated': 'Settings changed', 'clinic.created': 'Workspace created', 'clinic.invite_sent': 'Owner invited', 'clinic.invite_accepted': 'Invite accepted',
   'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
@@ -94,6 +99,8 @@ function changeOf(r, cur) {
   if (a === 'credit_note.paid_out') return `${m.number} · reference ${m.reference}`;
   if (a === 'staff.role_changed') return `${m.from} → ${m.to}${m.reason ? ` · reason: ${m.reason}` : ''}`;
   if (a === 'staff.deactivated') return [m.reason ? `reason: ${m.reason}` : null, m.reset ? `reset ${m.reset}` : null].filter(Boolean).join(' · ');
+  if (a === 'staff.ownership_transferred') return `${m.from} → ${m.to}`;
+  if (a === 'appointment.reassigned') return `${m.ref} · ${m.from} → ${m.to}`;
   if (a === 'staff.signed_out') return `${m.sessions} session${m.sessions === 1 ? '' : 's'}`;
   if (a.startsWith('staff.') || a.startsWith('role.')) return list(m.changed) || m.role || (m.copiedFrom ? `Copied from ${m.copiedFrom}` : '');
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;

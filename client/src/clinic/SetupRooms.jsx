@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { ReadOnlyNote } from './SetupKit.jsx';
+import OutsideList from './OutsideList.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 
 // The three types people pick; stored as a category (room or equipment) and how many bookings fit at once.
@@ -174,8 +175,8 @@ function OutDialog({ room, onClose, onSaved }) {
         setBusy(false);
         return;
       }
-      await api(`/rooms/${room.id}`, { method: 'PUT', body: bodyOf(room, { isActive: false, outUntil }) });
-      onSaved(`${room.name} is out of service${outUntil ? ` until ${dayMonth(outUntil)}` : ''}.`);
+      const r = await api(`/rooms/${room.id}`, { method: 'PUT', body: bodyOf(room, { isActive: false, outUntil }) });
+      onSaved(`${room.name} is out of service${outUntil ? ` until ${dayMonth(outUntil)}` : ''}.`, r.outside);
     } catch (err) {
       setErrors(err.fields ?? { outUntil: err.message });
       setBusy(false);
@@ -192,7 +193,7 @@ function OutDialog({ room, onClose, onSaved }) {
         </>
       )}
     >
-      <p className="muted">No new bookings will use it, e.g. while it is being repaired. Bookings already made are not changed.</p>
+      <p className="muted">No new bookings will use it, e.g. while it is being repaired. Bookings already made are not changed: you’ll see them, to move.</p>
       <div className="room-out-options" role="radiogroup" aria-label="Out of service until">
         <label className="check">
           <input type="radio" name="out" checked={withDate} onChange={() => setWithDate(true)} />
@@ -219,8 +220,8 @@ function RemoveDialog({ room, onClose, onRemoved }) {
   const remove = async () => {
     setBusy(true);
     try {
-      await api(`/rooms/${room.id}`, { method: 'DELETE' });
-      onRemoved(`${room.name} removed.`);
+      const r = await api(`/rooms/${room.id}`, { method: 'DELETE' });
+      onRemoved(`${room.name} removed.`, r.outside);
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -249,11 +250,13 @@ export default function SetupRooms() {
   const [dialog, setDialog] = useState(null); // { edit | out | remove: room }
   const [message, setMessage] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [outside, setOutside] = useState(null); // bookings with a room just taken out of service or removed
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const canManage = user.canManageSetup;
-  const done = (msg) => {
+  const done = (msg, affected = null) => {
     setDialog(null);
+    setOutside(affected);
     if (msg) setMessage(msg);
     reload();
   };
@@ -321,6 +324,7 @@ export default function SetupRooms() {
         )}
       </section>
 
+      <OutsideList items={outside} showPractitioner title="Bookings with this room" />
       {canManage && <AddForm suggestions={data.suggestions} onAdded={done} />}
 
       {dialog?.edit && <EditDialog room={dialog.edit} onClose={() => setDialog(null)} onSaved={done} onRemove={() => setDialog({ remove: dialog.edit })} />}

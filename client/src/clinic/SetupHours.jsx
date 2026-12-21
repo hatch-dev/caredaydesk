@@ -1,6 +1,7 @@
 // A02.2 Hours & holidays: when the clinic is open each week, and the dates it is closed or open shorter hours.
 // Practitioners are only bookable inside these; their own hours and leave are on each person in Staff & roles.
 import { useState } from 'react';
+import OutsideList from './OutsideList.jsx';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
@@ -45,7 +46,7 @@ function OpeningHours({ hours, days, canManage, onSaved }) {
     const r = await saver.run(() => api('/hours', { method: 'PUT', body: { hours: week } }), setErrors);
     if (r) {
       setSaved(copyWeek(week));
-      onSaved(r.profile.hours);
+      onSaved(r.profile.hours, r.outside);
     }
   };
   const copyMonday = () => change({ ...week, ...Object.fromEntries(['tue', 'wed', 'thu', 'fri'].map((d) => [d, week.mon.map((x) => ({ ...x }))])) });
@@ -109,7 +110,7 @@ function HolidayDialog({ entry, today, onClose, onSaved }) {
     setError(null);
     try {
       const r = await fn();
-      onSaved(r.holidays, message ?? r.message);
+      onSaved(r.holidays, message ?? r.message, r.outside);
     } catch (err) {
       setErrors(err.fields ?? {});
       setError(err);
@@ -242,7 +243,7 @@ function Holidays({ holidays, today, canManage, onChange }) {
           entry={dialog.entry}
           today={today}
           onClose={() => setDialog(null)}
-          onSaved={(list, msg) => { onChange(list); setMessage(msg); setDialog(null); }}
+          onSaved={(list, msg, outside) => { onChange(list, outside); setMessage(msg); setDialog(null); }}
         />
       )}
     </section>
@@ -259,8 +260,9 @@ export default function SetupHours() {
   return (
     <>
       {!canManage && <ReadOnlyNote />}
-      <OpeningHours hours={data.hours} days={meta.days} canManage={canManage} onSaved={(hours) => setData({ ...data, hours })} />
-      <Holidays holidays={data.holidays} today={data.today} canManage={canManage} onChange={(holidays) => setData({ ...data, holidays })} />
+      <OpeningHours hours={data.hours} days={meta.days} canManage={canManage} onSaved={(hours, outside) => setData({ ...data, hours, outside })} />
+      <Holidays holidays={data.holidays} today={data.today} canManage={canManage} onChange={(holidays, outside) => setData({ ...data, holidays, outside })} />
+      <OutsideList items={data.outside} showPractitioner />
     </>
   );
 }

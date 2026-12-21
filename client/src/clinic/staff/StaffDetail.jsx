@@ -165,6 +165,7 @@ export default function StaffDetail() {
         </div>
         <div className="staff-actions">
           {can.changeRole && <Link to={to(`staff/${s.id}/role`)} className="btn">Change role</Link>}
+          {s.role === 'owner' && s.id === user.id && <Link to={to('staff/transfer-ownership')} className="btn">Transfer ownership</Link>}
           {can.resendInvite && (
             <button type="button" className="btn" disabled={!!act.busy} onClick={() => action('invite', () => api(`/staff/${s.id}/invite`, { method: 'POST' }), (r) => inviteSentText(s.email, r.invite, s.mobile))}>
               {act.busy === 'invite' ? 'Sending…' : 'Resend invite'}

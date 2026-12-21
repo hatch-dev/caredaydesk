@@ -48,6 +48,7 @@ export function clinicInfo(c) {
     todayHours: today.length ? `${today[0].from} to ${today[today.length - 1].to}` : null,
     specialties: (c.specialties ?? []).map((k) => SPECIALTY[k]?.label ?? k),
     published: isPublished(c),
+    paused: c.status === 'suspended',
     rules: {
       holdMinutes: rules.checkoutHoldMinutes, minNoticeHours: rules.minNoticeHours, freeCancellationHours: rules.freeCancellationHours,
       maxDaysAhead: rules.maxDaysAhead, waitlist: rules.waitlist, policy: policyText(rules),
@@ -62,6 +63,8 @@ export async function clinicBySlug(slug) {
 }
 
 export function requirePublished(c) {
+  // A suspended clinic (by the platform) shows a contact message instead; nothing is deleted.
+  if (c.status === 'suspended') throw new HttpError(409, 'NOT_PUBLISHED', `${c.display_name} has paused online booking. Call ${c.phone} to book or change an appointment.`);
   if (!isPublished(c)) throw new HttpError(409, 'NOT_PUBLISHED', `${c.display_name} doesn’t take online bookings yet. Call ${c.phone} to book.`);
 }
 
@@ -91,7 +94,7 @@ export async function searchClinics({ q = '', specialty = '', near = null }) {
       WHERE c.status = 'active'
         AND ($2 = '' OR $2 = ANY(c.specialties))
         AND ($1 = '' OR lower(concat_ws(' ', c.display_name, c.address_line, c.address_line2, c.city, c.state, c.postal_code)) LIKE '%' || $1 || '%'
-             OR EXISTS (SELECT 1 FROM clinic_users u WHERE u.clinic_id = c.id AND u.is_practitioner AND u.status <> 'disabled' AND u.show_online
+             OR EXISTS (SELECT 1 FROM clinic_users u WHERE u.clinic_id = c.id AND u.is_practitioner AND u.status = 'active' AND u.show_online
                           AND lower(coalesce(u.display_name, u.name)) LIKE '%' || $1 || '%'))
       ORDER BY (c.onboarding->>'booking_published')::boolean IS TRUE DESC, distance_km ASC NULLS LAST, lower(c.display_name)
       LIMIT 30`,

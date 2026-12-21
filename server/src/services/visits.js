@@ -200,7 +200,7 @@ async function planJson(p) {
   };
 }
 
-async function invoiceJson(clinic, inv, depositPreview = 0) {
+export async function invoiceJson(clinic, inv, depositPreview = 0) {
   if (!inv) return null;
   const [items, payments, receipts] = await Promise.all([
     query('SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY sort', [inv.id]),
@@ -601,7 +601,7 @@ export async function stepDone(ctx, id, body) {
 }
 
 // ---------------------------------------------------------------- 4 procedures done, sign and complete
-async function taxRates(t, clinic) {
+export async function taxRates(t, clinic) {
   const fallback = await defaultTaxRateId(clinic, t);
   const rates = new Map((await t.query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1', [clinic.id])).rows.map((r) => [r.id, r]));
   return (rateId) => rates.get(rateId) ?? rates.get(fallback) ?? { name: 'No tax', rate: 0 };
@@ -614,7 +614,7 @@ function line(price, qty, discountPct, rate, inclusive) {
   const tax = inclusive ? r2(base * rate / (100 + rate)) : r2(base * rate / 100);
   return { gross, discount, tax, amount: inclusive ? base : r2(base + tax) };
 }
-async function recompute(t, invoiceId) {
+export async function recompute(t, invoiceId) {
   const items = (await t.query('SELECT * FROM invoice_items WHERE invoice_id = $1', [invoiceId])).rows;
   const inv = (await t.query('SELECT prices_include_tax FROM invoices WHERE id = $1', [invoiceId])).rows[0];
   let subtotal = 0; let discount = 0; let tax = 0; let total = 0;

@@ -11,11 +11,14 @@ import { assignPractitioner, clinicNow, depositFor, loadBookingData, rulesOf, ti
 import { policyText } from './bookingRules.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { settleBalance } from './portalBills.js';
+import { refundDeposit } from './billing.js';
+import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { sendForAppointment, sendIntakeRequest } from './messages.js';
 import { addFamily, parsePerson, saveSelf } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
+import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const PENDING_EXTRA_MINUTES = 15;
@@ -270,6 +273,8 @@ async function confirm(t, a) {
   // The patient is now one of the clinic's patients (front desk search and records).
   const { patient_id: patientId } = (await t.query('SELECT patient_id FROM appointments WHERE id = $1', [a.id])).rows[0];
   if (patientId) await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.clinic_id, patientId]);
+  // Booked: no longer waiting for this service, and other offers of this time end.
+  await settleWaitlist(t, { ...a, patient_id: patientId });
 }
 
 /** The moved booking is cancelled once its new time is confirmed; its deposit goes with the new one. */
@@ -293,6 +298,8 @@ async function sendConfirmation(appointmentId) {
   const { rescheduled_from: moved, ...clinic } = a;
   const { sent } = await sendForAppointment(clinic, moved ? 'booking_moved' : 'booking_confirmed', appointmentId);
   if (!moved) await sendIntakeRequest(clinic, appointmentId, (await formsDueFor([appointmentId])).get(appointmentId));
+  // The old time of a moved booking goes to the waiting list.
+  if (moved) await offerFreedTime(clinic.id, (await query('SELECT * FROM appointments WHERE id = $1', [moved])).rows[0]);
   await query('UPDATE appointments SET reminders = coalesce(reminders, \'{}\'::jsonb) || $2 WHERE id = $1', [appointmentId, JSON.stringify({ sentBy: sent })]);
   return sent;
 }
@@ -483,9 +490,10 @@ export async function myBookings(account) {
   });
   const waiting = (
     await query(
-      `SELECT w.id, w.created_at, s.name AS service, c.display_name AS clinic, c.slug, coalesce(u.display_name, u.name) AS practitioner, p.name AS patient
+      `SELECT w.id, w.created_at, w.service_id, w.offer_at, w.offer_expires_at, w.offer_practitioner_id, c.timezone, s.name AS service, c.display_name AS clinic, c.slug,
+              coalesce(u.display_name, u.name) AS practitioner, p.name AS patient, coalesce(o.display_name, o.name) AS offer_practitioner
          FROM waitlist_entries w JOIN clinic_services s ON s.id = w.service_id JOIN clinics c ON c.id = w.clinic_id
-         LEFT JOIN clinic_users u ON u.id = w.practitioner_id LEFT JOIN patients p ON p.id = w.patient_id
+         LEFT JOIN clinic_users u ON u.id = w.practitioner_id LEFT JOIN patients p ON p.id = w.patient_id LEFT JOIN clinic_users o ON o.id = w.offer_practitioner_id
         WHERE w.account_id = $1 AND w.status = 'waiting' ORDER BY w.created_at`,
       [account.id],
     )
@@ -495,7 +503,10 @@ export async function myBookings(account) {
   return {
     upcoming: bookings.filter((b) => b.upcoming),
     past: bookings.filter((b) => !b.upcoming).reverse(),
-    waiting: waiting.map((w) => ({ id: w.id, service: w.service, clinic: w.clinic, slug: w.slug, practitioner: w.practitioner, patient: w.patient, since: w.created_at })),
+    waiting: waiting.map((w) => ({
+      id: w.id, service: w.service, serviceId: w.service_id, clinic: w.clinic, slug: w.slug, practitioner: w.practitioner, patient: w.patient, since: w.created_at,
+      offer: offerOf(w, { timezone: w.timezone }),
+    })),
   };
 }
 
@@ -515,20 +526,22 @@ export async function cancelBooking(id, account, body) {
     let depositOutcome = null;
     if (paid) {
       depositOutcome = inside && rulesOf(clinic).lateCancel !== 'refund' ? 'kept' : 'refunded';
+      // Due back: through the gateway at once, or to the clinic's refund queue (B03), by the clinic's rule.
       if (depositOutcome === 'refunded') {
-        await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1`, [
-          paid.id, inside ? 'Cancelled late (the clinic refunds late cancellations)' : 'Cancelled in time',
-        ]);
+        depositOutcome = await refundDeposit(t, clinic, { appointment: a, payment: paid, why: inside ? 'Cancelled late (the clinic refunds late cancellations)' : 'Cancelled in time' });
       }
     }
     await t.query(
       `UPDATE appointments SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'patient', cancel_reason = $2, deposit_outcome = $3, updated_at = now() WHERE id = $1`,
       [a.id, reason, depositOutcome],
     );
-    return { depositOutcome, amount: paid ? Number(paid.amount) : 0, clinic };
+    // The "charge" rule: a late cancel is billed at the full price (the deposit counts towards it).
+    const charged = inside && rulesOf(clinic).lateCancel === 'charge' ? await chargeMissed(t, clinic, a, { why: 'cancelled late' }) : null;
+    return { depositOutcome, amount: paid ? Number(paid.amount) : 0, ...(charged ? { charged } : {}), clinic, appt: a };
   });
-  const { clinic, ...result } = out;
+  const { clinic, appt, ...result } = out;
   await sendForAppointment(clinic, 'booking_cancelled', id);
+  await offerFreedTime(clinic.id, appt);
   return result;
 }
 

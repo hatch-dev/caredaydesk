@@ -67,7 +67,11 @@ export const config = {
   pendingMfaMinutes: 10,
   maxLoginFailures: 5,
   lockMinutes: 30,
+  // PA-03: 5 wrong admin passwords lock the email for 15 minutes (clinic sign-in keeps lockMinutes).
+  adminLockMinutes: 15,
   maxMfaFailures: 5,
+  // 5 wrong 2-step codes lock the admin account for this long (S02).
+  mfaLockMinutes: 15,
   inviteValidDays: 7,
 
   // Clinic app security rules (A01). Staff keep the app open at the front desk, so idle time is longer than admins'.

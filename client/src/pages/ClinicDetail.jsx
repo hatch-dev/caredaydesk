@@ -311,6 +311,7 @@ export default function ClinicDetail() {
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null);
   const [invite, setInvite] = useState(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [version, setVersion] = useState(0);
 
   const load = useCallback(() => {
@@ -335,6 +336,17 @@ export default function ClinicDetail() {
   const s = d.subscription;
 
   const resend = () => actions.run('resend-invite').then((r) => setInvite(r.invite), () => {});
+  const copyInvite = async () => {
+    actions.setError(null);
+    try {
+      const r = await api(`/clinics/${c.id}/invite-link`);
+      await navigator.clipboard.writeText(r.link);
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 1500);
+    } catch (err) {
+      actions.setError(err);
+    }
+  };
   const reactivate = () => actions.run('reactivate').catch(() => {});
 
   return (
@@ -361,6 +373,11 @@ export default function ClinicDetail() {
             {owner && owner.status !== 'active' && c.status !== 'suspended' && (
               <button className="btn" onClick={resend} disabled={actions.busy}>
                 <Icon name="send" size={16} /> {owner.invite.sentAt ? 'Resend owner invite' : 'Send owner invite'}
+              </button>
+            )}
+            {owner && owner.status === 'invited' && owner.invite.sentAt && !owner.invite.acceptedAt && c.status !== 'suspended' && (
+              <button className="btn" onClick={copyInvite} disabled={actions.busy}>
+                <Icon name={inviteCopied ? 'check' : 'copy'} size={16} /> {inviteCopied ? 'Copied' : 'Copy invite link'}
               </button>
             )}
             {c.status === 'trial' && <button className="btn" onClick={() => setModal('trial')}>Extend trial</button>}

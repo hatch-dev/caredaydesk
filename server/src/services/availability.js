@@ -9,6 +9,12 @@ import { addDays, dayKeyOf, hhmm, localParts, mins, zonedInstant } from '../lib/
 export const DEFAULT_RULES = {
   minNoticeHours: 2, maxDaysAhead: 60, checkoutHoldMinutes: 10, depositMode: 'none', depositValue: null,
   freeCancellationHours: 24, lateCancel: 'keep', rescheduleLimit: 1, waitlist: true,
+  // A refund due on a cancel or no-show: to the refund queue for approval (B03), or straight back through the gateway.
+  depositRefunds: 'queue',
+  // Reception marks a no-show this long after the start (R01).
+  noShowGraceMinutes: 15,
+  // A time freed by a cancellation is held for the people waiting this long (P04, R01).
+  waitlistOfferMinutes: 30,
 };
 // online: a payment gateway is connected (A02.8); without one no deposit is asked for online.
 export const rulesOf = (clinic) => ({ ...DEFAULT_RULES, ...(clinic.settings?.booking_rules ?? {}), online: clinic.settings?.payments?.online?.status === 'connected' });
@@ -24,12 +30,12 @@ export function depositFor(rules, service) {
 }
 export const clinicNow = (clinic) => localParts(Date.now(), clinic.timezone || 'UTC');
 
-// Online: the practitioners shown to patients. The desk (opts.desk) books everyone. Someone who hasn't saved hours of
+// Online: the practitioners shown to patients (active: their invite accepted, P03). The desk (opts.desk) books everyone. Someone who hasn't saved hours of
 // their own works the clinic's opening hours (see hoursOf).
 const practitionerSelect = (desk) => `
   SELECT id, name, display_name, specialty, specialties, qualifications, languages, service_ids, weekly_schedule, photo_path, practitioner_type
     FROM clinic_users
-   WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ${desk ? '' : 'AND show_online'}`;
+   WHERE clinic_id = $1 AND is_practitioner AND ${desk ? "status <> 'disabled'" : "status = 'active' AND show_online"}`;
 // Appointments that take up time: booked, held at checkout, and the visit day's arrived / in treatment / completed.
 export const BUSY_STATUSES = ['confirmed', 'arrived', 'in_treatment', 'completed'];
 

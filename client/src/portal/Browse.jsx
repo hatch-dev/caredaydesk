@@ -107,7 +107,7 @@ export function FindClinic() {
               <span className="pt-choice-body">
                 <b>{c.name}</b>
                 <span className="pt-meta"><Icon name="mapPin" size={14} />{where(c)}</span>
-                <span className="muted small">Online booking not offered. <a href={tel(c.phone)}>Call {c.phone}</a></span>
+                <span className="muted small">{c.paused ? 'Online booking paused.' : 'Online booking not offered.'} <a href={tel(c.phone)}>Call {c.phone}</a></span>
               </span>
             </div>
           ),

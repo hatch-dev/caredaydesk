@@ -15,6 +15,9 @@ export const RULE_OPTIONS = {
   freeCancellationHours: [0, 2, 4, 12, 24, 48],
   lateCancel: ['keep', 'refund', 'charge'],
   rescheduleLimit: [0, 1, 2, 3],
+  depositRefunds: ['queue', 'auto'],
+  noShowGraceMinutes: [0, 10, 15, 30, 60],
+  waitlistOfferMinutes: [15, 30, 60, 120],
 };
 const DEPOSIT_MODES = ['none', 'fixed', 'percent'];
 
@@ -24,11 +27,17 @@ const hoursLabel = (h) => (h % 24 === 0 && h >= 24 ? plural(h / 24, 'day') : plu
 /** What patients read before they pay, and on the cancel sheet. */
 export function policyText(rules) {
   const free = rules.freeCancellationHours;
-  if (!free) return 'Free cancellation any time before the visit.';
+  const n = rules.rescheduleLimit;
+  const moves = !n ? 'To move a booking, call the clinic.'
+    : `You can move a booking online ${n === 1 ? 'once' : `up to ${n} times`}${free ? ', until then' : ''}.`;
+  const missed = rules.lateCancel === 'refund' ? 'If you miss the visit, any deposit is still refunded.'
+    : rules.lateCancel === 'charge' ? 'If you miss the visit, the full price is charged (any deposit counts towards it).'
+      : 'If you miss the visit, any deposit is kept.';
+  if (!free) return `Free cancellation any time before the visit. ${moves} ${missed}`;
   const after = rules.lateCancel === 'refund' ? 'After that, any deposit is still refunded.'
-    : rules.lateCancel === 'charge' ? 'After that, or if you miss the visit, the deposit is kept and the full price may be charged.'
-      : 'After that, any deposit is kept.';
-  return `Free cancellation up to ${hoursLabel(free)} before. ${after}`;
+    : rules.lateCancel === 'charge' ? 'After that, or if you miss the visit, the full price is charged (any deposit counts towards it).'
+      : 'After that, or if you miss the visit, any deposit is kept.';
+  return `Free cancellation up to ${hoursLabel(free)} before. ${after} ${moves}`;
 }
 
 export const rulesJson = (clinic) => {
@@ -54,11 +63,15 @@ const schema = z.object({
   lateCancel: z.enum(RULE_OPTIONS.lateCancel, { error: 'Choose what happens on a late cancel or no-show' }),
   rescheduleLimit: oneOf(RULE_OPTIONS.rescheduleLimit, 'Choose how often patients can reschedule'),
   waitlist: z.boolean().default(true),
+  depositRefunds: z.enum(RULE_OPTIONS.depositRefunds, { error: 'Choose how deposits are refunded' }).default('queue'),
+  noShowGraceMinutes: oneOf(RULE_OPTIONS.noShowGraceMinutes, 'Choose when a no-show can be marked').default(15),
+  waitlistOfferMinutes: oneOf(RULE_OPTIONS.waitlistOfferMinutes, 'Choose how long an offer is held').default(30),
 });
 
 const LABELS = {
   minNoticeHours: 'Minimum notice', maxDaysAhead: 'Book up to', checkoutHoldMinutes: 'Slot hold', depositMode: 'Deposit', depositValue: 'Deposit',
   freeCancellationHours: 'Free cancel until', lateCancel: 'Late cancel or no-show', rescheduleLimit: 'Patient reschedules', waitlist: 'Waiting list',
+  depositRefunds: 'Deposit refunds', noShowGraceMinutes: 'No-show after', waitlistOfferMinutes: 'Offer held for',
 };
 
 export async function saveBookingRules({ clinic, user, ip }, body) {

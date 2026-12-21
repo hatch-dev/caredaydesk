@@ -37,7 +37,7 @@ router.post('/login', async (req, res) => {
   const ip = clientIp(req);
 
   const locked = (lockedUntil) =>
-    new HttpError(423, 'LOCKED', 'Account locked for 30 minutes after 5 failed tries. Your security team has been notified.', {
+    new HttpError(423, 'LOCKED', `Account locked for ${lockedUntil ? Math.max(1, Math.ceil((new Date(lockedUntil) - Date.now()) / 60_000)) : config.adminLockMinutes} minutes after 5 failed tries. Your security team has been notified.`, {
       ...(lockedUntil && { lockedUntil }),
     });
 
@@ -57,7 +57,7 @@ router.post('/login', async (req, res) => {
          updated_at = now()
        WHERE login_throttle.locked_until IS NULL OR login_throttle.locked_until <= now()
        RETURNING failed_count`,
-      [body.email, config.lockMinutes],
+      [body.email, config.adminLockMinutes],
     )
   ).rows[0];
   if (!reserved) throw locked();
@@ -91,7 +91,7 @@ router.post('/login', async (req, res) => {
       await query(
         `UPDATE login_throttle SET failed_count = 0, locked_until = now() + make_interval(mins => $2), updated_at = now()
           WHERE email = $1`,
-        [body.email, config.lockMinutes],
+        [body.email, config.adminLockMinutes],
       );
       await audit({ actorType: 'system', action: 'auth.locked', meta: { email: body.email }, ip });
       if (config.securityAlertEmail) {
@@ -102,15 +102,15 @@ router.post('/login', async (req, res) => {
           ...renderEmail({
             subject,
             tone: 'warn',
-            preheader: `${body.email} was locked for ${config.lockMinutes} minutes after ${config.maxLoginFailures} failed sign-ins.`,
+            preheader: `${body.email} was locked for ${config.adminLockMinutes} minutes after ${config.maxLoginFailures} failed sign-ins.`,
             heading: 'Admin account locked',
             paragraphs: [
-              `The admin sign-in for ${body.email} was locked for ${config.lockMinutes} minutes after ${config.maxLoginFailures} failed tries from IP ${ip}.`,
+              `The admin sign-in for ${body.email} was locked for ${config.adminLockMinutes} minutes after ${config.maxLoginFailures} failed tries from IP ${ip}.`,
               'If this was the admin mistyping their password, no action is needed: the lock lifts on its own. If not, check the audit log and reset the password.',
             ],
             details: [
               ['Account', body.email],
-              ['Locked for', `${config.lockMinutes} minutes`],
+              ['Locked for', `${config.adminLockMinutes} minutes`],
               ['Failed tries', String(config.maxLoginFailures)],
               ['From IP', ip ?? 'unknown'],
               ['Time', `${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC`],
@@ -174,8 +174,19 @@ async function activateSession(client, session, adminId) {
 async function tooManyAttempts(session) {
   // Only a still-pending sign-in: a parallel request with the right code may have just activated this session.
   const { rowCount } = await query("DELETE FROM admin_sessions WHERE id = $1 AND stage = 'mfa_pending'", [session.id]);
-  if (rowCount) await audit({ actorId: session.admin_id, action: 'auth.mfa_too_many_attempts' });
-  throw new HttpError(401, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Sign in again.');
+  if (rowCount) {
+    await audit({ actorId: session.admin_id, action: 'auth.mfa_too_many_attempts' });
+    // S02: 5 wrong codes lock the account for 15 minutes, password or not.
+    const admin = (await query('SELECT email FROM admins WHERE id = $1', [session.admin_id])).rows[0];
+    if (admin) {
+      await query(
+        `INSERT INTO login_throttle (email, failed_count, locked_until, updated_at) VALUES (lower($1), 0, now() + make_interval(mins => $2), now())
+         ON CONFLICT (email) DO UPDATE SET locked_until = GREATEST(login_throttle.locked_until, EXCLUDED.locked_until), failed_count = 0, updated_at = now()`,
+        [admin.email, config.mfaLockMinutes],
+      );
+    }
+  }
+  throw new HttpError(401, 'TOO_MANY_ATTEMPTS', `Too many wrong codes. The account is locked for ${config.mfaLockMinutes} minutes.`);
 }
 
 /**
@@ -192,7 +203,9 @@ async function reserveMfaAttempt(session) {
 }
 
 /** After a wrong code: the attempt that used up the last try ends the pending sign-in. */
-async function countFailure(session, attempt) {
+async function countFailure(session, attempt, ip) {
+  // PA-03: every wrong code is logged, not only the one that locks.
+  await audit({ actorId: session.admin_id, action: 'auth.mfa_failed', meta: { attempt }, ip });
   if (attempt >= config.maxMfaFailures) await tooManyAttempts(session);
 }
 
@@ -217,7 +230,7 @@ router.post('/mfa/setup', requirePendingMfa, async (req, res) => {
   const secret = decrypt(s.pending_totp_secret_enc);
   const counter = verifyTotp(secret, code);
   if (counter == null) {
-    await countFailure(s, attempt);
+    await countFailure(s, attempt, clientIp(req));
     throw new HttpError(401, 'INVALID_CODE', "That code didn't work. Codes change every 30 seconds.");
   }
   const backupCodes = generateBackupCodes();
@@ -285,7 +298,7 @@ router.post('/mfa/verify', requirePendingMfa, async (req, res) => {
   });
 
   if (!method) {
-    await countFailure(s, attempt);
+    await countFailure(s, attempt, clientIp(req));
     throw new HttpError(
       401,
       'INVALID_CODE',

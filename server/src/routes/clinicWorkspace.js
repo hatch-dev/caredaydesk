@@ -22,6 +22,7 @@ import {
   saveOpeningHours, saveSchedule, saveServices, setupChecklist, updateRoom, getService, serviceForm, updateService,
 } from '../services/clinicWorkspace.js';
 import { query } from '../db.js';
+import { outsideHours, roomBookings } from '../services/affected.js';
 import staffRoutes from './clinicStaff.js';
 import deskRoutes from './clinicDesk.js';
 import billingRoutes from './clinicBilling.js';
@@ -193,22 +194,25 @@ router.delete('/profile/logo', requireSetupRole, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- A02.2 hours and holidays
+// Each answer lists the upcoming bookings that no longer fit (a new holiday, a shorter day, shorter opening hours), to
+// move or keep: nothing is cancelled by itself.
+const outside = async (req) => ({ outside: await outsideHours(await fresh(req)) });
 router.get('/hours', async (req, res) => {
   const c = await fresh(req);
-  res.json({ hours: c.opening_hours, timezone: c.timezone, holidays: await listHolidays(c), today: clinicToday(c) });
+  res.json({ hours: c.opening_hours, timezone: c.timezone, holidays: await listHolidays(c), today: clinicToday(c), ...(await outside(req)) });
 });
 router.put('/hours', requireSetupRole, async (req, res) => {
   const result = await saveOpeningHours(ctx(req, await fresh(req)), req.body);
-  res.json({ ...result, profile: await profileJson(await fresh(req)) });
+  res.json({ ...result, profile: await profileJson(await fresh(req)), ...(await outside(req)) });
 });
 router.post('/holidays', requireSetupRole, async (req, res) => {
-  res.status(201).json(await addHoliday(ctx(req, await fresh(req)), req.body));
+  res.status(201).json({ ...(await addHoliday(ctx(req, await fresh(req)), req.body)), ...(await outside(req)) });
 });
 router.put('/holidays/:id', requireSetupRole, async (req, res) => {
-  res.json(await updateHoliday(ctx(req, await fresh(req)), req.params.id, req.body));
+  res.json({ ...(await updateHoliday(ctx(req, await fresh(req)), req.params.id, req.body)), ...(await outside(req)) });
 });
 router.delete('/holidays/:id', requireSetupRole, async (req, res) => {
-  res.json(await deleteHoliday(ctx(req, await fresh(req)), req.params.id));
+  res.json({ ...(await deleteHoliday(ctx(req, await fresh(req)), req.params.id)), ...(await outside(req)) });
 });
 
 // ---------------------------------------------------------------- rooms
@@ -221,11 +225,14 @@ router.post('/rooms', requireSetupRole, async (req, res) => {
   res.status(201).json({ room: await addRoom(ctx(req), req.body) });
 });
 router.put('/rooms/:id', requireSetupRole, async (req, res) => {
-  res.json({ room: await updateRoom(ctx(req), req.params.id, req.body) });
+  const room = await updateRoom(ctx(req), req.params.id, req.body);
+  // Out of service: the bookings already made with it, to move (nothing is changed by itself).
+  res.json({ room, outside: room.isActive ? [] : await roomBookings(req.clinic, room.id, room.outUntil) });
 });
 router.delete('/rooms/:id', requireSetupRole, async (req, res) => {
+  const outside = isUuid(req.params.id) ? await roomBookings(req.clinic, req.params.id) : [];
   await deleteRoom(ctx(req), req.params.id);
-  res.json({ ok: true });
+  res.json({ ok: true, outside });
 });
 
 // ---------------------------------------------------------------- services and prices

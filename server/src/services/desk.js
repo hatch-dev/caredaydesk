@@ -11,8 +11,11 @@ import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { assignPractitioner, clinicNow, leaveOn, loadBookingData, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
 import { formsDueFor } from './clinicForms.js';
-import { sendAuto, sendForAppointment, sendIntakeRequest } from './messages.js';
+import { messageSettings, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
+import { offerFreedTime, offerOf, offerTime, settleWaitlist } from './waitlist.js';
+import { refundDeposit } from './billing.js';
+import { chargeMissed } from './invoices.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -326,10 +329,8 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       );
       await t.query(`UPDATE patient_payments SET appointment_id = $2, updated_at = now() WHERE appointment_id = $1 AND status IN ('paid', 'pending')`, [original.id, out[0].id]);
     }
-    // Booked: no longer waiting for this service.
-    await t.query(`UPDATE waitlist_entries SET status = 'booked', updated_at = now() WHERE clinic_id = $1 AND patient_id = $2 AND service_id = $3 AND status = 'waiting'`, [
-      clinic.id, patient.id, service.id,
-    ]);
+    // Booked: no longer waiting for this service, and offers of this time end.
+    for (const r of out) await settleWaitlist(t, r);
     // A "remind to book later" (visit step 8) for this service is done once it is booked.
     await t.query(`UPDATE patient_recalls SET status = 'booked' WHERE clinic_id = $1 AND patient_id = $2 AND status = 'due' AND (service_id IS NULL OR service_id = $3)`, [
       clinic.id, patient.id, service.id,
@@ -343,7 +344,9 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     }, t);
     return { rows: out };
   });
-  const sent = v.notify && v.mode !== 'walk_in' ? await notifyBooked(clinic, rows, service, !!original) : [];
+  // A walk-in gets the confirmation too (9.2); the moved booking's old time goes to the waiting list.
+  const sent = v.notify ? await notifyBooked(clinic, rows, service, !!original) : [];
+  if (original) await offerFreedTime(clinic.id, original);
   const names = new Map((await query('SELECT id, coalesce(display_name, name) AS name FROM clinic_users WHERE id = ANY($1)', [[...new Set(rows.map((r) => r.practitioner_id))]])).rows.map((r) => [r.id, r.name]));
   return {
     appointments: rows.map((r) => {
@@ -393,16 +396,15 @@ export async function offerWaitlist({ clinic, user, ip }, id) {
     const d = addDays(today.date, i);
     const t = timesOn(data, service, d, { practitionerId: w.practitioner_id, notice: 0 }).times
       .find((x) => x.free && (d > today.date || mins(x.time) >= today.minutes + 30));
-    if (t) hit = { date: d, time: t.time };
+    if (t) hit = { date: d, time: t.time, practitionerId: w.practitioner_id ?? t.who[0] };
   }
   if (!hit) throw new HttpError(409, 'NO_FREE_TIME', `No free time for ${service.name} in the next two weeks.`);
   const when = `${dayLabel(hit.date)}, ${hit.time}`;
-  const { sent, off } = await sendAuto(clinic, 'waitlist_offer', { patientId: w.patient_id, vars: { service: service.name, date: dayLabel(hit.date), time: hit.time } });
-  if (off) throw new HttpError(409, 'MESSAGE_OFF', `Waiting-list offers are turned off in Messages. Call them instead: ${when} is free.`);
-  if (!sent.length) throw new HttpError(409, 'NO_CONTACT', `The offer couldn’t be sent on any of the patient’s channels. Call them instead: ${when} is free.`);
-  await query('UPDATE waitlist_entries SET offered_at = now(), updated_at = now() WHERE id = $1', [w.id]);
-  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'waitlist.offered', clinicId: clinic.id, targetType: 'patient', targetId: w.patient_id, ip, meta: { service: service.name, when } });
-  return { when, sent };
+  if (!messageSettings(clinic).auto.waitlist_offer.on) throw new HttpError(409, 'MESSAGE_OFF', `Waiting-list offers are turned off in Messages. Call them instead: ${when} is free.`);
+  const practitionerId = hit.practitionerId;
+  const r = await offerTime(clinic, service, [w], { practitionerId, at: zonedInstant(hit.date, hit.time, clinic.timezone || 'UTC'), by: user.id, ip });
+  if (!r.sent.length) throw new HttpError(409, 'NO_CONTACT', `The offer couldn’t be sent on any of the patient’s channels. Call them instead: ${when} is free.`);
+  return { when, sent: r.sent };
 }
 
 export async function removeFromWaitlist({ clinic, user }, id) {
@@ -424,8 +426,9 @@ const ACTIONS = {
 function actionsFor(a, clinic) {
   const today = clinicNow(clinic).date;
   const day = whenOf(clinic, a.starts_at).date;
-  const started = new Date(a.starts_at) <= new Date();
-  if (a.status === 'confirmed') return [...(day === today ? ['check_in'] : []), ...(started ? ['no_show'] : []), 'reschedule', 'cancel'];
+  // A no-show is marked once the clinic's grace time after the start has passed.
+  const late = new Date(a.starts_at).getTime() + rulesOf(clinic).noShowGraceMinutes * 60_000 <= Date.now();
+  if (a.status === 'confirmed') return [...(day === today ? ['check_in'] : []), ...(late ? ['no_show'] : []), 'reschedule', 'cancel'];
   if (a.status === 'arrived') return ['send_in', 'complete', 'cancel'];
   if (a.status === 'in_treatment') return ['complete'];
   if (a.status === 'no_show' || a.status === 'cancelled') return ['rebook'];
@@ -445,31 +448,43 @@ export async function setStatus({ clinic, user, ip }, id, body) {
     if (!mayTouch(limit, a.practitioner_id)) throw new HttpError(403, 'FORBIDDEN', 'You can only change your own appointments.');
     if (!act.from.includes(a.status)) throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()}, so it can’t be ${act.label}.`);
     if (body.action === 'check_in' && whenOf(clinic, a.starts_at).date !== clinicNow(clinic).date) throw new HttpError(409, 'NOT_TODAY', 'Only today’s appointments can be checked in.');
-    if (body.action === 'no_show' && new Date(a.starts_at) > new Date()) throw new HttpError(409, 'NOT_YET', 'An appointment can be marked no-show once its time has started.');
+    const grace = rulesOf(clinic).noShowGraceMinutes;
+    if (body.action === 'no_show' && new Date(a.starts_at).getTime() + grace * 60_000 > Date.now()) {
+      throw new HttpError(409, 'NOT_YET', grace ? `An appointment can be marked no-show ${grace} minutes after its start.` : 'An appointment can be marked no-show once its time has started.');
+    }
     let depositOutcome = null;
+    let charged = null;
+    if (body.action === 'no_show') {
+      // The clinic's no-show rule (A02.6): keep the deposit, or refund it; "charge" keeps it and the desk bills the rest.
+      const paid = (await t.query(`SELECT * FROM patient_payments WHERE appointment_id = $1 AND status = 'paid'`, [a.id])).rows[0];
+      if (paid) {
+        depositOutcome = rulesOf(clinic).lateCancel === 'refund' ? await refundDeposit(t, clinic, { appointment: a, payment: paid, why: 'No-show (the clinic refunds no-shows)', by: user.id }) : 'kept';
+        await t.query('UPDATE appointments SET deposit_outcome = $2 WHERE id = $1', [a.id, depositOutcome]);
+      }
+      if (rulesOf(clinic).lateCancel === 'charge') charged = await chargeMissed(t, clinic, a, { by: user.id, why: 'missed appointment' });
+    }
     if (body.action === 'cancel') {
       const paid = (await t.query(`SELECT * FROM patient_payments WHERE appointment_id = $1 AND status = 'paid'`, [a.id])).rows[0];
       if (paid) {
         // The clinic cancelling refunds the deposit; the patient cancelling late follows the clinic's policy.
         const late = reason === 'Patient asked' && insideCutoff(clinic, a) && rulesOf(clinic).lateCancel !== 'refund';
-        depositOutcome = late ? 'kept' : 'refunded';
-        if (!late) {
-          await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1`, [
-            paid.id, `Cancelled by the clinic: ${reason}`,
-          ]);
-        }
+        depositOutcome = late ? 'kept' : await refundDeposit(t, clinic, { appointment: a, payment: paid, why: `Cancelled by the clinic: ${reason}`, by: user.id });
+      }
+      if (reason === 'Patient asked' && insideCutoff(clinic, a) && rulesOf(clinic).lateCancel === 'charge') {
+        charged = await chargeMissed(t, clinic, a, { by: user.id, why: 'cancelled late' });
       }
       await t.query(`UPDATE appointments SET cancel_reason = $2, deposit_outcome = $3 WHERE id = $1`, [a.id, reason, depositOutcome]);
     }
     const row = (await t.query(`UPDATE appointments SET status = $2, ${act.set ? `${act.set}, ` : ''}updated_at = now() WHERE id = $1 RETURNING *`, [a.id, act.to])).rows[0];
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: `appointment.${body.action}`, clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
-      meta: { ref: a.ref, from: a.status, to: act.to, ...(reason ? { reason } : {}), ...(depositOutcome ? { deposit: depositOutcome } : {}) },
+      meta: { ref: a.ref, from: a.status, to: act.to, ...(reason ? { reason } : {}), ...(depositOutcome ? { deposit: depositOutcome } : {}), ...(charged ? { charged } : {}) },
     }, t);
-    return { row, depositOutcome };
+    return { row, depositOutcome, charged };
   });
   const sent = body.action === 'cancel' ? (await sendForAppointment(clinic, 'booking_cancelled', out.row.id)).sent : undefined;
-  return { status: out.row.status, statusLabel: statusLabel(out.row.status), depositOutcome: out.depositOutcome, ...(sent ? { sent } : {}) };
+  if (body.action === 'cancel') await offerFreedTime(clinic.id, out.row);
+  return { status: out.row.status, statusLabel: statusLabel(out.row.status), depositOutcome: out.depositOutcome, ...(out.charged ? { charged: out.charged } : {}), ...(sent ? { sent } : {}) };
 }
 
 export async function setDeskNote({ clinic, user }, id, body) {
@@ -568,7 +583,7 @@ export async function today(clinic, user) {
   for (const a of queue) if (a.status in counts) counts[a.status]++;
   const [waitlist, pending, failed, recalls] = await Promise.all([
     query(
-      `SELECT w.id, w.offered_at, w.created_at, p.id AS patient_id, p.name AS patient, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT w.id, w.offered_at, w.offer_at, w.offer_expires_at, w.offer_practitioner_id, w.created_at, p.id AS patient_id, p.name AS patient, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM waitlist_entries w JOIN clinic_services s ON s.id = w.service_id LEFT JOIN patients p ON p.id = w.patient_id
          LEFT JOIN clinic_users u ON u.id = w.practitioner_id
         WHERE w.clinic_id = $1 AND w.status = 'waiting' AND ($2::uuid[] IS NULL OR w.practitioner_id IS NULL OR w.practitioner_id = ANY($2))
@@ -603,7 +618,7 @@ export async function today(clinic, user) {
     practitioners: data.practitioners.filter((p) => mayTouch(limit, p.id)).map((p) => ({ id: p.id, name: practitionerName(p) })),
     waitlist: rulesOf(clinic).waitlist ? waitlist.rows.map((w) => ({
       id: w.id, patientId: w.patient_id, patient: w.patient ?? 'Patient', service: w.service, practitioner: w.practitioner ?? 'any practitioner',
-      offeredAt: w.offered_at, since: w.created_at,
+      offeredAt: w.offered_at, offer: offerOf(w, clinic), since: w.created_at,
     })) : null,
     attention,
     followUps: recalls.rows.map((r) => ({ id: r.id, label: r.label, remindOn: r.remind_on, serviceId: r.service_id, patientId: r.patient_id, patient: r.patient, patientNo: r.patient_no })),

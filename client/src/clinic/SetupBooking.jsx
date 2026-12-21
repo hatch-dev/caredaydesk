@@ -16,15 +16,24 @@ const LABEL = {
   freeCancellationHours: (h) => (h ? `${hoursLabel(h)} before` : 'Any time before'),
   lateCancel: (k) => ({ keep: 'Keep deposit', refund: 'Refund deposit', charge: 'Keep deposit, charge no-shows in full' })[k],
   rescheduleLimit: (n) => (n ? `${n} free, before cutoff` : 'Not online: call the clinic'),
+  depositRefunds: (k) => ({ queue: 'To Refunds, for a manager to approve', auto: 'Back through the gateway at once' })[k],
+  noShowGraceMinutes: (m) => (m ? `${m} minutes after the start` : 'From the start time'),
+  waitlistOfferMinutes: (m) => (m >= 60 ? `${m / 60} hour${m > 60 ? 's' : ''}` : `${m} minutes`),
 };
 
 /** The same sentence patients read before they pay (server: bookingRules.js policyText). */
 function policyOf(v) {
-  if (!v.freeCancellationHours) return 'Free cancellation any time before the visit.';
+  const free = v.freeCancellationHours;
+  const n = Number(v.rescheduleLimit);
+  const moves = !n ? 'To move a booking, call the clinic.' : `You can move a booking online ${n === 1 ? 'once' : `up to ${n} times`}${free ? ', until then' : ''}.`;
+  const missed = v.lateCancel === 'refund' ? 'If you miss the visit, any deposit is still refunded.'
+    : v.lateCancel === 'charge' ? 'If you miss the visit, the full price is charged (any deposit counts towards it).'
+      : 'If you miss the visit, any deposit is kept.';
+  if (!free) return `Free cancellation any time before the visit. ${moves} ${missed}`;
   const after = v.lateCancel === 'refund' ? 'After that, any deposit is still refunded.'
-    : v.lateCancel === 'charge' ? 'After that, or if you miss the visit, the deposit is kept and the full price may be charged.'
-      : 'After that, any deposit is kept.';
-  return `Free cancellation up to ${hoursLabel(v.freeCancellationHours)} before. ${after}`;
+    : v.lateCancel === 'charge' ? 'After that, or if you miss the visit, the full price is charged (any deposit counts towards it).'
+      : 'After that, or if you miss the visit, any deposit is kept.';
+  return `Free cancellation up to ${hoursLabel(free)} before. ${after} ${moves}`;
 }
 
 function Choice({ id, label, value, options, onChange, hint, disabled, error }) {
@@ -111,6 +120,8 @@ export default function SetupBooking() {
           {pick('freeCancellationHours', 'Free cancel until')}
           {pick('lateCancel', 'Late cancel or no-show')}
           {pick('rescheduleLimit', 'Patient reschedules')}
+          {pick('depositRefunds', 'Deposit refunds due')}
+          {pick('noShowGraceMinutes', 'Mark no-show')}
         </div>
       </section>
 
@@ -123,6 +134,7 @@ export default function SetupBooking() {
             <span className="desc" style={{ display: 'block' }}>Patients can join it when no time works for them.</span>
           </span>
         </label>
+        {v.waitlist && <div className="form-grid three mt-12">{pick('waitlistOfferMinutes', 'Offer held for', 'The first to book it in this time gets it')}</div>}
       </section>
 
       <p className="card setup-form-card mt-16 policy-preview">

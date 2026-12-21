@@ -9,6 +9,7 @@ import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { checkOwnCode, clinicToday } from './staff.js';
 import { nextNumber } from './taxInvoices.js';
+import { rulesOf } from './availability.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,7 +122,7 @@ export async function applyAdvances(t, clinic, inv, upTo) {
 const CN_SELECT = `
   SELECT c.*, i.number AS invoice_no, p.name AS patient, ip.method AS payment_method, ip.reference AS payment_ref,
          rq.name AS requested_by_name, dc.name AS decided_by_name
-    FROM credit_notes c JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id
+    FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id
     LEFT JOIN invoice_payments ip ON ip.id = c.payment_id
     LEFT JOIN clinic_users rq ON rq.id = c.requested_by LEFT JOIN clinic_users dc ON dc.id = c.decided_by`;
 function cnStatus(c) {
@@ -134,8 +135,9 @@ function cnStatus(c) {
 function cnJson(c) {
   return {
     id: c.id, number: c.number, kind: c.kind, kindLabel: c.kind === 'refund' ? 'Refund to patient' : 'Credit kept as advance',
-    invoice: { id: c.invoice_id, number: c.invoice_no }, patient: c.patient, amount: Number(c.amount), reason: c.reason, note: c.note,
-    method: c.method, methodLabel: c.method ? REFUND_METHODS[c.method] : null, payment: c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
+    invoice: c.invoice_id ? { id: c.invoice_id, number: c.invoice_no } : null, deposit: !!c.deposit_payment_id, patient: c.patient, amount: Number(c.amount), reason: c.reason, note: c.note,
+    method: c.method, methodLabel: c.method ? REFUND_METHODS[c.method] : null,
+    payment: c.deposit_payment_id ? 'Online deposit' : c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
     status: c.status, statusLabel: cnStatus(c), requestedBy: c.requested_by_name, requestedAt: c.created_at, decidedBy: c.decided_by_name, decidedAt: c.decided_at,
     rejectReason: c.reject_reason, paidOut: c.gateway_ref ?? (c.payout_ref ? `${REFUND_METHODS[c.method]} · ${c.payout_ref}` : null),
   };
@@ -236,11 +238,25 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
       if (!reason) throw validationError({ reason: 'Say why it is rejected' });
       if (reason.length > 300) throw validationError({ reason: 'Use at most 300 characters' });
       await t.query(`UPDATE credit_notes SET status = 'rejected', reject_reason = $2, decided_by = $3, decided_at = now(), updated_at = now() WHERE id = $1`, [c.id, reason, user.id]);
+      // A deposit refund turned down: the clinic keeps the deposit.
+      if (c.appointment_id) await t.query(`UPDATE appointments SET deposit_outcome = 'kept', updated_at = now() WHERE id = $1`, [c.appointment_id]);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.rejected', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip, meta: { number: c.number, reason } }, t);
       return { status: 'rejected' };
     }
     if (body?.action !== 'approve') throw validationError({ action: 'Choose approve or reject' });
     await checkOwnCode(t, user.id, String(body?.code ?? '').trim());
+    if (c.deposit_payment_id) {
+      // A booking's online deposit: back through the gateway (the test gateway confirms at once).
+      const gatewayRef = `rfnd_${crypto.randomBytes(6).toString('hex')}`;
+      await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1 AND status = 'paid'`, [c.deposit_payment_id, `${c.number}: ${c.note || c.reason}`]);
+      if (c.appointment_id) await t.query(`UPDATE appointments SET deposit_outcome = 'refunded', updated_at = now() WHERE id = $1`, [c.appointment_id]);
+      await t.query(`UPDATE credit_notes SET status = 'refunded', gateway_ref = $2, decided_by = $3, decided_at = now(), updated_at = now() WHERE id = $1`, [c.id, gatewayRef, user.id]);
+      await audit({
+        actorType: 'clinic_user', actorId: user.id, action: 'credit_note.approved', clinicId: clinic.id, targetType: 'appointment', targetId: c.appointment_id, ip,
+        meta: { number: c.number, kind: 'refund', amount: Number(c.amount), method: 'gateway', deposit: true },
+      }, t);
+      return { status: 'refunded' };
+    }
     const inv = (await t.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [c.invoice_id])).rows[0];
     let status;
     let gatewayRef = null;
@@ -270,12 +286,17 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
       [c.id, status, gatewayRef, user.id],
     );
     const next = { ...inv, credited: r2(Number(inv.credited) + Number(c.amount)), refunded: r2(Number(inv.refunded) + (c.kind === 'refund' ? Number(c.amount) : 0)) };
-    await t.query('UPDATE invoices SET credited = $2, refunded = $3, payment_state = $4, updated_at = now() WHERE id = $1', [inv.id, next.credited, next.refunded, paymentStateOf(next)]);
+    // Credit notes for the whole total cancel the invoice (it keeps its number; nothing more can be paid on it).
+    const cancelled = next.credited + 0.005 >= Number(inv.total);
+    await t.query(
+      'UPDATE invoices SET credited = $2, refunded = $3, payment_state = $4, status = $5, updated_at = now() WHERE id = $1',
+      [inv.id, next.credited, next.refunded, paymentStateOf(next), cancelled ? 'cancelled' : inv.status],
+    );
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: 'credit_note.approved', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip,
-      meta: { number: c.number, kind: c.kind, amount: Number(c.amount), method: c.method },
+      meta: { number: c.number, kind: c.kind, amount: Number(c.amount), method: c.method, ...(cancelled ? { invoiceCancelled: inv.number } : {}) },
     }, t);
-    return { status };
+    return { status, invoiceCancelled: cancelled };
   });
 }
 
@@ -303,6 +324,30 @@ export async function payOutRefund({ clinic, user, ip }, id, body) {
   });
 }
 
+/**
+ * A booking's online deposit is due back (cancelled in time, cancelled by the clinic, or the no-show rule refunds it).
+ * By the clinic's rule it goes back through the gateway at once, or to the refund queue for a manager to approve (B03).
+ * Returns the booking's deposit outcome: 'refunded' or 'refund_pending'. Call inside the cancelling transaction.
+ */
+export async function refundDeposit(t, clinic, { appointment, payment, why, by = null }) {
+  if (rulesOf(clinic).depositRefunds === 'auto') {
+    await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1`, [payment.id, why]);
+    return 'refunded';
+  }
+  if (!appointment.patient_id) throw new HttpError(409, 'NO_PATIENT', 'This booking has no patient to refund.');
+  const number = await nextNumber(t, clinic, 'credit');
+  await t.query(
+    `INSERT INTO credit_notes (clinic_id, invoice_id, deposit_payment_id, appointment_id, patient_id, number, kind, amount, reason, note, method, requested_by)
+     VALUES ($1, NULL, $2, $3, $4, $5, 'refund', $6, 'Cancelled within policy', $7, 'gateway', $8)`,
+    [clinic.id, payment.id, appointment.id, appointment.patient_id, number, payment.amount, why, by],
+  );
+  await audit({
+    actorType: by ? 'clinic_user' : 'system', actorId: by, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'appointment', targetId: appointment.id,
+    meta: { number, invoice: 'deposit', kind: 'refund', amount: Number(payment.amount), reason: why },
+  }, t);
+  return 'refund_pending';
+}
+
 // ---------------------------------------------------------------- B04 collections and close of day
 const TOTAL_KEYS = ['cash', 'upi', 'card', 'bank', 'online'];
 /**
@@ -310,7 +355,8 @@ const TOTAL_KEYS = ['cash', 'upi', 'card', 'bank', 'online'];
  * a deposit refunded on cancelling), not through a credit note, which has its own refund row. SQL on patient_payments pp.
  */
 export const DIRECT_GATEWAY_REFUND = `pp.status = 'refunded' AND pp.refunded_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM credit_notes cn JOIN invoice_payments cip ON cip.id = cn.payment_id WHERE cip.patient_payment_id = pp.id AND cn.kind = 'refund')`;
+  AND NOT EXISTS (SELECT 1 FROM credit_notes cn JOIN invoice_payments cip ON cip.id = cn.payment_id WHERE cip.patient_payment_id = pp.id AND cn.kind = 'refund')
+  AND NOT EXISTS (SELECT 1 FROM credit_notes dn WHERE dn.deposit_payment_id = pp.id)`;
 async function dayRows(clinic, day) {
   const tz = clinic.timezone || 'UTC';
   const from = zonedInstant(day, '00:00', tz);
@@ -332,7 +378,7 @@ async function dayRows(clinic, day) {
     ),
     query(
       `SELECT c.*, i.number AS invoice_no, p.name AS patient, u.name AS by_name, u.id AS by_id FROM credit_notes c
-         JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id LEFT JOIN clinic_users u ON u.id = coalesce(c.paid_out_by, c.decided_by)
+         LEFT JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id LEFT JOIN clinic_users u ON u.id = coalesce(c.paid_out_by, c.decided_by)
         WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status = 'refunded' AND coalesce(c.paid_out_at, c.decided_at) >= $2 AND coalesce(c.paid_out_at, c.decided_at) < $3`,
       [clinic.id, from, to],
     ),
@@ -359,7 +405,7 @@ async function dayRows(clinic, day) {
     ...refunds.rows.map((r) => {
       const at = r.paid_out_at ?? r.decided_at;
       return {
-        id: r.id, kind: 'refund', at, time: time(at), patient: r.patient, what: `${r.invoice_no} · refund ${r.number}`, method: r.method === 'gateway' ? 'online' : r.method,
+        id: r.id, kind: 'refund', at, time: time(at), patient: r.patient, what: `${r.invoice_no ?? 'deposit'} · refund ${r.number}`, method: r.method === 'gateway' ? 'online' : r.method,
         methodLabel: `Refund · ${REFUND_METHODS[r.method]}`, reference: r.gateway_ref ?? r.payout_ref ?? '', by: r.method === 'gateway' ? 'Gateway' : r.by_name, byId: r.by_id,
         amount: -Number(r.amount), state: 'refund', stateLabel: r.method === 'gateway' ? 'Gateway confirmed' : 'Paid out', counted: true, reconcilable: false,
       };

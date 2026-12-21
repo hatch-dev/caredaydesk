@@ -209,8 +209,8 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   // Two of today's appointments: booked ahead, then their time moved to just now (the clock decides what's left today).
   const a1 = await book(priya, addDays(today, 3), '09:00');
   const a2 = await book(ravi, addDays(today, 3), '10:00');
-  await q(`UPDATE appointments SET starts_at = now() - interval '10 minutes', ends_at = now() + interval '20 minutes', busy_until = now() + interval '20 minutes' WHERE id = $1`, [a1.id]);
-  await q(`UPDATE appointments SET starts_at = now() - interval '5 minutes', ends_at = now() + interval '25 minutes', busy_until = now() + interval '25 minutes' WHERE id = $1`, [a2.id]);
+  await q(`UPDATE appointments SET starts_at = now() - interval '30 minutes', ends_at = now() + interval '5 minutes', busy_until = now() + interval '5 minutes' WHERE id = $1`, [a1.id]);
+  await q(`UPDATE appointments SET starts_at = now() - interval '20 minutes', ends_at = now() + interval '10 minutes', busy_until = now() + interval '10 minutes' WHERE id = $1`, [a2.id]);
   const later = await book(priya, addDays(today, 4), '09:00');
   const status = (id, action, body = {}) => desk.post(at(`/appointments/${id}/status`), { action, ...body });
 

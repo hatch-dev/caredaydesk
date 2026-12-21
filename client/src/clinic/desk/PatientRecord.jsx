@@ -49,6 +49,7 @@ export default function PatientRecord() {
         </div>
         <div className="head-actions">
           {canBook && <Link to={to(`appointments/new?patient=${p.id}`)} className="btn primary">Book</Link>}
+          {user.permissions?.['billing.invoices'] === 'full' && <Link to={to(`patients/${p.id}/invoice`)} className="btn">New invoice</Link>}
           {canEdit && <Link to={to(`patients/${p.id}/edit`)} className="btn">Edit</Link>}
         </div>
       </section>

@@ -1,4 +1,4 @@
-// S01 lockout: 5 failed tries lock an email for 30 minutes and alert the security team.
+// S01 lockout: 5 failed tries lock an email for 15 minutes and alert the security team.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { ADMIN, SECURITY_ALERT_EMAIL } from '../support/env.js';
 import { one, q, resetAuthState } from '../support/db.js';
@@ -28,8 +28,8 @@ test('5 wrong passwords lock the account; the right password is refused while lo
   expect(locked.setCookie).toBeUndefined();
 
   const minutesLeft = (new Date((await throttleRow()).locked_until) - Date.now()) / 60_000;
-  expect(minutesLeft).toBeGreaterThan(29);
-  expect(minutesLeft).toBeLessThanOrEqual(30);
+  expect(minutesLeft).toBeGreaterThan(14);
+  expect(minutesLeft).toBeLessThanOrEqual(15);
 
   const alerts = outbox.to(SECURITY_ALERT_EMAIL);
   expect(alerts, 'security alert email sent').toHaveLength(1);
@@ -53,8 +53,8 @@ test('once the lock expires the right password works again', async ({ newClient 
   expect(res.status).toBe(200);
 });
 
-test('failed tries are forgotten after 30 quiet minutes', async ({ newClient }) => {
-  await q("INSERT INTO login_throttle (email, failed_count, updated_at) VALUES ($1, 4, now() - interval '31 minutes')", [ADMIN.email]);
+test('failed tries are forgotten after 15 quiet minutes', async ({ newClient }) => {
+  await q("INSERT INTO login_throttle (email, failed_count, updated_at) VALUES ($1, 4, now() - interval '16 minutes')", [ADMIN.email]);
   const res = await login(await newClient(), { password: 'wrong-zzzzzzzz' });
   expect(res.status).toBe(401);
   expect(res.error.triesLeft, 'counting starts again').toBe(4);
