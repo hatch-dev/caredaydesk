@@ -348,9 +348,15 @@ export async function testCheckout(paymentId) {
  */
 export async function paymentEvent(paymentId, outcome, providerRef = null) {
   const out = await tx(async (t) => {
-    const p = (await t.query('SELECT * FROM patient_payments WHERE id = $1 FOR UPDATE', [paymentId])).rows[0];
-    if (!p) throw new HttpError(404, 'PAYMENT_NOT_FOUND', 'Unknown payment.');
-    if (p.status === 'paid' || p.status === 'refunded') return { status: p.status }; // events can arrive twice
+    const p = /^[0-9a-f-]{36}$/i.test(String(paymentId))
+      ? (await t.query('SELECT * FROM patient_payments WHERE id = $1 FOR UPDATE', [paymentId])).rows[0]
+      : null;
+    if (!p) return { rejected: { clinicId: null, reason: 'Unknown payment', outcome, ref: String(paymentId).slice(0, 80) } };
+    if (p.status === 'paid' || p.status === 'refunded') {
+      // Events can arrive twice: the same 'paid' again is fine; a contradicting one is refused and logged.
+      if (outcome !== 'paid') return { status: p.status, rejected: { clinicId: p.clinic_id, paymentId: p.id, reason: 'Payment already settled', outcome, status: p.status } };
+      return { status: p.status };
+    }
     if (p.kind === 'balance') return settleBalance(t, p, outcome, providerRef);
     await lockClinic(t, p.clinic_id);
     const a = (await t.query('SELECT * FROM appointments WHERE id = $1', [p.appointment_id])).rows[0];
@@ -407,7 +413,12 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
   });
   if (out.confirmed) await sendConfirmation(out.confirmed);
   if (out.receipts) await sendBalanceReceipts(out.receipts);
-  const { receipts, ...rest } = out;
+  if (out.rejected) {
+    const { clinicId, paymentId: id, ...meta } = out.rejected;
+    await audit({ actorType: 'system', action: 'payment.event_rejected', clinicId, targetType: 'payment', targetId: id ?? null, meta });
+    if (!id) throw new HttpError(404, 'PAYMENT_NOT_FOUND', 'Unknown payment.');
+  }
+  const { receipts, rejected, ...rest } = out;
   return rest;
 }
 

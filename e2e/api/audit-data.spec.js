@@ -111,7 +111,7 @@ test('the trail, its filters and export; settings; data requests; who may see it
   await q('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2)', [c.clinicId, pp.id]);
   const data = await ok(await desk.get(at('/audit/data')));
   expect(data.requests).toEqual([expect.objectContaining({ id: acc.id, patients: 'Kiran Das', contact: PORTAL_MOBILE, handled: null })]);
-  expect(data.security).toMatchObject({ idleMinutes: 30, activeSessions: 1 });
+  expect(data.security).toMatchObject({ idleMinutes: 30, activeSessions: 1, backups: expect.objectContaining({ configured: true }) });
   expect(data.security.twoStep.find((r) => r.role === 'Owner')).toEqual({ role: 'Owner', required: true });
   expect(data.retention).toMatchObject({ clinicalYears: 7, financialYears: 8 });
   expect((await desk.post(at(`/audit/requests/${acc.id}/handle`), { note: '' })).json.error.fields.note).toMatch(/^Say what was done/);

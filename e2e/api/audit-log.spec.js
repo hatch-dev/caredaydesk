@@ -45,3 +45,14 @@ test('a full round of auth activity leaves the expected audit trail', async ({ n
   expect(everything).not.toContain(ADMIN.password);
   expect(everything).not.toContain('wrong-password-123');
 });
+
+test('the audit trail is append-only: entries cannot be changed or removed', async () => {
+  const [{ id }] = await q(`INSERT INTO audit_log (actor_type, action, meta) VALUES ('system', 'test.append_only', '{}') RETURNING id`);
+  const refused = async (sql, params = []) => {
+    const err = await q(sql, params).then(() => null, (e) => e);
+    expect(err?.message ?? 'not refused', sql).toMatch(/append-only/);
+  };
+  await refused(`UPDATE audit_log SET action = 'test.changed' WHERE id = $1`, [id]);
+  await refused('DELETE FROM audit_log WHERE id = $1', [id]);
+  await refused('TRUNCATE audit_log');
+});

@@ -206,6 +206,7 @@ function Settings({ data, reload }) {
               {data.security.idleOptions.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>)}
             </select>
           </div>
+          <p className="small"><strong>Backups:</strong> {backupLine(data.security.backups, day)}</p>
           <p className="muted small">Active sessions now: {data.security.activeSessions}. <Link to={to('staff')}>Sign someone out in Staff &amp; roles</Link></p>
         </section>
 
@@ -262,6 +263,15 @@ function Settings({ data, reload }) {
       )}
     </>
   );
+}
+
+/** AD-16: the platform's nightly backup, as the clinic sees it. */
+function backupLine(b, day) {
+  if (!b?.configured) return 'not reported on this server.';
+  if (!b.lastAt) return 'no backup has finished yet.';
+  const last = `last on ${day(b.lastAt)}`;
+  if (!b.lastOk) return `the last one, on ${day(b.lastAt)}, failed.`;
+  return `daily, ${last}${b.restoreTestAt ? `; restore checked ${day(b.restoreTestAt)}` : ''}.`;
 }
 
 export default function AuditData() {

@@ -201,7 +201,7 @@ test('a visit from check-in to follow-up: notes, plan, sign-off, invoice, part-p
   expect((await desk.get(at('/today'))).json.followUps).toEqual([]);
 
   expect((await one(`SELECT array_agg(action ORDER BY created_at) AS a FROM audit_log WHERE clinic_id = $1 AND action ~ '^(visit|plan|invoice|payment|receipt)\\.'`, [c.clinicId])).a).toEqual([
-    'plan.propose', 'plan.accept', 'plan.revised', 'plan.accept', 'visit.signed', 'invoice.discount', 'invoice.issued', 'payment.recorded', 'payment.recorded', 'receipt.sent', 'visit.closed',
+    'visit.notes_changed', 'plan.propose', 'plan.accept', 'plan.revised', 'plan.accept', 'visit.signed', 'invoice.discount', 'invoice.issued', 'payment.recorded', 'payment.recorded', 'receipt.sent', 'visit.closed',
   ]);
 });
 

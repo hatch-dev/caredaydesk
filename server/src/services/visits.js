@@ -437,6 +437,7 @@ export async function saveNotes(ctx, id, body) {
         restricted, share, JSON.stringify(prescription), user.id],
     );
     if (share !== v.share_summary) await summaryShared(t, ctx, a, v, share);
+    await notesChanged(t, ctx, a, v, { complaint, history, notes, diagnoses, prescription, answers });
     // The practitioner writing the note: the patient is in treatment.
     if (a.status === 'arrived') {
       await t.query(`UPDATE appointments SET status = 'in_treatment', started_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
@@ -446,6 +447,24 @@ export async function saveNotes(ctx, id, body) {
     if (body?.skipPlan === true) { await markDone(t, v, 2); await markDone(t, v, 3, 'skipped'); }
     return { ok: true };
   });
+}
+
+const NOTE_FIELDS = { complaint: 'complaint', history: 'history', notes: 'notes', diagnoses: 'diagnoses', prescription: 'prescription', answers: 'assessment' };
+
+/**
+ * Logs a change to the clinical note (what changed, not the text). The note is saved as it is written, so one entry
+ * per person and visit every 10 minutes is enough.
+ */
+async function notesChanged(t, { clinic, user, ip }, a, v, next) {
+  const before = { complaint: v.complaint ?? '', history: v.history ?? '', notes: v.notes ?? '', diagnoses: v.diagnoses ?? [], prescription: v.prescription ?? [], answers: v.assessment?.answers ?? {} };
+  const fields = Object.keys(NOTE_FIELDS).filter((k) => JSON.stringify(before[k] ?? '') !== JSON.stringify(next[k] ?? ''));
+  if (!fields.length) return;
+  const recent = (await t.query(
+    `SELECT 1 FROM audit_log WHERE action = 'visit.notes_changed' AND actor_id = $1 AND target_id = $2 AND created_at > now() - interval '10 minutes' LIMIT 1`,
+    [user.id, a.id],
+  )).rows.length;
+  if (recent) return;
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.notes_changed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, fields: fields.map((k) => NOTE_FIELDS[k]) } }, t);
 }
 
 /** Records who shared (or stopped sharing) the visit summary, and logs it. */

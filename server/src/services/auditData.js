@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, zonedInstant } from '../lib/zonedTime.js';
 import { idleMinutesOf } from '../middleware/clinicAuth.js';
+import { backupStatus } from '../lib/backups.js';
 import { require2faOf } from './roles.js';
 import { clinicToday } from './staff.js';
 
@@ -50,7 +51,7 @@ const LABELS = {
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
   'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
-  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
+  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'payment.online': 'Paid online', 'payment.event_rejected': 'Gateway event rejected', 'visit.notes_changed': 'Clinical note changed', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
@@ -88,6 +89,8 @@ function changeOf(r, cur) {
   if (a === 'plan.accept' || a === 'plan.propose') return `${m.title} · v${m.version}${m.how ? ` · ${m.how === 'portal' ? 'in the patient portal' : m.how}` : ''}`;
   if (a === 'plan.decline') return `${m.title} · v${m.version}${m.reason ? ` · reason: ${m.reason}` : ''}`;
   if (a === 'payment.online') return `${money(m.amount, cur)} · ${list(m.invoices)} · receipt ${list(m.receipts)}`;
+  if (a === 'payment.event_rejected') return [m.reason, m.outcome ? `event: ${m.outcome}` : null, m.status ? `payment was ${m.status}` : null].filter(Boolean).join(' · ');
+  if (a === 'visit.notes_changed') return [m.ref, list(m.fields)].filter(Boolean).join(' · ');
   if (a === 'payment.recorded') return `${money(m.amount, cur)} · ${list(m.methods)} · receipt ${m.receipt}`;
   if (a === 'payments.reconciled') return `${m.count} payment${m.count === 1 ? '' : 's'}`;
   if (a === 'payment.mismatch') return `${money(m.amount, cur)} ${m.method} · ${m.note}`;
@@ -224,6 +227,11 @@ async function dataRequests(clinic) {
   }));
 }
 
+/** AD-16: what the clinic sees of the platform's nightly backups. */
+const backupsOf = (b) => (b.configured
+  ? { configured: true, ok: !!b.ok, lastAt: b.lastAt, lastOk: !!b.lastOk, restoreTestAt: b.restoreTestOk ? b.restoreTestAt : null }
+  : { configured: false });
+
 export async function auditDataPage(clinic, user) {
   requireAudit(user);
   const [roles, sessions, requests] = await Promise.all([
@@ -238,6 +246,7 @@ export async function auditDataPage(clinic, user) {
     security: {
       idleMinutes: idleMinutesOf(clinic), idleOptions: IDLE_OPTIONS, activeSessions: sessions.rows[0].n,
       twoStep: roles.rows.map((r) => ({ role: r.name, required: require2faOf(r) })),
+      backups: backupsOf(backupStatus()),
     },
     retention: { ...retentionOf(clinic), clinicalOptions: CLINICAL_YEARS, financialOptions: FINANCIAL_YEARS },
     requests, answerDays: ANSWER_DAYS,

@@ -243,6 +243,11 @@ test('a payment after the hold ended books the time if it is still free, and is 
   const other = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: who, ...slot });
   expect((await priya.post(P(`/test-gateway/${d.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('refunded');
   await q(`UPDATE appointments SET status = 'released' WHERE id = $1`, [other.hold.id]);
+  // A contradicting event on a settled payment, or one for an unknown payment, is refused and logged.
+  expect((await priya.post(P(`/test-gateway/${d.json.hold.payment.id}`), { outcome: 'failed' })).json.status).toBe('refunded');
+  expect((await priya.post(P('/test-gateway/00000000-0000-0000-0000-000000000000'), { outcome: 'paid' })).status).toBe(404);
+  expect((await q(`SELECT meta->>'reason' AS r FROM audit_log WHERE action = 'payment.event_rejected' AND created_at > now() - interval '1 minute' ORDER BY id`)).map((x) => x.r))
+    .toEqual(['Payment already settled', 'Unknown payment']);
   expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold).toEqual(expect.objectContaining({ status: 'expired', payment: expect.objectContaining({ status: 'refunded' }) }));
   expect((await priya.get(P('/bookings'))).json.upcoming).toEqual([]);
   // Details on an ended hold: pick a time again.
