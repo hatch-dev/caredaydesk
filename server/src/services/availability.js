@@ -155,8 +155,13 @@ function isFree(data, p, start, until, resources, skip) {
 }
 
 /** Practitioners patients can book for a service. */
-// Emergency visits and "Others" can be seen by anyone; several services need someone who offers them all.
+// Emergency visits: the practitioners the owner chose (none chosen: anyone). "Others": anyone. Several services need
+// someone who offers them all.
 export const offering = (data, service) => {
+  if (service.kind === 'emergency') {
+    const only = data.clinic?.settings?.emergency?.practitionerIds ?? [];
+    return only.length ? data.practitioners.filter((p) => only.includes(p.id)) : data.practitioners;
+  }
   if (service.kind && service.kind !== 'regular') return data.practitioners;
   const ids = service.ids ?? [service.id];
   return data.practitioners.filter((p) => ids.every((id) => (p.service_ids ?? []).includes(id)));

@@ -1,9 +1,10 @@
 // Emergency booking and "Others", set up next to the booking rules. Each is one service of its own kind
 // (clinic_services.kind) that patients see apart from the clinic's list:
 // - Emergency: booked only in the clinic's weekly emergency times (clinics.settings.emergency), which regular
-//   bookings never use, with no minimum notice. The patient says what the problem is.
+//   bookings never use, with no minimum notice, by the practitioners the owner chose (practitionerIds; none: anyone,
+//   so new practitioners join in). The patient says what the problem is.
 // - Others: last in the list, for a patient who doesn't see their service; they write the one they want.
-// Both are seen by any practitioner, take no deposit, and can't be booked together with other services.
+// Others is seen by any practitioner. Both take no deposit, and can't be booked together with other services.
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { validationError } from '../lib/http.js';
@@ -42,22 +43,35 @@ async function rowsOf(clinicId, db = { query }) {
   return Object.fromEntries(rows.map((r) => [r.kind, r]));
 }
 
-const json = (clinic, rows) => {
+/** The clinic's practitioners, for "Who takes emergency visits". */
+const practitionersOf = async (clinicId) => (await query(
+  `SELECT id, coalesce(nullif(display_name, ''), name) AS name FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ORDER BY role = 'owner' DESC, lower(name)`,
+  [clinicId],
+)).rows;
+
+const json = (clinic, rows, practitioners) => {
   const one = (kind) => ({
     enabled: !!rows[kind]?.is_active,
     durationMin: rows[kind]?.duration_min ?? SPECIAL[kind].durationMin,
     price: rows[kind]?.price == null ? null : Number(rows[kind].price),
   });
+  // Who takes emergency visits: everyone when none are chosen.
+  const stored = clinic.settings?.emergency?.practitionerIds ?? [];
+  const chosen = practitioners.filter((p) => stored.includes(p.id)).map((p) => p.id);
   return {
-    emergency: { ...one('emergency'), windows: clinic.settings?.emergency?.windows ?? [], times: emergencyTimesText(clinic) },
+    emergency: {
+      ...one('emergency'), windows: clinic.settings?.emergency?.windows ?? [], times: emergencyTimesText(clinic),
+      practitionerIds: chosen.length ? chosen : practitioners.map((p) => p.id),
+    },
     other: one('other'),
     durations: SPECIAL_DURATIONS,
+    practitioners,
   };
 };
 
 /** GET /special-bookings */
 export async function specialBookings(clinic) {
-  return json(clinic, await rowsOf(clinic.id));
+  return json(clinic, await rowsOf(clinic.id), await practitionersOf(clinic.id));
 }
 
 function checkOne(body, kind, fields) {
@@ -90,12 +104,21 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
     return { days, from, to };
   });
   if (emergency.enabled && !windows.length) fields['emergency.windows'] = 'Add the times kept for emergencies';
+  const practitioners = await practitionersOf(clinic.id);
+  const asked = Array.isArray(body?.emergency?.practitionerIds) ? body.emergency.practitionerIds : practitioners.map((p) => p.id);
+  const picked = practitioners.filter((p) => asked.includes(p.id)).map((p) => p.id);
+  if (emergency.enabled && !picked.length) fields['emergency.practitionerIds'] = 'Choose who takes emergency visits';
   if (Object.keys(fields).length) throw validationError(fields);
+  // Everyone chosen is stored as none, so practitioners who join later take emergencies too.
+  const practitionerIds = picked.length === practitioners.length ? [] : picked;
 
   const before = await rowsOf(clinic.id);
-  const was = json(clinic, before);
+  const was = json(clinic, before, practitioners);
   const changed = [];
-  if (JSON.stringify({ ...was.emergency, times: undefined }) !== JSON.stringify({ ...emergency, windows, times: undefined })) changed.push('Emergency booking');
+  const now = { ...emergency, windows, practitionerIds: picked.length === practitioners.length ? practitioners.map((p) => p.id) : picked };
+  // Field by field: the stored times come back from jsonb with their keys in another order.
+  const same = (e) => JSON.stringify([e.enabled, e.durationMin, e.price, e.windows.map((w) => [w.days, w.from, w.to]), e.practitionerIds]);
+  if (same(was.emergency) !== same(now)) changed.push('Emergency booking');
   if (JSON.stringify(was.other) !== JSON.stringify(other)) changed.push('Others');
   if (changed.length) {
     await tx(async (t) => {
@@ -111,12 +134,12 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
         }
       }
       await t.query(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{emergency}', $2::jsonb) WHERE id = $1`, [
-        clinic.id, JSON.stringify({ enabled: emergency.enabled, windows }),
+        clinic.id, JSON.stringify({ enabled: emergency.enabled, windows, practitionerIds }),
       ]);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic.updated', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, ip, meta: { section: 'Booking rules', changed } }, t);
     });
     await ensureTaxRates(clinic);
   }
-  const next = { ...clinic, settings: { ...(clinic.settings ?? {}), emergency: { enabled: emergency.enabled, windows } } };
-  return { changed, ...json(next, await rowsOf(clinic.id)) };
+  const next = { ...clinic, settings: { ...(clinic.settings ?? {}), emergency: { enabled: emergency.enabled, windows, practitionerIds } } };
+  return { changed, ...json(next, await rowsOf(clinic.id), practitioners) };
 }

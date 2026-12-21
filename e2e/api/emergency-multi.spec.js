@@ -151,3 +151,45 @@ test('several services in one visit, and "Others"', async ({ newClient }) => {
   expect(r.json.next).toBe('confirmed');
   expect((await desk.get(at(`/appointments/${h2.hold.id}`))).json.appointment).toMatchObject({ service: 'Others', reason: 'Braces consultation' });
 });
+
+test('the owner chooses who takes emergency visits; with everyone ticked, new practitioners join in', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const week = Object.fromEntries(ALL.map((d) => [d, [{ from: '09:00', to: '18:00' }]]));
+  const regularIds = (await q(`SELECT id FROM clinic_services WHERE clinic_id = $1 AND kind = 'regular'`, [c.clinicId])).map((r) => r.id);
+  const [neha] = await q(
+    `INSERT INTO clinic_users (clinic_id, name, display_name, email, role, is_practitioner, status, show_online, weekly_schedule, service_ids, specialty, specialties)
+     VALUES ($1, 'Neha Kulkarni', 'Dr. Neha Kulkarni', 'qa-emergency-neha@example.test', 'practitioner', true, 'active', true, $2, $3, 'dental', '{dental}') RETURNING id`,
+    [c.clinicId, JSON.stringify(week), regularIds],
+  );
+  try {
+    const put = (practitionerIds) => desk.put(at('/special-bookings'), {
+      emergency: { enabled: true, durationMin: 30, price: 800, windows: [{ days: ALL, from: '13:00', to: '14:00' }], ...(practitionerIds ? { practitionerIds } : {}) },
+      other: { enabled: true, durationMin: 20, price: 300 },
+    });
+    let res = await put();
+    expect(res.json.emergency.practitionerIds.sort()).toEqual([c.ownerId, neha.id].sort());
+    expect(res.json.practitioners.map((p) => p.name)).toEqual(['Dr. QA Owner', 'Dr. Neha Kulkarni']);
+    expect((await put([])).json.error.fields).toEqual({ 'emergency.practitionerIds': 'Choose who takes emergency visits' });
+
+    // Only Dr. Neha: the emergency visit is hers alone; regular services keep both.
+    res = await put([neha.id]);
+    expect(res.json).toMatchObject({ changed: ['Emergency booking'], emergency: { practitionerIds: [neha.id] } });
+    const patient = await newClient();
+    const emergency = (await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.kind === 'emergency');
+    expect(emergency.practitioners).toBe(1);
+    expect((await patient.get(P(`/c/${C.slug}/services/${emergency.id}/practitioners`))).json.practitioners.map((p) => p.name)).toEqual(['Dr. Neha Kulkarni']);
+    expect((await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`))).json.practitioners).toHaveLength(2);
+    // The desk books emergencies with her only.
+    const { date } = await freeTime(patient, C.slug, emergency.id);
+    const deskTimes = await desk.get(at(`/desk/times?serviceId=${emergency.id}&practitionerId=${c.ownerId}&date=${date}`));
+    expect(deskTimes.status).toBe(422);
+    expect((await put([neha.id])).json.changed).toEqual([]);
+
+    // Everyone again: stored as "anyone", so a practitioner who joins later is included.
+    res = await put([c.ownerId, neha.id]);
+    expect(res.json.changed).toEqual(['Emergency booking']);
+    expect((await one(`SELECT settings->'emergency'->'practitionerIds' AS ids FROM clinics WHERE id = $1`, [c.clinicId])).ids).toEqual([]);
+  } finally {
+    await q('DELETE FROM clinic_users WHERE id = $1', [neha.id]);
+  }
+});

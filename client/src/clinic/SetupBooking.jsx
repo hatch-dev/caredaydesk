@@ -178,6 +178,8 @@ function SpecialBookings({ can }) {
   };
   const wins = v.emergency.windows;
   const setWin = (i, k, value) => set('emergency', 'windows')(wins.map((w, j) => (j === i ? { ...w, [k]: value } : w)));
+  const who = v.emergency.practitionerIds;
+  const toggleWho = (id) => set('emergency', 'practitionerIds')(who.includes(id) ? who.filter((x) => x !== id) : [...who, id]);
   const toggleDay = (i, d) => setWin(i, 'days', wins[i].days.includes(d) ? wins[i].days.filter((x) => x !== d) : [...wins[i].days, d]);
   const submit = async (e) => {
     e.preventDefault();
@@ -246,6 +248,20 @@ function SpecialBookings({ can }) {
               <button type="button" className="btn sm mt-8" onClick={() => set('emergency', 'windows')([...wins, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '18:00', to: '19:00' }])}>+ Add a time</button>
             )}
             <p className="muted small mt-8">Inside each practitioner’s working hours. No minimum notice and no deposit; the patient says what’s wrong when they book.</p>
+            {data.practitioners.length > 1 && (
+              <>
+                <h3 className="mt-16">Who takes emergency visits</h3>
+                <div className="chips mt-8" role="group" aria-label="Who takes emergency visits">
+                  {data.practitioners.map((p) => (
+                    <label key={p.id} className={`chip ${who.includes(p.id) ? 'on' : ''}`}>
+                      <input type="checkbox" checked={who.includes(p.id)} disabled={!can} onChange={() => toggleWho(p.id)} />{p.name}
+                    </label>
+                  ))}
+                </div>
+                {errors['emergency.practitionerIds'] && <span className="error">{errors['emergency.practitionerIds']}</span>}
+                <p className="muted small mt-8">With everyone ticked, practitioners who join later take emergency visits too.</p>
+              </>
+            )}
           </>
         )}
       </section>
