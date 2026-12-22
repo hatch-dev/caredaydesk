@@ -17,7 +17,7 @@ export function SignedIn({ title, children }) {
   if (!me.signedIn) {
     return (
       <PortalPage title={title} back="/book">
-        <SignInCard onSignedIn={reload} title="Sign in to see your bookings" />
+        <SignInCard onSignedIn={reload} title="Sign in to see your bookings" page />
       </PortalPage>
     );
   }
@@ -32,7 +32,7 @@ export function MySignIn() {
   if (me?.signedIn) return <Navigate to={next} replace />;
   return (
     <PortalPage title="Sign in" back={next}>
-      <SignInCard onSignedIn={reload} />
+      <SignInCard onSignedIn={reload} page />
     </PortalPage>
   );
 }

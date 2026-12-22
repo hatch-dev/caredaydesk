@@ -2521,6 +2521,28 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* Patient portal: no page scrollbar beside the fixed top block (wheel, touch and keys still scroll). */
 html.pt-root { scrollbar-width: none; }
 html.pt-root::-webkit-scrollbar { display: none; }
+/* Sign-in card: Mobile/Email switch, one joined phone field, arrow buttons; centred with a badge on the sign-in pages. */
+.pt-signin .pt-form { margin-top: 16px; }
+.pt-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: #e9edf7; }
+.pt-seg button { height: 36px; border: 0; border-radius: 9px; background: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-weight: 600; font-size: 14px; color: var(--text-muted); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.pt-seg button.on { background: var(--surface); color: #2643c9; box-shadow: 0 4px 12px -6px rgba(16, 24, 40, 0.35); }
+.pt-seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pt-signin .pt-phone { grid-template-columns: 76px 1fr; gap: 0; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); overflow: hidden; transition: border-color 0.15s, box-shadow 0.15s; }
+.pt-signin .pt-phone:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(47, 91, 231, 0.14); }
+.pt-signin .pt-phone .input { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.pt-signin .pt-phone .input:first-child { border-right: 1px solid var(--border); background: var(--surface-muted); text-align: center; font-weight: 600; }
+.pt-signin .pt-phone .input:focus { box-shadow: none; }
+.pt-signin-go { height: 46px; font-size: 15px; }
+.pt-sent-to { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-muted); font-size: 14px; color: var(--text-muted); }
+.pt-sent-to > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pt-sent-to b { color: var(--text); white-space: nowrap; }
+.pt-sent-to svg { color: var(--primary); flex: 0 0 auto; }
+.pt-signin.page { max-width: 440px; margin: 12px auto 0; padding: 28px 24px 24px; text-align: center; position: relative; overflow: hidden; }
+.pt-signin.page::before { content: ''; position: absolute; left: 0; top: 0; right: 0; height: 4px; background: linear-gradient(90deg, #5d86ff, #8b5cf6, #14b8a6); }
+.pt-signin.page .pt-card-h { justify-content: center; font-size: 20px; font-weight: 800; margin-top: 14px; }
+.pt-signin.page .pt-card-sub { margin: 6px 0 0; }
+.pt-signin.page .pt-form { text-align: left; margin-top: 20px; }
+.pt-signin-badge { width: 60px; height: 60px; border-radius: 18px; display: inline-grid; place-items: center; color: #fff; background: linear-gradient(135deg, #5d86ff, #2643c9); box-shadow: 0 0 0 8px rgba(47, 91, 231, 0.08), 0 14px 26px -12px rgba(38, 67, 201, 0.8); }
 /* Profile & family: a profile card with a big avatar and chips, icon fact rows, family cards, switches, privacy link rows. */
 .pt-me { padding: 0; overflow: hidden; position: relative; }
 .pt-me-head > .pt-icon-btn { position: absolute; top: 14px; right: 14px; }

@@ -1,7 +1,7 @@
 // Shared pieces of the patient portal: data loading, the signed-in patient, hold tokens, the step header,
 // the "what you chose" summary and the mobile sign-in card.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
@@ -105,6 +105,7 @@ export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'D
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
+  const onMyPages = useLocation().pathname.startsWith('/my');
   // The bar and the band are fixed at the top. Once the page scrolls they shrink to the logo bar and a slim step
   // line, and grow back near the top (two thresholds, so it doesn't flicker). A spacer keeps their full height in
   // the page, so shrinking never moves the content. Their current height keeps the booking summary and jumps to a
@@ -158,7 +159,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
             <img src={logoLight} alt="" />
           </Link>
-          {!tabs && <Link to="/my" className="pt-head-link"><Icon name="calendar" size={16} />My bookings</Link>}
+          {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendar" size={16} />My bookings</Link>}
         </div>
       </header>
       <div className="pt-hero">
@@ -270,7 +271,7 @@ export function FieldErr({ msg, id }) {
 
 // ---------------------------------------------------------------- sign in with a code
 /** Mobile number (or email) and a 6-digit code. Calls onSignedIn after the code is accepted. */
-export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
+export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false }) {
   const [useEmail, setUseEmail] = useState(false);
   const [dial, setDial] = useState('+91');
   const [mobile, setMobile] = useState('');
@@ -324,11 +325,16 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
   };
 
   return (
-    <section className="pt-card" aria-labelledby="signin-title">
-      <h2 id="signin-title" className="pt-card-h"><span className="pt-ic blue"><Icon name={useEmail ? 'mail' : 'phone'} size={16} /></span>{title}</h2>
-      <p className="muted small pt-card-sub">We'll send you a 6-digit code. No password needed.</p>
+    <section className={`pt-card pt-signin ${page ? 'page' : ''}`} aria-labelledby="signin-title">
+      {page && <span className="pt-signin-badge" aria-hidden="true"><Icon name={sent ? 'shield' : useEmail ? 'mail' : 'phone'} size={26} /></span>}
+      <h2 id="signin-title" className="pt-card-h">{!page && <span className="pt-ic blue"><Icon name={useEmail ? 'mail' : 'phone'} size={16} /></span>}{sent ? 'Enter your code' : useEmail && title === 'Sign in with your mobile' ? 'Sign in with your email' : title}</h2>
+      <p className="muted small pt-card-sub">{sent ? `We sent a 6-digit code by ${sent.channel === 'sms' ? 'SMS' : 'email'}.` : "We'll send you a 6-digit code. No password needed."}</p>
       {!sent ? (
         <form onSubmit={send} className="pt-form" noValidate>
+          <div className="pt-seg" role="group" aria-label="Sign in with">
+            <button type="button" aria-pressed={!useEmail} className={!useEmail ? 'on' : ''} onClick={() => useEmail && switchChannel()}><Icon name="phone" size={15} />Mobile</button>
+            <button type="button" aria-pressed={useEmail} className={useEmail ? 'on' : ''} onClick={() => !useEmail && switchChannel()}><Icon name="mail" size={15} />Email</button>
+          </div>
           {useEmail ? (
             <div className="field">
               <label htmlFor="pt-email">Email</label>
@@ -346,14 +352,11 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
             </div>
           )}
           {errors.form && <p className="alert error">{errors.form}</p>}
-          <button className="btn primary block" disabled={busy || (useEmail ? !email : !mobile.trim())}>{busy ? 'Sending…' : 'Send code'}</button>
-          <p className="muted small">
-            <button type="button" className="linklike" onClick={switchChannel}>{useEmail ? 'Use mobile instead' : 'Use email instead'}</button>
-          </p>
+          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || (useEmail ? !email : !mobile.trim())}>{busy ? 'Sending…' : <>Send code<Icon name="arrow" size={16} /></>}</button>
         </form>
       ) : (
         <form onSubmit={verify} className="pt-form" noValidate>
-          <p className="muted small">Code sent to <b>{sent.destination}</b>. <button type="button" className="linklike" onClick={() => setSent(null)}>Change</button></p>
+          <p className="pt-sent-to"><Icon name={sent.channel === 'sms' ? 'phone' : 'mail'} size={14} /><span>Code sent to <b>{sent.destination}</b></span><button type="button" className="linklike" onClick={() => setSent(null)}>Change</button></p>
           <div className="field">
             <span className="label" id="pt-code-label">6-digit code sent by {sent.channel === 'sms' ? 'SMS' : 'email'}</span>
             <div role="group" aria-labelledby="pt-code-label"><OtpInput value={code} onChange={setCode} autoFocus /></div>
@@ -361,8 +364,8 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
           </div>
           {sent.devCode && <p className="muted small">Development: the code is {sent.devCode}</p>}
           {errors.form && <p className="alert error">{errors.form}</p>}
-          <button className="btn primary block" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Continue'}</button>
-          <p className="muted small">
+          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : <>Continue<Icon name="arrow" size={16} /></>}</button>
+          <p className="muted small pt-center">
             Didn't get it?{' '}
             {wait > 0 ? <span>Resend in {clock(wait)}</span> : <button type="button" className="linklike" onClick={send}>Resend code</button>}
             {' · '}
