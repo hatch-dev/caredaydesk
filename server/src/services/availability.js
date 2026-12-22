@@ -84,7 +84,7 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
     () => db.query(`${practitionerSelect(desk)} ORDER BY lower(coalesce(display_name, name))`, [clinic.id]),
     () => db.query(
       `SELECT clinic_user_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions
-         FROM clinic_staff_leave WHERE clinic_id = $1 AND end_date >= $2::date AND start_date <= $3::date`,
+         FROM clinic_staff_leave WHERE clinic_id = $1 AND status = 'approved' AND end_date >= $2::date AND start_date <= $3::date`,
       [clinic.id, from, to],
     ),
     () => db.query(`SELECT to_char(day, 'YYYY-MM-DD') AS day, name, open_from, open_to FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, from, to]),

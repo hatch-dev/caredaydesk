@@ -41,6 +41,7 @@ export const NAV = [
       { path: 'today', label: 'Today', icon: 'sun', end: true },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'tasks', label: 'Tasks', icon: 'check' },
+      { path: 'leave', label: 'Leave', icon: 'sunrise' },
     ],
   },
   {

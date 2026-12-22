@@ -33,6 +33,8 @@ import reportRoutes from './clinicReports.js';
 import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
 import taskRoutes from './clinicTasks.js';
+import leaveRoutes from './clinicLeave.js';
+import { waitingForMe } from '../services/leave.js';
 import { dueSoonFor } from '../services/tasks.js';
 
 const router = Router({ mergeParams: true });
@@ -98,6 +100,10 @@ router.get('/alerts', async (req, res) => {
     );
     for (const r of rows) alerts.push({ key: `invite:${r.id}`, title: `Invite to ${r.name} expired`, detail: 'Resend it so they can set up their account.', path: `staff/${r.id}` });
   }
+  const leave = await waitingForMe(c, u);
+  if (leave) {
+    alerts.push({ key: 'leave:approve', title: `${leave} leave ${leave === 1 ? 'request' : 'requests'} to approve`, detail: 'See who else is off and the patients booked, then approve or turn it down.', path: 'leave' });
+  }
   const tasks = await dueSoonFor(c, u);
   if (tasks.overdue || tasks.today) {
     const n = tasks.overdue + tasks.today;
@@ -120,6 +126,7 @@ router.use(reportRoutes);
 router.use(clinicalRoutes);
 router.use(auditRoutes);
 router.use(taskRoutes);
+router.use(leaveRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);

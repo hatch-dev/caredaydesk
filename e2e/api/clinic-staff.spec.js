@@ -370,7 +370,7 @@ test('working hours and leave: inside clinic hours, no overlaps, nothing in the 
   expect((await leave({ kind: 'leave', startDate: '2026-02-30', endDate: plus(1) })).error.fields.startDate).toBe('Enter the first date');
   const added = await leave({ kind: 'leave', startDate: monday, endDate: plus(2), note: 'Conference' });
   expect(added.status).toBe(201);
-  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: plus(2), kind: 'leave', sessions: [], note: 'Conference' }]);
+  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: plus(2), kind: 'leave', sessions: [], note: 'Conference', status: 'approved', request: false }]);
   expect((await leave({ kind: 'leave', startDate: plus(2), endDate: plus(4) })).error.fields.startDate).toMatch(/^Overlaps .+ \(leave\)\. Change that one instead\.$/);
 
   // Changed hours: inside the clinic's hours on the open days (the Saturday and Sunday are closed: skipped).

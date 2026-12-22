@@ -400,8 +400,9 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 |---|---|---|
 | 1 | Sign in as Rahul and click **My hours and leave** | "My hours and leave", with his weekly hours (Saturday off, from TC-D02) and the Conference leave |
 | 2 | Untick **Friday** and click **Save hours** | "Saved: Friday." Friday shows as off |
-| 3 | Click **Add leave or change a date** and add one day of leave 20 days ahead with the note "Training" | It's listed as Leave, with the note |
-| 4 | Open the Training leave and click **Remove** | It's gone from the list |
+| 3 | Look above the date list | **Apply for leave** (it opens the Leave page: his leave goes for approval, see section O) and **Change hours on a date** |
+| 4 | Click **Change hours on a date**. From and To: 20 days ahead, session `09:00`–`11:00`, note `Training`. Save | It's listed as Changed hours, 09:00–11:00 only, with the note. The dialog has no Leave option |
+| 4a | Open the Training entry and click **Remove** | It's gone from the list |
 | 5 | Tick **Friday** again and click **Save hours** | "Saved: Friday." |
 | 6 | As Rahul, type `/clinic/sunrise-dental-physio/staff` in the address bar | Staff & roles isn't shown to him; he can only keep his own hours |
 | 7 | As the owner, open Rahul › **Working hours and leave** | The same hours as Rahul saved, and the Conference leave |
@@ -1005,6 +1006,86 @@ You don't need to finish these bookings.
 
 ---
 
+## O. Leave (run after N, before M)
+
+**Who:** the owner, Rahul (Practitioner), Anita (Reception), Meena (Nurse) and Vikram (Clinic manager). Use a second browser or a private window for the second person.
+**Dates:** **D1–D3** = next Monday to Wednesday, **D4** = next Thursday. If they fall in next year, the Leave page shows that year's allowance under its own heading ("In 2027"), because leave counts in the year it starts.
+**Rules being tested:** everyone applies on the Leave page. Only approved leave blocks bookings. A manager is anyone whose role has Clinic setup, staff and roles (the owner and Vikram). The owner's own leave needs no approval. Since TC-N02, Rahul is Anita's team lead. If D1–D3 overlaps Rahul's Conference leave (TC-D02), use the week after.
+
+### TC-O01 Leave types and who approves
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As the owner, look at the sidebar | **Leave** shows under Front desk, after Tasks |
+| 2 | Open **Leave** | Annual leave 12 of 12 days left, Sick leave 6 of 6, Unpaid leave "0 taken · no limit". Buttons **Leave settings** and **Apply for leave** |
+| 3 | Click **Leave settings** | Types of leave: Annual leave 12, Sick leave 6, Unpaid leave empty ("No limit"). Who approves: Clinic manager, Practitioner, Reception and Nurse / assistant, each "A manager" |
+| 4 | Set Annual leave to `15`. Set Reception to **Their team lead, then a manager**. Click **Save** | "Leave settings saved." |
+| 5 | Sign in as Anita, then as Meena, and open **Leave** in each | **Leave settings** isn't shown to them. Annual leave shows 15 of 15 days left |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-O02 Rahul applies (one level: a manager)
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Rahul, open **My hours and leave** | **Apply for leave** and **Change hours on a date** (TC-D08) |
+| 2 | Click **Apply for leave** | The Leave page opens |
+| 3 | Click **Apply for leave**. Type **Sick leave · 6 days left**, From D1, To 9 days after D1. Click **Send request** | "That’s 8 working days; 6 days of sick leave left this year" (fewer days if a clinic holiday falls in that range). Nothing is sent. (With D1 next year, the message says "left in 2027") |
+| 4 | Change the type to **Annual leave**, To = D3, note `Family wedding in Mysuru`. Click **Send request** | "Leave requested. It’s waiting for a manager." The row shows Annual leave, 3 days, **Waiting · A manager**. Annual leave: "12 of 15 days left · 3 waiting" |
+| 5 | Apply again for D2 alone | "Overlaps … (leave waiting for approval)" |
+| 6 | Open **My hours and leave** | The D1–D3 request shows "Waiting for approval" and "Bookable until approved", with a link to the Leave page instead of Edit |
+| 7 | Open asha.sunrise and vikram.sunrise on yopmail | Each has "Leave request from Rahul Verma" with the dates, the note and **Review the request**. Anita and Meena get nothing |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-O03 Anita applies (two levels: team lead, then a manager)
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Anita, open **Leave** › **Apply for leave**. Type Annual leave, From and To = D4, note `Bank work`. Send | "Leave requested. It’s waiting for your team lead." The row shows **Waiting · Team lead: Rahul Verma** |
+| 2 | Open rahul.sunrise on yopmail | "Leave request from Anita Rao". The owner and Vikram don't get this one yet |
+| 3 | As Rahul, click **Alerts** | "1 leave request to approve". Clicking it opens Leave |
+| 4 | Look at **To approve** | Anita Rao · Annual leave, D4, 1 working day, "“Bank work”". Checks: "Nobody else is off on these days" and "Annual leave: 0 taken, 1 waiting (this one included), 14 days left of 15". His own request isn't in the list |
+| 5 | Click **Approve**, note `Fine by me`, then **Approve** | "Approved. It now goes to a manager." It leaves his list. Anita's row now reads **Waiting · A manager** |
+| 6 | Open asha.sunrise and vikram.sunrise on yopmail | "Leave request from Anita Rao": "Anita Rao's leave needs your approval" |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-O04 Vikram checks and decides
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Vikram, open **Leave** | "2 requests waiting for you". Rahul's and Anita's are listed |
+| 2 | Look at Rahul's request | Checks: "Nobody else is off on these days", the patients booked with Rahul on D1–D3 (or "No patients booked with them on these days"), and "Annual leave: 0 taken, 3 waiting (this one included), 12 days left of 15" |
+| 3 | Look at Anita's request | "Approved by Rahul Verma (team lead): Fine by me" |
+| 4 | On Anita's request click **Turn down**, then **Turn down** with the reason empty | "Say why, so they can plan around it" |
+| 5 | Reason `Two people already off on Thursday`. Click **Turn down** | "Turned down Anita Rao's leave." |
+| 6 | On Rahul's request click **Approve**, then **Approve** | "Approved Rahul Verma's leave." If patients were booked with him, "Booked while they’re away: move or hand these to a colleague" lists them |
+| 7 | Look at **Off in the next 30 days** | Rahul Verma, D1–D3 (and the Conference leave from TC-D02 if it's still within 30 days) |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-O05 What each person sees after the decision
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open rahul.sunrise and anita.sunrise on yopmail | Rahul: "Your leave is approved". Anita: "Your leave request was turned down", with Vikram's reason |
+| 2 | As Rahul, open **Leave** | D1–D3 **Approved**. Annual leave: "12 of 15 days left" |
+| 3 | As Anita, open **Leave** | D4 **Turned down**, with "Vikram Shah: Two people already off on Thursday". Annual leave is back to 15 of 15 |
+| 4 | As Anita, open **Calendar** or **New booking** for Rahul on D2 | No free times for Rahul that day. Before approval it was bookable |
+| 5 | As Rahul, open **My hours and leave** | D1–D3 shows as Leave, Not bookable |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-O06 Cancelling, the owner's own leave, and the audit trail
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Rahul, on **Leave**, click **Cancel** on D1–D3 | "Leave cancelled. Those days are bookable again." The row shows **Cancelled**; Annual leave is back to 15 of 15 |
+| 2 | As the owner, open **Leave** › **Apply for leave** | "As the owner, your leave is added straight away." The button reads **Add leave** |
+| 3 | Sick leave, From and To = D4. Click **Add leave** | "Leave added." The row shows **Approved** at once. Vikram's To approve stays empty |
+| 4 | Cancel the owner's D4 leave | "Leave cancelled. Those days are bookable again." |
+| 5 | Open **Audit & data**, filter Area = **Staff and permissions** | "Leave requested" (Rahul, Anita, and the owner's with "no approval needed"), "Leave approved by team lead" (Anita, note Fine by me), "Leave turned down", "Leave approved", "Leave cancelled" |
+| 6 | Filter Area = **Settings** | "Settings changed": "Leave: Annual leave: 15 days, Reception: team lead, then a manager" |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+---
+
 ## M. Admin wrap-up
 
 ### TC-M01 Suspend and reactivate the clinic
@@ -1054,7 +1135,8 @@ Do this only when you no longer need the test data.
 | L. Security and edge cases | 4 | | | |
 | M. Admin wrap-up | 3 | | | |
 | N. Team and tasks | 6 | | | |
-| **Total** | **82** | | | |
+| O. Leave | 6 | | | |
+| **Total** | **88** | | | |
 
 Tested by: ________ · Environment: Local / UAT · Build (commit): ________ · Date: ________
 

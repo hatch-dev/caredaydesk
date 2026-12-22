@@ -96,12 +96,14 @@ test('a practitioner keeps their own hours and leave; Staff & roles and other pe
   expect(saved.json.changed).toHaveLength(7);
   expect((await owner.get(at(`/staff/${nehaId}`))).json.staff.practitioner).toMatchObject({ hoursSet: true, workDays: 'Mon–Fri' });
 
-  // Their own leave: add, change, remove.
-  const added = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday, note: 'Conference' });
+  // Their own leave is a request on the Leave page; their own changed hours they add, change and remove here.
+  expect((await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday })).error.message).toBe('Apply for leave on the Leave page: it goes to your approvers first.');
+  const short = [{ from: '09:00', to: '11:00' }];
+  const added = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'hours', startDate: monday, endDate: monday, sessions: short, note: 'Conference' });
   expect(added.status, JSON.stringify(added.json)).toBe(201);
-  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: monday, kind: 'leave', sessions: [], note: 'Conference' }]);
+  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: monday, kind: 'hours', sessions: short, note: 'Conference', status: 'approved', request: false }]);
   const tuesday = new Date(Date.parse(`${monday}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const moved = await neha.put(at(`/staff/${nehaId}/leave/${added.json.id}`), { kind: 'leave', startDate: monday, endDate: tuesday });
+  const moved = await neha.put(at(`/staff/${nehaId}/leave/${added.json.id}`), { kind: 'hours', startDate: monday, endDate: tuesday, sessions: short });
   expect(moved.json.leave[0]).toMatchObject({ startDate: monday, endDate: tuesday });
   expect((await owner.get(at(`/staff/${nehaId}`))).json.staff.practitioner.leave, 'the owner sees what they added').toHaveLength(1);
   expect((await neha.req('DELETE', at(`/staff/${nehaId}/leave/${added.json.id}`))).json.leave).toEqual([]);

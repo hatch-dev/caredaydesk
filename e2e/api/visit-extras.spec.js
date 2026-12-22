@@ -240,8 +240,11 @@ test('a practitioner keeps their own hours and leave without Staff & roles; the 
   const saved = await me.client.put(at(`/staff/${me.id}/hours`), { schedule: week });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   const day = new Date(Date.parse(`${page.today}T00:00:00Z`) + 9 * 86_400_000).toISOString().slice(0, 10);
-  const leave = await me.client.post(at(`/staff/${me.id}/leave`), { kind: 'leave', startDate: day, endDate: day, note: 'Course' });
+  // Their own leave is a request: the owner approves it.
+  expect((await me.client.post(at(`/staff/${me.id}/leave`), { kind: 'leave', startDate: day, endDate: day })).status).toBe(403);
+  const leave = await me.client.post(at('/leave'), { type: 'annual', startDate: day, endDate: day, note: 'Course' });
   expect(leave.status, JSON.stringify(leave.json)).toBe(201);
+  expect((await doc.post(at(`/leave/${leave.json.request.id}/approve`), {})).status).toBe(200);
 
   // The slots: free until booked; a day on leave has none.
   const next = new Date(Date.parse(`${page.today}T00:00:00Z`) + 8 * 86_400_000).toISOString().slice(0, 10);
