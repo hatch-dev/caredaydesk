@@ -335,6 +335,8 @@ function Deposit({ hold, reload }) {
     navigate(timePath(hold));
   };
   const status = hold.payment.status;
+  const atClinic = hold.price != null ? Math.max(0, hold.price - hold.deposit) : null;
+  const share = hold.price ? Math.min(100, Math.max(4, Math.round((hold.deposit / hold.price) * 100))) : 100;
   return (
     <PortalPage
       title={status === 'failed' ? "Payment didn't go through" : 'Deposit'}
@@ -343,15 +345,15 @@ function Deposit({ hold, reload }) {
       step={6}
       banner={<HoldTimer hold={hold} reload={reload} />}
       aside={(
-        <dl className="pt-facts">
-          <div><dt>Service</dt><dd>{hold.service}</dd></div>
-          <div><dt>When</dt><dd>{hold.when}</dd></div>
-          <div><dt>Practitioner</dt><dd>{hold.practitioner ?? 'Any available'}</dd></div>
-          <div><dt>Patient</dt><dd>{hold.patient}</dd></div>
-          {hold.price != null && <div><dt>Estimated price</dt><dd>{money(hold.price, cur)}</dd></div>}
-          <div className="strong"><dt>Deposit now</dt><dd>{money(hold.deposit, cur)}</dd></div>
-          {hold.price != null && <div><dt>Pay at clinic</dt><dd>{money(Math.max(0, hold.price - hold.deposit), cur)}</dd></div>}
-        </dl>
+        <Summary
+          rows={[
+            { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', ') },
+            { label: 'Service', value: `${hold.service} · ${hold.durationMin} min` },
+            { label: 'Practitioner', value: hold.practitioner ?? 'Any available' },
+            { label: 'Time', value: hold.when },
+            { label: 'Patient', value: hold.patient },
+          ]}
+        />
       )}
     >
       {status === 'failed' && <p className="alert error" role="alert">The payment was declined or cancelled. Nothing was charged and your time is still held.</p>}
@@ -361,17 +363,36 @@ function Deposit({ hold, reload }) {
           <button type="button" className="linklike" onClick={reload}>Check again</button>
         </p>
       )}
-      <section className="pt-card">
-        <h2>Pay the deposit to confirm</h2>
-        <p className="muted small mt-8">{hold.rules.policy}</p>
+      <section className={`pt-card ${status === 'failed' || status === 'pending' ? 'mt-12' : ''}`} aria-labelledby="dep-title">
+        <h2 id="dep-title" className="pt-card-h"><span className="pt-ic blue"><Icon name="card" size={16} /></span>Pay the deposit to confirm</h2>
+        <p className="muted small pt-card-sub">Your booking is confirmed as soon as the deposit is paid.</p>
+        <div className="pt-due">
+          <span>Due now</span>
+          <b>{money(hold.deposit, cur)}</b>
+        </div>
+        {hold.price != null && (
+          <>
+            <div className="pt-split" aria-hidden="true"><span style={{ width: `${share}%` }} /></div>
+            <dl className="pt-facts pt-bill">
+              <div><dt>Estimated price</dt><dd>{money(hold.price, cur)}</dd></div>
+              <div className="strong"><dt><i className="pt-key now" aria-hidden="true" />Deposit now</dt><dd>{money(hold.deposit, cur)}</dd></div>
+              <div><dt><i className="pt-key later" aria-hidden="true" />Pay at clinic</dt><dd>{money(atClinic, cur)}</dd></div>
+            </dl>
+          </>
+        )}
+        <div className="pt-policy mt-16">
+          <Icon name="info" size={16} />
+          <p><b>Cancellation policy.</b> {hold.rules.policy}</p>
+        </div>
+        <ErrorBox error={error} />
+        {status !== 'pending' && (
+          <button type="button" className="btn primary lg block mt-16 pt-pay" disabled={busy} onClick={pay}>
+            <Icon name="lock" size={17} />
+            {busy ? 'Opening checkout…' : status === 'failed' ? 'Try again' : `Pay ${money(hold.deposit, cur)} securely`}
+          </button>
+        )}
+        {status === 'failed' && <button type="button" className="btn block mt-8" onClick={pickAnother}>Pick another time</button>}
       </section>
-      <ErrorBox error={error} />
-      {status !== 'pending' && (
-        <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={pay}>
-          {busy ? 'Opening checkout…' : status === 'failed' ? 'Try again' : `Pay ${money(hold.deposit, cur)} securely`}
-        </button>
-      )}
-      {status === 'failed' && <button type="button" className="btn block mt-8" onClick={pickAnother}>Pick another time</button>}
     </PortalPage>
   );
 }

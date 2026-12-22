@@ -2516,6 +2516,18 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-summary-icon.tone-practitioner { background: #e1f5f2; color: #0f766e; }
 .pt-summary-icon.tone-time { background: #fff1de; color: #b45309; }
 .pt-summary-icon.tone-patient { background: #e6f6eb; color: #15803d; }
+/* Deposit step: the amount due, a split bar (deposit now vs at the clinic) and the bill lines. */
+.pt-due { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #eef3ff, #f6f0ff); }
+.pt-due span { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.pt-due b { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; color: #2643c9; font-variant-numeric: tabular-nums; }
+.pt-split { height: 8px; margin: 14px 0 4px; border-radius: 999px; background: #e1f5f2; overflow: hidden; }
+.pt-split span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #5d86ff, #2643c9); }
+.pt-bill dd { font-variant-numeric: tabular-nums; }
+.pt-bill dt { display: inline-flex; align-items: center; gap: 8px; }
+.pt-key { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.pt-key.now { background: #2f5be7; }
+.pt-key.later { background: #9adfd5; }
+.pt-pay { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 /* Card headings with a small icon tile (details step, sign-in). */
 .pt-card-h { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
 .pt-ic { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
