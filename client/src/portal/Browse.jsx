@@ -526,7 +526,7 @@ export function PickTime() {
               <div className="pt-times">
                 {parts.map((p) => (
                   <div key={p.part}>
-                    <h3><span className={`pt-part-ic ${p.part.toLowerCase()}`}><Icon name={PART_ICON[p.part]} size={15} /></span>{p.part}<span className="pt-part-count">{p.times.filter((t) => t.free).length} free</span></h3>
+                    <h3><span className={`pt-part-ic ${p.part.toLowerCase()}`}><Icon name={PART_ICON[p.part]} size={15} /></span>{p.part}{' '}<span className="pt-part-count">{p.times.filter((t) => t.free).length} free</span></h3>
                     <div className="pt-time-grid" role="radiogroup" aria-label={`${p.part} times`}>
                       {p.times.map((t) => (
                         <button
