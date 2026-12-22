@@ -8,6 +8,13 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { AlertChips, StatusBadge, formatMoney } from './deskKit.jsx';
 
+const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+/** "today", "1 day", "5 days": how long someone has been on the waiting list. */
+const waitedFor = (since) => {
+  const days = Math.floor((Date.now() - new Date(since).getTime()) / 86_400_000);
+  return days <= 0 ? 'since today' : `${days} day${days === 1 ? '' : 's'}`;
+};
+
 const ACTION_LABEL = { check_in: 'Check in', send_in: 'Send in', complete: 'Complete', no_show: 'No-show' };
 const STATUSES = [['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['cancelled', 'Cancelled']];
 
@@ -273,18 +280,40 @@ export function TodayBoard({ embedded = false }) {
             </section>
           )}
           {data.waitlist && (
-            <section className="card desk-card" aria-labelledby="waitlist-title">
-              <div className="card-title-row"><h2 id="waitlist-title">Waiting list</h2><span className="badge muted">{data.waitlist.length}</span></div>
+            <section className="card desk-card wl-card" aria-labelledby="waitlist-title">
+              <div className="card-title-row">
+                <span className="wl-head-ic" aria-hidden="true"><Icon name="clock" size={16} /></span>
+                <h2 id="waitlist-title">Waiting list</h2>
+                <span className={`badge ${data.waitlist.length ? 'warn' : 'muted'}`}>{data.waitlist.length}</span>
+              </div>
               {data.waitlist.length ? (
-                <ul className="record-list mt-8">
+                <ul className="wl-list">
                   {data.waitlist.map((w) => (
-                    <li key={w.id}>
-                      <span>{w.patient} · {w.service} · {w.practitioner}{w.offer ? <span className="muted small"> · offered {w.offer.when}, {w.offer.minutesLeft} min left</span> : w.offeredAt && <span className="muted small"> · offered</span>}</span>
-                      {data.canBook && <button type="button" className="btn sm" onClick={() => offer(w)}>Offer slot</button>}
+                    <li key={w.id} className={`wl-item ${w.offer ? 'offered' : ''}`}>
+                      <span className="wl-avatar" aria-hidden="true">{initialsOf(w.patient)}</span>
+                      <div className="wl-main">
+                        <div className="wl-name">
+                          {w.patientId ? <Link to={to(`patients/${w.patientId}`)}>{w.patient}</Link> : <b>{w.patient}</b>}
+                          {w.offer
+                            ? <span className="wl-chip ok"><Icon name="send" size={12} />Offered · {w.offer.minutesLeft} min left</span>
+                            : w.offeredAt
+                              ? <span className="wl-chip muted">Offer ended</span>
+                              : <span className="wl-chip warn"><i aria-hidden="true" />Waiting {waitedFor(w.since)}</span>}
+                        </div>
+                        <span className="wl-meta">{w.service} · {w.practitioner}</span>
+                        {w.offer && <span className="wl-meta ok"><Icon name="calendar" size={12} />{w.offer.when}</span>}
+                      </div>
+                      {data.canBook && (
+                        <button type="button" className="btn sm wl-offer" onClick={() => offer(w)} aria-label={`Offer slot to ${w.patient}`}>
+                          <Icon name="send" size={13} />Offer slot
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
-              ) : <p className="muted small mt-8">No one is waiting.</p>}
+              ) : (
+                <div className="wl-empty"><Icon name="check" size={16} /><span>No one is waiting.</span></div>
+              )}
             </section>
           )}
           {data.followUps?.length > 0 && (

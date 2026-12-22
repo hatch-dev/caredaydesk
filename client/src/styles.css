@@ -2801,7 +2801,7 @@ html.pt-root::-webkit-scrollbar { display: none; }
 /* ---------------------------------------------------------------- front desk (R01–R05) */
 .desk-page .page-head { margin-bottom: 16px; }
 .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.desk-col { display: grid; gap: 16px; align-content: start; }
+.desk-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 .desk-card { padding: 18px 20px; }
 .desk-card h2 { font-size: 16px; }
 .desk-page .inline-check { margin-top: 8px; color: var(--text); }
@@ -2867,6 +2867,27 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .record-line { font-size: 14px; font-weight: 400; color: var(--text-muted); }
 .record-cols { grid-template-columns: minmax(0, 1fr) 340px; }
 .record-cols > .card:first-child .card-title-row { padding: 16px 18px 0; }
+/* Today: the waiting list as rows with an avatar, a status chip and an Offer slot button. */
+.wl-head-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #fff1de; color: #b45309; flex: 0 0 auto; }
+.wl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wl-item { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 8px 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); transition: border-color 0.15s, background 0.15s; }
+.wl-item:hover { border-color: #c9d4f5; background: #fbfcff; }
+.wl-item.offered { border-color: rgba(21, 128, 61, 0.3); background: #f4fbf6; }
+.wl-avatar { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #f6a93b, #b45309); }
+.wl-item.offered .wl-avatar { background: linear-gradient(135deg, #4ade80, #15803d); }
+.wl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wl-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; font-weight: 600; }
+.wl-name a { color: var(--text); }
+.wl-meta { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.wl-meta.ok { color: #15803d; font-weight: 600; }
+.wl-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; max-width: 100%; }
+.wl-chip.warn { background: #fff1de; color: #b45309; }
+.wl-chip.warn i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.wl-chip.ok { background: #e6f6eb; color: #15803d; }
+.wl-chip.muted { background: #eceef1; color: #4c525c; }
+.wl-offer { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
+.wl-empty { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 10px; background: var(--surface-muted); color: var(--text-muted); font-size: 13.5px; }
+.wl-empty svg { color: #15803d; }
 .record-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
 .record-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .doc-new { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-muted); }
