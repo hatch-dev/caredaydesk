@@ -1,5 +1,6 @@
 // Tasks in the browser: the owner (a practitioner) gives the nurse who assists them two doses for a patient, sees them
-// under "Given by me" and on My team; the nurse signs in, sees them, and marks one done with a note.
+// under "Given by me", on My team and on the patient's record (giving one more from there); the nurse signs in, sees
+// them, and marks one done with a note.
 import { test, expect } from '../support/fixtures.js';
 import { q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
@@ -10,6 +11,7 @@ const NURSE = { name: 'Kavya Nair', email: 'qa-ui-tasks-kavya@example.test', pas
 const HEADERS = { 'X-Requested-With': 'caredaydesk' };
 let owner;
 let nurse;
+let patientId;
 
 test.beforeAll(async ({ apiServer }) => {
   await apiServer.restart();
@@ -30,6 +32,7 @@ test.beforeEach(async ({ page }) => {
   nurse = { id, ...(await acceptInvite(page.request, id, NURSE.password)) };
   const patient = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 71001' } });
   expect(patient.status()).toBe(201);
+  patientId = (await patient.json()).patient.id;
 });
 test.afterAll(() => removeClinics([C.slug]));
 
@@ -90,13 +93,33 @@ test('the owner gives the nurse two doses; the nurse marks one done with a note'
     await shot(page, 'tasks-team.png');
   });
 
-  await test.step('the nurse signs in, sees both doses and marks the first done with a note', async () => {
+  await test.step('Ravi’s record lists his tasks and gives one with him already picked', async () => {
+    await page.goto(`/clinic/${C.slug}/patients/${patientId}`);
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    const panel = page.locator('#record-panel');
+    await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeVisible();
+    await expect(panel.getByText('2 open', { exact: true })).toBeVisible();
+    await expect(panel.locator('.task-row')).toHaveCount(2);
+    await expect(panel.locator('.task-row').first()).not.toContainText('Patient:');
+    await panel.getByRole('button', { name: 'Give a task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Give a task' });
+    await expect(dialog.locator('.picked')).toContainText('Ravi Kumar');
+    await dialog.getByLabel('Who does it').selectOption({ label: 'Kavya Nair · Nurse / assistant' });
+    await dialog.getByLabel('What to do').fill('Check blood pressure before the dose');
+    await dialog.getByRole('button', { name: 'Give task' }).click();
+    await expect(panel.getByRole('status')).toHaveText('Task given to Kavya Nair.');
+    await expect(panel.getByText('3 open', { exact: true })).toBeVisible();
+    await expect(panel.locator('.task-row')).toHaveCount(3);
+    await shot(page, 'tasks-patient.png');
+  });
+
+  await test.step('the nurse signs in, sees the three tasks and marks the first dose done with a note', async () => {
     await page.context().clearCookies();
     await signIn(page, NURSE.email, NURSE.password, nurse.id, nurse.secret);
     await page.goto(`/clinic/${C.slug}/tasks`);
-    await expect(page.locator('.page-head .sub')).toHaveText('2 open tasks for you');
+    await expect(page.locator('.page-head .sub')).toHaveText('3 open tasks for you');
     const rows = page.locator('.task-row');
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText('From Dr QA Owner');
     await expect(rows.first().getByRole('button', { name: /^Change/ })).toHaveCount(0);
     await rows.first().getByRole('button', { name: 'Mark done: Give Paracetamol 500 mg by mouth' }).click();
@@ -104,7 +127,7 @@ test('the owner gives the nurse two doses; the nurse marks one done with a note'
     await dialog.getByLabel(/^Note/).fill('Given at 08:05.');
     await dialog.getByRole('button', { name: 'Mark done' }).click();
     await expect(page.getByRole('status')).toHaveText('Marked done.');
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(2);
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('“Given at 08:05.”');

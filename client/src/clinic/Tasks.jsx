@@ -17,12 +17,12 @@ const dueText = (t, today) => {
 const doneWhen = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /** The person, what to do, the patient and when. `task`: changing an open one (one date and time); otherwise giving new ones. */
-function TaskDialog({ page, task, memberId, onClose, onDone }) {
+function TaskDialog({ page, task, memberId, patient: forPatient, onClose, onDone }) {
   const { api } = useClinic();
   const [f, setF] = useState(() => (task
     ? { assignedTo: task.assignedTo.id, title: task.title, instructions: task.instructions, date: task.dueDate ?? '', times: [task.dueTime ?? ''], days: '1' }
     : { assignedTo: memberId ?? (page.assignees.length === 1 ? page.assignees[0].id : ''), title: '', instructions: '', date: '', times: [''], days: '1' }));
-  const [patient, setPatient] = useState(task?.patient ?? null);
+  const [patient, setPatient] = useState(task?.patient ?? forPatient ?? null);
   const [q, setQ] = useState('');
   const found = usePatientSearch(patient ? '' : q);
   const [errors, setErrors] = useState({});
@@ -307,7 +307,6 @@ function MyTeam({ onGive, onShow }) {
 }
 
 export default function Tasks() {
-  const { to } = useClinic();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') ?? 'mine';
   const show = params.get('show') === 'done' ? 'done' : 'open';
@@ -366,48 +365,62 @@ export default function Tasks() {
         ) : data.tasks.length === 0 ? (
           <p className="rooms-empty muted">{show === 'open' ? 'No open tasks here.' : 'Nothing done or cancelled in the last 30 days.'}</p>
         ) : (
-          <ul className="task-list">
-            {data.tasks.map((t) => (
-              <li key={t.id} className={`task-row${t.overdue ? ' overdue' : ''}`}>
-                <div className="task-when">
-                  <b>{dueText(t, data.today)}</b>
-                  {t.overdue && <span className="badge danger task-badge">Overdue</span>}
-                  {t.status === 'done' && <span className="badge ok task-badge">Done</span>}
-                  {t.status === 'cancelled' && <span className="badge muted task-badge">Cancelled</span>}
-                </div>
-                <div className="task-what">
-                  <p className="task-title">{t.title}</p>
-                  {t.patient && (
-                    <p className="small">
-                      Patient: {data.canPickPatient ? <Link to={to(`patients/${t.patient.id}`)}>{t.patient.name}</Link> : t.patient.name}
-                      {t.patient.patientNo ? <span className="muted"> · {t.patient.patientNo}</span> : null}
-                    </p>
-                  )}
-                  {t.instructions && <p className="task-instructions small">{t.instructions}</p>}
-                  <p className="muted small">
-                    {t.assignedTo.me ? `From ${t.createdBy.me ? 'you' : t.createdBy.name}` : `For ${t.assignedTo.name}${t.createdBy.me ? '' : ` · from ${t.createdBy.name}`}`}
-                    {t.status === 'done' && ` · done ${doneWhen(t.doneAt)}${t.doneBy && t.doneBy.id !== t.assignedTo.id ? ` by ${t.doneBy.name}` : ''}`}
-                  </p>
-                  {t.note && <p className="task-note small">“{t.note}”</p>}
-                </div>
-                <div className="task-actions">
-                  {t.can.complete && <button type="button" className="btn sm primary" onClick={() => setDialog({ kind: 'done', task: t })} aria-label={`Mark done: ${t.title}`}>Mark done</button>}
-                  {t.can.edit && <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'edit', task: t })} aria-label={`Change: ${t.title}`}>Change</button>}
-                  {t.can.edit && <button type="button" className="btn sm ghost danger-text" onClick={() => setDialog({ kind: 'cancel', task: t })} aria-label={`Cancel: ${t.title}`}>Cancel</button>}
-                  {t.can.reopen && <ReopenButton task={t} onDone={done} />}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <TaskList page={data} onOpen={setDialog} onDone={done} />
         )}
       </section>
 
-      {dialog?.kind === 'give' && <TaskDialog page={data} memberId={dialog.memberId} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === 'edit' && <TaskDialog page={data} task={dialog.task} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === 'done' && <DoneDialog task={dialog.task} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === 'cancel' && <CancelDialog task={dialog.task} onClose={() => setDialog(null)} onDone={done} />}
+      <TaskDialogs page={data} dialog={dialog} onClose={() => setDialog(null)} onDone={done} />
     </div>
   );
+}
+
+/** The rows of a task list. `onOpen({ kind, task })` opens a dialog (see TaskDialogs); `hidePatient` on a patient's own record. */
+export function TaskList({ page, onOpen, onDone, hidePatient = false }) {
+  const { to } = useClinic();
+  return (
+    <ul className="task-list">
+      {page.tasks.map((t) => (
+        <li key={t.id} className={`task-row${t.overdue ? ' overdue' : ''}`}>
+          <div className="task-when">
+            <b>{dueText(t, page.today)}</b>
+            {t.overdue && <span className="badge danger task-badge">Overdue</span>}
+            {t.status === 'done' && <span className="badge ok task-badge">Done</span>}
+            {t.status === 'cancelled' && <span className="badge muted task-badge">Cancelled</span>}
+          </div>
+          <div className="task-what">
+            <p className="task-title">{t.title}</p>
+            {t.patient && !hidePatient && (
+              <p className="small">
+                Patient: {page.canPickPatient ? <Link to={to(`patients/${t.patient.id}`)}>{t.patient.name}</Link> : t.patient.name}
+                {t.patient.patientNo ? <span className="muted"> · {t.patient.patientNo}</span> : null}
+              </p>
+            )}
+            {t.instructions && <p className="task-instructions small">{t.instructions}</p>}
+            <p className="muted small">
+              {t.assignedTo.me ? `From ${t.createdBy.me ? 'you' : t.createdBy.name}` : `For ${t.assignedTo.name}${t.createdBy.me ? '' : ` · from ${t.createdBy.name}`}`}
+              {t.status === 'done' && ` · done ${doneWhen(t.doneAt)}${t.doneBy && t.doneBy.id !== t.assignedTo.id ? ` by ${t.doneBy.name}` : ''}`}
+            </p>
+            {t.note && <p className="task-note small">“{t.note}”</p>}
+          </div>
+          <div className="task-actions">
+            {t.can.complete && <button type="button" className="btn sm primary" onClick={() => onOpen({ kind: 'done', task: t })} aria-label={`Mark done: ${t.title}`}>Mark done</button>}
+            {t.can.edit && <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'edit', task: t })} aria-label={`Change: ${t.title}`}>Change</button>}
+            {t.can.edit && <button type="button" className="btn sm ghost danger-text" onClick={() => onOpen({ kind: 'cancel', task: t })} aria-label={`Cancel: ${t.title}`}>Cancel</button>}
+            {t.can.reopen && <ReopenButton task={t} onDone={onDone} />}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The open dialog: give (optionally for one person or one patient), edit, done or cancel. */
+export function TaskDialogs({ page, dialog, onClose, onDone }) {
+  if (dialog?.kind === 'give') return <TaskDialog page={page} memberId={dialog.memberId} patient={dialog.patient} onClose={onClose} onDone={onDone} />;
+  if (dialog?.kind === 'edit') return <TaskDialog page={page} task={dialog.task} onClose={onClose} onDone={onDone} />;
+  if (dialog?.kind === 'done') return <DoneDialog task={dialog.task} onClose={onClose} onDone={onDone} />;
+  if (dialog?.kind === 'cancel') return <CancelDialog task={dialog.task} onClose={onClose} onDone={onDone} />;
+  return null;
 }
 
 function ReopenButton({ task, onDone }) {

@@ -170,13 +170,18 @@ function taskJson(r, clinic, user) {
 }
 
 const VIEWS = ['mine', 'given', 'all'];
+/** On a patient's record: clinical roles and "To anyone" roles see all the patient's tasks; others only those given to or by them. */
+const seesAllPatientTasks = (user) => givesToAnyone(user) || granted(user.permissions?.['clinical.view']);
 
 /**
  * The Tasks page. `view`: mine (given to me), given (given by me) or all (everyone's; "To anyone" roles only).
  * `show`: open (open ones, soonest first, no due time last) or done (done and cancelled in the last 30 days).
+ * `patient`: one patient's tasks, for their record (the viewer must be able to open the record).
  */
 export async function listTasks(clinic, user, q = {}) {
-  const view = VIEWS.includes(q.view) ? q.view : 'mine';
+  const patientId = q.patient ? String(q.patient) : null;
+  if (patientId) await loadPatient(clinic, user, patientId);
+  const view = patientId ? 'patient' : VIEWS.includes(q.view) ? q.view : 'mine';
   if (view === 'all' && !givesToAnyone(user)) throw new HttpError(403, 'FORBIDDEN', 'Your role sees only the tasks given to or by them.');
   if (view === 'given' && !mayGiveTasks(user)) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t give tasks.');
   const show = q.show === 'done' ? 'done' : 'open';
@@ -184,6 +189,15 @@ export async function listTasks(clinic, user, q = {}) {
   let where = 't.clinic_id = $1';
   if (view === 'mine') { params.push(user.id); where += ` AND t.assigned_to = $${params.length}`; }
   if (view === 'given') { params.push(user.id); where += ` AND t.created_by = $${params.length}`; }
+  if (view === 'patient') {
+    params.push(patientId);
+    where += ` AND t.patient_id = $${params.length}`;
+    if (!seesAllPatientTasks(user)) { params.push(user.id); where += ` AND (t.assigned_to = $${params.length} OR t.created_by = $${params.length})`; }
+  }
+  // The patient's open tasks the viewer sees, for the tab's count: the same filter before "open" or "done" is added.
+  const patientOpen = view === 'patient'
+    ? (await query(`SELECT count(*)::int AS n FROM clinic_tasks t WHERE ${where} AND t.status = 'open'`, params)).rows[0].n
+    : null;
   if (q.member) {
     // One person of the team ("My team" → their tasks): only people the viewer may give tasks to.
     if (!(await assignableIds(clinic, user)).includes(String(q.member))) throw new HttpError(404, 'NOT_FOUND', 'That person isn’t on your team.');
@@ -206,6 +220,7 @@ export async function listTasks(clinic, user, q = {}) {
   return {
     view,
     show,
+    ...(view === 'patient' ? { patientOpen } : {}),
     today: clinicToday(clinic),
     tasks: rows.map((r) => taskJson(r, clinic, user)),
     counts: { mine: counts.mine, mineOverdue: counts.mine_overdue, given: counts.given, givenOverdue: counts.given_overdue },

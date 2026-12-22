@@ -3533,6 +3533,8 @@ fieldset.pt-q > legend { margin-bottom: 8px; }
 .task-team-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
 .task-team-head > p:first-child { flex: 1 1 auto; margin: 0; }
 .task-team-head .ok-text { margin: 0; font-size: 14px; }
+.task-team-head > h2 { margin: 0; }
+.task-team-head > h2 + p { flex: 1 1 auto; margin: 0; }
 .team-pick { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow-y: auto; }
 .team-pick .inline-check { margin-top: 6px; color: var(--text); }
 @media (max-width: 720px) {

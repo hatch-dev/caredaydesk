@@ -143,6 +143,16 @@ test('a practitioner gives their nurse a medication course; the nurse marks it d
   // Done by mistake: Kavya reopens it.
   expect(ok(await kavya.client.post(at(`/tasks/${first.id}/reopen`))).task).toMatchObject({ status: 'open', note: '', doneBy: null });
 
+  // Ravi's record lists his tasks: all of them for clinical roles, only their own for reception.
+  const onRecord = ok(await neha.client.get(at(`/tasks?patient=${patient.id}`)));
+  expect(onRecord).toMatchObject({ view: 'patient', patientOpen: 3, canGive: true });
+  expect(onRecord.tasks.map((t) => [t.dueDate, t.dueTime, t.assignedTo.name])).toEqual([[tomorrow, '08:00', 'Kavya Nair'], [tomorrow, '15:00', 'Kavya Nair'], [tomorrow, '20:00', 'Kavya Nair']]);
+  expect(ok(await neha.client.get(at(`/tasks?patient=${patient.id}&show=done`))).tasks.map((t) => [t.title, t.status])).toEqual([
+    ['Check Ravi’s blood pressure', 'done'], ['Give Paracetamol 500 mg by mouth', 'cancelled'], ['Give Paracetamol 500 mg by mouth', 'cancelled'], ['Give Paracetamol 500 mg by mouth', 'cancelled'],
+  ]);
+  expect(ok(await anita.client.get(at(`/tasks?patient=${patient.id}`)))).toMatchObject({ patientOpen: 0, tasks: [] });
+  expect((await neha.client.get(at('/tasks?patient=00000000-0000-4000-8000-000000000000'))).status).toBe(404);
+
   // Neha adds Anita to her team, then can give her a task with no date.
   expect(ok(await neha.client.put(at('/tasks/team'), { members: [anita.id, neha.id] }))).toEqual({ changed: ['Added Anita Rao'] });
   team = ok(await neha.client.get(at('/tasks/team')));

@@ -962,6 +962,7 @@ You don't need to finish these bookings.
 | 5 | Click **Give 6 tasks** | "6 tasks given to Meena Iyer." |
 | 6 | Click **Given by me (6)** | Six rows, soonest first (tomorrow 08:00 first), each showing "Patient: Priya Sharma", the instructions and "For Meena Iyer" |
 | 7 | Give another: who does it **Meena**, what to do `Check Priya's blood pressure`, Starts **today**, time a few minutes **earlier** than now | "Task given to Meena Iyer." It shows **Overdue** in red |
+| 8 | Open Priya's record › **Tasks** | "6 open" (the blood pressure task had no patient picked). Her tasks are listed without the "Patient:" line. **Give a task** here opens with Priya already picked (cancel it) |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -996,6 +997,7 @@ You don't need to finish these bookings.
 | 1 | As the owner, open **Tasks** › **Everyone** | Every open task in the clinic, with who it's for and who gave it |
 | 2 | **Staff & roles** › **Roles & permissions** › Reception: set **Give tasks** to **Not allowed** and save | Saved |
 | 3 | As Anita, reload **Tasks** | No **Give a task** button and no My team tab. Her X-ray call is listed. **Mark done** works |
+| 3a | As Anita, open Priya's record › **Tasks** | "None open": reception sees only the tasks given to or by her, and Meena's doses for Priya aren't listed |
 | 4 | Set Reception back to **To their team** | Saved |
 | 5 | As the owner, open **Audit & data** and filter Area = **Team and tasks** | "Task given" (6 tasks, to Meena Iyer, patient Priya Sharma), "Task done", "Task reopened", "Task changed", "Task cancelled", "Team changed" (Added Anita Rao) |
 

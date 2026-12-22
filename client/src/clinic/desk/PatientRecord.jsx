@@ -1,5 +1,5 @@
 // R05 Patient record: who they are (alerts, reminders, guardian), then tabs that follow the role: Overview, Visits and
-// notes, Treatment plans, Documents and consent, Billing, Messages, Family and Activity log.
+// notes, Treatment plans, Documents and consent, Billing, Messages, Tasks, Family and Activity log.
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -9,6 +9,7 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { StatusBadge, formatMoney, whenIn } from './deskKit.jsx';
 import PatientDocuments from './PatientDocuments.jsx';
+import { TaskDialogs, TaskList } from '../Tasks.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -92,6 +93,42 @@ function BillingTab({ patientId, balance, money, canRaise }) {
   );
 }
 
+/** The patient's tasks (see Tasks.jsx): clinical roles see all of them, others those given to or by them. */
+function TasksTab({ patient }) {
+  const [show, setShow] = useState('open');
+  const { data, error, reload } = useClinicData(`/tasks?patient=${patient.id}&show=${show}`);
+  const [dialog, setDialog] = useState(null);
+  const [message, setMessage] = useState('');
+  const done = async (msg) => { setDialog(null); setMessage(msg); await reload(); };
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  return (
+    <section className="card desk-card" aria-labelledby="tasks-title">
+      <div className="task-team-head">
+        <h2 id="tasks-title">Tasks</h2>
+        <p className="muted small">{data.patientOpen ? `${data.patientOpen} open` : 'None open'}</p>
+        {data.canGive && (
+          <button type="button" className="btn sm primary" onClick={() => setDialog({ kind: 'give', patient: { id: patient.id, name: patient.name, patientNo: patient.patientNo } })}>
+            Give a task
+          </button>
+        )}
+      </div>
+      {message && <div className="alert success mb-12" role="status">{message}</div>}
+      <div className="list-tools">
+        <div className="seg" role="group" aria-label="Show">
+          {[['open', 'Open'], ['done', 'Done']].map(([k, l]) => (
+            <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => { setMessage(''); setShow(k); }}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {data.tasks.length === 0
+        ? <p className="muted">{show === 'open' ? 'No open tasks for this patient.' : 'Nothing done or cancelled in the last 30 days.'}</p>
+        : <TaskList page={data} onOpen={setDialog} onDone={done} hidePatient />}
+      <TaskDialogs page={data} dialog={dialog} onClose={() => setDialog(null)} onDone={done} />
+    </section>
+  );
+}
+
 function ActivityTab({ patientId, tz }) {
   const { data, error, reload } = useClinicData(`/audit?patient=${patientId}&period=365d`);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -144,6 +181,7 @@ export default function PatientRecord() {
     ['documents', 'Documents and consent'],
     ...(data.billing ? [['billing', 'Billing']] : []),
     ['messages', 'Messages'],
+    ['tasks', 'Tasks'],
     ['family', 'Family'],
     ...(perm['audit.view'] === true ? [['activity', 'Activity log']] : []),
   ];
@@ -288,6 +326,8 @@ export default function PatientRecord() {
             ) : <p className="muted small mt-8">No family linked.</p>}
           </section>
         )}
+
+        {tab === 'tasks' && <TasksTab patient={p} />}
 
         {tab === 'activity' && <ActivityTab patientId={p.id} tz={tz} />}
       </div>
