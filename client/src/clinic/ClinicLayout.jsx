@@ -1,4 +1,4 @@
-// The signed-in clinic app: a sidebar grouped by area (front desk, clinical, billing, manage) that shows only what the
+// The signed-in clinic app: a sidebar grouped in the order the work happens (setup, front desk, clinical, billing, review) that shows only what the
 // person's role may use, a top bar (patient search, the clinic's date, alerts) and the page.
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -24,11 +24,22 @@ export const NAV = [
     items: [{ path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true }],
   },
   {
-    section: 'Front desk',
+    section: 'Setup',
+    // Done first: the clinic itself, then its people and their hours.
     items: [
-      { path: 'today', label: 'Today', icon: 'sun', end: true },
-      { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
+      { path: 'setup', label: 'Clinic setup', icon: 'sliders', perm: 'setup.manage' },
+      { path: 'staff', label: 'Staff & roles', icon: 'badge', perm: 'setup.manage' },
+      { path: 'my-hours', label: 'My hours and leave', icon: 'clock', practitioner: true },
+    ],
+  },
+  {
+    section: 'Front desk',
+    // Register, book, check in on the day, answer patients.
+    items: [
       { path: 'patients', label: 'Patients', icon: 'users', perm: 'patients.view' },
+      { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
+      { path: 'today', label: 'Today', icon: 'sun', end: true },
+      { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
     ],
   },
   {
@@ -36,26 +47,22 @@ export const NAV = [
     items: [
       { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', perm: 'patients.view' },
       { path: 'my-visits', label: 'My visits', icon: 'stethoscope', practitioner: true },
-      { path: 'my-hours', label: 'My hours and leave', icon: 'clock', practitioner: true },
       { path: 'treatment-plans', label: 'Treatment plans', icon: 'clipboard', perm: 'clinical.write' },
     ],
   },
   {
     section: 'Billing',
+    // Bill, collect, then refund if needed (reception requests refunds; managers approve them).
     items: [
       { path: 'invoices', label: 'Invoices', icon: 'receipt', perm: 'billing.invoices' },
-      // Reception requests refunds here; managers approve them.
-      { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', perm: 'billing.invoices' },
       { path: 'collections', label: 'Collections', icon: 'card', perm: 'billing.invoices' },
+      { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', perm: 'billing.invoices' },
     ],
   },
   {
-    section: 'Manage',
+    section: 'Review',
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
-      { path: 'setup', label: 'Clinic setup', icon: 'sliders', perm: 'setup.manage' },
-      { path: 'staff', label: 'Staff & roles', icon: 'badge', perm: 'setup.manage' },
-      { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
   },
