@@ -13,6 +13,7 @@ import { assignPractitioner, clinicNow, combineServices, leaveOn, loadBookingDat
 import { formsDueFor } from './clinicForms.js';
 import { messageSettings, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
+import { ownIds } from './ownScope.js';
 import { offerFreedTime, offerOf, offerTime, settleWaitlist } from './waitlist.js';
 import { refundDeposit } from './billing.js';
 import { chargeMissed } from './invoices.js';
@@ -34,11 +35,8 @@ function scopeOf(user, key, what) {
 export const calendarScope = (user) => scopeOf(user, 'calendar.view', 'the calendar');
 export const manageScope = (user) => scopeOf(user, 'appointments.manage', 'booking appointments');
 
-/** For an 'own' scope: the person and the practitioners they assist. */
-export async function ownIds(user) {
-  const r = (await query('SELECT assists FROM clinic_users WHERE id = $1', [user.id])).rows[0];
-  return [user.id, ...(r?.assists ?? [])];
-}
+/** For an 'own' scope: the person and the practitioners they assist (ownScope.js). */
+export { ownIds };
 /** null (everyone) or the practitioner ids this person may see / manage. */
 export const limitOf = async (user, scope) => (scope === 'all' ? null : ownIds(user));
 export const mayTouch = (limit, practitionerId) => !limit || limit.includes(practitionerId);

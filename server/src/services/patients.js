@@ -12,6 +12,7 @@ import { clinicToday } from './staff.js';
 import { checkAnswers, ensureStarterForms } from './clinicForms.js';
 import { patientBalance } from './billing.js';
 import { patientMessages } from './messages.js';
+import { ownIds } from './ownScope.js';
 
 export const RELATIONS = [
   { key: 'child', label: 'Child of' },
@@ -42,7 +43,7 @@ export function requirePatientEdit(user) {
 }
 // "Own" patients: those booked with the person, or with a practitioner they assist (a nurse or assistant).
 const OWN = (n) => `EXISTS (SELECT 1 FROM appointments oa WHERE oa.clinic_id = cp.clinic_id AND oa.patient_id = p.id AND oa.practitioner_id = ANY($${n}::uuid[]))`;
-const ownOf = async (user, db = { query }) => [user.id, ...((await db.query('SELECT assists FROM clinic_users WHERE id = $1', [user.id])).rows[0]?.assists ?? [])];
+const ownOf = (user, db = { query }) => ownIds(user, db);
 
 const SELECT = `
   SELECT p.*, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, cp.alerts, cp.prefs, cp.created_at AS since,
