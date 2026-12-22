@@ -105,8 +105,23 @@ export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'D
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
+  // The bar and the band stay at the top; their height keeps the booking summary and jumps to a field below them.
+  const topRef = useRef(null);
+  const [topH, setTopH] = useState(0);
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setTopH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    document.documentElement.style.scrollPaddingTop = topH ? `${topH + 12}px` : '';
+    return () => { document.documentElement.style.scrollPaddingTop = ''; };
+  }, [topH]);
   return (
-    <div className="pt">
+    <div className="pt" style={{ '--pt-top': `${topH}px` }}>
+      <div className="pt-top" ref={topRef}>
       <header className="pt-head">
         <div className="pt-head-in">
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
@@ -139,6 +154,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           </div>
         </div>
         </div>
+      </div>
       </div>
       <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${aside || wide ? 'wide' : ''}`}>
         {banner}

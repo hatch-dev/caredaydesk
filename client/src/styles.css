@@ -2412,19 +2412,24 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* Patient portal in the admin and clinic panels' colours: a navy bar and a navy band behind the steps and the title,
    then the content on the light background. Coloured tiles mark the choices and the rows of the booking so far. */
 .pt { background: var(--bg); }
-.pt-head, .pt-hero {
+/* The bar and the band are one block that stays at the top while the page scrolls. */
+.pt-top {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   background:
     radial-gradient(ellipse at 100% 0%, rgba(98, 132, 255, 0.3), transparent 55%),
     linear-gradient(90deg, #1f2a4d 0%, #22305c 50%, #283c7c 100%);
-  background-attachment: fixed;
+  box-shadow: 0 10px 30px -22px rgba(15, 20, 35, 0.8);
 }
-.pt-head { backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.pt-head { position: static; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
 .pt-head-link { display: inline-flex; align-items: center; gap: 7px; color: #fff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
 .pt-head-link svg { color: #8eaaff; }
 .pt-head-link:hover { background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.3); }
 .pt-head-link:focus-visible, .pt-hero .pt-back:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
 
-.pt-hero { color: #fff; box-shadow: 0 10px 30px -22px rgba(15, 20, 35, 0.8); }
+.pt-hero { color: #fff; }
+@media (min-width: 960px) { .pt-aside { top: calc(var(--pt-top, 62px) + 20px); } }
 .pt-hero-in { max-width: 640px; margin: 0 auto; padding: 20px 16px 24px; }
 .pt-hero-in.wide { max-width: 1040px; }
 .pt-hero .pt-steps { margin-bottom: 18px; }
