@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { lastActivityAt } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import logo from '../assets/logo.svg';
+import logoLight from '../assets/logo-light.svg';
 import { initials } from '../components/AdminLayout.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
@@ -15,47 +16,47 @@ const IDLE_MS = 30 * 60_000;
 /**
  * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
  * who see patients; `dashboard`: for whoever sets the clinic up or may see reports. `match`: the path prefix that marks it
- * active. A group without a `section` has no heading.
+ * active. `icon`: its name in components/Icon.jsx. A group without a `section` has no heading.
  */
 export const NAV = [
   {
     section: null,
-    items: [{ path: 'dashboard', label: 'Dashboard', end: true, dashboard: true }],
+    items: [{ path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true }],
   },
   {
     section: 'Front desk',
     items: [
-      { path: 'today', label: 'Today', end: true },
-      { path: 'calendar', label: 'Calendar', perm: 'calendar.view' },
-      { path: 'patients', label: 'Patients', perm: 'patients.view' },
+      { path: 'today', label: 'Today', icon: 'sun', end: true },
+      { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
+      { path: 'patients', label: 'Patients', icon: 'users', perm: 'patients.view' },
     ],
   },
   {
     section: 'Clinical',
     items: [
-      { path: 'visit-steps', label: 'Visit steps map', perm: 'patients.view' },
-      { path: 'my-visits', label: 'My visits', practitioner: true },
-      { path: 'my-hours', label: 'My hours and leave', practitioner: true },
-      { path: 'treatment-plans', label: 'Treatment plans', perm: 'clinical.write' },
+      { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', perm: 'patients.view' },
+      { path: 'my-visits', label: 'My visits', icon: 'stethoscope', practitioner: true },
+      { path: 'my-hours', label: 'My hours and leave', icon: 'clock', practitioner: true },
+      { path: 'treatment-plans', label: 'Treatment plans', icon: 'clipboard', perm: 'clinical.write' },
     ],
   },
   {
     section: 'Billing',
     items: [
-      { path: 'invoices', label: 'Invoices', perm: 'billing.invoices' },
+      { path: 'invoices', label: 'Invoices', icon: 'receipt', perm: 'billing.invoices' },
       // Reception requests refunds here; managers approve them.
-      { path: 'refund-approvals', label: 'Refund approvals', perm: 'billing.invoices' },
-      { path: 'collections', label: 'Collections', perm: 'billing.invoices' },
+      { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', perm: 'billing.invoices' },
+      { path: 'collections', label: 'Collections', icon: 'card', perm: 'billing.invoices' },
     ],
   },
   {
     section: 'Manage',
     items: [
-      { path: 'reports', label: 'Reports', perm: 'reports.view' },
-      { path: 'setup', label: 'Clinic setup', perm: 'setup.manage' },
-      { path: 'staff', label: 'Staff & roles', perm: 'setup.manage' },
-      { path: 'messages', label: 'Messages', perm: 'messages.reply' },
-      { path: 'audit', label: 'Audit & data', perm: 'audit.view' },
+      { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
+      { path: 'setup', label: 'Clinic setup', icon: 'sliders', perm: 'setup.manage' },
+      { path: 'staff', label: 'Staff & roles', icon: 'badge', perm: 'setup.manage' },
+      { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
+      { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
   },
 ];
@@ -78,7 +79,9 @@ function ClinicBrand({ clinic, to }) {
         {clinic.logoUrl ? <img src={clinic.logoUrl} alt="" /> : initials(clinic.name)}
       </span>
       <span className="brand-text">
-        <img className="clinic-app-logo" src={logo} alt="CareDayDesk" />
+        {/* Like the admin panel: the light logo on the dark sidebar, the usual one on the phone's white top bar. */}
+        <img className="clinic-app-logo brand-logo on-dark" src={logoLight} alt="CareDayDesk" />
+        <img className="clinic-app-logo brand-logo on-light" src={logo} alt="CareDayDesk" />
         <small className="clinic-brand-name">{clinic.name}</small>
       </span>
     </Link>
@@ -213,6 +216,7 @@ function NavItem({ item, to }) {
   const active = item.match ? location.pathname === base || location.pathname.startsWith(`${base}/`) : undefined;
   return (
     <NavLink to={to(item.path)} end={item.end} className={({ isActive }) => ((active ?? isActive) ? 'active' : '')}>
+      {item.icon && <Icon name={item.icon} size={18} />}
       <span>{item.label}</span>
     </NavLink>
   );
@@ -274,7 +278,8 @@ export default function ClinicLayout() {
           ))}
         </nav>
 
-        <div className="sidebar-user clinic-sidebar-user">
+        <div className="sidebar-user">
+          <span className="avatar" aria-hidden="true">{initials(user?.name)}</span>
           <div className="sidebar-who">
             <b>{user?.name}</b>
             <span>{user?.roleLabel}</span>

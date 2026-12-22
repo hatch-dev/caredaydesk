@@ -45,6 +45,14 @@ const ICONS = {
   send: <path d="M21 3L10 14 M21 3l-7 18-4-7-7-4 18-7z" />,
   transfer: <path d="M4 8h14 M14 4l4 4-4 4 M20 16H6 M10 12l-4 4 4 4" />,
   sliders: <path d="M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M20 18h0 M16 4v4 M10 10v4 M18 16v4" />,
+  sun: <path d="M12 8a4 4 0 100 8 4 4 0 000-8z M12 2.5v2 M12 19.5v2 M5.3 5.3l1.4 1.4 M17.3 17.3l1.4 1.4 M2.5 12h2 M19.5 12h2 M5.3 18.7l1.4-1.4 M17.3 6.7l1.4-1.4" />,
+  calendar: <path d="M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2" />,
+  stethoscope: <path d="M6 3v5a4 4 0 008 0V3 M5 3h2 M13 3h2 M10 12v3a5 5 0 0010 0v-2 M20 9a2 2 0 100 4 2 2 0 000-4z" />,
+  clipboard: <path d="M9 3.5h6v3H9z M9 5H6a1 1 0 00-1 1v14a1 1 0 001 1h12a1 1 0 001-1V6a1 1 0 00-1-1h-3 M9 12h6 M9 16h4" />,
+  refund: <path d="M4 10h11a5 5 0 010 10H9 M8 6l-4 4 4 4" />,
+  chart: <path d="M4 20h16 M7 16v-5 M12 16V6 M17 16v-8" />,
+  badge: <path d="M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z M12 8a2.5 2.5 0 100 5 2.5 2.5 0 000-5z M8 17c.8-1.8 2.2-2.7 4-2.7s3.2.9 4 2.7" />,
+  message: <path d="M4 5h16v11H9l-5 4V5z M8 9h8 M8 12h5" />,
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
 };
 
