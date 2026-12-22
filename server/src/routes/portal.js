@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { formToFill, submitForm } from '../services/clinicForms.js';
 import { config } from '../config.js';
+import { WORLD_COUNTRIES } from '../worldCountries.js';
 import { clientIp, HttpError } from '../lib/http.js';
 import { loadPatient, PATIENT_COOKIE, patientCookieOptions, requirePatient } from '../middleware/patientAuth.js';
 import {
@@ -26,6 +27,12 @@ router.use(loadPatient);
 const holdToken = (req) => req.get('X-Hold-Token') || null;
 
 // ---------------------------------------------------------------- browsing (P01–P04)
+// Countries and their dialling codes for the sign-in phone box. The same for everyone, so cached for a day.
+const SIGN_IN_COUNTRIES = WORLD_COUNTRIES.map(({ code, name, dialCode, phoneExample, phoneDigits }) => ({ code, name, dialCode, phoneExample, phoneDigits }));
+router.get('/countries', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400').json({ countries: SIGN_IN_COUNTRIES });
+});
+
 router.get('/clinics', async (req, res) => {
   res.json(await searchClinics({ q: req.query.q ?? '', specialty: req.query.specialty ?? '', near: nearOf(req.query.lat, req.query.lng) }));
 });

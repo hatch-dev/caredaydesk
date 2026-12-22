@@ -6,6 +6,7 @@ import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
 import OtpInput from '../components/OtpInput.jsx';
+import PhoneInput from '../components/PhoneInput.jsx';
 
 // ---------------------------------------------------------------- data
 /** A hold made before signing in is continued with its token, kept for this tab. */
@@ -272,9 +273,25 @@ export function FieldErr({ msg, id }) {
 
 // ---------------------------------------------------------------- sign in with a code
 /** Mobile number (or email) and a 6-digit code. Calls onSignedIn after the code is accepted. */
+// The country list for the phone box: loaded once, with India until it arrives (and if it can't load).
+const INDIA = [{ code: 'IN', name: 'India', dialCode: '+91', phoneExample: '81234 56789', phoneDigits: { max: 10, mobileMax: 10, trunk: '0' } }];
+let countriesOnce = null;
+function useSignInCountries() {
+  const [list, setList] = useState(INDIA);
+  useEffect(() => {
+    let live = true;
+    countriesOnce ??= portal('/countries').then((r) => r.countries).catch(() => { countriesOnce = null; return INDIA; });
+    countriesOnce.then((l) => live && setList(l));
+    return () => { live = false; };
+  }, []);
+  return list;
+}
+
 export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false }) {
   const [useEmail, setUseEmail] = useState(false);
-  const [dial, setDial] = useState('+91');
+  const countries = useSignInCountries();
+  const [country, setCountry] = useState('IN');
+  const dial = countries.find((c) => c.code === country)?.dialCode ?? '+91';
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(null);
@@ -339,16 +356,13 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', pag
           {useEmail ? (
             <div className="field">
               <label htmlFor="pt-email">Email</label>
-              <input id="pt-email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+              <input id="pt-email" className="input" type="email" inputMode="email" autoComplete="email" placeholder="e.g. name@example.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
               <FieldErr msg={errors.email} />
             </div>
           ) : (
             <div className="field">
               <label htmlFor="pt-mobile">Mobile number</label>
-              <div className="pt-phone">
-                <input className="input" aria-label="Country code" value={dial} onChange={(e) => setDial(`+${e.target.value.replace(/\D/g, '').slice(0, 4)}`)} />
-                <input id="pt-mobile" className="input" type="tel" inputMode="tel" autoComplete="tel-national" value={mobile} onChange={(e) => setMobile(e.target.value.replace(/[^0-9 ]/g, ''))} />
-              </div>
+              <PhoneInput id="pt-mobile" mobile countries={countries} country={country} onCountryChange={(c) => setCountry(c || 'IN')} value={mobile} onChange={(v) => setMobile(v.replace(/[^0-9 ]/g, ''))} />
               <FieldErr msg={errors.mobile} />
             </div>
           )}
