@@ -48,6 +48,8 @@ export const config = {
   whatsappProvider: env.WHATSAPP_PROVIDER || 'dev-log',
   // Sends reminders and follow-up messages every minute. MESSAGE_SCHEDULER=off stops it (the e2e tests run it on demand).
   messageScheduler: env.MESSAGE_SCHEDULER !== 'off',
+  // Recurring tasks, task reminders and overdue notices (services/taskSchedules.js).
+  taskScheduler: env.TASK_SCHEDULER !== 'off',
 
   // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
   adminTwoStep: env.ADMIN_TWO_STEP !== 'off',

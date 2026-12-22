@@ -36,7 +36,13 @@ export async function loadClinicSession(req) {
   const s = (
     await query(
       `SELECT s.*, u.name, u.email, u.role, u.status AS user_status, u.is_practitioner, u.practitioner_type,
-              r.name AS role_name, r.settings AS role_settings
+              r.name AS role_name, r.settings AS role_settings,
+              -- For the menu: do they lead a team, and is there anyone besides them whose tasks they track?
+              EXISTS (SELECT 1 FROM clinic_teams t WHERE t.lead_id = u.id) AS leads_team,
+              (EXISTS (SELECT 1 FROM clinic_teams t JOIN clinic_team_members m ON m.team_id = t.id WHERE t.lead_id = u.id AND m.member_id <> u.id)
+                OR (u.is_practitioner AND EXISTS (SELECT 1 FROM clinic_users n WHERE n.clinic_id = u.clinic_id AND n.role = 'nurse' AND NOT n.is_practitioner
+                      AND n.status <> 'disabled' AND (cardinality(n.assists) = 0 OR u.id = ANY(n.assists))))) AS has_team,
+              EXISTS (SELECT 1 FROM clinic_users o WHERE o.clinic_id = u.clinic_id AND o.id <> u.id AND o.status <> 'disabled' AND o.department_id = u.department_id) AS has_department
          FROM clinic_sessions s JOIN clinic_users u ON u.id = s.clinic_user_id
          LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
         WHERE s.token_hash = $1`,
@@ -61,11 +67,15 @@ export async function loadClinicSession(req) {
 export const publicClinicUser = (s) => {
   const permissions = effectiveSettings(roleKeyOf(s.role), s.role_settings);
   const manages = granted(permissions['setup.manage']);
+  const tasks = permissions['tasks.assign'];
   return {
     id: s.clinic_user_id, name: s.name, email: s.email, role: s.role,
     roleLabel: s.role === 'admin' ? ROLE_LABELS.admin : s.role_name ?? ROLE_LABELS[s.role] ?? s.role,
     isPractitioner: s.is_practitioner, practitionerType: s.practitioner_type, permissions,
     canManageSetup: manages, canManageStaff: manages,
+    // Tasks: leads a team (may edit it); has someone besides themselves to give tasks to and track.
+    leadsTeam: granted(tasks) && !!s.leads_team,
+    tracksTeam: tasks === 'all' || (tasks === 'department' && (!!s.has_department || !!s.has_team)) || (granted(tasks) && !!s.has_team),
   };
 };
 

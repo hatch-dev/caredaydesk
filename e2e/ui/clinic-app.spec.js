@@ -72,7 +72,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await expect(page.locator('.setup-progress')).toHaveAccessibleName('2 of 7 done');
     await expect(nextStep('clinic profile and hours')).toBeVisible();
     await expect(page.locator('.setup-item'), 'no list of steps on the Dashboard').toHaveCount(0);
-    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Clinical', 'Billing', 'Review']);
+    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Tasks', 'Clinical', 'Billing', 'Review']);
     await expect(page.locator('.clinic-nav a').first()).toHaveText('Dashboard');
     await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
     await expect(page.getByRole('button', { name: /^Alerts · \d+$/ })).toBeVisible();

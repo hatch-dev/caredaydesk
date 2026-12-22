@@ -60,7 +60,7 @@ async function staffOf(clinicId, db = { query }) {
 
 /** The person's team leads: who has them on their team, and for a nurse the practitioners she assists (all, if none ticked). */
 async function leadIdsOf(person, staff, db = { query }) {
-  const ids = new Set((await db.query('SELECT lead_id FROM clinic_team_members WHERE member_id = $1', [person.id])).rows.map((r) => r.lead_id));
+  const ids = new Set((await db.query('SELECT t.lead_id FROM clinic_team_members m JOIN clinic_teams t ON t.id = m.team_id WHERE m.member_id = $1 AND t.lead_id IS NOT NULL', [person.id])).rows.map((r) => r.lead_id));
   if (person.role === 'nurse' && !person.is_practitioner) {
     const assists = person.assists ?? [];
     for (const s of staff) if (s.is_practitioner && (!assists.length || assists.includes(s.id))) ids.add(s.id);

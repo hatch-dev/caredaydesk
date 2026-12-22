@@ -53,8 +53,8 @@ export const PERMISSIONS = [
     group: 'Team and tasks',
     items: [
       {
-        key: 'tasks.assign', label: 'Give tasks', hint: 'With instructions and a due time; everyone sees and completes the tasks given to them', kind: 'scope',
-        options: [{ value: 'none', label: 'Not allowed' }, { value: 'own', label: 'To their team' }, { value: 'all', label: 'To anyone' }],
+        key: 'tasks.assign', label: 'Give and track tasks', hint: 'Their team includes the teams under them. Everyone sees and updates the tasks given to them; medication tasks also need “Write notes”', kind: 'scope',
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'own', label: 'To their team' }, { value: 'department', label: 'To their department' }, { value: 'all', label: 'To anyone' }],
       },
     ],
   },

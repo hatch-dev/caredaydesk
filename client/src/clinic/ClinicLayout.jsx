@@ -29,6 +29,7 @@ export const NAV = [
     items: [
       { path: 'setup', label: 'Clinic setup', icon: 'sliders', perm: 'setup.manage' },
       { path: 'staff', label: 'Staff & roles', icon: 'badge', perm: 'setup.manage' },
+      { path: 'teams', label: 'Teams & departments', icon: 'users', when: (u) => u.canManageSetup || u.leadsTeam },
       { path: 'my-hours', label: 'My hours and leave', icon: 'clock', practitioner: true },
     ],
   },
@@ -40,8 +41,16 @@ export const NAV = [
       { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
       { path: 'today', label: 'Today', icon: 'sun', end: true },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
-      { path: 'tasks', label: 'Tasks', icon: 'check' },
       { path: 'leave', label: 'Leave', icon: 'sunrise' },
+    ],
+  },
+  {
+    section: 'Tasks',
+    // Everyone has their own tasks; leads also assign, schedule and track their team's.
+    items: [
+      { path: 'tasks', label: 'Tasks', icon: 'check', end: true },
+      { path: 'tasks/calendar', label: 'Task calendar', icon: 'calendar' },
+      { path: 'tasks/templates', label: 'Task templates', icon: 'layers', when: (u) => granted(u.permissions?.['tasks.assign']) && (u.canManageSetup || u.tracksTeam) },
     ],
   },
   {
@@ -65,6 +74,7 @@ export const NAV = [
     section: 'Review',
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
+      { path: 'tasks/reports', label: 'Task reports', icon: 'clipboard', when: (u) => u.tracksTeam || granted(u.permissions?.['reports.view']) },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
   },
@@ -75,7 +85,9 @@ export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != nul
 /** The Dashboard (setup steps and overview charts) is for whoever sets the clinic up or may see reports. */
 export const seesDashboard = (user) => !!user?.canManageSetup || granted(user?.permissions?.['reports.view']);
 export const canSee = (user, item) => (item.dashboard ? seesDashboard(user)
-  : item.practitioner ? user.isPractitioner : !item.perm || granted(user.permissions?.[item.perm]));
+  : item.practitioner ? user.isPractitioner
+    : item.when ? !!item.when(user)
+      : !item.perm || granted(user.permissions?.[item.perm]));
 
 // Reference data for the clinic's forms: countries, its currency, its specialties, room types, days, time zone.
 const MetaContext = createContext(null);
@@ -160,21 +172,43 @@ function PatientSearch() {
   );
 }
 
+/** When a notification came: "10:05" today, else "23 Dec". */
+const noteWhen = (iso) => {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+
+/** Alerts: what needs doing (setup steps, expired invites, overdue tasks) and the person's notifications (task updates). */
 function Alerts() {
-  const { to } = useClinic();
+  const { api, to } = useClinic();
   const location = useLocation();
   const { data, reload } = useClinicData('/alerts');
+  const notes = useClinicData('/notifications');
   const { open, setOpen, ref } = usePopover();
-  // Pages change what needs doing (a step saved, an invite resent): check again after each move.
+  // Pages change what needs doing (a step saved, an invite resent): check again after each move, and every minute.
   useEffect(() => {
     reload();
+    notes.reload();
     setOpen(false);
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') notes.reload(); }, 60_000);
+    return () => clearInterval(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const alerts = data?.alerts ?? [];
+  const items = notes.data?.items ?? [];
+  const unread = notes.data?.unread ?? 0;
+  const read = async (body) => {
+    await api('/notifications/read', { method: 'POST', body }).catch(() => {});
+    notes.reload();
+  };
+  const count = alerts.length + unread;
   return (
     <div className="topbar-alerts" ref={ref}>
-      <button type="button" className={`btn sm${alerts.length ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
-        <Icon name="bell" size={15} /> Alerts{data ? ` · ${alerts.length}` : ''}
+      <button type="button" className={`btn sm${count ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
+        <Icon name="bell" size={15} /> Alerts{data ? ` · ${count}` : ''}
       </button>
       {open && (
         <div className="topbar-pop alerts-pop" id="alerts-list">
@@ -192,6 +226,24 @@ function Alerts() {
             </ul>
           ) : (
             <p className="topbar-pop-empty">Nothing needs your attention.</p>
+          )}
+          {items.length > 0 && (
+            <>
+              <div className="alerts-pop-head">
+                <h2>Updates{unread ? ` · ${unread} new` : ''}</h2>
+                {unread > 0 && <button type="button" className="linklike small" onClick={() => read({ all: true })}>Mark all read</button>}
+              </div>
+              <ul className="notes-list">
+                {items.slice(0, 12).map((n) => (
+                  <li key={n.id} className={n.read ? '' : 'unread'}>
+                    <Link to={to(n.path ?? 'tasks')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
+                      <b>{n.title}</b>
+                      <span>{n.body ? `${n.body} · ` : ''}{noteWhen(n.at)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       )}

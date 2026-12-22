@@ -71,6 +71,7 @@ export const SERVER_ENV = {
   SMS_PROVIDER: 'dev-log',
   WHATSAPP_PROVIDER: 'dev-log',
   MESSAGE_SCHEDULER: 'off', // the tests send due reminders on demand (POST messages/run-due)
+  TASK_SCHEDULER: 'off', // the tests run task reminders and recurring tasks on demand (POST tasks/run-due)
   SEAT_LIMITS: 'on', // the staff tests check the plan's seat limits; seat-limits-off.spec.js turns them off
   DOCUMENTS_DIR: E2E.documentsDir,
   DOCUMENT_MAX_MB: '2',

@@ -1,454 +1,521 @@
-// Tasks: what a lead gives their team ("Give Paracetamol 500 mg to Ravi Kumar at 14:00") and what was given to me.
-// The person it is for marks it done, with a note if needed; the lead sees what is open, overdue and done. Roles with
-// "Give tasks" also keep a team (My team). See server/src/services/tasks.js.
-import { useState } from 'react';
+// Tasks: assign, manage and track tasks for the team. Tiles with the counts; tabs for an overview of the team's
+// workload, my tasks, the team's tasks, tasks by patient, repeating tasks and completed ones; filters; a table with
+// bulk actions; "Assign task" in a side panel; each task opens in its own panel. Everyone sees and updates the tasks
+// given to them; roles with "Give and track tasks" also see their team's. See server/src/services/tasks.js.
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
-import { longDate, patientLine, usePatientSearch } from './desk/deskKit.jsx';
+import { Person, PriorityTag, StatusBadge, TaskForm, TaskPanel, dueText, plural, stamp, taskSub } from './tasks/taskKit.jsx';
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const dueText = (t, today) => {
-  if (!t.dueDate) return 'No due time';
-  const day = t.dueDate === today ? 'Today' : longDate(t.dueDate);
-  return t.dueTime ? `${day}, ${t.dueTime}` : day;
-};
-const doneWhen = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const LIST_TABS = ['mine', 'team', 'patient', 'completed'];
+const FILTER_KEYS = ['department', 'team', 'member', 'priority', 'status', 'date', 'q'];
+const OPEN_STATUSES = [['', 'All open'], ['open', 'Pending'], ['in_progress', 'In progress'], ['overdue', 'Overdue'], ['any', 'Any status']];
+const CLOSED_STATUSES = [['', 'All closed'], ['done', 'Completed'], ['not_done', 'Couldn’t do'], ['cancelled', 'Cancelled']];
 
-/** The person, what to do, the patient and when. `task`: changing an open one (one date and time); otherwise giving new ones. */
-function TaskDialog({ page, task, memberId, patient: forPatient, onClose, onDone }) {
+function Tiles({ stats }) {
+  const tiles = [
+    ['Total', stats.total, 'clipboard', 'primary', 'Open, and closed in the last 7 days'],
+    ['Pending', stats.pending, 'clock', 'warn'],
+    ['In progress', stats.inProgress, 'activity', 'primary'],
+    ['Completed', stats.completed, 'check', 'success', 'Last 7 days'],
+    ['Overdue', stats.overdue, 'alert', 'danger'],
+    ['Due today', stats.dueToday, 'calendar', 'violet'],
+  ];
+  return (
+    <div className="task-tiles" role="list" aria-label="Task counts">
+      {tiles.map(([label, value, icon, tone, hint]) => (
+        <div key={label} className="task-tile" role="listitem" title={hint}>
+          <span className={`stat-icon ${tone}`}><Icon name={icon} size={19} /></span>
+          <span><b>{value}</b><small>{label}</small></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The ⋯ menu on a row. */
+function RowMenu({ task, onOpen }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const key = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key); };
+  }, [open]);
+  const items = [
+    ['view', 'View details', true],
+    ['start', 'Start', task.can.start],
+    ['done', 'Mark completed', task.can.complete],
+    ['not_done', 'Couldn’t do', task.can.notDone],
+    ['edit', 'Edit or reassign', task.can.edit],
+    ['cancel', 'Cancel task', task.can.cancel],
+  ].filter((x) => x[2]);
+  return (
+    <div className="row-menu" ref={ref}>
+      <button type="button" className="btn sm ghost icon-only" aria-label={`Actions: ${task.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">⋯</span>
+      </button>
+      {open && (
+        <ul className="row-menu-list" role="menu">
+          {items.map(([k, l]) => (
+            <li key={k} role="none"><button type="button" role="menuitem" className={k === 'cancel' ? 'danger-text' : ''} onClick={() => { setOpen(false); onOpen(task, k); }}>{l}</button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The task table. `onOpen(task, mode)`: view, start, done, not_done, edit or cancel. `selected`/`onSelect` for bulk
+ * actions; `closed` shows how each ended; `groupByPatient` puts a heading above each patient's tasks.
+ */
+export function TaskTable({ tasks, today, onOpen, selected = null, onSelect = null, hidePatient = false, closed = false, groupByPatient = false }) {
+  const selectable = !!onSelect;
+  const allIds = tasks.map((t) => t.id);
+  const all = selectable && allIds.length > 0 && allIds.every((id) => selected.has(id));
+  const cols = 5 + (selectable ? 1 : 0) - (hidePatient ? 1 : 0);
+  let lastPatient = null;
+  return (
+    <div className="table-wrap">
+      <table className="table task-table task-list">
+        <thead>
+          <tr>
+            {selectable && <th scope="col" className="check-col"><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => onSelect(e.target.checked ? allIds : [], e.target.checked)} /></th>}
+            <th scope="col">Task</th>
+            {!hidePatient && <th scope="col">Patient</th>}
+            <th scope="col">Assigned to</th>
+            <th scope="col">{closed ? 'Closed' : 'Schedule / due'}</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((t) => {
+            const head = groupByPatient && t.patient?.id !== lastPatient;
+            lastPatient = t.patient?.id ?? null;
+            return [
+              head && (
+                <tr key={`p-${t.patient?.id}`} className="task-group"><th colSpan={cols + 1} scope="colgroup">{t.patient ? `${t.patient.patientNo ? `${t.patient.patientNo} – ` : ''}${t.patient.name}` : 'No patient'}</th></tr>
+              ),
+              <tr key={t.id} className={t.overdue ? 'overdue' : ''}>
+                {selectable && <td className="check-col"><input type="checkbox" aria-label={`Select ${t.title}`} checked={selected.has(t.id)} onChange={(e) => onSelect([t.id], e.target.checked)} /></td>}
+                <td>
+                  <button type="button" className="task-name" onClick={() => onOpen(t, 'view')}>{t.title}</button>
+                  <span className="task-sub">{taskSub(t)}</span>
+                  <span className="task-meta">{t.category && <span>{t.category.name}</span>}{t.priority !== 'medium' && <PriorityTag priority={t.priority} />}{t.schedule && <span><Icon name="refund" size={12} /> Repeats</span>}{t.files > 0 && <span><Icon name="file" size={12} /> {t.files}</span>}</span>
+                </td>
+                {!hidePatient && <td>{t.patient ? <span className="task-person"><Icon name="user" size={16} /><span><b>{t.patient.patientNo}</b><small>{t.patient.name}</small></span></span> : <span className="muted">—</span>}</td>}
+                <td><Person name={t.assignedTo.me ? `${t.assignedTo.name} (me)` : t.assignedTo.name} sub={t.assignedTo.jobTitle || t.assignedTo.role} /></td>
+                <td className="task-due-cell">
+                  {closed
+                    ? <span>{t.doneAt ? stamp(t.doneAt) : '—'}<small>{t.doneBy ? `by ${t.doneBy.name}` : ''}</small></span>
+                    : <span><Icon name="calendar" size={14} /> {dueText(t, today)}{t.deadlineDate && <small>Deadline {t.deadlineDate === today ? 'today' : t.deadlineDate}{t.deadlineTime ? `, ${t.deadlineTime}` : ''}</small>}</span>}
+                </td>
+                <td><StatusBadge task={t} />{closed && t.note && <small className="task-note-cell">“{t.note}”</small>}</td>
+                <td className="num task-menu-cell"><RowMenu task={t} onOpen={onOpen} /></td>
+              </tr>,
+            ];
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BulkBar({ ids, options, onDone, onClear }) {
   const { api } = useClinic();
-  const [f, setF] = useState(() => (task
-    ? { assignedTo: task.assignedTo.id, title: task.title, instructions: task.instructions, date: task.dueDate ?? '', times: [task.dueTime ?? ''], days: '1' }
-    : { assignedTo: memberId ?? (page.assignees.length === 1 ? page.assignees[0].id : ''), title: '', instructions: '', date: '', times: [''], days: '1' }));
-  const [patient, setPatient] = useState(task?.patient ?? forPatient ?? null);
-  const [q, setQ] = useState('');
-  const found = usePatientSearch(patient ? '' : q);
-  const [errors, setErrors] = useState({});
-  const [failure, setFailure] = useState(null);
+  const [to, setTo] = useState('');
+  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
-  const setTime = (i, v) => set('times', f.times.map((t, j) => (j === i ? v : t)));
-  const times = f.times.filter(Boolean);
-  const count = f.date ? Math.max(1, times.length) * (Number(f.days) || 1) : 1;
-
-  const submit = async (e) => {
-    e.preventDefault();
+  const [error, setError] = useState(null);
+  const run = async (action) => {
     setBusy(true);
-    setFailure(null);
-    const body = { assignedTo: f.assignedTo, title: f.title, instructions: f.instructions, patientId: patient?.id ?? null, date: f.date || null };
+    setError(null);
     try {
-      const r = task
-        ? await api(`/tasks/${task.id}`, { method: 'PUT', body: { ...body, time: times[0] ?? null } })
-        : await api('/tasks', { method: 'POST', body: { ...body, times, days: f.date ? Number(f.days) || 1 : 1 } });
-      await onDone(task ? (r.changed.length ? 'Task changed.' : 'Nothing changed.') : `${r.created === 1 ? 'Task' : plural(r.created, 'task')} given to ${r.to}.`);
+      const r = await api('/tasks/bulk', { method: 'POST', body: { ids, action, assignedTo: to || null } });
+      const verb = { reassign: 'reassigned', cancel: 'cancelled', start: 'started', done: 'marked completed' }[action];
+      await onDone(`${plural(r.changed, 'task')} ${verb}.${r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.map((s) => `${s.title} (${s.reason})`).join('; ')}.` : ''}`);
+      setConfirm(false);
     } catch (err) {
-      const fields = err.fields ?? {};
-      setErrors(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k.startsWith('times') ? 'times' : k, v])));
-      if (!Object.keys(fields).length) setFailure(err);
+      setError(err);
     } finally {
       setBusy(false);
     }
   };
-
   return (
-    <Modal
-      title={task ? 'Change task' : 'Give a task'}
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" form="task-form" className="btn primary" disabled={busy}>
-            {busy ? 'Saving…' : task ? 'Save' : count > 1 ? `Give ${count} tasks` : 'Give task'}
-          </button>
-        </>
-      }
-    >
-      <form id="task-form" className="task-form" onSubmit={submit} noValidate>
-        <div className="field">
-          <label htmlFor="task-to">Who does it</label>
-          <select id="task-to" className="input" value={f.assignedTo} onChange={(e) => set('assignedTo', e.target.value)} aria-invalid={!!errors.assignedTo}>
-            <option value="">Choose…</option>
-            {page.assignees.map((a) => <option key={a.id} value={a.id}>{a.me ? `Me (${a.name})` : `${a.name}${a.role ? ` · ${a.role}` : ''}${a.invited ? ' (invite not accepted)' : ''}`}</option>)}
+    <div className="bulk-bar" role="region" aria-label="Selected tasks">
+      <b>{plural(ids.length, 'task')} selected</b>
+      <button type="button" className="btn sm" disabled={busy} onClick={() => run('start')}>Start</button>
+      <button type="button" className="btn sm" disabled={busy} onClick={() => run('done')}>Mark completed</button>
+      {options.canGive && (
+        <span className="bulk-reassign">
+          <select className="input" aria-label="Reassign to" value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">Reassign to…</option>
+            {options.assignees.map((a) => <option key={a.id} value={a.id}>{a.me ? `Me (${a.name})` : a.name}</option>)}
           </select>
-          {errors.assignedTo && <span className="error">{errors.assignedTo}</span>}
-        </div>
-        <div className="field">
-          <label htmlFor="task-title">What to do</label>
-          <input id="task-title" className="input" maxLength={120} placeholder="e.g. Give Paracetamol 500 mg by mouth" value={f.title} onChange={(e) => set('title', e.target.value)} aria-invalid={!!errors.title} />
-          {errors.title && <span className="error">{errors.title}</span>}
-        </div>
-        {page.canPickPatient && (
-          <div className="field patient-picker">
-            <label htmlFor="task-patient">Patient <span className="muted">(optional)</span></label>
-            {patient ? (
-              <div className="picked">
-                <span>{patient.name}{patient.patientNo ? ` · ${patient.patientNo}` : ''}</span>
-                <button type="button" className="linklike small" onClick={() => { setPatient(null); setQ(''); }}>Change</button>
-              </div>
-            ) : (
-              <>
-                <input id="task-patient" className="input" placeholder="Name, mobile or patient ID" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} aria-invalid={!!errors.patientId} />
-                {q.trim().length >= 2 && !found.busy && found.q === q.trim() && (
-                  <ul className="picker-results">
-                    {found.patients.length === 0 && <li className="muted">No patients match.</li>}
-                    {found.patients.slice(0, 8).map((p) => (
-                      <li key={p.id}><button type="button" onClick={() => { setPatient(p); setErrors((x) => ({ ...x, patientId: undefined })); }}>{p.name} <span>{patientLine(p)}</span></button></li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-            {errors.patientId && <span className="error">{errors.patientId}</span>}
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="task-instructions">Instructions <span className="muted">(optional)</span></label>
-          <textarea id="task-instructions" className="input" rows={3} maxLength={2000} placeholder="Dose, how to give it, what to check or report back" value={f.instructions} onChange={(e) => set('instructions', e.target.value)} />
-          {errors.instructions && <span className="error">{errors.instructions}</span>}
-        </div>
-        <div className="task-due">
-          <div className="field">
-            <label htmlFor="task-date">{task ? 'Due date' : 'Starts'} <span className="muted">(optional)</span></label>
-            <input id="task-date" type="date" className="input" min={task ? undefined : page.today} value={f.date} onChange={(e) => set('date', e.target.value)} aria-invalid={!!errors.date} />
-            {errors.date && <span className="error">{errors.date}</span>}
-          </div>
-          <div className="field">
-            <span className="field-legend" id="task-times">{task ? 'Time' : 'At'}</span>
-            <div className="task-times" role="group" aria-labelledby="task-times">
-              {f.times.map((t, i) => (
-                <span key={i} className="task-time">
-                  <input type="time" className="input" step={300} aria-label={`Time ${i + 1}`} value={t} disabled={!f.date} onChange={(e) => setTime(i, e.target.value)} />
-                  {f.times.length > 1 && <button type="button" className="btn sm ghost icon-only" aria-label={`Remove time ${i + 1}`} title="Remove" onClick={() => set('times', f.times.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>}
-                </span>
-              ))}
-              {!task && f.date && f.times.length < 12 && <button type="button" className="btn sm" onClick={() => set('times', [...f.times, ''])}>Add a time</button>}
-            </div>
-            {errors.times && <span className="error">{errors.times}</span>}
-          </div>
-          {!task && f.date && (
-            <div className="field task-days">
-              <label htmlFor="task-days">For how many days</label>
-              <input id="task-days" type="number" className="input" min={1} max={14} value={f.days} onChange={(e) => set('days', e.target.value)} aria-invalid={!!errors.days} />
-              {errors.days && <span className="error">{errors.days}</span>}
-            </div>
-          )}
-        </div>
-        <p className="muted small">
-          {!f.date ? 'No date: the task stays open until it’s done.'
-            : !times.length ? 'Due by the end of the day.'
-              : count > 1 ? `Makes ${count} tasks, one for each time${Number(f.days) > 1 ? ' and day' : ''}; each is marked done on its own.` : 'Due at that time.'}
-        </p>
-        {failure && <ErrorBox error={failure} />}
-      </form>
-    </Modal>
-  );
-}
-
-function DoneDialog({ task, onClose, onDone }) {
-  const { api } = useClinic();
-  const [note, setNote] = useState('');
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/tasks/${task.id}/done`, { method: 'POST', body: { note } });
-      await onDone('Marked done.');
-    } catch (err) {
-      setError(err);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="Mark done"
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Mark done'}</button>
-        </>
-      }
-    >
-      <p><b>{task.title}</b>{task.patient ? ` · ${task.patient.name}` : ''}</p>
-      <div className="field mt-12">
-        <label htmlFor="done-note">Note <span className="muted">(optional)</span></label>
-        <textarea id="done-note" className="input" rows={2} maxLength={500} placeholder="e.g. Given at 14:05; BP 120/80" value={note} onChange={(e) => setNote(e.target.value)} />
-        {error?.fields?.note && <span className="error">{error.fields.note}</span>}
-      </div>
-      {error && !error.fields && <ErrorBox error={error} />}
-    </Modal>
-  );
-}
-
-function CancelDialog({ task, onClose, onDone }) {
-  const { api } = useClinic();
-  const [later, setLater] = useState(false);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api(`/tasks/${task.id}/cancel`, { method: 'POST', body: { later } });
-      await onDone(r.cancelled === 1 ? 'Task cancelled.' : `${plural(r.cancelled, 'task')} cancelled.`);
-    } catch (err) {
-      setError(err);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="Cancel this task?"
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>Keep it</button>
-          <button type="button" className="btn danger-solid" onClick={go} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel task'}</button>
-        </>
-      }
-    >
-      <p><b>{task.title}</b> for {task.assignedTo.name}. It leaves their list.</p>
-      {task.laterOpen > 0 && (
-        <label className="inline-check mt-12">
-          <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} /> Also cancel the {plural(task.laterOpen, 'later one')} given with it
-        </label>
+          <button type="button" className="btn sm" disabled={busy || !to} onClick={() => run('reassign')}>Reassign</button>
+        </span>
       )}
-      {error && <ErrorBox error={error} />}
-    </Modal>
+      {options.canGive && <button type="button" className="btn sm ghost danger-text" disabled={busy} onClick={() => setConfirm(true)}>Cancel tasks</button>}
+      <button type="button" className="linklike small" onClick={onClear}>Clear</button>
+      {error && <span className="error small">{error.fields?.assignedTo ?? error.message}</span>}
+      {confirm && (
+        <Modal title={`Cancel ${plural(ids.length, 'task')}?`} onClose={() => setConfirm(false)} actions={
+          <>
+            <button type="button" className="btn" onClick={() => setConfirm(false)} disabled={busy}>Keep them</button>
+            <button type="button" className="btn danger-solid" onClick={() => run('cancel')} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel tasks'}</button>
+          </>
+        }>
+          <p>They leave each person’s list and each person is told. Tasks you can’t change are skipped.</p>
+        </Modal>
+      )}
+    </div>
   );
 }
 
-function TeamDialog({ team, onClose, onDone }) {
-  const { api } = useClinic();
-  const fixed = team.members.filter((m) => m.viaAssists);
-  const [ids, setIds] = useState(team.members.filter((m) => !m.viaAssists).map((m) => m.id));
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const people = [...team.members.filter((m) => !m.viaAssists), ...team.candidates].sort((a, b) => a.name.localeCompare(b.name));
-  const toggle = (id, on) => setIds((x) => (on ? [...x, id] : x.filter((y) => y !== id)));
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api('/tasks/team', { method: 'PUT', body: { members: ids } });
-      await onDone(r.changed.length ? 'Team saved.' : 'Nothing changed.');
-    } catch (err) {
-      setError(err);
-      setBusy(false);
-    }
-  };
+function Filters({ tab, params, set, options }) {
+  const v = (k) => params.get(k) ?? '';
+  const statuses = tab === 'completed' ? CLOSED_STATUSES : OPEN_STATUSES;
+  const teams = options.teams.filter((t) => !v('department') || t.departmentId === v('department'));
+  const people = options.assignees.filter((a) => (!v('department') || a.departmentId === v('department')) && (!v('team') || a.teamIds.includes(v('team'))));
+  const team = tab !== 'mine' && options.canSeeTeam;
   return (
-    <Modal
-      title="Edit my team"
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save team'}</button>
-        </>
-      }
-    >
-      <p className="muted small">Tick the people you give tasks to.{fixed.length ? ' Nurses who assist you are always on your team.' : ''}</p>
-      <div className="team-pick mt-8">
-        {fixed.map((m) => (
-          <label key={m.id} className="inline-check disabled"><input type="checkbox" checked disabled /> {m.name} <span className="muted small">· assists you</span></label>
-        ))}
-        {people.map((m) => (
-          <label key={m.id} className="inline-check">
-            <input type="checkbox" checked={ids.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} /> {m.name}{m.role ? <span className="muted small"> · {m.role}</span> : null}
-          </label>
-        ))}
-        {!people.length && !fixed.length && <p className="muted">There’s nobody else on the staff yet.</p>}
-      </div>
-      {error && <div className="alert error mt-12" role="alert">{error.fields?.members ?? error.message}</div>}
-    </Modal>
+    <div className="task-filters">
+      {team && options.departments.length > 0 && (
+        <select className="input" aria-label="Department" value={v('department')} onChange={(e) => set({ department: e.target.value, team: '', member: '' })}>
+          <option value="">All departments</option>
+          {options.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      )}
+      {team && teams.length > 0 && (
+        <select className="input" aria-label="Team" value={v('team')} onChange={(e) => set({ team: e.target.value, member: '' })}>
+          <option value="">All teams</option>
+          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      )}
+      {team && (
+        <select className="input" aria-label="Member" value={v('member')} onChange={(e) => set({ member: e.target.value })}>
+          <option value="">All members</option>
+          {people.map((a) => <option key={a.id} value={a.id}>{a.me ? `Me (${a.name})` : a.name}</option>)}
+        </select>
+      )}
+      <select className="input" aria-label="Priority" value={v('priority')} onChange={(e) => set({ priority: e.target.value })}>
+        <option value="">All priorities</option>
+        <option value="high">High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+      </select>
+      <select className="input" aria-label="Status" value={v('status')} onChange={(e) => set({ status: e.target.value })}>
+        {statuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <span className="task-date-filter">
+        <input type="date" className="input" aria-label="Due on" value={v('date')} onChange={(e) => set({ date: e.target.value })} />
+        {v('date') ? <button type="button" className="linklike small" onClick={() => set({ date: '' })}>Any date</button>
+          : <button type="button" className="linklike small" onClick={() => set({ date: options.today })}>Today</button>}
+      </span>
+      <input type="search" className="input task-search" aria-label="Search tasks" placeholder="Search task or patient" defaultValue={v('q')} onKeyDown={(e) => e.key === 'Enter' && set({ q: e.currentTarget.value.trim() })} onBlur={(e) => e.currentTarget.value.trim() !== v('q') && set({ q: e.currentTarget.value.trim() })} />
+    </div>
   );
 }
 
-function MyTeam({ onGive, onShow }) {
-  const { data, error, reload } = useClinicData('/tasks/team');
-  const [editing, setEditing] = useState(false);
-  const [message, setMessage] = useState('');
+function Overview({ options, onAssign, onBulk, onMember }) {
+  const { to } = useClinic();
+  const { data, error, reload } = useClinicData('/tasks/overview');
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
+  const actions = [
+    ['Create task', 'plus', () => onAssign()],
+    ['Bulk assign', 'users', () => onBulk()],
+    ['Task calendar', 'calendar', 'tasks/calendar'],
+    ['Task reports', 'chart', 'tasks/reports'],
+    ['Task templates', 'layers', 'tasks/templates'],
+    ['Manage team', 'badge', 'teams'],
+  ];
   return (
-    <>
-      <div className="task-team-head">
-        <p className="muted">{data.members.length ? `${plural(data.members.length, 'person', 'people')} on your team.` : 'Nobody on your team yet. Add the people you give tasks to.'}</p>
-        {message && <p className="ok-text" role="status">{message}</p>}
-        {data.canEdit && <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit team</button>}
-      </div>
-      {data.members.length > 0 && (
+    <div className="task-overview">
+      <section aria-label="Quick actions" className="quick-actions">
+        {actions.map(([l, icon, go]) => (typeof go === 'string'
+          ? <Link key={l} to={to(go)} className="quick-action"><Icon name={icon} size={18} /> {l}</Link>
+          : <button key={l} type="button" className="quick-action" onClick={go} disabled={!options.canGive}><Icon name={icon} size={18} /> {l}</button>))}
+      </section>
+
+      <section className="card desk-card" aria-labelledby="workload-title">
+        <div className="task-sec-head">
+          <h2 id="workload-title">Workload today</h2>
+          <span className="muted small">Busy: {data.busyAt}+ open tasks, or 3+ overdue</span>
+        </div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th scope="col">Name</th><th scope="col">Open tasks</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Person</th><th scope="col">Pending</th><th scope="col">In progress</th><th scope="col">Overdue</th><th scope="col">Due today</th><th scope="col">Done today</th><th scope="col">Availability</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              {data.members.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.name}<span className="muted small block">{m.role}{m.viaAssists ? ' · assists you' : ''}{m.invited ? ' · invite not accepted' : ''}</span></td>
+              {data.workload.map((w) => (
+                <tr key={w.id} className={w.busy ? 'busy' : ''}>
                   <td>
-                    {m.open ? <button type="button" className="linklike" onClick={() => onShow(m)}>{m.open} open</button> : <span className="muted">None</span>}
-                    {m.overdue > 0 && <span className="badge danger task-badge">{m.overdue} overdue</span>}
+                    <Person name={w.me ? `${w.name} (me)` : w.name} sub={[w.jobTitle || w.role, w.department, w.teams.join(', ')].filter(Boolean).join(' · ')} />
+                    {w.busy && <span className="badge warn task-busy">Busy</span>}
                   </td>
-                  <td className="num"><button type="button" className="btn sm" onClick={() => onGive(m.id)} aria-label={`Give ${m.name} a task`}>Give a task</button></td>
+                  <td>{w.pending ? <button type="button" className="linklike" onClick={() => onMember(w.id)}>{w.pending}</button> : 0}</td>
+                  <td>{w.inProgress}</td>
+                  <td>{w.overdue ? <span className="badge error">{w.overdue}</span> : 0}</td>
+                  <td>{w.dueToday}</td>
+                  <td>{w.doneToday}</td>
+                  <td><span className={`avail ${w.availability.state}`}>{w.availability.label}</span></td>
+                  <td className="num">{options.canGive && w.availability.state !== 'leave' && <button type="button" className="btn sm" onClick={() => onAssign(w.id)} aria-label={`Assign ${w.name} a task`}>Assign</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section aria-labelledby="teams-title">
+        <div className="task-sec-head">
+          <h2 id="teams-title">Teams</h2>
+          <Link to={to('teams')} className="card-link">Manage teams <Icon name="chevron" size={14} /></Link>
+        </div>
+        {data.departments.length === 0 ? <p className="muted">No teams yet. Set them up under Teams & departments.</p> : data.departments.map((d) => (
+          <div key={d.name} className="task-dept">
+            <h3>{d.name}</h3>
+            <div className="task-team-cards">
+              {d.teams.map((t) => (
+                <div key={t.id} className="card task-team-card">
+                  <b>{t.name}</b>
+                  <span className="muted small">Lead: {t.lead} · {plural(t.members, 'member')}</span>
+                  <span className="small">{plural(t.active, 'active task')}{t.overdue ? <span className="badge error task-badge">{t.overdue} overdue</span> : null}</span>
+                  <Link to={to(`tasks?tab=team&team=${t.id}`)} className="small">See tasks</Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function Recurring({ options, onEdit, reloadKey }) {
+  const { api } = useClinic();
+  const { data, error, reload } = useClinicData(`/tasks/schedules?k=${reloadKey}`);
+  const [ending, setEnding] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failure, setFailure] = useState(null);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const setStatus = async (s, status) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const r = await api(`/tasks/schedules/${s.id}/status`, { method: 'POST', body: { status } });
+      setMessage(status === 'active' ? `Resumed: ${plural(r.made, 'task')} made.` : `${status === 'paused' ? 'Paused' : 'Ended'}: ${plural(r.cancelled, 'pending task')} cancelled.`);
+      setEnding(null);
+      await reload();
+    } catch (err) {
+      setFailure(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!data.schedules.length) return <p className="empty">No repeating tasks. Choose “Recurring” when you assign a task.</p>;
+  return (
+    <>
+      {message && <div className="alert success mb-12" role="status">{message}</div>}
+      {failure && <ErrorBox error={failure} />}
+      <div className="table-wrap">
+        <table className="table task-table">
+          <thead><tr><th scope="col">Task</th><th scope="col">Patient</th><th scope="col">Assigned to</th><th scope="col">Repeats</th><th scope="col">Next</th><th scope="col">Done / missed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            {data.schedules.map((s) => (
+              <tr key={s.id}>
+                <td><b>{s.title}</b><span className="task-sub">{s.medication ? `${s.medication.name} ${s.medication.dose} · ${s.medication.route}` : s.category?.name ?? ''}</span></td>
+                <td>{s.patient ? `${s.patient.patientNo ?? ''} ${s.patient.name}` : <span className="muted">—</span>}</td>
+                <td><Person name={s.assignedTo.name} /></td>
+                <td className="small">{s.rule}</td>
+                <td className="small">{s.nextDue ?? '—'}</td>
+                <td>{s.done} / {s.missed ? <span className="badge error">{s.missed}</span> : 0}</td>
+                <td><span className={`badge ${s.status === 'active' ? 'ok' : s.status === 'paused' ? 'warn' : 'muted'}`}>{s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Ended'}</span></td>
+                <td className="num task-row-actions">
+                  {s.can.edit && <button type="button" className="btn sm" onClick={() => onEdit(s)}>Edit</button>}
+                  {s.can.pause && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'paused')}>Pause</button>}
+                  {s.can.resume && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'active')}>Resume</button>}
+                  {s.can.end && <button type="button" className="btn sm ghost danger-text" onClick={() => setEnding(s)}>End</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {ending && (
+        <Modal title="End this repeating task?" onClose={() => setEnding(null)} actions={
+          <>
+            <button type="button" className="btn" onClick={() => setEnding(null)} disabled={busy}>Keep it</button>
+            <button type="button" className="btn danger-solid" onClick={() => setStatus(ending, 'ended')} disabled={busy}>{busy ? 'Ending…' : 'End it'}</button>
+          </>
+        }>
+          <p><b>{ending.title}</b> for {ending.assignedTo.name}. Its pending tasks still to come are cancelled; done and missed ones stay in the history.</p>
+        </Modal>
       )}
-      {editing && <TeamDialog team={data} onClose={() => setEditing(false)} onDone={async (msg) => { setEditing(false); setMessage(msg); await reload(); }} />}
+      {!options.canGive && <p className="muted small mt-12">Repeating tasks given to you. Who set them up can change them.</p>}
     </>
   );
 }
 
 export default function Tasks() {
+  const { user, to } = useClinic();
   const [params, setParams] = useSearchParams();
-  const view = params.get('view') ?? 'mine';
-  const show = params.get('show') === 'done' ? 'done' : 'open';
-  const member = params.get('member');
-  const listPath = view === 'team' ? '/tasks?view=mine' : `/tasks?view=${view}&show=${show}${member ? `&member=${member}` : ''}`;
-  const { data, error, reload } = useClinicData(listPath);
-  const [dialog, setDialog] = useState(null);
+  const leads = !!user.tracksTeam;
+  const asked = params.get('tab');
+  const tab = asked ?? (leads ? 'team' : 'mine');
+  const openTask = params.get('task');
+  const query = new URLSearchParams();
+  const listTab = LIST_TABS.includes(tab) ? tab : leads ? 'team' : 'mine';
+  query.set('tab', listTab);
+  if (LIST_TABS.includes(tab)) for (const k of FILTER_KEYS) if (params.get(k)) query.set(k, params.get(k));
+  const { data, error, reload } = useClinicData(`/tasks?${query}`);
+  const [panel, setPanel] = useState(null); // { kind: 'form'|'task', ... }
   const [message, setMessage] = useState('');
-  const go = (next) => { setMessage(''); setParams(Object.fromEntries(Object.entries({ view, show, member, ...next }).filter(([, v]) => v))); };
-  const done = async (msg) => { setDialog(null); setMessage(msg); await reload(); };
+  const [selected, setSelected] = useState(() => new Set());
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => setSelected(new Set()), [tab, params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Someone who may give tasks but has no one under them yet lands on their own tasks.
+  const noTeam = !asked && tab === 'team' && data && !data.canSeeTeam;
+  useEffect(() => { if (noTeam) setParams({ tab: 'mine' }, { replace: true }); }, [noTeam]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (next) => {
+    setMessage('');
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(next)) { if (v) p.set(k, v); else p.delete(k); }
+    setParams(p);
+  };
+  const setTab = (k) => {
+    setMessage('');
+    setParams(k === (leads ? 'team' : 'mine') ? {} : { tab: k });
+  };
+  const changed = async (msg) => {
+    setPanel(null);
+    setMessage(msg);
+    setReloadKey((n) => n + 1);
+    await reload();
+  };
+  const closeTask = () => { if (openTask) go({ task: '' }); setPanel(null); };
 
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
-  if (!data) return <Loading />;
-  const c = data.counts;
-  const views = [
-    ['mine', `For me (${c.mine})`],
-    data.canGive && ['given', `Given by me (${c.given})`],
-    data.canSeeAll && ['all', 'Everyone'],
-    data.canGive && ['team', 'My team'],
+  if (!data || noTeam) return <Loading />;
+  const tabs = [
+    data.canSeeTeam && ['overview', 'Overview'],
+    ['mine', 'My tasks'],
+    data.canSeeTeam && ['team', 'Team tasks'],
+    ['patient', 'By patient'],
+    ['recurring', 'Recurring'],
+    ['completed', 'Completed'],
   ].filter(Boolean);
-  const memberName = member && data.assignees.find((a) => a.id === member)?.name;
+  const onOpen = (task, mode) => {
+    if (mode === 'edit') setPanel({ kind: 'form', task });
+    else setPanel({ kind: 'task', id: task.id, mode: mode === 'view' || mode === 'start' ? null : mode, start: mode === 'start' });
+  };
+  const select = (ids, on) => setSelected((s) => {
+    const n = new Set(s);
+    ids.forEach((id) => (on ? n.add(id) : n.delete(id)));
+    return n;
+  });
+  const taskPanel = panel?.kind === 'task' ? panel : openTask ? { id: openTask, mode: null } : null;
 
   return (
-    <div className="page desk-page">
+    <div className="page desk-page tasks-page">
       <div className="page-head">
         <div>
           <h1>Tasks</h1>
-          <p className="sub">
-            {c.mine ? `${plural(c.mine, 'open task')} for you` : 'Nothing open for you'}
-            {c.mineOverdue ? ` · ${c.mineOverdue} overdue` : ''}
-            {data.canGive && c.given ? ` · ${c.given} given by you still open${c.givenOverdue ? ` (${c.givenOverdue} overdue)` : ''}` : ''}
-          </p>
+          <p className="sub">{data.canSeeTeam ? 'Assign, manage and track tasks for your team' : 'Your tasks: start them, complete them, or say why you couldn’t'}</p>
         </div>
-        {data.canGive && <div className="head-actions"><button type="button" className="btn primary" onClick={() => setDialog({ kind: 'give' })}>Give a task</button></div>}
+        {data.canGive && (
+          <div className="head-actions">
+            <Link to={to('tasks/calendar')} className="btn"><Icon name="calendar" size={16} /> Calendar</Link>
+            <button type="button" className="btn primary" onClick={() => setPanel({ kind: 'form' })}><Icon name="plus" size={16} /> Assign task</button>
+          </div>
+        )}
       </div>
       {message && <div className="alert success mb-12" role="status">{message}</div>}
-      <section className="card desk-card">
-        <div className="list-tools">
-          {views.length > 1 && (
-            <div className="seg" role="group" aria-label="Whose tasks">
-              {views.map(([k, l]) => <button key={k} type="button" className={view === k ? 'on' : ''} aria-pressed={view === k} onClick={() => go({ view: k, member: null, show: k === 'team' ? null : show })}>{l}</button>)}
-            </div>
-          )}
-          {view !== 'team' && (
-            <div className="seg" role="group" aria-label="Show">
-              {[['open', 'Open'], ['done', 'Done']].map(([k, l]) => <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => go({ show: k })}>{l}</button>)}
-            </div>
-          )}
-          {member && view !== 'team' && (
-            <span className="badge info">{memberName ?? 'One person'} <button type="button" className="linklike small" onClick={() => go({ member: null })} aria-label="Show everyone">×</button></span>
-          )}
+
+      <Tiles stats={data.stats} />
+
+      <section className="card desk-card task-card">
+        <div className="tabs task-tabs" role="tablist" aria-label="Tasks">
+          {tabs.map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+          ))}
         </div>
 
-        {view === 'team' ? (
-          <MyTeam onGive={(id) => setDialog({ kind: 'give', memberId: id })} onShow={(m) => go({ view: 'given', show: 'open', member: m.id })} />
-        ) : data.tasks.length === 0 ? (
-          <p className="rooms-empty muted">{show === 'open' ? 'No open tasks here.' : 'Nothing done or cancelled in the last 30 days.'}</p>
-        ) : (
-          <TaskList page={data} onOpen={setDialog} onDone={done} />
+        {tab === 'overview' && (
+          <Overview
+            options={data}
+            onAssign={(id) => setPanel({ kind: 'form', preset: id ? { assignees: [id] } : null })}
+            onBulk={() => setPanel({ kind: 'form', bulk: true })}
+            onMember={(id) => setParams({ tab: 'team', member: id })}
+          />
+        )}
+        {tab === 'recurring' && <Recurring options={data} reloadKey={reloadKey} onEdit={(s) => setPanel({ kind: 'form', schedule: s })} />}
+        {LIST_TABS.includes(tab) && (
+          <>
+            <Filters tab={tab} params={params} set={go} options={data} />
+            {selected.size > 0 && <BulkBar ids={[...selected]} options={data} onDone={async (m) => { setSelected(new Set()); await changed(m); }} onClear={() => setSelected(new Set())} />}
+            {data.tasks.length === 0 ? (
+              <p className="empty">{tab === 'completed' ? 'Nothing completed or closed in the last 30 days.' : tab === 'mine' ? 'Nothing open for you. Well done.' : 'No open tasks match.'}</p>
+            ) : (
+              <TaskTable
+                tasks={data.tasks}
+                today={data.today}
+                onOpen={onOpen}
+                selected={selected}
+                onSelect={tab === 'completed' ? null : select}
+                closed={tab === 'completed'}
+                groupByPatient={tab === 'patient'}
+              />
+            )}
+            {data.tasks.length >= 300 && <p className="muted small mt-8">Showing the first 300. Narrow the filters to see the rest.</p>}
+          </>
         )}
       </section>
 
-      <TaskDialogs page={data} dialog={dialog} onClose={() => setDialog(null)} onDone={done} />
+      {panel?.kind === 'form' && (
+        <TaskForm options={data} task={panel.task} schedule={panel.schedule} preset={panel.preset} bulk={panel.bulk} onClose={() => setPanel(null)} onDone={changed} />
+      )}
+      {taskPanel && (
+        <StartingPanel
+          key={taskPanel.id}
+          id={taskPanel.id}
+          mode={taskPanel.mode}
+          start={taskPanel.start}
+          onClose={closeTask}
+          onEdit={(task) => setPanel({ kind: 'form', task })}
+          onChanged={async (m) => { setMessage(m); await reload(); }}
+        />
+      )}
     </div>
   );
 }
 
-/** The rows of a task list. `onOpen({ kind, task })` opens a dialog (see TaskDialogs); `hidePatient` on a patient's own record. */
-export function TaskList({ page, onOpen, onDone, hidePatient = false }) {
-  const { to } = useClinic();
-  return (
-    <ul className="task-list">
-      {page.tasks.map((t) => (
-        <li key={t.id} className={`task-row${t.overdue ? ' overdue' : ''}`}>
-          <div className="task-when">
-            <b>{dueText(t, page.today)}</b>
-            {t.overdue && <span className="badge danger task-badge">Overdue</span>}
-            {t.status === 'done' && <span className="badge ok task-badge">Done</span>}
-            {t.status === 'cancelled' && <span className="badge muted task-badge">Cancelled</span>}
-          </div>
-          <div className="task-what">
-            <p className="task-title">{t.title}</p>
-            {t.patient && !hidePatient && (
-              <p className="small">
-                Patient: {page.canPickPatient ? <Link to={to(`patients/${t.patient.id}`)}>{t.patient.name}</Link> : t.patient.name}
-                {t.patient.patientNo ? <span className="muted"> · {t.patient.patientNo}</span> : null}
-              </p>
-            )}
-            {t.instructions && <p className="task-instructions small">{t.instructions}</p>}
-            <p className="muted small">
-              {t.assignedTo.me ? `From ${t.createdBy.me ? 'you' : t.createdBy.name}` : `For ${t.assignedTo.name}${t.createdBy.me ? '' : ` · from ${t.createdBy.name}`}`}
-              {t.status === 'done' && ` · done ${doneWhen(t.doneAt)}${t.doneBy && t.doneBy.id !== t.assignedTo.id ? ` by ${t.doneBy.name}` : ''}`}
-            </p>
-            {t.note && <p className="task-note small">“{t.note}”</p>}
-          </div>
-          <div className="task-actions">
-            {t.can.complete && <button type="button" className="btn sm primary" onClick={() => onOpen({ kind: 'done', task: t })} aria-label={`Mark done: ${t.title}`}>Mark done</button>}
-            {t.can.edit && <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'edit', task: t })} aria-label={`Change: ${t.title}`}>Change</button>}
-            {t.can.edit && <button type="button" className="btn sm ghost danger-text" onClick={() => onOpen({ kind: 'cancel', task: t })} aria-label={`Cancel: ${t.title}`}>Cancel</button>}
-            {t.can.reopen && <ReopenButton task={t} onDone={onDone} />}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The open dialog: give (optionally for one person or one patient), edit, done or cancel. */
-export function TaskDialogs({ page, dialog, onClose, onDone }) {
-  if (dialog?.kind === 'give') return <TaskDialog page={page} memberId={dialog.memberId} patient={dialog.patient} onClose={onClose} onDone={onDone} />;
-  if (dialog?.kind === 'edit') return <TaskDialog page={page} task={dialog.task} onClose={onClose} onDone={onDone} />;
-  if (dialog?.kind === 'done') return <DoneDialog task={dialog.task} onClose={onClose} onDone={onDone} />;
-  if (dialog?.kind === 'cancel') return <CancelDialog task={dialog.task} onClose={onClose} onDone={onDone} />;
-  return null;
-}
-
-function ReopenButton({ task, onDone }) {
+/** The task's panel; "Start" from the row menu starts it as the panel opens. */
+function StartingPanel({ id, mode, start, onClose, onEdit, onChanged }) {
   const { api } = useClinic();
-  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(!start);
   const [error, setError] = useState(null);
+  useEffect(() => {
+    if (!start) return;
+    api(`/tasks/${id}/status`, { method: 'POST', body: { status: 'in_progress' } })
+      .then(() => onChanged('Started.'), setError)
+      .finally(() => setReady(true));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ready) return null;
   return (
     <>
-      <button
-        type="button"
-        className="btn sm"
-        disabled={busy}
-        aria-label={`Reopen: ${task.title}`}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            await api(`/tasks/${task.id}/reopen`, { method: 'POST' });
-            await onDone('Task reopened.');
-          } catch (err) {
-            setError(err);
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? 'Reopening…' : 'Reopen'}
-      </button>
-      {error && <span className="error small">{error.message}</span>}
+      {error && <div className="alert error" role="alert">{error.message}</div>}
+      <TaskPanel id={id} mode={mode} onClose={onClose} onEdit={onEdit} onChanged={onChanged} />
     </>
   );
 }

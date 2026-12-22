@@ -49,6 +49,10 @@ import Reports from './Reports.jsx';
 import AuditData from './AuditData.jsx';
 import Tasks from './Tasks.jsx';
 import Leave from './Leave.jsx';
+import TaskCalendar from './tasks/TaskCalendar.jsx';
+import TaskReports from './tasks/TaskReports.jsx';
+import TaskTemplates from './tasks/TaskTemplates.jsx';
+import Teams from './tasks/Teams.jsx';
 
 function RedirectTo({ path }) {
   const { to } = useClinic();
@@ -125,6 +129,10 @@ function ClinicRoutes() {
         <Route path="today" element={<ClinicHome />} />
         <Route path="tasks" element={<Tasks />} />
         <Route path="leave" element={<Leave />} />
+        <Route path="tasks/calendar" element={<TaskCalendar />} />
+        <Route path="tasks/reports" element={<TaskReports />} />
+        <Route path="tasks/templates" element={<TaskTemplates />} />
+        <Route path="teams" element={<Teams />} />
         <Route path="setup" element={<SetupShell />}>
           <Route index element={<SetupOverview />} />
           <Route path="profile" element={<SetupProfile />} />
