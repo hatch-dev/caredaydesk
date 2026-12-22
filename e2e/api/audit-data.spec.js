@@ -80,7 +80,7 @@ test('the trail, its filters and export; settings; data requests; who may see it
   ]);
   expect(find('Appointment rescheduled').change).toMatch(/ → .* \(inside the cancellation cutoff\) · Patient asked$/);
   expect(find('Visit signed')).toMatchObject({ area: 'clinical', record: expect.stringMatching(/^Meena Iyer · CDD-\d+$/) });
-  expect(trail.options.areas.map((a) => a.key)).toEqual(['sign_in', 'clinical', 'patients', 'appointments', 'billing', 'messages', 'settings', 'permissions']);
+  expect(trail.options.areas.map((a) => a.key)).toEqual(['sign_in', 'clinical', 'patients', 'appointments', 'billing', 'messages', 'tasks', 'settings', 'permissions']);
 
   // Filters: an area, a person, "system".
   const billing = (await ok(await desk.get(at('/audit?period=today&area=billing')))).rows;

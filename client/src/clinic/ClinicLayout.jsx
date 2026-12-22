@@ -40,6 +40,7 @@ export const NAV = [
       { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
       { path: 'today', label: 'Today', icon: 'sun', end: true },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
+      { path: 'tasks', label: 'Tasks', icon: 'check' },
     ],
   },
   {

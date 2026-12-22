@@ -50,6 +50,15 @@ export const PERMISSIONS = [
     ],
   },
   {
+    group: 'Team and tasks',
+    items: [
+      {
+        key: 'tasks.assign', label: 'Give tasks', hint: 'With instructions and a due time; everyone sees and completes the tasks given to them', kind: 'scope',
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'own', label: 'To their team' }, { value: 'all', label: 'To anyone' }],
+      },
+    ],
+  },
+  {
     group: 'Billing',
     items: [
       {
@@ -86,7 +95,7 @@ export const SYSTEM_ROLES = [
     key: 'manager', name: 'Clinic manager', description: 'Day-to-day running: prices, staff, reports, refund approvals', require2fa: true, bookable: false,
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
-      'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
+      'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true, 'tasks.assign': 'all',
     },
   },
   {
@@ -94,19 +103,19 @@ export const SYSTEM_ROLES = [
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'own', 'calendar.view': 'own', 'appointments.manage': 'own',
       'clinical.view': 'own', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
-      'billing.invoices': 'view', 'billing.discount': 10, 'reports.view': 'own',
+      'billing.invoices': 'view', 'billing.discount': 10, 'reports.view': 'own', 'tasks.assign': 'own',
     },
   },
   {
     key: 'reception', name: 'Reception', description: 'Registration, bookings, check-in, invoices and payments', require2fa: true, bookable: false,
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
-      'billing.invoices': 'full', 'billing.discount': 5,
+      'billing.invoices': 'full', 'billing.discount': 5, 'tasks.assign': 'own',
     },
   },
   {
     key: 'nurse', name: 'Nurse / assistant', description: 'Assigned appointments, vitals and intake', require2fa: true, bookable: false,
-    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true },
+    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true, 'tasks.assign': 'own' },
   },
 ];
 export const SYSTEM_ROLE = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, r]));

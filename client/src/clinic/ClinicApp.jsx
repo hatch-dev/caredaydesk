@@ -47,6 +47,7 @@ import Collections from './billing/Collections.jsx';
 import Messages from './Messages.jsx';
 import Reports from './Reports.jsx';
 import AuditData from './AuditData.jsx';
+import Tasks from './Tasks.jsx';
 
 function RedirectTo({ path }) {
   const { to } = useClinic();
@@ -121,6 +122,7 @@ function ClinicRoutes() {
         <Route index element={<ClinicLanding />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="today" element={<ClinicHome />} />
+        <Route path="tasks" element={<Tasks />} />
         <Route path="setup" element={<SetupShell />}>
           <Route index element={<SetupOverview />} />
           <Route path="profile" element={<SetupProfile />} />

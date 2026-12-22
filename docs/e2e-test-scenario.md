@@ -930,6 +930,79 @@ You don't need to finish these bookings.
 
 ---
 
+## N. Team and tasks (run before M)
+
+**Who:** Rahul (Practitioner), Meena (Nurse, a second browser), Anita (Reception) and the owner. Meena assists every practitioner (TC-E09 step 5 put that back), so she is on Rahul's team without being added.
+
+### TC-N01 Who may give tasks
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As the owner, open **Staff & roles** › **Roles & permissions** › Practitioner | A **Team and tasks** group has **Give tasks** set to "To their team" |
+| 2 | Look at Reception, Nurse / assistant and Clinic manager | Reception and Nurse: "To their team". Clinic manager: "To anyone". The owner always has "To anyone" |
+| 3 | In the sidebar of each of the four people | **Tasks** shows under Front desk for everyone |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-N02 Rahul's team
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Sign in as Rahul, open **Tasks** › **My team** | "1 person on your team.": Meena Iyer · Nurse / assistant · assists you · None open |
+| 2 | Click **Edit team** | Meena is ticked and greyed out ("assists you"). Everyone else on the staff is listed unticked |
+| 3 | Tick **Anita Rao** and click **Save team** | "Team saved." Anita is listed too |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-N03 Give a medication course
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Rahul, click **Give a task**, then **Give task** with nothing filled in | "Choose who does it" and "Say what needs doing" |
+| 2 | Who does it: **Meena Iyer**. What to do: `Give Paracetamol 500 mg by mouth`. Patient: type `priya` and pick Priya Sharma. Instructions: `After food. Skip if temperature is below 37.5 °C and note it.` | The patient shows as picked, with **Change** |
+| 3 | Leave **Starts** empty | The time boxes are disabled. "No date: the task stays open until it's done." |
+| 4 | Set **Starts** to tomorrow, enter time `08:00`, click **Add a time** twice and enter `14:00` and `20:00`. Set **For how many days** to `2` | "Makes 6 tasks, one for each time and day; each is marked done on its own." The button reads **Give 6 tasks** |
+| 5 | Click **Give 6 tasks** | "6 tasks given to Meena Iyer." |
+| 6 | Click **Given by me (6)** | Six rows, soonest first (tomorrow 08:00 first), each showing "Patient: Priya Sharma", the instructions and "For Meena Iyer" |
+| 7 | Give another: who does it **Meena**, what to do `Check Priya's blood pressure`, Starts **today**, time a few minutes **earlier** than now | "Task given to Meena Iyer." It shows **Overdue** in red |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-N04 The nurse does the tasks
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Sign in as Meena (second browser) and click **Alerts** | "1 overdue task" is listed. Clicking it opens Tasks |
+| 2 | Open **Tasks** › **For me** | "7 open tasks for you · 1 overdue". Each row says "From Rahul Verma". There's **Mark done** but no **Change** or **Cancel** |
+| 3 | On the blood pressure task, click **Mark done**, enter the note `BP 120/80` and click **Mark done** | "Marked done." It leaves the Open list, and the overdue alert is gone |
+| 4 | Click **Done** | The task shows **Done**, the time it was done, and "“BP 120/80”" |
+| 5 | Click **Reopen**, then mark it done again | "Task reopened.", then it's done again |
+| 6 | Mark the first Paracetamol dose done with the note `Given at 08:05` | "Marked done." |
+| 7 | Click **Give a task** and open **Who does it** | Only "Me (Meena Iyer)": a nurse's team is only the people she adds herself |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-N05 Rahul tracks, changes and stops the course
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Rahul, open **Tasks** › **My team** | Meena: "5 open". Clicking it shows only her open tasks, with a chip to show everyone again |
+| 2 | **Given by me** › **Done** | The two done tasks, each with when it was done and Meena's note |
+| 3 | On tomorrow's 14:00 dose click **Change**, set the time to `15:00` and save | "Task changed." It now shows 15:00 |
+| 4 | On the day-2 08:00 dose click **Cancel** | "Cancel this task?" with "Also cancel the 2 later ones given with it" |
+| 5 | Tick it and click **Cancel task** | "3 tasks cancelled." Only tomorrow's 15:00 and 20:00 doses stay open |
+| 6 | Give Anita a task with no date: `Call Priya about her X-ray report` | "Task given to Anita Rao." It shows "No due time" |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-N06 Everyone's tasks, a role without tasks, and the audit trail
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As the owner, open **Tasks** › **Everyone** | Every open task in the clinic, with who it's for and who gave it |
+| 2 | **Staff & roles** › **Roles & permissions** › Reception: set **Give tasks** to **Not allowed** and save | Saved |
+| 3 | As Anita, reload **Tasks** | No **Give a task** button and no My team tab. Her X-ray call is listed. **Mark done** works |
+| 4 | Set Reception back to **To their team** | Saved |
+| 5 | As the owner, open **Audit & data** and filter Area = **Team and tasks** | "Task given" (6 tasks, to Meena Iyer, patient Priya Sharma), "Task done", "Task reopened", "Task changed", "Task cancelled", "Team changed" (Added Anita Rao) |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+---
+
 ## M. Admin wrap-up
 
 ### TC-M01 Suspend and reactivate the clinic
@@ -978,7 +1051,8 @@ Do this only when you no longer need the test data.
 | K. Dashboard, reports, audit | 3 | | | |
 | L. Security and edge cases | 4 | | | |
 | M. Admin wrap-up | 3 | | | |
-| **Total** | **76** | | | |
+| N. Team and tasks | 6 | | | |
+| **Total** | **82** | | | |
 
 Tested by: ________ · Environment: Local / UAT · Build (commit): ________ · Date: ________
 

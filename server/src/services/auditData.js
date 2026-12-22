@@ -21,12 +21,12 @@ const requireAudit = (user) => {
 // ---------------------------------------------------------------- what each action means
 export const AREAS = {
   sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing',
-  messages: 'Messages', settings: 'Settings', permissions: 'Staff and permissions',
+  messages: 'Messages', tasks: 'Team and tasks', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.', 'patients'],
   ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
-  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['staff.', 'permissions'], ['role.', 'permissions'],
+  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['team.', 'tasks'], ['staff.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
 const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] ?? 'settings';
@@ -58,6 +58,8 @@ const LABELS = {
   'message.resent': 'Message sent again',
   'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.deactivated': 'Staff deactivated',
   'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager', 'staff.ownership_transferred': 'Ownership transferred',
+  'task.created': 'Task given', 'task.updated': 'Task changed', 'task.done': 'Task done', 'task.reopened': 'Task reopened', 'task.cancelled': 'Task cancelled',
+  'team.updated': 'Team changed',
   'role.created': 'Role created', 'role.updated': 'Role permissions changed', 'role.reset': 'Role reset to default', 'role.deleted': 'Role deleted',
   'clinic.updated': 'Settings changed', 'clinic.created': 'Workspace created', 'clinic.invite_sent': 'Owner invited', 'clinic.invite_accepted': 'Invite accepted',
   'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
@@ -107,6 +109,9 @@ function changeOf(r, cur) {
   if (a === 'appointment.reassigned') return `${m.ref} · ${m.from} → ${m.to}`;
   if (a === 'staff.signed_out') return `${m.sessions} session${m.sessions === 1 ? '' : 's'}`;
   if (a.startsWith('staff.') || a.startsWith('role.')) return list(m.changed) || m.role || (m.copiedFrom ? `Copied from ${m.copiedFrom}` : '');
+  if (a === 'task.created') return [m.title, `to ${m.to}`, m.patient ? `patient ${m.patient}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
+  if (a.startsWith('task.')) return [m.title, m.to ? `for ${m.to}` : null, list(m.changed), m.note ? `note: ${m.note}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
+  if (a === 'team.updated') return list(m.changed);
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;
   if (a === 'patient.updated') return list(m.changed);
   if (a === 'patient.registered') return m.patientNo ?? '';

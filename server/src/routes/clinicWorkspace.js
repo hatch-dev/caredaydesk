@@ -32,6 +32,8 @@ import messageRoutes from './clinicMessages.js';
 import reportRoutes from './clinicReports.js';
 import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
+import taskRoutes from './clinicTasks.js';
+import { dueSoonFor } from '../services/tasks.js';
 
 const router = Router({ mergeParams: true });
 const notFound = (_req, _res, next, id) => {
@@ -75,7 +77,7 @@ router.get('/meta', async (req, res) => {
 
 /**
  * The top bar's alerts: what needs doing, for the people who can do it. Setup steps left (setup roles) and expired
- * staff invites (staff managers).
+ * staff invites (staff managers), and tasks given to the person that are overdue or due today (everyone).
  */
 router.get('/alerts', async (req, res) => {
   const c = await fresh(req);
@@ -96,6 +98,16 @@ router.get('/alerts', async (req, res) => {
     );
     for (const r of rows) alerts.push({ key: `invite:${r.id}`, title: `Invite to ${r.name} expired`, detail: 'Resend it so they can set up their account.', path: `staff/${r.id}` });
   }
+  const tasks = await dueSoonFor(c, u);
+  if (tasks.overdue || tasks.today) {
+    const n = tasks.overdue + tasks.today;
+    alerts.push({
+      key: 'tasks:due',
+      title: tasks.overdue ? `${tasks.overdue} overdue ${tasks.overdue === 1 ? 'task' : 'tasks'}` : `${n} ${n === 1 ? 'task' : 'tasks'} due today`,
+      detail: tasks.overdue && tasks.today ? `And ${tasks.today} more due today.` : 'Given to you. Mark each one done when it’s finished.',
+      path: 'tasks',
+    });
+  }
   res.json({ alerts });
 });
 
@@ -107,6 +119,7 @@ router.use(messageRoutes);
 router.use(reportRoutes);
 router.use(clinicalRoutes);
 router.use(auditRoutes);
+router.use(taskRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);

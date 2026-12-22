@@ -3508,3 +3508,36 @@ fieldset.pt-q > legend { margin-bottom: 8px; }
   .emg-card { flex-wrap: wrap; }
   .emg-side { width: 100%; justify-content: space-between; padding-left: 56px; }
 }
+
+/* ---------------------------------------------------------------- tasks */
+.task-list { list-style: none; margin: 0; padding: 0; }
+.task-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 6px 18px; align-items: start; padding: 14px 0; border-top: 1px solid var(--border); }
+.task-row:first-child { border-top: 0; padding-top: 4px; }
+.task-row.overdue .task-when b { color: var(--danger); }
+.task-when { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 14px; }
+.task-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.task-what p { margin: 0; }
+.task-title { font-weight: 600; font-size: 15px; }
+.task-instructions { white-space: pre-line; color: var(--text); }
+.task-note { color: var(--text-muted); font-style: italic; }
+.task-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.task-badge { margin-left: 6px; }
+.task-when .task-badge { margin-left: 0; }
+.task-form { display: flex; flex-direction: column; gap: 12px; }
+.task-due { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 12px 14px; align-items: start; }
+.task-days { grid-column: 1; }
+.task-days .input { width: 100px; }
+.task-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.task-time { display: inline-flex; align-items: center; gap: 2px; }
+.task-time .input { width: 150px; }
+.task-team-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+.task-team-head > p:first-child { flex: 1 1 auto; margin: 0; }
+.task-team-head .ok-text { margin: 0; font-size: 14px; }
+.team-pick { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow-y: auto; }
+.team-pick .inline-check { margin-top: 6px; color: var(--text); }
+@media (max-width: 720px) {
+  .task-row { grid-template-columns: minmax(0, 1fr); }
+  .task-when { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .task-actions { justify-content: flex-start; }
+  .task-due { grid-template-columns: minmax(0, 1fr); }
+}
