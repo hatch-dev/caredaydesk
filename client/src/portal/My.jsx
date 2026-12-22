@@ -4,7 +4,9 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
-import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, usePatient, usePortal } from './kit.jsx';
+import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+
+const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -280,8 +282,8 @@ function Consents() {
     byClinic.set(c.clinic, m);
   }
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="linklike">Consents I’ve given</summary>
+    <details className="pt-consents" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary><span className="pt-row-ic violet" aria-hidden="true"><Icon name="check" size={16} /></span><span className="pt-link-text">Consents I’ve given</span><Icon name="chevron" size={16} /></summary>
       <ErrorBox error={error} />
       {open && !data && !error && <Loading />}
       {data && !byClinic.size && <p className="muted small mt-4">None yet. You agree to a clinic’s terms when you book.</p>}
@@ -316,44 +318,57 @@ function Profile() {
 
   return (
     <PortalPage title="Profile & family" tabs>
-      <section className="pt-card">
-        <div className="row">
-          <div style={{ flex: 1 }}>
+      <section className="pt-card pt-me">
+        <div className="pt-me-head">
+          <span className={`pt-avatar xl tone-${toneOf(self?.name || 'Me')}`} aria-hidden="true">{initialsOf(self?.name) || <Icon name="user" size={24} />}</span>
+          <div className="pt-me-name">
             <h2>{self?.name ?? 'Your profile'}</h2>
-            <p className="muted small">{[self?.patientNo && `Patient ID ${self.patientNo}`, me.account.mobile].filter(Boolean).join(' · ')}</p>
+            <div className="pt-me-chips">
+              {self?.patientNo && <span className="pt-chip"><Icon name="badge" size={13} />Patient ID {self.patientNo}</span>}
+              {me.account.mobile && <span className="pt-chip"><Icon name="phone" size={13} />{me.account.mobile}</span>}
+            </div>
           </div>
-          {editing !== 'self' && <button type="button" className="btn sm" onClick={() => setEditing('self')}>Edit</button>}
+          {editing !== 'self' && <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing('self')}><Icon name="edit" size={14} />Edit</button>}
         </div>
         {editing === 'self' ? (
           <PersonForm person={self} self email={me.account.email} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} genders={me.genders} />
         ) : (
-          <dl className="pt-facts mt-12">
-            <div><dt>Date of birth</dt><dd>{self?.dateOfBirth ? longDate(self.dateOfBirth) : 'Not added'}</dd></div>
-            <div><dt>Gender</dt><dd>{self?.gender || 'Not added'}</dd></div>
-            <div><dt>Email</dt><dd>{me.account.email || 'Not added'}</dd></div>
-            <div><dt>Address</dt><dd>{self?.address || 'Not added'}</dd></div>
-            <div><dt>Allergies</dt><dd>{self?.allergies || 'None noted'}</dd></div>
+          <dl className="pt-facts pt-me-facts">
+            {[
+              ['calendar', 'Date of birth', self?.dateOfBirth ? longDate(self.dateOfBirth) : null, 'Not added'],
+              ['user', 'Gender', self?.gender, 'Not added'],
+              ['mail', 'Email', me.account.email, 'Not added'],
+              ['mapPin', 'Address', self?.address, 'Not added'],
+              ['alert', 'Allergies', self?.allergies, 'None noted'],
+            ].map(([icon, label, value, none]) => (
+              <div key={label}>
+                <span className="pt-row-ic blue" aria-hidden="true"><Icon name={icon} size={15} /></span>
+                <dt>{label}</dt>
+                <dd className={value ? '' : 'none'}>{value || none}</dd>
+              </div>
+            ))}
           </dl>
         )}
       </section>
 
       <section className="pt-card mt-12" aria-labelledby="family-title">
-        <div className="row">
-          <h2 id="family-title" style={{ flex: 1 }}>Family members</h2>
-          {editing !== 'new' && <button type="button" className="btn sm" onClick={() => setEditing('new')}>+ Add</button>}
+        <div className="pt-card-top">
+          <h2 id="family-title" className="pt-card-h"><span className="pt-ic teal"><Icon name="users" size={16} /></span>Family members</h2>
+          {editing !== 'new' && <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing('new')}><Icon name="plus" size={14} />Add family member</button>}
         </div>
         {editing === 'new' && <PersonForm relations={me.relations} genders={me.genders} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />}
-        {!me.family.length && editing !== 'new' && <p className="muted small mt-8">Add your children, parents or others you book for.</p>}
-        <ul className="pt-people">
+        {!me.family.length && editing !== 'new' && <p className="muted small pt-card-sub">Add your children, parents or others you book for.</p>}
+        <ul className="pt-people pt-family">
           {me.family.map((f) => (
-            <li key={f.id}>
+            <li key={f.id} className={editing === f.id ? 'editing' : ''}>
               {editing === f.id ? (
                 <PersonForm person={f} relations={me.relations} genders={me.genders} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />
               ) : (
-                <div className="row">
-                  <span style={{ flex: 1 }}>
+                <div className="pt-member">
+                  <span className={`pt-avatar sm tone-${toneOf(f.name)}`} aria-hidden="true">{initialsOf(f.name)}</span>
+                  <span className="pt-person">
                     <b>{f.name}</b>
-                    <span className="muted small"> · {f.relationLabel}{f.age != null && `, ${f.age} yrs`}</span>
+                    <small>{f.relationLabel}{f.age != null && `, ${f.age} yrs`}</small>
                   </span>
                   <button type="button" className="btn sm" onClick={() => setEditing(f.id)}>Manage</button>
                 </div>
@@ -364,32 +379,41 @@ function Profile() {
       </section>
 
       <section className="pt-card mt-12" aria-labelledby="prefs-title">
-        <h2 id="prefs-title">Contact preferences</h2>
-        <p className="muted small mt-4">Booking confirmations are always sent, even with these off.</p>
-        <div className="pt-checks mt-8">
-          {[['whatsapp', 'Reminders by WhatsApp'], ['sms', 'Reminders by SMS'], ['email', 'Receipts and reminders by email'], ['followups', 'Follow-up reminders from my clinic']].map(([k, label]) => (
-            <label key={k} className="pt-check">
-              <input type="checkbox" checked={!!prefs[k]} onChange={(e) => savePref(k, e.target.checked)} />
-              <span>{label}</span>
+        <h2 id="prefs-title" className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Contact preferences</h2>
+        <p className="muted small pt-card-sub">Booking confirmations are always sent, even with these off.</p>
+        <div className="pt-switches mt-12">
+          {[['whatsapp', 'Reminders by WhatsApp', 'message'], ['sms', 'Reminders by SMS', 'phone'], ['email', 'Receipts and reminders by email', 'mail'], ['followups', 'Follow-up reminders from my clinic', 'bell']].map(([k, label, icon]) => (
+            <label key={k} className="pt-switch-row">
+              <span className="pt-row-ic" aria-hidden="true"><Icon name={icon} size={15} /></span>
+              <span className="pt-link-text">{label}</span>
+              <input type="checkbox" role="switch" className="pt-switch" checked={!!prefs[k]} onChange={(e) => savePref(k, e.target.checked)} />
             </label>
           ))}
         </div>
       </section>
 
       <section className="pt-card mt-12" aria-labelledby="privacy-title">
-        <h2 id="privacy-title">Privacy</h2>
-        <ul className="pt-links mt-8">
+        <h2 id="privacy-title" className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Privacy</h2>
+        <ul className="pt-links pt-link-rows mt-12">
           <li><Consents /></li>
-          <li><a href={`${BASE}/api/portal/me/export`} download>Download my data</a></li>
+          <li>
+            <a className="pt-link-row" href={`${BASE}/api/portal/me/export`} download>
+              <span className="pt-row-ic teal" aria-hidden="true"><Icon name="download" size={16} /></span><span className="pt-link-text">Download my data</span><Icon name="chevron" size={16} />
+            </a>
+          </li>
           <li>
             {me.account.closeRequestedAt
-              ? <span className="muted">Account closure requested on {longDate(new Date(me.account.closeRequestedAt).toISOString())}</span>
-              : <button type="button" className="linklike" onClick={() => setClosing(true)}>Close my account</button>}
+              ? <span className="pt-link-row muted"><span className="pt-row-ic" aria-hidden="true"><Icon name="info" size={16} /></span><span className="pt-link-text">Account closure requested on {longDate(new Date(me.account.closeRequestedAt).toISOString())}</span></span>
+              : (
+                <button type="button" className="pt-link-row danger" onClick={() => setClosing(true)}>
+                  <span className="pt-row-ic danger" aria-hidden="true"><Icon name="close" size={16} /></span><span className="pt-link-text">Close my account</span><Icon name="chevron" size={16} />
+                </button>
+              )}
           </li>
         </ul>
       </section>
 
-      <button type="button" className="btn block mt-16" onClick={signOut}>Sign out</button>
+      <button type="button" className="btn block mt-16 pt-icon-btn pt-signout" onClick={signOut}><Icon name="logout" size={16} />Sign out</button>
 
       {closing && (
         <Modal

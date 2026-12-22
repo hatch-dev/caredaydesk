@@ -177,7 +177,7 @@ test('book with a deposit: declined, then paid; then add a family member', async
 
   await page.goto('/my/profile');
   await expect(page.getByRole('heading', { name: 'Priya Sharma' })).toBeVisible();
-  await page.getByRole('button', { name: '+ Add' }).click();
+  await page.getByRole('button', { name: 'Add family member' }).click();
   await page.getByLabel('Full name').fill('Aarav Sharma');
   await page.getByLabel('Date of birth').fill('2016-03-02');
   await page.getByRole('button', { name: 'Save' }).click();
