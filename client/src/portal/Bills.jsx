@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { BASE } from '../api.js';
+import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { FieldErr, PortalPage, dateLabel, money, portal, usePortal } from './kit.jsx';
 import { SignedIn } from './My.jsx';
@@ -10,6 +11,7 @@ import { SignedIn } from './My.jsx';
 const shortDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short' }) : '');
 const longDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const BADGE = { paid: 'ok', partially_paid: 'warn', unpaid: 'danger', refunded: 'muted', part_refunded: 'muted' };
+const RECORD_ICON = { visit: ['stethoscope', 'teal'], form: ['clipboard', 'violet'], document: ['file', 'blue'] };
 
 export function MyBills() {
   return (
@@ -51,8 +53,8 @@ function Bills() {
       {data && (
         <div className="pt-stack">
           {data.people.length > 0 && (
-            <div className="field">
-              <label htmlFor="bills-for">Showing for</label>
+            <div className="field pt-filter">
+              <label htmlFor="bills-for"><Icon name="users" size={15} />Showing for</label>
               <select id="bills-for" className="select" value={patient} onChange={(e) => setPatient(e.target.value)}>
                 <option value="">Everyone in my family</option>
                 {data.people.map((p) => <option key={p.id} value={p.id}>{p.self ? `${p.name} (me)` : p.name}</option>)}
@@ -64,14 +66,19 @@ function Bills() {
 
           {data.balances.map((b) => (
             <section key={b.slug} className="pt-card pt-balance" aria-label={`Balance due at ${b.clinic}`}>
-              <p className="muted small">Balance due{data.balances.length > 1 ? ` · ${b.clinic}` : ''}</p>
-              <p className="pt-amount">{money(b.due, b.currency)}</p>
-              <p className="muted small">{b.count} {b.count === 1 ? 'bill' : 'bills'} · oldest from {shortDate(b.oldest)}</p>
+              <div className="pt-balance-top">
+                <span className="pt-ic rose" aria-hidden="true"><Icon name="receipt" size={16} /></span>
+                <div>
+                  <p className="pt-balance-label">Balance due{data.balances.length > 1 ? ` · ${b.clinic}` : ''}</p>
+                  <p className="muted small">{b.count} {b.count === 1 ? 'bill' : 'bills'} · oldest from {shortDate(b.oldest)}</p>
+                </div>
+                <p className="pt-amount">{money(b.due, b.currency)}</p>
+              </div>
               {b.pending ? (
                 <p className="alert info mt-12">Your bank is confirming a payment for {b.clinic}.</p>
               ) : b.canPayOnline ? (
-                <button type="button" className="btn primary block mt-12" disabled={paying === b.slug} onClick={() => pay(b)}>
-                  Pay {money(b.due, b.currency)} online
+                <button type="button" className="btn primary block mt-12 pt-pay" disabled={paying === b.slug} onClick={() => pay(b)}>
+                  <Icon name="lock" size={16} />Pay {money(b.due, b.currency)} online
                 </button>
               ) : (
                 <p className="muted small mt-12">{b.clinic} doesn’t take payments online. Pay at the clinic{b.phone ? ` or call ${b.phone}` : ''}.</p>
@@ -80,37 +87,38 @@ function Bills() {
           ))}
 
           <section>
-            <h2 className="pt-h2">Bills</h2>
+            <h2 className="pt-card-h pt-section-h"><span className="pt-ic blue"><Icon name="receipt" size={16} /></span>Bills{data.bills.length > 0 && <span className="pt-tab-count">{data.bills.length}</span>}</h2>
             {data.bills.length ? (
-              <div className="pt-rows">
+              <div className="pt-rows pt-rows-ic">
                 {data.bills.map((b) => {
                   const last = b.receipts.at(-1);
                   return (
                     <div key={b.id} className="pt-row">
+                      <span className={`pt-row-ic ${b.due > 0 ? 'due' : BADGE[b.state] ?? 'muted'}`} aria-hidden="true"><Icon name={b.due > 0 ? 'receipt' : 'check'} size={16} /></span>
                       <div className="pt-row-main">
                         <b>{b.number} · {shortDate(b.date)}</b>
                         <span className="muted small">{[b.items, b.patient].filter(Boolean).join(' · ')}</span>
                       </div>
                       <div className="pt-row-side">
-                        {b.due > 0 ? <b>{money(b.due, b.currency)} due</b> : <b>{money(b.total, b.currency)}</b>}
+                        {b.due > 0 ? <b className="pt-due-text">{money(b.due, b.currency)} due</b> : <b>{money(b.total, b.currency)}</b>}
                         <span className={`badge ${BADGE[b.state] ?? 'muted'}`}>{b.paying ? 'Confirming' : b.stateLabel}</span>
-                        {last && <Link className="small" to={`/my/receipts/${last.id}`}>Receipt</Link>}
+                        {last && <Link className="small pt-row-link" to={`/my/receipts/${last.id}`}><Icon name="download" size={13} />Receipt</Link>}
                       </div>
                     </div>
                   );
                 })}
               </div>
             ) : (
-              <p className="muted pt-empty">No bills yet.</p>
+              <div className="pt-card pt-empty-card sm"><span className="pt-ic blue" aria-hidden="true"><Icon name="receipt" size={16} /></span><p className="muted">No bills yet.</p></div>
             )}
           </section>
 
           {data.plans.length > 0 && (
             <section>
-              <h2 className="pt-h2">Waiting for you</h2>
+              <h2 className="pt-card-h pt-section-h"><span className="pt-ic violet"><Icon name="clipboard" size={16} /></span>Waiting for you</h2>
               <div className="pt-list">
                 {data.plans.map((p) => (
-                  <div key={p.id} className="pt-booking">
+                  <div key={p.id} className="pt-booking plan">
                     <div className="pt-booking-main">
                       <div className="card-title-row">
                         <b>Treatment plan: {p.title}</b>
@@ -131,27 +139,28 @@ function Bills() {
           )}
 
           <section>
-            <h2 className="pt-h2">Shared by the clinic</h2>
+            <h2 className="pt-card-h pt-section-h"><span className="pt-ic teal"><Icon name="file" size={16} /></span>Shared by the clinic</h2>
             {data.records.length ? (
-              <div className="pt-rows">
+              <div className="pt-rows pt-rows-ic">
                 {data.records.map((r) => (
                   <div key={`${r.type}-${r.id}`} className="pt-row">
+                    <span className={`pt-row-ic ${(RECORD_ICON[r.type] ?? RECORD_ICON.document)[1]}`} aria-hidden="true"><Icon name={(RECORD_ICON[r.type] ?? RECORD_ICON.document)[0]} size={16} /></span>
                     <div className="pt-row-main">
                       <b>{r.title}</b>
                       <span className="muted small">{[shortDate(r.date), r.clinic, data.people.length ? r.patient : null].filter(Boolean).join(' · ')}</span>
                     </div>
                     <div className="pt-row-side">
                       {r.type === 'document'
-                        ? <a href={`${BASE}/api/portal/records/documents/${r.id}`} target="_blank" rel="noopener" aria-label={`Open ${r.title}`}>Open</a>
-                        : <Link to={`/my/records/${r.type === 'visit' ? 'visits' : 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
+                        ? <a className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${r.id}`} target="_blank" rel="noopener" aria-label={`Open ${r.title}`}>Open</a>
+                        : <Link className="pt-pill-link" to={`/my/records/${r.type === 'visit' ? 'visits' : 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="muted pt-empty">Nothing shared yet.</p>
+              <div className="pt-card pt-empty-card sm"><span className="pt-ic teal" aria-hidden="true"><Icon name="file" size={16} /></span><p className="muted">Nothing shared yet.</p></div>
             )}
-            <p className="muted small mt-12">You see only what your clinic chooses to share. Ask the clinic for anything else in your record.</p>
+            <p className="muted small mt-12 pt-note-line"><Icon name="shield" size={14} />You see only what your clinic chooses to share. Ask the clinic for anything else in your record.</p>
           </section>
         </div>
       )}

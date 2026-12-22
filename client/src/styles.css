@@ -2521,6 +2521,38 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* Patient portal: no page scrollbar beside the fixed top block (wheel, touch and keys still scroll). */
 html.pt-root { scrollbar-width: none; }
 html.pt-root::-webkit-scrollbar { display: none; }
+/* Bills & records: balance card, icon section headings, rows with a type/state icon tile. */
+.pt-filter label { display: inline-flex; align-items: center; gap: 6px; }
+.pt-filter label svg { color: var(--text-soft); }
+.pt .pt-balance { border: 1px solid rgba(190, 18, 60, 0.2); position: relative; overflow: hidden; background: linear-gradient(135deg, #fff, #fff5f6); }
+.pt-balance::before { content: ''; position: absolute; left: 0; top: 0; right: 0; height: 4px; background: linear-gradient(90deg, #fb7185, #be123c); }
+.pt-balance-top { display: flex; align-items: center; gap: 12px; }
+.pt-balance-top > div { flex: 1; min-width: 0; }
+.pt-balance-top p { margin: 0; }
+.pt-balance-label { font-weight: 700; font-size: 15px; }
+.pt-balance .pt-amount { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; color: #be123c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pt .pt-rows { border-radius: var(--pt-radius); border-color: rgba(16, 24, 40, 0.08); box-shadow: var(--pt-shadow); overflow: hidden; }
+.pt .pt-rows.flat { box-shadow: none; overflow: visible; }
+.pt-rows-ic .pt-row { align-items: center; padding: 14px 16px; transition: background 0.15s; }
+.pt-rows-ic .pt-row:hover { background: #fafbff; }
+.pt-rows-ic .pt-row-main { flex: 1; }
+.pt-row-ic { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-muted); color: var(--text-muted); }
+.pt-row-ic.due, .pt-row-ic.danger { background: #ffe8ec; color: #be123c; }
+.pt-row-ic.ok { background: #e6f6eb; color: #15803d; }
+.pt-row-ic.warn { background: #fff1de; color: #b45309; }
+.pt-row-ic.teal { background: #e1f5f2; color: #0f766e; }
+.pt-row-ic.violet { background: #f1ebff; color: #6d3fd6; }
+.pt-row-ic.blue { background: #e8eeff; color: #2f5be7; }
+.pt-due-text { color: #be123c; }
+.pt-row-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.pt-pill-link { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: 13.5px; text-decoration: none; }
+.pt-pill-link:hover { background: #dfe7ff; text-decoration: none; }
+.pt-ic.violet { background: #f1ebff; color: #6d3fd6; }
+.pt-section-h .pt-tab-count { margin-left: 2px; }
+.pt-booking.plan::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #a78bfa, #5b21b6); }
+.pt-empty-card.sm { flex-direction: row; justify-content: flex-start; padding: 16px; text-align: left; }
+.pt-note-line { display: flex; align-items: flex-start; gap: 6px; }
+.pt-note-line svg { flex: 0 0 auto; margin-top: 2px; }
 /* My bookings: segmented tabs with counts, booking cards with a date tile, icon lines and a forms note. */
 .pt-tabbar { padding: 4px; border-radius: 12px; background: #e9edf7; border-color: transparent; }
 .pt-tabbar button { height: 40px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.15s, color 0.15s; }
