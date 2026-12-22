@@ -3484,3 +3484,22 @@ fieldset.pt-q > legend { margin-bottom: 8px; }
 .pt-record-sign { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: #f4fbf6; border: 1px solid rgba(21, 128, 61, 0.25); }
 .pt-record-sign b { display: block; font-family: 'Segoe Script', 'Brush Script MT', 'Snell Roundhand', cursive; font-size: 20px; font-weight: 400; color: #1f3a9e; line-height: 1.3; }
 .pt-record-sign small { color: var(--text-muted); font-size: 12px; }
+
+/* Clinic Dashboard: the count tiles above the charts, and emergency booking on or off. */
+.hc-counts { margin-bottom: 16px; }
+.hc-counts .stat .value { font-variant-numeric: tabular-nums; }
+.emg-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin-bottom: 22px; border-left: 4px solid #c7ccd6; }
+.emg-card.on { border-left-color: var(--danger); background: linear-gradient(90deg, #fff6f7, var(--surface) 55%); }
+.emg-ic { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: #eceef1; color: #5b616b; }
+.emg-card.on .emg-ic { background: var(--danger-soft); color: var(--danger); }
+.emg-body { flex: 1; min-width: 0; }
+.emg-body h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15.5px; }
+.emg-body p { margin: 3px 0 0; }
+.emg-side { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.emg-toggle { display: inline-flex; cursor: pointer; }
+.emg-switch:checked { background: linear-gradient(135deg, #f0596f, #be123c); }
+.emg-switch:disabled { opacity: 0.6; cursor: progress; }
+@media (max-width: 640px) {
+  .emg-card { flex-wrap: wrap; }
+  .emg-side { width: 100%; justify-content: space-between; padding-left: 56px; }
+}

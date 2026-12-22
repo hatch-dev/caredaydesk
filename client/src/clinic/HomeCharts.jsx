@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import Icon from '../components/Icon.jsx';
-import { ErrorBox } from '../components/ui.jsx';
+import { ErrorBox, Stat } from '../components/ui.jsx';
 import { AXIS, BarList, ChartCard, GRID, ONE, SrTable, Tip, roundTop, ticksFor, useWidth } from '../components/charts.jsx';
 import { useClinic, useClinicData } from './session.jsx';
-import { useClinicMeta } from './ClinicLayout.jsx';
+import { granted, useClinicMeta } from './ClinicLayout.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
 
 // Categorical slots 1–3 of the validated chart palette, in fixed order: one per booking source.
@@ -141,7 +141,32 @@ function RevenueChart({ data, money }) {
   );
 }
 
-export default function HomeCharts() {
+/** The count tiles above the charts; each opens its page when the person may see it. */
+function CountTiles({ data, money }) {
+  const { user, to } = useClinic();
+  const may = (perm) => !perm || granted(user.permissions?.[perm]);
+  const c = data.counts;
+  const own = data.own;
+  const tiles = [
+    { key: 'today', icon: 'sun', tone: 'primary', label: 'Today', value: data.todayByStatus.total, hint: own ? 'your appointments today' : 'appointments today', path: 'today' },
+    { key: 'upcoming', icon: 'calendar', tone: 'violet', label: 'Next 7 days', value: c.upcoming, hint: 'booked and still to come', path: 'calendar', perm: 'calendar.view' },
+    { key: 'patients', icon: 'users', tone: 'success', label: own ? 'Your patients' : 'Patients', value: c.patients, hint: c.newPatients ? `+${c.newPatients} new this month` : 'none new this month', path: 'patients', perm: 'patients.view' },
+    { key: 'waiting', icon: 'clock', tone: 'warn', label: 'Waiting list', value: c.waiting, hint: c.waiting ? 'waiting for a free time' : 'no one waiting', path: 'today' },
+    { key: 'unpaid', icon: 'receipt', tone: 'danger', label: 'Unpaid bills', value: money(c.unpaid.due), hint: c.unpaid.count ? `${c.unpaid.count} ${c.unpaid.count === 1 ? 'invoice' : 'invoices'} to collect` : 'all paid', path: 'invoices', perm: 'billing.invoices' },
+  ];
+  return (
+    <div className="stats kpis hc-counts">
+      {tiles.map((t) => {
+        const stat = <Stat icon={t.icon} tone={t.tone} label={t.label} value={t.value} hint={t.hint} />;
+        return may(t.perm)
+          ? <Link key={t.key} to={to(t.path)} className="stat-link" aria-label={`${t.label}: ${t.value}, ${t.hint}`}>{stat}</Link>
+          : <div key={t.key}>{stat}</div>;
+      })}
+    </div>
+  );
+}
+
+export default function HomeCharts({ extra = null }) {
   const { to } = useClinic();
   const meta = useClinicMeta();
   const { data, error, reload } = useClinicData('/home/stats');
@@ -160,6 +185,8 @@ export default function HomeCharts() {
 
   return (
     <section className="hc" aria-labelledby="hc-title">
+      {data.counts && <CountTiles data={data} money={money} />}
+      {extra}
       <div className="hc-head">
         <div>
           <h2 id="hc-title">Overview</h2>

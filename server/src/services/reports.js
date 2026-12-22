@@ -263,6 +263,27 @@ export async function homeStats(clinic, user) {
   const live = `a.clinic_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3 AND a.status NOT IN ('held', 'released')${own}`;
   const monthStart = zonedInstant(month, '00:00', tz);
 
+  // The count tiles above the charts. Own scope: the practitioner's own bookings, patients and bills.
+  const me = f.practitioner;
+  const ownA = me ? ' AND a.practitioner_id = $2' : '';
+  const next7 = zonedInstant(addDays(today, 8), '00:00', tz);
+  const countsQ = Promise.all([
+    query(`SELECT count(*)::int AS n FROM appointments a WHERE a.clinic_id = $1 AND a.status = 'confirmed' AND a.starts_at >= now() AND a.starts_at < $${me ? 3 : 2}${ownA}`,
+      me ? [clinic.id, me, next7] : [clinic.id, next7]),
+    me
+      ? query(`SELECT count(DISTINCT a.patient_id)::int AS n,
+                       count(DISTINCT a.patient_id) FILTER (WHERE NOT EXISTS (
+                         SELECT 1 FROM appointments b WHERE b.clinic_id = a.clinic_id AND b.patient_id = a.patient_id AND b.practitioner_id = a.practitioner_id
+                            AND b.starts_at < $3 AND b.status NOT IN ('held', 'released', 'cancelled')))::int AS fresh
+                  FROM appointments a WHERE a.clinic_id = $1 AND a.patient_id IS NOT NULL AND a.status NOT IN ('held', 'released', 'cancelled')${ownA}`, [clinic.id, me, monthStart])
+      : query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE created_at >= $2)::int AS fresh FROM clinic_patients WHERE clinic_id = $1`, [clinic.id, monthStart]),
+    query(`SELECT count(*)::int AS n FROM waitlist_entries w WHERE w.clinic_id = $1 AND w.status = 'waiting'${me ? ' AND (w.practitioner_id = $2 OR w.practitioner_id IS NULL)' : ''}`,
+      me ? [clinic.id, me] : [clinic.id]),
+    query(`SELECT count(*)::int AS n, coalesce(sum(i.total - i.credited - (i.paid - i.refunded)), 0) AS due FROM invoices i
+            WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.payment_state IN ('unpaid', 'partially_paid')${me ? ' AND i.visit_id IN (SELECT v.id FROM visits v JOIN appointments a ON a.id = v.appointment_id WHERE a.practitioner_id = $2)' : ''}`,
+      me ? [clinic.id, me] : [clinic.id]),
+  ]);
+  countsQ.catch(() => {}); // awaited below; this only keeps an early failure from going unhandled meanwhile
   const [booked, status, top, monthCount, money] = await Promise.all([
     query(
       `SELECT to_char(a.starts_at AT TIME ZONE ${last}, 'YYYY-MM-DD') AS day, a.source, count(*)::int AS n
@@ -286,6 +307,7 @@ export async function homeStats(clinic, user) {
     reports(clinic, user, { from, to: today }),
   ]);
 
+  const [upcoming, patients, waiting, owing] = await countsQ;
   const days = daysOf(from, today);
   const bookings = days.map((d) => {
     const of = (src) => booked.rows.find((r) => r.day === d && r.source === src)?.n ?? 0;
@@ -298,6 +320,13 @@ export async function homeStats(clinic, user) {
   return {
     own: f.scope === 'own',
     today,
+    counts: {
+      upcoming: upcoming.rows[0].n,
+      patients: patients.rows[0].n,
+      newPatients: patients.rows[0].fresh,
+      waiting: waiting.rows[0].n,
+      unpaid: { count: owing.rows[0].n, due: Math.round(Number(owing.rows[0].due) * 100) / 100 },
+    },
     bookings: {
       days: bookings,
       total: totalBooked,

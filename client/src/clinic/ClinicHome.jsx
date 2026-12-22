@@ -1,7 +1,8 @@
 // The clinic app's landing, Dashboard and Today. Owners, managers and practitioners (whoever sets the clinic up or
 // may see reports) land on the Dashboard: a greeting, the setup banner (progress and the next step) while the setup
 // isn't finished, and the overview charts (HomeCharts.jsx). The full list of steps is in Clinic setup. Everyone else lands on Today (R01): the day's queue.
-import { Link, Navigate } from 'react-router';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { greeting } from '../format.js';
@@ -9,6 +10,8 @@ import { useClinic, useClinicData } from './session.jsx';
 import { granted, seesDashboard } from './ClinicLayout.jsx';
 import { TodayBoard } from './desk/Today.jsx';
 import HomeCharts from './HomeCharts.jsx';
+import { formatMoney } from './desk/deskKit.jsx';
+import { useClinicMeta } from './ClinicLayout.jsx';
 
 const firstName = (name = '') => name.replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?)\s+/i, '').split(/\s+/)[0];
 
@@ -76,6 +79,63 @@ function Greeting({ user, clinic }) {
   );
 }
 
+/**
+ * Emergency booking on or off, right from the Dashboard. Setup roles switch it (the times, fee and who takes them
+ * stay as set in Clinic setup → Booking rules); everyone else sees whether it's on. With no times set yet, turning it
+ * on opens Booking rules to set them.
+ */
+function EmergencyCard() {
+  const { user, to, api } = useClinic();
+  const meta = useClinicMeta();
+  const navigate = useNavigate();
+  const { data, reload } = useClinicData('/special-bookings');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  if (!data) return null;
+  const e = data.emergency;
+  const can = !!user.canManageSetup;
+  const toggle = async () => {
+    if (!e.enabled && !e.windows.length) {
+      navigate(to('setup/booking'));
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api('/special-bookings', { method: 'PUT', body: { emergency: { ...e, enabled: !e.enabled }, other: data.other } });
+      await reload();
+    } catch (err) {
+      setProblem(Object.values(err.fields ?? {})[0] ?? err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fee = e.price != null ? formatMoney(e.price, meta.currency?.code || 'INR') : null;
+  return (
+    <section className={`card emg-card${e.enabled ? ' on' : ''}`} aria-labelledby="emg-title">
+      <span className="emg-ic" aria-hidden="true"><Icon name="alert" size={20} /></span>
+      <div className="emg-body">
+        <h2 id="emg-title">Emergency booking <span className={`badge ${e.enabled ? 'danger' : 'muted'}`}>{e.enabled ? 'On' : 'Off'}</span></h2>
+        <p className="muted small">
+          {e.enabled
+            ? <>Patients can book emergency visits online{e.times ? <> · <b>{e.times}</b></> : null} · {e.durationMin} min{fee ? ` · ${fee}` : ''}</>
+            : 'Patients can only book regular visits online.'}
+        </p>
+        {problem && <p className="error small mt-4" role="alert">{problem}</p>}
+      </div>
+      {can && (
+        <div className="emg-side">
+          <Link to={to('setup/booking')} className="btn sm">Edit times</Link>
+          <label className="emg-toggle">
+            <input type="checkbox" role="switch" className="pt-switch emg-switch" checked={e.enabled} disabled={busy} onChange={toggle} aria-label="Take emergency bookings online" />
+            <span className="sr-only">Take emergency bookings online</span>
+          </label>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Dashboard: the setup banner while the setup isn't finished, then the overview charts. */
 export function Dashboard() {
   const { user, to, notice, setNotice } = useClinic();
@@ -125,7 +185,7 @@ export function Dashboard() {
       )}
       {/* Without charts or a banner (a setup role that can't see reports, once setup is done), the steps instead. */}
       {!showsSetup && !seesCharts && <SetupCard checklist={checklist} allSet={allSet} pct={pct} user={user} to={to} />}
-      {seesCharts && <div className={showsSetup ? 'mt-8' : ''}><HomeCharts /></div>}
+      {seesCharts ? <div className={showsSetup ? 'mt-8' : ''}><HomeCharts extra={<EmergencyCard />} /></div> : <EmergencyCard />}
     </div>
   );
 }
