@@ -49,6 +49,7 @@ Steps that behave differently on UAT are marked **UAT:**.
 | Walk-in patient | Kiran Patel · DOB 01-02-1985 · Male · 98450 71001 |
 | Self-registration patient | Ravi Kumar · ravi.sunrise@yopmail.com |
 | Portal patient | Arjun Nair · arjun.sunrise@yopmail.com · DOB 14-05-1990 · Male |
+| Cancelled-invite test (TC-D14) | Temp Tester · temp.sunrise@yopmail.com · 98450 12350 |
 | Portal family member | Aarav Nair · DOB 02-03-2016 · Male (Child) |
 
 ### 0.4 How to record a result
@@ -389,6 +390,105 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | 3 | Sign in as **Rahul (Practitioner)** | He sees **My hours and leave** and **My visits**. Clinic setup isn't shown |
 | 4 | Sign in as **Meena (Nurse)** | Today, Patients and the visit steps are available; billing approvals aren't |
 | 5 | Sign in as **Vikram (Manager)** | He sees Dashboard, Clinic setup, Reports and Refund approvals |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D08 A practitioner keeps their own hours and leave
+**Who:** Rahul (Practitioner), then the owner
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Sign in as Rahul and click **My hours and leave** | "My hours and leave", with his weekly hours (Saturday off, from TC-D02) and the Conference leave |
+| 2 | Untick **Friday** and click **Save hours** | "Saved: Friday." Friday shows as off |
+| 3 | Click **Add leave or change a date** and add one day of leave 20 days ahead with the note "Training" | It's listed as Leave, with the note |
+| 4 | Open the Training leave and click **Remove** | It's gone from the list |
+| 5 | Tick **Friday** again and click **Save hours** | "Saved: Friday." |
+| 6 | As Rahul, type `/clinic/sunrise-dental-physio/staff` in the address bar | Staff & roles isn't shown to him; he can only keep his own hours |
+| 7 | As the owner, open Rahul › **Working hours and leave** | The same hours as Rahul saved, and the Conference leave |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D09 Who a nurse assists
+**Who:** the owner. (What Meena then sees is checked in TC-E09, once patients are booked.)
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open **Staff & roles** › Meena Iyer | An **Assists** card says "Every practitioner" (no one was ticked at the invite) |
+| 2 | Click **Edit** under Assists | "Who they assist", with a tick box for each practitioner and "Leave all unticked if they assist every practitioner." |
+| 3 | Tick **Rahul Verma** and save | "Saved who they assist." The card says "Rahul Verma" |
+| 4 | Click **Edit**, untick Rahul and save | The card says "Every practitioner" again |
+| 5 | Open Anita Rao (Reception) | There's no Assists card: only nurses assist practitioners |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D10 Practitioner profile and photo
+**Who:** the owner. You need the JPG and the PDF test files
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open Rahul Verma and click **Edit** on his practitioner profile | "Practitioner profile", with a **Photo** field: "JPG, PNG or WebP, up to 2 MB." |
+| 2 | Click **Upload photo** and choose the **PDF** (pick "All files" in the file dialog if needed) | "The photo must be a JPG, PNG or WebP file." |
+| 3 | Click **Upload photo** and choose the **JPG** | The photo shows, and the button now says **Change photo** |
+| 4 | Change the languages (add Tamil) and click **Save profile** | Rahul's page opens with "Saved: …", and his photo is shown at the top |
+| 5 | Private window: start a booking for a physiotherapy service | On the practitioner step, Dr. Rahul Verma shows his photo, not his initials |
+| 6 | As the owner, open **Edit** again and click **Remove** next to the photo | His initials come back. (Upload it again if you want the photo for the rest of the run) |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D11 Change a role
+**Who:** the owner, with the authenticator app ready. Vikram is signed in, in another browser
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open your own page (Dr. Asha Menon) | There's no **Change role** or **Deactivate** button; **Transfer ownership** is shown |
+| 2 | Open Vikram Shah and click **Change role**. Choose **Reception** and click **Change role** with no reason | "Say why the role is changing" |
+| 3 | Enter the reason "Role change test". Look below it | "Your 2-step code" is asked for: "Roles that run the clinic need the owner's confirmation with 2-step sign-in." |
+| 4 | Enter the authenticator code and click **Change role** | "Vikram Shah is now Reception. It applies from their next action." |
+| 5 | As Vikram, click anywhere in the menu | His menu is now Reception's: no Clinic setup, Reports or Refund approvals |
+| 6 | As the owner, change Vikram back to **Clinic manager** with a reason and the code | "Vikram Shah is now Clinic manager. …" His menu is back to a manager's |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D12 Password reset and sign out everywhere
+**Who:** the owner. Anita is signed in, in another browser
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open Anita Rao | Under sign-in: "Signed in now: On 1 device" |
+| 2 | Click **Send password reset** | "Password reset link sent to anita.sunrise@yopmail.com. It works for 1 hour." The email arrives |
+| 3 | Open the link from the email in a private window | The page to set a new password opens. Close it without changing anything |
+| 4 | Back on Anita's page, click **Sign out everywhere** | "Anita Rao was signed out on every device." Signed in now: "Not signed in" |
+| 5 | As Anita, click anywhere | She's sent to the sign-in page, and can sign in again with her password |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D13 Deactivate and reactivate
+**Who:** the owner. Anita is signed in, in another browser
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Open Anita Rao and click **Deactivate** | "Deactivate Anita Rao", with a reason list and "A security concern also clears their password and 2-step sign-in." |
+| 2 | Click **Deactivate** without a reason | "Choose a reason" |
+| 3 | Choose **Other** and leave the details empty | "Say why they are being deactivated" |
+| 4 | Choose **On long leave** and click **Deactivate** | "Anita Rao was deactivated and signed out." A note: "Deactivated on … · On long leave. They can't sign in and don't use a seat. Their records stay." |
+| 5 | As Anita, click anywhere, then try to sign in again | She's signed out, and signing in is refused |
+| 6 | Owner: open the staff list | Anita shows as Deactivated, and Staff logins count one fewer |
+| 7 | Open Anita and click **Reactivate** | "Anita Rao can sign in again." She can sign in as before |
+| 8 | Open Dr. Rahul Verma and click **Deactivate** (don't finish) | An **Upcoming appointments** section lists any of his bookings, each with **Move** and **Cancel it**. **Deactivate** stays disabled until none are left. Go back without deactivating |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-D14 Copy an invite link, then cancel the invite
+**Who:** the owner. Uses the "Cancelled-invite test" person from the test data
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Invite **Temp Tester** as **Reception** with temp.sunrise@yopmail.com and 98450 12350 | "Invite sent". The staff list shows Temp Tester as Invited, using the last free staff login |
+| 2 | On the invite-sent page, click **Copy invite link** | "Link copied" |
+| 3 | Paste the link in a private window | The invite page for Temp Tester opens. Don't accept it; close the window |
+| 4 | Open Temp Tester and click **Cancel invite** | "Cancel the invite to Temp Tester?" "The link in their email stops working and they're removed from the staff list. You can invite them again later." |
+| 5 | Confirm | "The invite to temp.sunrise@yopmail.com was cancelled." Temp Tester is gone from the list, and the staff login is free again |
+| 6 | Open the copied link again in a private window | "This invite link is no longer valid…" |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -868,7 +968,7 @@ Do this only when you no longer need the test data.
 | A. Platform admin | 8 | | | |
 | B. Owner onboarding | 3 | | | |
 | C. Clinic setup | 10 | | | |
-| D. Staff & roles | 7 | | | |
+| D. Staff & roles | 14 | | | |
 | E. Front desk | 9 | | | |
 | F. Patient portal | 7 | | | |
 | G. Visit (8 steps) | 10 | | | |
@@ -878,7 +978,7 @@ Do this only when you no longer need the test data.
 | K. Dashboard, reports, audit | 3 | | | |
 | L. Security and edge cases | 4 | | | |
 | M. Admin wrap-up | 3 | | | |
-| **Total** | **69** | | | |
+| **Total** | **76** | | | |
 
 Tested by: ________ · Environment: Local / UAT · Build (commit): ________ · Date: ________
 
