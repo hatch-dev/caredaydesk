@@ -27,6 +27,8 @@ test.beforeEach(async ({ apiServer, page }) => {
   await removeClinics([C.slug]);
   await signInPage(page, adminSecret);
   owner = await clinicWithOwner(page.request, C);
+  // These tests fill the practitioner seats, so the clinic keeps 2 whatever the Free plan includes.
+  await q('UPDATE clinic_subscriptions SET practitioner_seats = 2 WHERE clinic_id = $1', [owner.clinicId]);
   await page.context().clearCookies();
   await signInOwner(page);
   const hours = await page.request.put(`/api/clinic/${C.slug}/hours`, { headers: HEADERS, data: { hours: HOURS } });

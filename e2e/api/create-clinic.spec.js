@@ -219,14 +219,14 @@ test('only the Free plan is offered, and step 3 needs only the plan', async ({ n
   const { plans } = (await admin.get('/api/meta')).json;
   expect(plans.map((p) => p.code), 'withdrawn plans are still known, for existing clinics').toEqual(['free', 'solo', 'clinic', 'multi']);
   expect(plans.filter((p) => p.available).map((p) => p.code)).toEqual(['free']);
-  expect(plans[0]).toMatchObject({ name: 'Free', priceLabel: 'Free', audience: '2 practitioners', minPractitioners: 2, maxPractitioners: 2, smsPerMonth: 0, whatsappPerMonth: 0 });
+  expect(plans[0]).toMatchObject({ name: 'Free', priceLabel: 'Free', audience: '4 practitioners', minPractitioners: 4, maxPractitioners: 4, smsPerMonth: 0, whatsappPerMonth: 0 });
 
   const draft = (await admin.post('/api/drafts', STEP_1)).json.draft;
   try {
     await admin.req('PUT', `/api/drafts/${draft.id}/steps/2`, { body: { slug: 'qa-e2e-free', taxRegistered: false } });
     const free = await admin.req('PUT', `/api/drafts/${draft.id}/steps/3`, { body: { planCode: 'free' } });
     expect(free.status, JSON.stringify(free.json)).toBe(200);
-    expect(free.json.draft.data.plan).toEqual({ planCode: 'free', seats: 2, billingCycle: 'monthly', trialDays: 0 });
+    expect(free.json.draft.data.plan).toEqual({ planCode: 'free', seats: 4, billingCycle: 'monthly', trialDays: 0 });
     const unknown = await admin.req('PUT', `/api/drafts/${draft.id}/steps/3`, { body: { planCode: 'gold' } });
     expect(unknown.error.fields.planCode).toBe('Choose a plan');
     for (const withdrawn of ['solo', 'clinic', 'multi']) {
@@ -378,7 +378,7 @@ test('a clinic is created with its primary specialty and no practice type', asyn
     expect(clinic.status, 'no trial').toBe('active');
     const sub = await one('SELECT * FROM clinic_subscriptions WHERE clinic_id = $1', [clinic.id]);
     expect(sub).toMatchObject({
-      plan_code: 'free', practitioner_seats: 2, billing_cycle: 'monthly', trial_days: 0, trial_ends_at: null, discount_code: null,
+      plan_code: 'free', practitioner_seats: 4, billing_cycle: 'monthly', trial_days: 0, trial_ends_at: null, discount_code: null,
       storage_gb: 10, sms_per_month: 0, whatsapp_per_month: 0,
     });
     const modules = (await q('SELECT module_key FROM clinic_modules WHERE clinic_id = $1 ORDER BY module_key', [clinic.id])).map((m) => m.module_key);
@@ -401,9 +401,9 @@ test('a clinic is created with its primary specialty and no practice type', asyn
     expect(toWithdrawn.status, 'an existing clinic cannot move to a withdrawn plan').toBe(422);
     expect(toWithdrawn.error.fields.planCode).toBe('The Clinic plan is no longer offered');
     const oneSeat = await admin.post(`/api/clinics/${clinic.id}/change-plan`, { planCode: 'free', seats: 1, billingCycle: 'monthly' });
-    expect(oneSeat.status, 'the Free plan is exactly 2 practitioners').toBe(422);
-    expect(oneSeat.error.fields.seats).toBe('The Free plan allows exactly 2 seats');
-    const stay = await admin.post(`/api/clinics/${clinic.id}/change-plan`, { planCode: 'free', seats: 2, billingCycle: 'yearly' });
+    expect(oneSeat.status, 'the Free plan is exactly 4 practitioners').toBe(422);
+    expect(oneSeat.error.fields.seats).toBe('The Free plan allows exactly 4 seats');
+    const stay = await admin.post(`/api/clinics/${clinic.id}/change-plan`, { planCode: 'free', seats: 4, billingCycle: 'yearly' });
     expect(stay.status, JSON.stringify(stay.json)).toBe(200);
     // Usage and limits (PA-19/20): changed for this clinic, and logged.
     expect(detail.json.usage).toEqual({ storageBytes: 0, sms: expect.any(Number), whatsapp: expect.any(Number), staff: expect.any(Number) });

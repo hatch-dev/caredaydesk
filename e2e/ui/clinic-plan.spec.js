@@ -51,8 +51,8 @@ test('only the Free plan is offered, and no subscription details are asked for',
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page).toHaveURL(/\/4$/);
   const [row] = await q("SELECT data FROM clinic_drafts WHERE data->'details'->>'displayName' = $1", [NAME]);
-  expect(row.data.plan).toEqual({ planCode: 'free', seats: 2, billingCycle: 'monthly', trialDays: 0 });
-  await expect(page.locator('.sofar')).toContainText('Free · 2 practitioners');
+  expect(row.data.plan).toEqual({ planCode: 'free', seats: 4, billingCycle: 'monthly', trialDays: 0 });
+  await expect(page.locator('.sofar')).toContainText('Free · 4 practitioners');
 
   // No "Modules & limits" step: the plan leads straight to the owner, and the modules follow the plan.
   await expect(page.getByRole('heading', { level: 1, name: 'Owner account' })).toBeVisible();

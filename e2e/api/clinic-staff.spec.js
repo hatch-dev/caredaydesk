@@ -29,6 +29,8 @@ test.beforeEach(async () => {
   const admin = await signIn(await AdminClient.create(E2E.apiUrl), adminSecret);
   try {
     c = await clinicWithOwner(admin.ctx, C);
+    // These tests fill the practitioner seats, so the clinic keeps 2 whatever the Free plan includes.
+    await q('UPDATE clinic_subscriptions SET practitioner_seats = 2 WHERE clinic_id = $1', [c.clinicId]);
     await clinicWithOwner(admin.ctx, OTHER);
   } finally {
     await admin.dispose();

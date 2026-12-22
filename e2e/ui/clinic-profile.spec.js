@@ -80,7 +80,7 @@ test('the Overview shows everything set at creation, and each section can be edi
     await expect(hero.locator('.clinic-hero-meta')).toContainText('Bengaluru, India');
     await expect(hero.locator('.clinic-facts dt')).toHaveText(['Plan', 'Practitioner seats', 'Staff sign-in', 'Booking page']);
     await expect(hero.locator('.clinic-facts dd').nth(0)).toContainText('Free');
-    await expect(hero.locator('.clinic-facts dd').nth(1)).toContainText('1 of 2 in use');
+    await expect(hero.locator('.clinic-facts dd').nth(1)).toContainText('1 of 4 in use');
     await expect(hero.getByRole('link', { name: `${LOCAL}/clinic/${SLUG}` })).toHaveAttribute('href', `${E2E.webUrl}/clinic/${SLUG}`);
     await expect(hero.getByRole('button', { name: 'Copy staff sign-in link' })).toBeVisible();
     await expect(hero.locator('.clinic-facts dd').nth(3)).toContainText('Not published yet');

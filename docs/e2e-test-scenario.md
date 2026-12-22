@@ -34,7 +34,7 @@ Steps that behave differently on UAT are marked **UAT:**.
 | Who / what | Value |
 |---|---|
 | Clinic display name | **Sunrise Dental & Physio** |
-| Workspace name | **sunrise-qa** (if it's taken, use sunrise-qa2 and use that everywhere) |
+| Workspace name | **sunrise-dental-physio** (if it's taken, use sunrise-dental-physio2 and use that everywhere) |
 | Specialties | Dentistry (primary), Physiotherapy |
 | Clinic address | 12, 80 Feet Road, Indiranagar, Bengaluru, Karnataka 560038, India |
 | Clinic phone / email | +91 80 4123 4510 · sunrise.desk@yopmail.com |
@@ -99,9 +99,9 @@ Every case ends with a result line. Replace the box you need: `☐` becomes `☒
 ### TC-A04 Create clinic, step 2: Workspace
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Type the workspace name `sunrise-qa` | It shows as available, with the sign-in link and the booking link, each with a **Copy link** button |
+| 1 | Type the workspace name `sunrise-dental-physio` | It shows as available, with the sign-in link and the booking link, each with a **Copy link** button |
 | 2 | Type the name of a workspace that already exists | It shows as taken |
-| 3 | Set it back to `sunrise-qa`. Check the time zone | Asia/Kolkata |
+| 3 | Set it back to `sunrise-dental-physio`. Check the time zone | Asia/Kolkata |
 | 4 | Choose **Not registered** for tax, leave the invoice prefix empty, then **Save and continue** | Step 3 opens |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
@@ -110,7 +110,7 @@ Every case ends with a result line. Replace the box you need: `☐` becomes `☒
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Look at the plans | Only **Free** is offered, and it's already chosen. "New clinics start on the Free plan". There are no seats, billing cycle or trial fields |
-| 2 | Click **Save and continue** | Step 4, "Owner account", opens. The summary says "Free · 2 practitioners" |
+| 2 | Click **Save and continue** | Step 4, "Owner account", opens. The summary says "Free · 4 practitioners" |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -137,7 +137,7 @@ Every case ends with a result line. Replace the box you need: `☐` becomes `☒
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
 ### TC-A08 Clinic page and plan limits
-The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse and Manager, raise the staff logins first.
+The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse and Manager, raise the staff logins first.
 
 | # | Step | Expected result |
 |---|---|---|
@@ -176,7 +176,7 @@ The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse
 
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Open `/clinic/sunrise-qa` | You're sent to `/clinic/sunrise-qa/sign-in`: "Welcome back", "Staff sign-in", the clinic name. A **Book or manage an appointment** link is shown |
+| 1 | Open `/clinic/sunrise-dental-physio` | You're sent to `/clinic/sunrise-dental-physio/sign-in`: "Welcome back", "Staff sign-in", the clinic name. A **Book or manage an appointment** link is shown |
 | 2 | Enter a wrong password | "Email or password is incorrect. 4 tries left." |
 | 3 | Enter the right password, then the authenticator code, and click **Verify and sign in** | The Dashboard opens with "Good morning/afternoon/evening, Asha" and "Sunrise Dental & Physio · Owner" |
 | 4 | Look at the setup banner | It shows **1 of 7 done** and a **Next step: clinic profile and hours** button. There's no step list on the Dashboard |
@@ -299,7 +299,7 @@ The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Click **Clinic setup › Overview › Turn on online booking** | "Patient booking page is live". The button becomes **Turn off online booking** |
-| 2 | In the private window, open `/clinic/sunrise-qa/book` | It redirects to the patient booking for this clinic and lists the services |
+| 2 | In the private window, open `/clinic/sunrise-dental-physio/book` | It redirects to the patient booking for this clinic and lists the services |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -311,7 +311,7 @@ The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Click **Staff & roles › Invite staff**, then **Next** with nothing filled in | "Enter their full name" and "Choose a role" |
-| 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | "1 of 2 practitioner seats free". On **Next**: "Dr. Asha Menon already uses this email here." |
+| 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | "3 of 4 practitioner seats free". On **Next**: "Dr. Asha Menon already uses this email here." |
 | 3 | Change it to Rahul's email, enter the mobile and click **Next** | Step 2: Practitioner profile. The display name is filled in |
 | 4 | Set the display name `Dr. Rahul Verma` and specialty Physiotherapy. In Qualifications pick **BPT**, then type `Kinesio taping` and press Enter. Pick languages English, Hindi and Kannada | They appear as chips. Typing a specialty the clinic doesn't offer (for example "cardio") offers nothing |
 | 5 | Untick one service (for example Post-operative rehab) and click **Send invite** | "Enter the registration number" |
@@ -336,8 +336,8 @@ The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse
 |---|---|---|
 | 1 | Invite Anita Rao as **Reception** | It's a single step, with **Send invite** straight away. "Invite sent". "Their menu follows the Reception role." |
 | 2 | Invite Meena Iyer as **Nurse** and Vikram Shah as **Clinic manager** | Both invites are sent |
-| 3 | Back on the staff list | The sub-title says "1 active · 4 invited". Seats: Practitioner seats 2 of 2 · Staff logins 3 of 4 (one staff login still free) |
-| 4 | Click **Invite staff** and choose **Practitioner** | You're stopped because both practitioner seats are used |
+| 3 | Back on the staff list | The sub-title says "1 active · 4 invited". Seats: Practitioner seats 2 of 4 · Staff logins 3 of 4 |
+| 4 | Click **Invite staff** and choose **Practitioner** | "2 of 4 practitioner seats free" (cancel without sending) |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -380,7 +380,7 @@ The Free plan allows 2 practitioners and 1 staff login. To test Reception, Nurse
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Sign in as **Anita (Reception)** | She lands on **Today**. She has no Clinic setup or Staff & roles. She has Patients, Calendar, Today and Invoices |
-| 2 | As Anita, type `/clinic/sunrise-qa/staff` in the address bar | The page is refused or redirected; staff details aren't shown |
+| 2 | As Anita, type `/clinic/sunrise-dental-physio/staff` in the address bar | The page is refused or redirected; staff details aren't shown |
 | 3 | Sign in as **Rahul (Practitioner)** | He sees **My hours and leave** and **My visits**. Clinic setup isn't shown |
 | 4 | Sign in as **Meena (Nurse)** | Today, Patients and the visit steps are available; billing approvals aren't |
 | 5 | Sign in as **Vikram (Manager)** | He sees Dashboard, Clinic setup, Reports and Refund approvals |
@@ -764,7 +764,7 @@ You don't need to finish these bookings.
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Leave a staff session idle longer than the setting (15 min), then click something | You're sent to sign-in with an idle notice |
-| 2 | Click **Sign out**, then open `/clinic/sunrise-qa/setup/rooms` | It goes to the sign-in page |
+| 2 | Click **Sign out**, then open `/clinic/sunrise-dental-physio/setup/rooms` | It goes to the sign-in page |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -811,7 +811,7 @@ Do this only when you no longer need the test data.
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Clinic page › **Delete**, typing the wrong workspace name | **Delete clinic permanently** stays disabled |
-| 2 | Type `sunrise-qa` and delete | "Sunrise Dental & Physio was deleted." It's gone from the list, and `/clinic/sunrise-qa` no longer opens |
+| 2 | Type `sunrise-dental-physio` and delete | "Sunrise Dental & Physio was deleted." It's gone from the list, and `/clinic/sunrise-dental-physio` no longer opens |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
