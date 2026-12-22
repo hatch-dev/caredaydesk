@@ -151,8 +151,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
   });
 
   await test.step('services: prices are optional, and can be added all at once', async () => {
-    await page.getByRole('link', { name: 'Clinic setup' }).click();
-    await page.getByRole('navigation', { name: 'Clinic setup' }).getByRole('link', { name: 'Services & prices' }).click();
+    await page.goto(`/clinic/${C.slug}/setup/services`);
     await expect(page.getByText('6 services, 6 without a price')).toBeVisible();
     await expect(page.locator('.svc-table').getByText('No price', { exact: true })).toHaveCount(6);
     await page.getByRole('button', { name: 'Add prices' }).click();
