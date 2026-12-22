@@ -1,6 +1,6 @@
 // Shared pieces of the patient portal: data loading, the signed-in patient, hold tokens, the step header,
 // the "what you chose" summary and the mobile sign-in card.
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
@@ -105,15 +105,39 @@ export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'D
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
-  // The bar and the band stay at the top; their height keeps the booking summary and jumps to a field below them.
+  // The bar and the band are fixed at the top. Once the page scrolls they shrink to the logo bar and a slim step
+  // line, and grow back near the top (two thresholds, so it doesn't flicker). A spacer keeps their full height in
+  // the page, so shrinking never moves the content. Their current height keeps the booking summary and jumps to a
+  // field below them.
   const topRef = useRef(null);
   const [topH, setTopH] = useState(0);
-  useEffect(() => {
+  const [fullH, setFullH] = useState(0);
+  const [compact, setCompact] = useState(false);
+  const compactRef = useRef(false);
+  const toggledAt = useRef(0);
+  if (compactRef.current !== compact) {
+    compactRef.current = compact;
+    toggledAt.current = Date.now();
+  }
+  useLayoutEffect(() => {
     const el = topRef.current;
     if (!el) return undefined;
-    const ro = new ResizeObserver(() => setTopH(el.offsetHeight));
+    const measure = () => {
+      const h = el.offsetHeight;
+      setTopH(h);
+      // While growing back, keep the largest height seen; otherwise follow it (a title that got shorter).
+      if (!compactRef.current) setFullH((f) => (Date.now() - toggledAt.current > 350 ? h : Math.max(f, h)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const onScroll = () => setCompact((c) => (c ? window.scrollY > 24 : window.scrollY > 72));
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
   useEffect(() => {
     document.documentElement.style.scrollPaddingTop = topH ? `${topH + 12}px` : '';
@@ -121,7 +145,9 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
   }, [topH]);
   return (
     <div className="pt" style={{ '--pt-top': `${topH}px` }}>
-      <div className="pt-top" ref={topRef}>
+      <div className="pt-top-space" style={{ height: fullH }} aria-hidden="true" />
+      {/* Reaching the back button with the keyboard brings the full band back. */}
+      <div className={`pt-top ${compact ? 'compact' : ''}`} ref={topRef} onFocusCapture={() => setCompact(false)}>
       <header className="pt-head">
         <div className="pt-head-in">
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
@@ -131,7 +157,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </header>
       <div className="pt-hero">
-        <div className={`pt-hero-in ${aside || wide ? 'wide' : ''}`}>
+        <div className={`pt-hero-in ${aside || wide ? 'wide' : ''} ${step ? '' : 'no-steps'}`}>
         {step && (
           <div className="pt-steps">
             <ol className="pt-bar" aria-hidden="true">
@@ -146,11 +172,15 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
             <p className="pt-step-label">Step {step} of {STEPS.length} · {STEPS[step - 1]}</p>
           </div>
         )}
-        <div className="pt-titles">
-          {back && <Link to={back} className="pt-back" aria-label="Back"><Icon name="chevron" size={18} /></Link>}
-          <div className="pt-titles-text">
-            <h1>{title}</h1>
-            {subtitle && <p>{subtitle}</p>}
+        <div className="pt-fold">
+          <div className="pt-fold-in">
+            <div className="pt-titles">
+              {back && <Link to={back} className="pt-back" aria-label="Back"><Icon name="chevron" size={18} /></Link>}
+              <div className="pt-titles-text">
+                <h1>{title}</h1>
+                {subtitle && <p>{subtitle}</p>}
+              </div>
+            </div>
           </div>
         </div>
         </div>

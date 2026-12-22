@@ -34,6 +34,15 @@ function useNearMe() {
   return { near, state, supported, locate, clear };
 }
 
+/** The clinic's own logo when it has one (and it loads), else its initials on a colour. */
+function ClinicMark({ clinic }) {
+  const [broken, setBroken] = useState(false);
+  if (clinic.logoUrl && !broken) {
+    return <span className="pt-avatar clinic logo" aria-hidden="true"><img src={clinic.logoUrl} alt="" onError={() => setBroken(true)} /></span>;
+  }
+  return <span className={`pt-avatar clinic tone-${toneOf(clinic.name)}`} aria-hidden="true">{initialsOf(clinic.name)}</span>;
+}
+
 /** Step 1 (P01): find a clinic by area, name or doctor, and specialty. */
 export function FindClinic() {
   const [q, setQ] = useState('');
@@ -91,7 +100,7 @@ export function FindClinic() {
         {data?.clinics.map((c) =>
           c.published && c.bookable ? (
             <ChoiceCard key={c.slug} onClick={() => navigate(`/book/${c.slug}`)}>
-              <span className={`pt-avatar clinic tone-${toneOf(c.name)}`} aria-hidden="true">{initialsOf(c.name)}</span>
+              <ClinicMark clinic={c} />
               <span className="pt-choice-body">
                 <b>{c.name}</b>
                 <span className="pt-meta"><Icon name="mapPin" size={14} />{where(c)}</span>
@@ -103,7 +112,7 @@ export function FindClinic() {
             </ChoiceCard>
           ) : (
             <div key={c.slug} className="pt-choice off">
-              <span className={`pt-avatar clinic tone-${toneOf(c.name)}`} aria-hidden="true">{initialsOf(c.name)}</span>
+              <ClinicMark clinic={c} />
               <span className="pt-choice-body">
                 <b>{c.name}</b>
                 <span className="pt-meta"><Icon name="mapPin" size={14} />{where(c)}</span>
