@@ -108,9 +108,9 @@ test('a patient’s own changes, data downloads and close requests are in the cl
   const self = await one(`INSERT INTO patients (account_id, name, relation) VALUES ($1, 'Priya Sharma', 'self') RETURNING id`, [acc.id]);
   await q('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2)', [c.clinicId, self.id]);
 
-  expect((await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-04-12', email: 'priya@example.test' })).status).toBe(200);
+  expect((await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-04-12', gender: 'Female', email: 'priya@example.test' })).status).toBe(200);
   expect((await priya.put(P('/me/prefs'), { whatsapp: false, sms: true, email: true })).status).toBe(200);
-  expect((await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2018-06-01' })).status).toBe(201);
+  expect((await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2018-06-01', gender: 'Male' })).status).toBe(201);
   expect((await priya.get(P('/me/export'))).status).toBe(200);
   expect((await priya.post(P('/me/close'))).status).toBe(200);
   expect((await priya.post(P('/me/close'))).status).toBe(200);

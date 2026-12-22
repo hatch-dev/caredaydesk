@@ -162,10 +162,11 @@ const dobSchema = z
   .refine((s) => s === '' || s >= '1900-01-01', 'Enter the date of birth');
 const text = (max) => z.string().trim().max(max, `Use at most ${max} characters`).default('');
 
+// Name, date of birth and gender are required: the clinic needs them for every patient (profile, family, booking).
 export const personSchema = z.object({
   name: z.string({ message: 'Enter the full name' }).trim().min(2, 'Enter the full name').max(100, 'Use at most 100 characters'),
-  dateOfBirth: dobSchema.default(''),
-  gender: z.string().trim().max(30).default(''),
+  dateOfBirth: z.string({ message: 'Enter the date of birth' }).trim().min(1, 'Enter the date of birth').pipe(dobSchema),
+  gender: z.string({ message: 'Choose the gender' }).trim().min(1, 'Choose the gender').max(30),
   address: text(300),
   allergies: text(300),
   conditions: text(500),

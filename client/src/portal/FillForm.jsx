@@ -11,11 +11,13 @@ const Opt = () => <span className="pt-opt">Optional</span>;
 
 function Question({ q, i, value, onChange, error }) {
   const id = `q-${i}`;
-  const num = <span className="pt-q-num" aria-hidden="true">{i + 1}</span>;
+  const done = String(value ?? '').trim() !== '';
+  const num = <span className={`pt-q-num${done ? ' done' : ''}`} aria-hidden="true">{done ? <Icon name="check" size={13} /> : i + 1}</span>;
+  const mark = q.required ? <span className="req" aria-hidden="true"> *</span> : <Opt />;
   if (q.type === 'yesno') {
     return (
       <fieldset className={`pt-q${error ? ' invalid' : ''}`} aria-invalid={!!error}>
-        <legend className="pt-q-label">{num}<span>{q.label}{!q.required && <Opt />}</span></legend>
+        <legend className="pt-q-label">{num}<span>{q.label}{mark}</span></legend>
         <div className="pt-yesno">
           {['yes', 'no'].map((x) => (
             <label key={x} className={`pt-yesno-opt${value === x ? ' on' : ''}`}>
@@ -31,7 +33,7 @@ function Question({ q, i, value, onChange, error }) {
   }
   return (
     <div className={`pt-q${error ? ' invalid' : ''}`}>
-      <label htmlFor={id} className="pt-q-label">{num}<span>{q.label}{!q.required && <Opt />}</span></label>
+      <label htmlFor={id} className="pt-q-label">{num}<span>{q.label}{mark}</span></label>
       {q.type === 'long'
         ? <textarea id={id} className="input" rows={3} maxLength={2000} placeholder="Type your answer" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />
         : <input id={id} className="input" type={q.type === 'date' ? 'date' : 'text'} maxLength={2000} placeholder={q.type === 'date' ? undefined : 'Type your answer'} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />}
@@ -64,16 +66,20 @@ function Fill({ data, bookingId, formId }) {
     }
   };
   const answered = answers.filter((a) => String(a).trim()).length;
+  const required = f.questions.filter((q) => q.required).length;
+  const meta = (
+    <div className="pt-fill-meta">
+      <span><Icon name="user" size={13} />{data.booking.patient}</span>
+      <span><Icon name="building" size={13} />{data.booking.clinic}</span>
+      <span className="pt-nowrap"><Icon name="calendar" size={13} />{data.booking.ref}</span>
+    </div>
+  );
   const total = f.questions.length;
   const consent = f.kind === 'consent';
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <form onSubmit={submit} noValidate className="pt-stack pt-fill">
-      <div className="pt-fill-meta">
-        <span><Icon name="user" size={13} />{data.booking.patient}</span>
-        <span><Icon name="building" size={13} />{data.booking.clinic}</span>
-        <span className="pt-nowrap"><Icon name="calendar" size={13} />{data.booking.ref}</span>
-      </div>
+      {consent && meta}
       {consent ? (
         <section className="pt-card pt-sign">
           <h2 className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Please read</h2>
@@ -94,25 +100,36 @@ function Fill({ data, bookingId, formId }) {
           </div>
         </section>
       ) : (
-        <section className="pt-card pt-questions">
-          <div className="pt-fill-head">
-            <h2 className="pt-card-h"><span className="pt-ic violet"><Icon name="clipboard" size={16} /></span>Your answers</h2>
-            <span className="pt-fill-count">{answered} of {total} answered</span>
-          </div>
-          <div className="pt-progress" aria-hidden="true"><span style={{ width: `${total ? (answered / total) * 100 : 0}%` }} /></div>
+        <>
+          <section className="pt-card pt-fill-intro">
+            <div className="pt-fill-intro-top">
+              <span className="pt-ic violet lg" aria-hidden="true"><Icon name="clipboard" size={22} /></span>
+              <div>
+                <h2>Before your visit</h2>
+                <p className="muted small">{total} {total === 1 ? 'question' : 'questions'} · about {Math.max(1, Math.round(total / 3))} min{required > 0 && <> · <span className="req">*</span> required</>}</p>
+              </div>
+            </div>
+            {meta}
+            <div className="pt-fill-progress">
+              <div className="pt-progress" aria-hidden="true"><span style={{ width: `${total ? (answered / total) * 100 : 0}%` }} /></div>
+              <span className="pt-fill-count" aria-live="polite">{answered} of {total} answered</span>
+            </div>
+          </section>
           {f.questions.map((q, i) => (
-            <div key={i} className="pt-q-row">
+            <section key={i} className={`pt-card pt-q-card${String(answers[i]).trim() ? ' answered' : ''}${errors[`answers.${i}`] ? ' invalid' : ''}`}>
               <Question q={q} i={i} value={answers[i]} error={errors[`answers.${i}`]}
                 onChange={(val) => { setAnswers((a) => a.map((x, j) => (j === i ? val : x))); clear(`answers.${i}`); }} />
-            </div>
+            </section>
           ))}
-        </section>
+        </>
       )}
       <ErrorBox error={error} />
-      <button type="submit" className="btn primary lg block pt-icon-btn" disabled={busy}>
-        {busy ? 'Sending…' : consent ? <><Icon name="edit" size={16} />Sign</> : <><Icon name="send" size={16} />Send</>}
-      </button>
-      <p className="muted small pt-center pt-fill-note"><Icon name="lock" size={13} />Only the clinic sees your {consent ? 'signature' : 'answers'} · version {f.version}</p>
+      <div className="pt-cta pt-fill-cta">
+        <button type="submit" className="btn primary lg block pt-icon-btn" disabled={busy}>
+          {busy ? 'Sending…' : consent ? <><Icon name="edit" size={16} />Sign</> : <><Icon name="send" size={16} />Send answers</>}
+        </button>
+        <p className="muted small pt-center pt-fill-note"><Icon name="lock" size={13} />Only the clinic sees your {consent ? 'signature' : 'answers'} · version {f.version}</p>
+      </div>
     </form>
   );
 }

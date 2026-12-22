@@ -185,6 +185,7 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await page.getByRole('button', { name: 'Add family member' }).click();
   await page.getByLabel('Full name').fill('Aarav Sharma');
   await page.getByLabel('Date of birth').fill('2016-03-02');
+  await page.getByLabel(/^Gender/).selectOption('Male');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.pt-people')).toContainText('Aarav Sharma');
   await expect(page.locator('.pt-people')).toContainText('Child');

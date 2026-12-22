@@ -378,12 +378,12 @@ test('waiting list, profile, family members, preferences and data export', async
   await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
   expect((await priya.get(P('/me'))).json.self.address).toBe('14 MG Road');
 
-  expect((await priya.post(P('/me/family'), { name: 'Aarav', relation: 'cousin' })).error.fields.relation).toBeTruthy();
-  const kid = await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2016-03-02' });
+  expect((await priya.post(P('/me/family'), { name: 'Aarav', relation: 'cousin' })).error.fields).toEqual(expect.objectContaining({ relation: expect.any(String), dateOfBirth: 'Enter the date of birth', gender: 'Choose the gender' }));
+  const kid = await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2016-03-02', gender: 'Male' });
   expect(kid.json.person).toEqual(expect.objectContaining({ relationLabel: 'Child', age: expect.any(Number) }));
   // A child has the account holder as guardian.
   expect(await one('SELECT guardian_id AS g FROM patients WHERE id = $1', [kid.json.person.id])).toEqual({ g: saved.json.self.id });
-  const edited = await priya.put(P(`/me/family/${kid.json.person.id}`), { name: 'Aarav S. Sharma', relation: 'child', allergies: 'Peanuts' });
+  const edited = await priya.put(P(`/me/family/${kid.json.person.id}`), { name: 'Aarav S. Sharma', relation: 'child', dateOfBirth: '2016-03-02', gender: 'Male', allergies: 'Peanuts' });
   expect(edited.json.person).toEqual(expect.objectContaining({ name: 'Aarav S. Sharma', allergies: 'Peanuts' }));
   const ravi = await newClient();
   await signInPatient(ravi, RAVI);

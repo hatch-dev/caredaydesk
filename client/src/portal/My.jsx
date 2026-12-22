@@ -490,22 +490,23 @@ function PersonForm({ person, self = false, email: emailNow = '', relations, gen
         </div>
       )}
       <div className="field">
-        <label htmlFor={`${idp}-name`}>Full name</label>
-        <input id={`${idp}-name`} className="input" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+        <label htmlFor={`${idp}-name`}>Full name <span className="req" aria-hidden="true">*</span></label>
+        <input id={`${idp}-name`} className="input" required aria-required="true" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
         <FieldErr msg={errors.name} />
       </div>
       <div className="pt-two">
         <div className="field">
-          <label htmlFor={`${idp}-dob`}>Date of birth</label>
-          <input id={`${idp}-dob`} className="input" type="date" value={v.dateOfBirth} onChange={set('dateOfBirth')} />
+          <label htmlFor={`${idp}-dob`}>Date of birth <span className="req" aria-hidden="true">*</span></label>
+          <input id={`${idp}-dob`} className="input" type="date" required aria-required="true" max={new Date().toISOString().slice(0, 10)} value={v.dateOfBirth} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
           <FieldErr msg={errors.dateOfBirth} />
         </div>
         <div className="field">
-          <label htmlFor={`${idp}-gender`}>Gender</label>
-          <select id={`${idp}-gender`} className="select" value={v.gender} onChange={set('gender')}>
+          <label htmlFor={`${idp}-gender`}>Gender <span className="req" aria-hidden="true">*</span></label>
+          <select id={`${idp}-gender`} className="select" required aria-required="true" value={v.gender} onChange={set('gender')} aria-invalid={!!errors.gender}>
             <option value="">Choose</option>
             {genders.map((g) => <option key={g}>{g}</option>)}
           </select>
+          <FieldErr msg={errors.gender} />
         </div>
       </div>
       {self && (
