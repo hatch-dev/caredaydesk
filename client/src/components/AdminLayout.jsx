@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth.jsx';
-import { lastActivityAt } from '../api.js';
+import { api, lastActivityAt } from '../api.js';
+import { statusLabel } from '../format.js';
 import { MetaProvider } from '../meta.jsx';
 import Icon from './Icon.jsx';
 import logo from '../assets/logo.svg';
@@ -30,6 +31,76 @@ function Brand() {
       <img className="brand-logo on-light" src={logo} alt="" />
       <span className="brand-text"><small>Admin</small></span>
     </Link>
+  );
+}
+
+/** "Tue 22 Dec 2026 · 10:10 IST" on this computer's clock, refreshed every minute. */
+function TopbarDate() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const date = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '');
+  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const zone = new Intl.DateTimeFormat('en-IN', { timeZoneName: 'short' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
+  return <span className="topbar-date">{date} · {time}{zone ? ` ${zone}` : ''}</span>;
+}
+
+/** Clinic search by name, workspace or city: opens the clinic. Enter opens the first match. The list loads on first use. */
+function ClinicSearch() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [clinics, setClinics] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    setQ('');
+    setOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const load = () => clinics === null && api('/clinics').then((d) => setClinics(d.clinics), () => setClinics([]));
+  const needle = q.trim().toLowerCase();
+  const found = needle && clinics ? clinics.filter((c) => `${c.name} ${c.slug} ${c.city ?? ''}`.toLowerCase().includes(needle)).slice(0, 8) : [];
+  return (
+    <div className="topbar-search" ref={ref}>
+      <Icon name="search" size={17} />
+      <input
+        type="search"
+        value={q}
+        onChange={(e) => { setQ(e.target.value.replace(/^\s+/, '')); setOpen(true); load(); }}
+        onFocus={() => { load(); if (q) setOpen(true); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) navigate(`/clinics/${found[0].id}`); }}
+        placeholder="Search clinics by name, workspace or city"
+        aria-label="Find a clinic"
+        aria-expanded={open && !!needle}
+        aria-controls="clinic-search-results"
+      />
+      {open && needle && (
+        <div className="topbar-pop search-pop" id="clinic-search-results">
+          {found.length ? (
+            <ul aria-label="Matching clinics">
+              {found.map((c) => (
+                <li key={c.id}>
+                  <Link to={`/clinics/${c.id}`}><b>{c.name}</b><span>{[c.city, c.slug, statusLabel(c)].filter(Boolean).join(' · ')}</span></Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="topbar-pop-empty" role="status">{clinics === null ? 'Searching…' : 'No clinics match.'}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,6 +186,15 @@ export default function AdminLayout() {
             <Icon name="plus" size={20} strokeWidth={2.2} />
           </Link>
         </header>
+        {/* The same fixed header as the clinic panel (its classes are shared). */}
+        <div className="clinic-topbar-wrap">
+          <header className="clinic-topbar">
+            <ClinicSearch />
+            <div className="clinic-topbar-right">
+              <TopbarDate />
+            </div>
+          </header>
+        </div>
         <MetaProvider>
           <Outlet />
         </MetaProvider>
