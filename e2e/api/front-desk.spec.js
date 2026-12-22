@@ -310,7 +310,7 @@ test('forms filled at the desk, portal patients join the clinic, and what each r
   await signInPatient(patient, '98450 20001');
   const time = await freeTime(patient, C.slug, svc.plain.id);
   const h = await hold(patient, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...time });
-  const done = await patient.post(P(`/holds/${h.hold.id}/details`), { agree: true, details: { name: 'Meena Iyer', dateOfBirth: '1985-02-02' } }, { headers: h.headers });
+  const done = await patient.post(P(`/holds/${h.hold.id}/details`), { agree: true, details: { name: 'Meena Iyer', dateOfBirth: '1985-02-02', gender: 'Female' } }, { headers: h.headers });
   expect(done.status, JSON.stringify(done.json)).toBe(200);
   const meena = (await desk.get(at('/patients/search?q=meena'))).json.patients;
   expect(meena).toEqual([expect.objectContaining({ name: 'Meena Iyer', mobile: '+91 98450 20001' })]);

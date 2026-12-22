@@ -186,22 +186,23 @@ function Details({ hold, reload }) {
                 </div>
               )}
               <div className="field">
-                <label htmlFor="d-name">Full name</label>
-                <input id="d-name" className="input" autoComplete={forId === 'self' ? 'name' : 'off'} value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+                <label htmlFor="d-name">Full name <span className="req" aria-hidden="true">*</span></label>
+                <input id="d-name" className="input" required aria-required="true" autoComplete={forId === 'self' ? 'name' : 'off'} value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
                 <FieldErr msg={errors.name} />
               </div>
               <div className="pt-two">
                 <div className="field">
-                  <label htmlFor="d-dob">Date of birth</label>
-                  <input id="d-dob" className="input" type="date" value={v.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={set('dateOfBirth')} />
+                  <label htmlFor="d-dob">Date of birth <span className="req" aria-hidden="true">*</span></label>
+                  <input id="d-dob" className="input" type="date" required aria-required="true" value={v.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
                   <FieldErr msg={errors.dateOfBirth} />
                 </div>
                 <div className="field">
-                  <label htmlFor="d-gender">Gender</label>
-                  <select id="d-gender" className="select" value={v.gender} onChange={set('gender')}>
+                  <label htmlFor="d-gender">Gender <span className="req" aria-hidden="true">*</span></label>
+                  <select id="d-gender" className="select" required aria-required="true" value={v.gender} onChange={set('gender')} aria-invalid={!!errors.gender}>
                     <option value="">Choose</option>
                     {me.genders.map((g) => <option key={g}>{g}</option>)}
                   </select>
+                  <FieldErr msg={errors.gender} />
                 </div>
               </div>
               {forId === 'self' && (

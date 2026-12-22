@@ -74,6 +74,8 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await phone.locator('.otp input').first().fill(code);
     await phone.getByRole('button', { name: 'Continue', exact: true }).click();
     await phone.getByLabel('Full name').fill('Meena Rao');
+    await phone.getByLabel(/^Date of birth/).fill('1988-02-11');
+    await phone.getByLabel(/^Gender/).selectOption('Female');
     await phone.getByLabel(/I agree to the clinic's terms/).check();
     await phone.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(phone.getByText('Tell the clinic what the emergency is')).toBeVisible();

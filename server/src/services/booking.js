@@ -223,11 +223,18 @@ async function patientFor(t, account, body) {
 export async function saveDetails(id, token, account, body) {
   const peek = await loadAppointment(id);
   if (peek?.rescheduled_from) return confirmReschedule(peek, token, account, id);
-  if (!body?.agree) throw validationError({ agree: 'Agree to the clinic’s terms to book' });
+  // Everything missing is reported at once. The clinic needs the patient's name, date of birth and gender.
+  const fields = {};
+  const person = body?.newMember ?? body?.details ?? {};
+  if (String(person.name ?? '').trim().length < 2) fields.name = 'Enter the full name';
+  if (!String(person.dateOfBirth ?? '').trim()) fields.dateOfBirth = 'Enter the date of birth';
+  if (!String(person.gender ?? '').trim()) fields.gender = 'Choose the gender';
   const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
   if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
-    throw validationError({ reason: kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need' });
+    fields.reason = kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need';
   }
+  if (!body?.agree) fields.agree = 'Agree to the clinic’s terms to book';
+  if (Object.keys(fields).length) throw validationError(fields);
   const result = await tx(async (t) => {
     const a = await loadAppointment(id, t);
     if (!a || !mayUse(a, token, account)) throw new HttpError(404, 'HOLD_NOT_FOUND', 'That booking couldn’t be found. Start again.');

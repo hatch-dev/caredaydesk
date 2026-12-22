@@ -108,7 +108,12 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await page.getByLabel('Full name').fill('Priya Sharma');
   await page.getByLabel(/^Allergies/).fill('Penicillin');
   await page.getByRole('button', { name: 'Confirm booking' }).click();
+  // Date of birth and gender are required, as is agreeing to the terms: all reported at once.
+  await expect(page.getByText('Enter the date of birth')).toBeVisible();
+  await expect(page.getByText('Choose the gender')).toBeVisible();
   await expect(page.getByText('Agree to the clinic’s terms to book')).toBeVisible();
+  await page.getByLabel(/^Date of birth/).fill('1990-05-14');
+  await page.getByLabel(/^Gender/).selectOption('Female');
   await page.getByLabel(/I agree to the clinic's terms/).check();
   await shot(page, 'p05-details.png');
   await page.getByRole('button', { name: 'Confirm booking' }).click();
