@@ -35,8 +35,12 @@ function TimeSelect({ value, onChange, label, disabled }) {
   );
 }
 
+/** The same sessions (times only), e.g. a practitioner's day that matches the clinic's. */
+const sameTimes = (a = [], b = []) => a.length === b.length && a.every((s, i) => s.from === b[i].from && s.to === b[i].to);
+
 /**
- * compact: one row per day (sessions side by side, the day's total at the end), for the clinic's opening hours.
+ * compact: one row per day (sessions side by side, the day's total under its name). With limits (the clinic's hours,
+ * for a practitioner), a day that differs from them says what the clinic's are.
  */
 export default function WeekEditor({ id, days, value, onChange, errors = {}, rooms, limits, disabled, compact = false }) {
   const withRoom = !!rooms;
@@ -133,7 +137,9 @@ export default function WeekEditor({ id, days, value, onChange, errors = {}, roo
                   <span className="sr-only"> on {label}</span>
                 </button>
               )}
-              {limits && limits[key]?.length > 0 && <span className="week-limit">Clinic open {limits[key].map(span).join(', ')}</span>}
+              {limits && limits[key]?.length > 0 && !(compact && sameTimes(list, limits[key])) && (
+                <span className="week-limit">Clinic open {limits[key].map(span).join(', ')}</span>
+              )}
               {errors[key] && <span className="error week-error">{errors[key]}</span>}
             </div>
           </div>

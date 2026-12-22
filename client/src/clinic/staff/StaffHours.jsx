@@ -19,6 +19,8 @@ const dayKeyOf = (iso) => DAY_KEYS[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6
 const fmtExample = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const span = (s) => `${s.from}–${s.to}`;
 const sameWeek = (a, b) => JSON.stringify(copyWeek(a)) === JSON.stringify(copyWeek(b));
+const anyRoom = (week) => DAY_KEYS.some((d) => (week[d] ?? []).some((s) => s.roomId));
+const withoutRooms = (week) => Object.fromEntries(DAY_KEYS.map((d) => [d, (week[d] ?? []).map((s) => ({ ...s, roomId: null }))]));
 
 /** Start times patients could book: each session filled with the service's length plus its buffer. */
 function slotsFor(sessions, service) {
@@ -96,8 +98,8 @@ function SlotsPreview({ practitionerId, week, leave, holidays = [], services, to
           )}
           <p className="slots-note">
             {dirty
-              ? <>Made from the unsaved hours on the left, minus leave and clinic holidays, using the service’s length ({service.durationMin} min) and buffer ({service.bufferMin} min). Save to see booked times too.</>
-              : <>From the booking engine: the saved hours minus leave and clinic holidays, using the service’s length ({service.durationMin} min) and buffer ({service.bufferMin} min). Booked times are struck through.</>}
+              ? <>From the unsaved hours, minus leave and clinic holidays ({service.durationMin} min visits, {service.bufferMin} min between). Save to see booked times too.</>
+              : <>From the saved hours, minus leave and clinic holidays ({service.durationMin} min visits, {service.bufferMin} min between). Booked times are struck through.</>}
           </p>
         </>
       )}
@@ -202,14 +204,17 @@ function Hours({ data, onLeave, onOutside }) {
   const meta = useClinicMeta();
   const p = data.practitioner;
   // Not saved yet: start from the clinic's opening hours.
-  const initial = useMemo(() => copyWeek(p.schedule ?? Object.fromEntries(DAY_KEYS.map((d) => [d, (data.hours[d] ?? []).map((s) => ({ ...s, roomId: null }))]))), [p.schedule, data.hours]);
+  const clinicWeek = () => copyWeek(withoutRooms(data.hours));
+  const initial = useMemo(() => copyWeek(p.schedule ?? withoutRooms(data.hours)), [p.schedule, data.hours]);
   const [saved, setSaved] = useState(initial);
   const [week, setWeek] = useState(initial);
   const [errors, setErrors] = useState({});
   const [dialog, setDialog] = useState(null);
   const saver = useSaver();
   const dirty = !sameWeek(week, saved);
-  const rooms = data.rooms.length ? data.rooms : undefined;
+  // A room per session is rarely needed: its menus show only when asked for (or when a session already has one).
+  const [byRoom, setByRoom] = useState(() => anyRoom(initial));
+  const rooms = data.rooms.length && byRoom ? data.rooms : undefined;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -228,13 +233,23 @@ function Hours({ data, onLeave, onOutside }) {
             <section className="card staff-card" aria-labelledby="weekly-title">
               <div className="staff-card-head">
                 <h2 id="weekly-title">Weekly hours</h2>
-                <button type="button" className="btn sm ghost" onClick={() => setWeek(copyWeek(Object.fromEntries(DAY_KEYS.map((d) => [d, (data.hours[d] ?? []).map((s) => ({ ...s, roomId: null }))]))))}>
-                  Same as clinic hours
+                <button type="button" className="btn sm ghost" disabled={sameWeek(week, clinicWeek())} onClick={() => { setWeek(clinicWeek()); setByRoom(false); setErrors({}); }}>
+                  Reset to clinic hours
                 </button>
               </div>
-              <p className="staff-card-sub">Repeats every week. The gap between sessions is a break.</p>
+              <p className="staff-card-sub">Repeats every week. Untick a day for a day off; the gap between two sessions is a break.</p>
               {!p.schedule && <div className="alert info mb-12" role="note">Working the clinic’s opening hours. Change what differs and save.</div>}
-              <WeekEditor id="weekly-hours" days={meta.days} value={week} onChange={setWeek} errors={errors} rooms={rooms} limits={data.hours} />
+              <WeekEditor id="weekly-hours" days={meta.days} value={week} onChange={setWeek} errors={errors} rooms={rooms} limits={data.hours} compact />
+              {data.rooms.length > 0 && (
+                <label className="check mt-12">
+                  <input
+                    type="checkbox"
+                    checked={byRoom}
+                    onChange={(e) => { setByRoom(e.target.checked); if (!e.target.checked) setWeek(withoutRooms(week)); }}
+                  />
+                  <span>Set a room for each session <span className="muted">(otherwise any free room is used)</span></span>
+                </label>
+              )}
               {errors._ && <p className="error-text mt-8" role="alert">{errors._}</p>}
             </section>
           </form>

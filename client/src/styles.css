@@ -1941,6 +1941,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .week.compact .week-add { padding: 4px 8px; border-radius: 6px; }
 .week.compact .week-add:hover { background: var(--primary-soft); text-decoration: none; }
 .week.compact .week-error { flex-basis: 100%; }
+/* A practitioner's week: a small room menu beside the times, and the clinic's hours only on a day that differs. */
+.week.compact .week-room { width: 140px; height: 36px; padding: 0 26px 0 10px; font-size: 14px; background-position: right 8px center; }
+.week.compact .week-limit { flex-basis: 100%; margin-top: -2px; }
 .week-total { font-size: 12px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .hours-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: 16px -20px 0; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-muted); border-radius: 0 0 var(--radius, 12px) var(--radius, 12px); }
 .hours-summary { flex: 1 1 240px; font-size: 14px; color: var(--text-muted); }
@@ -1952,6 +1955,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   .week.compact .week-head .week-total { padding-left: 0; margin-top: 0; }
   .week.compact .week-session { flex: 1 1 100%; }
   .week.compact .week-time { flex: 1 1 0; width: auto; min-width: 0; }
+  .week.compact .week-session:has(.week-room) { flex-wrap: wrap; }
+  .week.compact .week-session .week-room { order: 5; flex: 1 1 100%; width: 100%; }
 }
 .holiday-empty { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px dashed var(--border); border-radius: 10px; }
 .holiday-empty .empty-icon { width: 40px; height: 40px; border-radius: 12px; flex: none; }
