@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
+import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, usePatient, usePortal } from './kit.jsx';
 
@@ -88,7 +89,7 @@ function Bookings() {
           <div className="pt-tabbar" role="tablist" aria-label="Bookings">
             {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-                {label} ({data[k].length})
+                {label} <span className="pt-tab-count">{data[k].length}</span>
               </button>
             ))}
           </div>
@@ -98,21 +99,23 @@ function Bookings() {
               <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}`)} />
             ))}
             {!list.length && (
-              <p className="muted pt-empty">
-                {tab === 'upcoming' ? 'No upcoming bookings.' : 'No past bookings yet.'} <Link to={last ? `/book/${last.clinic.slug}` : '/book'}>Book an appointment</Link>
-              </p>
+              <div className="pt-card pt-empty-card">
+                <span className="pt-ic blue lg" aria-hidden="true"><Icon name="calendar" size={22} /></span>
+                <p className="muted">{tab === 'upcoming' ? 'No upcoming bookings.' : 'No past bookings yet.'}</p>
+                <Link className="btn primary" to={last ? `/book/${last.clinic.slug}` : '/book'}>Book an appointment</Link>
+              </div>
             )}
           </div>
           {data.waiting.length > 0 && (
             <section className="mt-24">
-              <h2 className="pt-h2">Waiting list</h2>
+              <h2 className="pt-card-h pt-section-h"><span className="pt-ic amber"><Icon name="clock" size={16} /></span>Waiting list</h2>
               {offerError && <p className="alert error" role="alert">{offerError}</p>}
               <div className="pt-list">
                 {data.waiting.map((w) => (
-                  <div key={w.id} className="pt-booking">
+                  <div key={w.id} className={`pt-booking ${w.offer ? 'has-offer' : ''}`}>
                     <div className="pt-booking-main">
-                      <b>{w.service}</b>
-                      <span className="muted small">{[w.clinic, w.practitioner ?? 'Any practitioner'].join(' · ')}</span>
+                      <b className="pt-booking-svc">{w.service}</b>
+                      <span className="pt-booking-meta"><Icon name="building" size={14} />{[w.clinic, w.practitioner ?? 'Any practitioner'].join(' · ')}</span>
                       {w.offer ? (
                         <span className="small pt-offer"><b>Free now: {w.offer.when}{w.offer.practitioner ? ` with ${w.offer.practitioner}` : ''}.</b> The first to book it gets it ({w.offer.minutesLeft} min left).</span>
                       ) : (
@@ -148,43 +151,57 @@ function Bookings() {
   );
 }
 
-const STATUS = { cancelled: ['Cancelled', 'muted'], completed: ['Completed', 'ok'], no_show: ['Missed', 'warn'], confirmed: ['Booked', 'ok'],
+const STATUS = { cancelled: ['Cancelled', 'danger'], completed: ['Completed', 'ok'], no_show: ['Missed', 'warn'], confirmed: ['Booked', 'ok'],
   arrived: ['Checked in', 'ok'], in_treatment: ['In treatment', 'ok'] };
 
 function BookingCard({ b, onCancel, onBookAgain }) {
   const [label, tone] = STATUS[b.status] ?? [b.status, 'muted'];
   const cur = b.clinic.currency;
   return (
-    <article className="pt-booking" aria-label={`${b.service}, ${b.when}`}>
-      <div className="pt-booking-main">
-        <div className="row">
-          <b>{b.when}</b>
-          {!b.upcoming && <span className={`badge ${tone}`}>{label}</span>}
+    <article className={`pt-booking ${b.upcoming ? 'upcoming' : `past ${b.status}`}`} aria-label={`${b.service}, ${b.when}`}>
+      <div className="pt-booking-top">
+        <div className="pt-date-tile sm" aria-hidden="true">
+          <small>{dateLabel(b.date, { weekday: 'short' })}</small>
+          <b>{Number(b.date.slice(8))}</b>
+          <small>{dateLabel(b.date, { month: 'short' })}</small>
         </div>
-        <span>{b.service} · {b.practitioner}</span>
-        <span className="muted small">{b.clinic.name} · for {b.forSelf ? 'you' : b.patient} · {b.ref}</span>
+        <div className="pt-booking-main">
+          <div className="pt-booking-head">
+            <b className="pt-booking-time">{b.time} – {b.endTime}</b>
+            <span className={`badge ${tone}`}>{label}</span>
+          </div>
+          <b className="pt-booking-svc">{b.service}</b>
+          <span className="pt-booking-meta"><Icon name="user" size={14} />{b.practitioner} · for {b.forSelf ? 'you' : b.patient}</span>
+          <span className="pt-booking-meta"><Icon name="building" size={14} /><span>{b.clinic.name} · <span className="pt-nowrap">Ref {b.ref}</span></span></span>
+        </div>
+      </div>
+      <div className="pt-booking-notes">
         {b.deposit && (
-          <span className="muted small">
-            Deposit {money(b.deposit.amount, cur)}{' '}
-            {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : b.depositOutcome === 'refund_pending' ? 'refund on its way (the clinic approves it)' : 'paid'}
-            {b.deposit.receiptNo && <> · <Link to={`/my/deposit-receipts/${b.deposit.paymentId}`}>Receipt</Link></>}
+          <span className="pt-booking-meta">
+            <Icon name="card" size={14} />
+            <span>
+              Deposit {money(b.deposit.amount, cur)}{' '}
+              {b.deposit.status === 'refunded' ? 'refunded' : b.depositOutcome === 'kept' ? 'kept by the clinic' : b.depositOutcome === 'refund_pending' ? 'refund on its way (the clinic approves it)' : 'paid'}
+              {b.deposit.receiptNo && <> · <Link to={`/my/deposit-receipts/${b.deposit.paymentId}`}>Receipt</Link></>}
+            </span>
           </span>
         )}
-        {b.upcoming && b.rescheduleNote && <span className="muted small">{b.rescheduleNote} {b.clinic.phone}</span>}
+        {b.upcoming && b.rescheduleNote && <span className="pt-booking-meta"><Icon name="info" size={14} /><span>{b.rescheduleNote} {b.clinic.phone}</span></span>}
         {b.upcoming && b.forms?.length > 0 && (
           <span className="pt-forms small">
-            Forms to fill: {b.forms.map((f, i) => <span key={f.id}>{i ? ', ' : ''}<Link to={`/my/bookings/${b.id}/forms/${f.id}`}>{f.title}</Link></span>)}
+            <Icon name="clipboard" size={15} />
+            <span>Forms to fill: {b.forms.map((f, i) => <span key={f.id}>{i ? ', ' : ''}<Link to={`/my/bookings/${b.id}/forms/${f.id}`}>{f.title}</Link></span>)}</span>
           </span>
         )}
       </div>
-      <div className="pt-actions">
+      <div className="pt-actions pt-booking-actions">
         {b.upcoming ? (
           <>
-            {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceId}/time?with=${b.practitionerId}&reschedule=${b.id}`}>Reschedule</Link>}
-            <button type="button" className="btn sm danger" onClick={onCancel}>Cancel</button>
+            {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceId}/time?with=${b.practitionerId}&reschedule=${b.id}`}><Icon name="calendar" size={14} />Reschedule</Link>}
+            <button type="button" className="btn sm danger" onClick={onCancel}><Icon name="close" size={14} />Cancel</button>
           </>
         ) : (
-          <button type="button" className="btn sm" onClick={onBookAgain}>Book again</button>
+          <button type="button" className="btn sm" onClick={onBookAgain}><Icon name="refund" size={14} />Book again</button>
         )}
       </div>
     </article>

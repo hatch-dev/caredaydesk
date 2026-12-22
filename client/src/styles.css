@@ -2518,6 +2518,40 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-summary-icon.tone-practitioner { background: #e1f5f2; color: #0f766e; }
 .pt-summary-icon.tone-time { background: #fff1de; color: #b45309; }
 .pt-summary-icon.tone-patient { background: #e6f6eb; color: #15803d; }
+/* My bookings: segmented tabs with counts, booking cards with a date tile, icon lines and a forms note. */
+.pt-tabbar { padding: 4px; border-radius: 12px; background: #e9edf7; border-color: transparent; }
+.pt-tabbar button { height: 40px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.15s, color 0.15s; }
+.pt-tabbar button.on { color: #2643c9; box-shadow: 0 4px 12px -6px rgba(16, 24, 40, 0.35); }
+.pt-tab-count { min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12px; background: rgba(16, 24, 40, 0.08); color: var(--text-muted); }
+.pt-tabbar button.on .pt-tab-count { background: linear-gradient(160deg, #4a76ff, #2643c9); color: #fff; }
+.pt-booking { padding: 16px; gap: 12px; border-radius: var(--pt-radius); border-color: rgba(16, 24, 40, 0.08); box-shadow: var(--pt-shadow); position: relative; overflow: hidden; }
+.pt-booking.upcoming::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #5d86ff, #2643c9); }
+.pt-booking-top { display: flex; gap: 14px; align-items: flex-start; }
+.pt-date-tile.sm { width: 56px; padding: 6px 0; border-radius: 12px; }
+.pt-date-tile.sm b { font-size: 22px; }
+.pt-date-tile.sm small { font-size: 10.5px; }
+.pt-booking.past .pt-date-tile { background: #eef0f5; color: var(--text-muted); box-shadow: none; }
+.pt-booking.past.completed .pt-date-tile { background: #e6f6eb; color: #15803d; }
+.pt-booking-main { min-width: 0; flex: 1; gap: 4px; }
+.pt-booking-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pt-booking-time { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.pt-booking-svc { font-size: 15px; font-weight: 600; color: var(--text); }
+.pt-booking-meta { display: flex; align-items: flex-start; gap: 7px; font-size: 13.5px; color: var(--text-muted); line-height: 1.4; }
+.pt-booking-meta svg { flex: 0 0 auto; margin-top: 2px; color: var(--text-soft); }
+.pt-nowrap { white-space: nowrap; }
+.pt-booking-notes { display: flex; flex-direction: column; gap: 6px; }
+.pt-booking-notes:empty { display: none; }
+.pt-forms { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #fff7ea; border: 1px solid rgba(180, 83, 9, 0.18); color: #92400e; }
+.pt-forms svg { flex: 0 0 auto; margin-top: 1px; }
+.pt-booking-actions { padding-top: 12px; border-top: 1px solid var(--border); justify-content: flex-end; }
+.pt-booking-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.pt-booking.has-offer { border-color: rgba(21, 128, 61, 0.35); }
+.pt-booking.has-offer::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #4ade80, #15803d); }
+.pt-offer { display: block; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #e6f6eb; color: #14532d; }
+.pt-section-h { margin-bottom: 12px; }
+.pt-empty-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 18px; text-align: center; }
+.pt-empty-card p { margin: 0; }
+.pt-ic.lg { width: 48px; height: 48px; border-radius: 14px; }
 /* Booking done: a green tick with rings, the ref chip, and a ticket with a date tile. */
 .pt-done { padding-top: 26px; padding-bottom: 22px; background: radial-gradient(ellipse at 50% 0%, rgba(34, 197, 94, 0.12), transparent 60%), var(--surface); }
 .pt-done h2 { margin: 14px 0 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
