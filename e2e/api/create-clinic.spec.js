@@ -410,7 +410,12 @@ test('a clinic is created with its primary specialty and no practice type', asyn
     expect((await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: -1, smsPerMonth: 100, whatsappPerMonth: 100 })).error.fields.storageGb).toBe('Enter 0 or more');
     const lim = await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800 });
     expect(lim.json.changed).toEqual(expect.arrayContaining([expect.stringMatching(/^Storage: \d+ GB → 37 GB$/)]));
-    expect((await admin.get(`/api/clinics/${clinic.id}`)).json.subscription.limits).toEqual({ storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800 });
+    expect((await admin.get(`/api/clinics/${clinic.id}`)).json.subscription.limits, 'staff logins kept when left out').toEqual({ storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800, staffLogins: 1 });
+    // Staff logins (reception, nurses, managers) can be raised for one clinic.
+    expect((await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800, staffLogins: -1 })).error.fields.staffLogins).toBe('Enter 0 or more');
+    const logins = await admin.put(`/api/clinics/${clinic.id}/limits`, { storageGb: 37, smsPerMonth: 500, whatsappPerMonth: 800, staffLogins: 4 });
+    expect(logins.json.changed).toEqual(['Staff logins: 1 → 4']);
+    expect((await admin.get(`/api/clinics/${clinic.id}`)).json.subscription).toMatchObject({ staffLoginsIncluded: 4, limits: { staffLogins: 4 } });
     expect(detail.json.clinic.address).toEqual({
       line: '12, 80 Feet Road', line2: 'Indiranagar', city: 'Bengaluru', state: 'Karnataka', stateCode: 'KA', postalCode: '560038', country: 'IN',
     });

@@ -95,7 +95,7 @@ router.get('/clinics/:id', async (req, res) => {
       billingCycle: s.billing_cycle, trialDays: s.trial_days, startDate: s.start_date, trialEndsAt: s.trial_ends_at,
       renewsAt: s.renews_at, firstChargeAt: s.trial_ends_at ?? s.start_date, discountCode: s.discount_code,
       specialtyModuleLimit: s.specialty_module_limit,
-      limits: { storageGb: s.storage_gb, smsPerMonth: s.sms_per_month, whatsappPerMonth: s.whatsapp_per_month },
+      limits: { storageGb: s.storage_gb, smsPerMonth: s.sms_per_month, whatsappPerMonth: s.whatsapp_per_month, staffLogins: s.staff_logins_included },
     },
     modules: modules.rows.map((m) => m.module_key),
     usage: {
@@ -247,18 +247,19 @@ router.post('/clinics/:id/change-plan', async (req, res) => {
   res.json({ ok: true });
 });
 
-/** PA-20: the platform limits of one clinic, changed from its plan's defaults. */
+/** PA-20: the platform limits of one clinic, changed from its plan's defaults. Staff logins (besides practitioners) are kept when left out. */
 router.put('/clinics/:id/limits', async (req, res) => {
   const n = (max) => z.coerce.number({ message: 'Enter a number' }).int('Enter a whole number').min(0, 'Enter 0 or more').max(max, `At most ${max}`);
-  const body = parse(z.object({ storageGb: n(10000), smsPerMonth: n(1000000), whatsappPerMonth: n(1000000) }), req.body);
+  const body = parse(z.object({ storageGb: n(10000), smsPerMonth: n(1000000), whatsappPerMonth: n(1000000), staffLogins: n(1000).optional() }), req.body);
   const c = await loadClinic(req.params.id);
-  const before = (await query('SELECT storage_gb, sms_per_month, whatsapp_per_month FROM clinic_subscriptions WHERE clinic_id = $1', [c.id])).rows[0];
+  const before = (await query('SELECT storage_gb, sms_per_month, whatsapp_per_month, staff_logins_included FROM clinic_subscriptions WHERE clinic_id = $1', [c.id])).rows[0];
   await query(
-    'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4 WHERE clinic_id = $1',
-    [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth],
+    'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4, staff_logins_included = COALESCE($5, staff_logins_included) WHERE clinic_id = $1',
+    [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth, body.staffLogins ?? null],
   );
   const changed = [
     ['Storage', before.storage_gb, body.storageGb, ' GB'], ['SMS a month', before.sms_per_month, body.smsPerMonth, ''], ['WhatsApp a month', before.whatsapp_per_month, body.whatsappPerMonth, ''],
+    ['Staff logins', before.staff_logins_included, body.staffLogins ?? before.staff_logins_included, ''],
   ].filter(([, a, b]) => Number(a) !== b).map(([l, a, b, u]) => `${l}: ${a}${u} → ${b}${u}`);
   if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, meta: { limits: changed }, ip: clientIp(req) });
   res.json({ ok: true, changed });

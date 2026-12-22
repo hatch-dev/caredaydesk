@@ -100,7 +100,7 @@ function ExtendTrialModal({ clinic, onClose, reload }) {
 
 /** PA-20: storage and message limits for this clinic. */
 function LimitsModal({ clinic, limits, onClose, reload }) {
-  const [form, setForm] = useState({ storageGb: limits.storageGb, smsPerMonth: limits.smsPerMonth, whatsappPerMonth: limits.whatsappPerMonth });
+  const [form, setForm] = useState({ storageGb: limits.storageGb, smsPerMonth: limits.smsPerMonth, whatsappPerMonth: limits.whatsappPerMonth, staffLogins: limits.staffLogins });
   const { busy, error, run } = useAction(clinic.id, reload);
   const field = (key, label, hint) => (
     <Field label={label} htmlFor={`lim-${key}`} error={error?.fields?.[key]} hint={hint}>
@@ -114,7 +114,7 @@ function LimitsModal({ clinic, limits, onClose, reload }) {
       actions={
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy} onClick={() => run('limits', { storageGb: Number(form.storageGb), smsPerMonth: Number(form.smsPerMonth), whatsappPerMonth: Number(form.whatsappPerMonth) }, 'PUT').then(onClose, () => {})}>Save</button>
+          <button className="btn primary" disabled={busy} onClick={() => run('limits', { storageGb: Number(form.storageGb), smsPerMonth: Number(form.smsPerMonth), whatsappPerMonth: Number(form.whatsappPerMonth), staffLogins: Number(form.staffLogins) }, 'PUT').then(onClose, () => {})}>Save</button>
         </>
       }
     >
@@ -122,6 +122,7 @@ function LimitsModal({ clinic, limits, onClose, reload }) {
         {field('storageGb', 'Document storage (GB)', 'Uploads stop when it is full')}
         {field('smsPerMonth', 'SMS a month')}
         {field('whatsappPerMonth', 'WhatsApp messages a month')}
+        {field('staffLogins', 'Staff logins', 'Reception, nurses and managers; practitioners have their own seats')}
         {error && !Object.keys(error.fields ?? {}).length && <div className="alert error">{error.message}</div>}
       </div>
     </Modal>
