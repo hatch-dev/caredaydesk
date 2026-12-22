@@ -2975,11 +2975,39 @@ button[aria-busy='true']::after, .btn.busy::after {
 .due-line { color: var(--warn); font-weight: 600; }
 
 /* Booking several services in one visit: a tick box beside each service card. */
-.pt-pick { display: flex; align-items: center; gap: 12px; }
-.pt-pick > .pt-choice { flex: 1; min-width: 0; }
-.pt-pick-box { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; accent-color: var(--primary); cursor: pointer; }
-.pt-pick-box:disabled { cursor: default; opacity: 0.5; }
-.pt-choice.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+/* A service: its tick box sits in a tile inside the card (in line with the "Others" tile); ticked, the tile turns
+   blue and the card is outlined. */
+.pt-pick { position: relative; }
+.pt-pick::before { content: ''; position: absolute; z-index: 1; left: 19px; top: 50%; width: 46px; height: 46px; margin-top: -23px; border-radius: 13px; background: #eef3ff; pointer-events: none; transition: background 0.15s; }
+.pt-pick > .pt-choice { padding-left: 78px; }
+.pt-pick > .pt-choice:hover:not(:disabled):not(.off) { transform: none; }
+.pt-pick-box {
+  position: absolute;
+  z-index: 2;
+  left: 31px;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 2px solid #9fb2ea;
+  border-radius: 7px;
+  background: #fff center / 14px no-repeat;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.pt-pick-box:hover:not(:disabled) { border-color: var(--primary); }
+.pt-pick-box:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.pt-pick-box:checked {
+  border-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232643c9' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+.pt-pick:has(.pt-pick-box:checked)::before { background: linear-gradient(135deg, #5d86ff, #2643c9); box-shadow: 0 6px 14px -8px rgba(47, 91, 231, 0.8); }
+.pt-pick-box:disabled { cursor: default; border-color: #d3d8e2; background-color: var(--surface-muted); }
+.pt-pick:has(.pt-pick-box:disabled)::before { background: #eef0f4; }
+.pt-choice.on { border-color: var(--primary); background: #f7f9ff; box-shadow: 0 0 0 1px var(--primary) inset, 0 10px 24px -16px rgba(47, 91, 231, 0.6); }
+@media (prefers-reduced-motion: reduce) { .pt-pick::before, .pt-pick-box { transition: none; } }
 .pt-hint { margin: -4px 0 12px; }
 
 /* ---------------------------------------------------------------- clinic home overview (HomeCharts.jsx) */
