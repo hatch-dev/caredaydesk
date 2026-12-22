@@ -62,21 +62,16 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await page.getByRole('button', { name: 'Verify and sign in' }).click();
   });
 
-  const setupLink = (name) => page.getByRole('link', { name });
-  const item = (label) => page.locator('.setup-item', { has: page.getByRole('heading', { name: new RegExp(`^${label}`) }) });
+  // The Dashboard's setup banner: the progress and a button to the next step (the full list is in Clinic setup).
+  const nextStep = (label) => page.getByRole('link', { name: `Next step: ${label}` });
 
-  await test.step('dashboard: a greeting and the checklist, one item done', async () => {
+  await test.step('dashboard: a greeting and the setup banner, one step done', async () => {
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), QA$/);
     await expect(page.locator('.page-head .sub')).toHaveText(`${C.name} · Owner`);
     await expect(page.locator('.setup-progress')).toHaveAccessibleName('1 of 7 done');
-    await expect(page.locator('.setup-item h3')).toHaveText([
-      'Invite accepted, 2FA set (done)', 'Clinic profile and hours (to do)', 'Rooms & equipment (to do)', 'Service prices (to do)',
-      'Practitioner schedules (to do)', 'Staff invited (to do)', 'Booking page published (to do)',
-    ]);
-    await expect(item('Staff invited')).toContainText('Invite managers, reception, practitioners and nurses.');
-    await expect(page.locator('.setup-item .btn.primary'), 'one primary button: the next step').toHaveCount(1);
-    await expect(item('Clinic profile and hours')).toHaveClass(/\bnext\b/);
+    await expect(nextStep('clinic profile and hours')).toBeVisible();
+    await expect(page.locator('.setup-item'), 'no list of steps on the Dashboard').toHaveCount(0);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Front desk', 'Clinical', 'Billing', 'Manage']);
     await expect(page.locator('.clinic-nav a').first()).toHaveText('Dashboard');
     await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
@@ -89,7 +84,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
   const backHome = () => page.getByRole('link', { name: 'Dashboard', exact: true }).click();
 
   await test.step('hours: suggested hours, checked before saving', async () => {
-    await setupLink('Set up clinic profile and hours').click();
+    await nextStep('clinic profile and hours').click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hours & holidays');
     await expect(page.locator('.page-head .sub')).toHaveText('When the clinic is open. Time zone: Asia/Kolkata (from country).');
     await expect(page.getByRole('navigation', { name: 'Clinic setup' }).locator('a.on')).toHaveText('Hours & holidays');
@@ -104,11 +99,13 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await expect(page.getByText('Saved: Monday, Tuesday, Wednesday and 4 more.')).toBeVisible();
     await shot(page, 'clinic-profile-hours.png');
     await backHome();
-    await expect(item('Clinic profile and hours')).toContainText('Open 5 days a week.');
+    // The hours also count for the practitioner's schedule (until it's saved, they work the clinic's hours).
+    await expect(page.locator('.setup-progress')).toHaveAccessibleName('3 of 7 done');
+    await expect(nextStep('rooms & equipment')).toBeVisible();
   });
 
   await test.step('rooms: suggestions for the specialty or your own; out of service until a date', async () => {
-    await setupLink('Set up rooms & equipment').click();
+    await nextStep('rooms & equipment').click();
     await expect(page.locator('.page-head .sub')).toHaveText('A booking is offered only when its room and equipment are free.');
     await expect(page.getByText('Nothing added yet.')).toBeVisible();
     const suggest = page.getByRole('group', { name: 'Suggested for your specialties:' });
@@ -154,7 +151,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
   });
 
   await test.step('services: every bookable service gets a price', async () => {
-    await setupLink('Set up service prices').click();
+    await nextStep('service prices').click();
     await expect(page.getByText('6 services need a price')).toBeVisible();
     await expect(page.locator('.svc-tag', { hasText: 'Needs a price' })).toHaveCount(6);
     await page.getByRole('button', { name: 'Add prices' }).click();
@@ -172,8 +169,8 @@ test('the owner signs in to their clinic and works through the setup checklist',
   });
 
   await test.step('schedules: the owner’s hours, in Staff & roles, filled in from the clinic’s', async () => {
-    // Done already: until saved, practitioners work the clinic's opening hours.
-    await expect(page.locator('.setup-item.done', { hasText: 'Working hours set for 1 practitioner.' })).toBeVisible();
+    // Done already: until saved, practitioners work the clinic's opening hours, so inviting staff is next.
+    await expect(nextStep('staff invited')).toBeVisible();
     await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Staff & roles');
     await page.locator('.staff-table tbody tr').filter({ hasText: 'Dr QA Owner' }).getByRole('link', { name: 'Dr QA Owner', exact: true }).click();
@@ -187,10 +184,8 @@ test('the owner signs in to their clinic and works through the setup checklist',
 
   await test.step('home: the setup is done; inviting staff is next', async () => {
     await expect(page.getByRole('heading', { name: 'Set up your clinic' })).toBeVisible();
-    await expect(item('Staff invited')).toHaveClass(/todo/);
-    await expect(setupLink('Set up staff invited')).toHaveAttribute('href', `/clinic/${C.slug}/staff/invite`);
+    await expect(nextStep('staff invited')).toHaveAttribute('href', `/clinic/${C.slug}/staff/invite`);
     await expect(page.locator('.setup-progress')).toHaveAccessibleName('5 of 7 done');
-    await expect(page.locator('.setup-item.done')).toHaveCount(5);
     await shot(page, 'clinic-home-done.png');
   });
 

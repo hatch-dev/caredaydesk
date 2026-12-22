@@ -110,7 +110,8 @@ test('owners land on the Dashboard: the setup first while it is unfinished, then
   for (const name of ['Bookings, last 14 days', 'Revenue, last 14 days', 'Today by status', 'Top services this month']) {
     await expect(page.getByRole('region', { name })).toBeVisible();
   }
-  const order = await page.evaluate(() => ['.home-hero', '.setup-card', '.hc'].map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? -1));
+  await expect(page.locator('.setup-card'), 'the full list of steps is in Clinic setup').toHaveCount(0);
+  const order = await page.evaluate(() => ['.home-hero', '.hc'].map((sel) => document.querySelector(sel)?.getBoundingClientRect().top ?? -1));
   expect(order.every((y, i) => y > 0 && (i === 0 || y > order[i - 1])), String(order)).toBe(true);
   await expect(page.getByRole('region', { name: 'Top services this month' })).toContainText('No bookings this month yet.');
   await expect(page.getByRole('heading', { name: 'Queue' })).toHaveCount(0);

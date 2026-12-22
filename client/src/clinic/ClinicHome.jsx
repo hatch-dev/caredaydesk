@@ -1,6 +1,6 @@
 // The clinic app's landing, Dashboard and Today. Owners, managers and practitioners (whoever sets the clinic up or
-// may see reports) land on the Dashboard: a greeting, the setup banner and steps while the setup isn't finished, and
-// the overview charts (HomeCharts.jsx). Everyone else lands on Today (R01): the day's queue.
+// may see reports) land on the Dashboard: a greeting, the setup banner (progress and the next step) while the setup
+// isn't finished, and the overview charts (HomeCharts.jsx). The full list of steps is in Clinic setup. Everyone else lands on Today (R01): the day's queue.
 import { Link, Navigate } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
@@ -76,7 +76,7 @@ function Greeting({ user, clinic }) {
   );
 }
 
-/** Dashboard: the setup first while it isn't finished, then the overview charts. */
+/** Dashboard: the setup banner while the setup isn't finished, then the overview charts. */
 export function Dashboard() {
   const { user, to, notice, setNotice } = useClinic();
   const allowed = seesDashboard(user);
@@ -123,39 +123,35 @@ export function Dashboard() {
           </div>
         </section>
       )}
-      {(showsSetup || !seesCharts) && (
-        <SetupCard checklist={checklist} allSet={allSet} pct={pct} user={user} to={to} nextKey={nextItem?.key} bare={showsSetup} />
-      )}
-      {seesCharts && <div className={showsSetup ? 'mt-24' : ''}><HomeCharts /></div>}
+      {/* Without charts or a banner (a setup role that can't see reports, once setup is done), the steps instead. */}
+      {!showsSetup && !seesCharts && <SetupCard checklist={checklist} allSet={allSet} pct={pct} user={user} to={to} />}
+      {seesCharts && <div className={showsSetup ? 'mt-8' : ''}><HomeCharts /></div>}
     </div>
   );
 }
 
-/** The setup steps. `bare`: the banner above already carries the title and progress. */
-function SetupCard({ checklist, allSet, pct, user, to, nextKey, bare }) {
+/** The setup steps (Today for someone who can't see the calendar, or a Dashboard without charts). */
+function SetupCard({ checklist, allSet, pct, user, to }) {
+  const nextKey = checklist.items.find((i) => !i.done && !i.soon && !i.blocked && i.path)?.key;
   return (
     <section className="card setup-card" aria-labelledby="setup-title">
-      {!bare && (
-        <>
-          <div className="setup-head">
-            <div>
-              <h2 id="setup-title">{allSet ? 'Your clinic is set up' : 'Set up your clinic'}</h2>
-              <p className="muted">
-                {allSet
-                  ? 'Everything you can set up so far is done. Online booking comes next.'
-                  : user.canManageSetup
-                    ? 'Finish these so your team can start taking bookings. You can come back to any step.'
-                    : 'Your clinic owner is setting these up.'}
-              </p>
-            </div>
-            <div className="setup-progress" aria-label={`${checklist.done} of ${checklist.total} done`}>
-              <b>{checklist.done}<span>/{checklist.total}</span></b>
-              <span>done</span>
-            </div>
-          </div>
-          <div className="setup-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
-        </>
-      )}
+      <div className="setup-head">
+        <div>
+          <h2 id="setup-title">{allSet ? 'Your clinic is set up' : 'Set up your clinic'}</h2>
+          <p className="muted">
+            {allSet
+              ? 'Everything you can set up so far is done. Online booking comes next.'
+              : user.canManageSetup
+                ? 'Finish these so your team can start taking bookings. You can come back to any step.'
+                : 'Your clinic owner is setting these up.'}
+          </p>
+        </div>
+        <div className="setup-progress" aria-label={`${checklist.done} of ${checklist.total} done`}>
+          <b>{checklist.done}<span>/{checklist.total}</span></b>
+          <span>done</span>
+        </div>
+      </div>
+      <div className="setup-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
       <ol className="setup-list">
         {checklist.items.map((item, i) => (
           <ChecklistItem key={item.key} item={item} n={i + 1} canManage={user.canManageSetup} to={to} next={item.key === nextKey} />
