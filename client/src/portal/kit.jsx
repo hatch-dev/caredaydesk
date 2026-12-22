@@ -139,6 +139,11 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+  // The page's own scrollbar would run up beside the fixed top block; the portal scrolls without one.
+  useEffect(() => {
+    document.documentElement.classList.add('pt-root');
+    return () => document.documentElement.classList.remove('pt-root');
+  }, []);
   useEffect(() => {
     document.documentElement.style.scrollPaddingTop = topH ? `${topH + 12}px` : '';
     return () => { document.documentElement.style.scrollPaddingTop = ''; };

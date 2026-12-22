@@ -2518,6 +2518,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-summary-icon.tone-practitioner { background: #e1f5f2; color: #0f766e; }
 .pt-summary-icon.tone-time { background: #fff1de; color: #b45309; }
 .pt-summary-icon.tone-patient { background: #e6f6eb; color: #15803d; }
+/* Patient portal: no page scrollbar beside the fixed top block (wheel, touch and keys still scroll). */
+html.pt-root { scrollbar-width: none; }
+html.pt-root::-webkit-scrollbar { display: none; }
 /* My bookings: segmented tabs with counts, booking cards with a date tile, icon lines and a forms note. */
 .pt-tabbar { padding: 4px; border-radius: 12px; background: #e9edf7; border-color: transparent; }
 .pt-tabbar button { height: 40px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.15s, color 0.15s; }
