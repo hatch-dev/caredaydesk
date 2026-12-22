@@ -144,7 +144,7 @@ function Details({ hold, reload }) {
       {!me ? (
         <Loading />
       ) : !me.signedIn ? (
-        <SignInCard onSignedIn={reloadMe} />
+        <SignInCard onSignedIn={reloadMe} country={hold.clinic.country} />
       ) : (
         <form onSubmit={submit} noValidate className="pt-stack">
           <section className="pt-card">

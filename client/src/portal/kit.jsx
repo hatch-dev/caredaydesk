@@ -36,11 +36,15 @@ export const portal = (path, { hold, ...opts } = {}) => {
 /** GET with loading and error state; `reload` fetches again. */
 export function usePortal(path, { hold } = {}) {
   const [state, setState] = useState({ data: null, error: null });
+  // Only the latest request's answer is used: an earlier, slower one (e.g. the list from before "Near me" was
+  // turned on) must not land on top of it.
+  const latest = useRef(0);
   const load = useCallback(() => {
     if (!path) return;
+    const id = ++latest.current;
     portal(path, { hold }).then(
-      (data) => setState({ data, error: null }),
-      (error) => setState((s) => ({ data: s.data, error })),
+      (data) => id === latest.current && setState({ data, error: null }),
+      (error) => id === latest.current && setState((s) => ({ data: s.data, error })),
     );
   }, [path, hold]);
   useEffect(() => {
@@ -287,11 +291,24 @@ function useSignInCountries() {
   return list;
 }
 
-export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false }) {
+// The phone box starts on the clinic's country; on pages without a clinic, on the last clinic the patient looked at.
+const COUNTRY_KEY = 'cdd.portal.country';
+export function rememberCountry(code) {
+  try { if (code) localStorage.setItem(COUNTRY_KEY, code); } catch { /* private mode: India is used */ }
+}
+const lastCountry = () => { try { return localStorage.getItem(COUNTRY_KEY); } catch { return null; } };
+
+export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false, country: clinicCountry }) {
   const [useEmail, setUseEmail] = useState(false);
   const countries = useSignInCountries();
-  const [country, setCountry] = useState('IN');
-  const dial = countries.find((c) => c.code === country)?.dialCode ?? '+91';
+  const [country, setCountry] = useState(() => clinicCountry || lastCountry() || 'IN');
+  useEffect(() => {
+    if (!clinicCountry) return;
+    rememberCountry(clinicCountry);
+    setCountry(clinicCountry);
+  }, [clinicCountry]);
+  // Until the list has loaded, a country other than India has no code yet: sending waits for it.
+  const dial = countries.find((c) => c.code === country)?.dialCode;
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(null);
@@ -367,7 +384,7 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', pag
             </div>
           )}
           {errors.form && <p className="alert error">{errors.form}</p>}
-          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || (useEmail ? !email : !mobile.trim())}>{busy ? 'Sending…' : <>Send code<Icon name="arrow" size={16} /></>}</button>
+          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || (useEmail ? !email : !mobile.trim() || !dial)}>{busy ? 'Sending…' : <>Send code<Icon name="arrow" size={16} /></>}</button>
         </form>
       ) : (
         <form onSubmit={verify} className="pt-form" noValidate>

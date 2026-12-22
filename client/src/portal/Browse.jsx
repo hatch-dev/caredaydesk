@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { ChoiceCard, PortalPage, Summary, dateLabel, holdTokenOf, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { ChoiceCard, PortalPage, Summary, dateLabel, holdTokenOf, money, portal, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
@@ -137,7 +137,10 @@ export function FindClinic() {
 
 /** The clinic, its services and practitioners: shared by steps 2–4. */
 function useClinic(slug) {
-  return usePortal(`/c/${slug}/services`);
+  const r = usePortal(`/c/${slug}/services`);
+  const country = r.data?.clinic?.country;
+  useEffect(() => { rememberCountry(country); }, [country]);
+  return r;
 }
 
 function ClosedForBooking({ error, slug }) {

@@ -43,6 +43,8 @@ export function clinicInfo(c) {
     phone: c.phone,
     email: c.email,
     logoUrl: c.logo_path ? uploadUrl(c.logo_path) : null,
+    // The clinic's country (ISO code): the sign-in phone box starts on it.
+    country: c.address_country ?? c.country,
     currency: c.currency,
     timezone: c.timezone,
     today: now.date,

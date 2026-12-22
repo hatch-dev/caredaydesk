@@ -149,6 +149,7 @@ async function holdJson(a, clinic) {
       area: [clinic.address_line2, clinic.city].filter(Boolean).join(', '),
       address: [clinic.address_line, clinic.address_line2, clinic.city, clinic.postal_code].filter(Boolean).join(', '),
       phone: clinic.phone,
+      country: clinic.address_country ?? clinic.country,
       currency: clinic.currency,
       timezone: clinic.timezone,
     },
