@@ -2993,8 +2993,8 @@ button[aria-busy='true']::after, .btn.busy::after {
 @media (min-width: 1024px) {
   .clinic-topbar-wrap {
     background:
-      radial-gradient(circle at 100% 0%, rgba(98, 132, 255, 0.22), transparent 40%),
-      linear-gradient(90deg, #141b2f 0%, #18223f 55%, #1c2b5e 100%);
+      radial-gradient(ellipse at 100% 0%, rgba(98, 132, 255, 0.28), transparent 45%),
+      linear-gradient(90deg, #1f2a4d 0%, #22305c 50%, #283c7c 100%);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     border-bottom-color: rgba(255, 255, 255, 0.06);
