@@ -2521,6 +2521,21 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* Patient portal: no page scrollbar beside the fixed top block (wheel, touch and keys still scroll). */
 html.pt-root { scrollbar-width: none; }
 html.pt-root::-webkit-scrollbar { display: none; }
+/* Bottom tabs on the My pages: a navy bar like the header, the current tab's icon in a white pill, Book as a blue button. */
+.pt .pt-tabs { gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border-top: 0; background: radial-gradient(ellipse at 100% 100%, rgba(98, 132, 255, 0.28), transparent 55%), linear-gradient(90deg, #1f2a4d, #22305c 50%, #283c7c); box-shadow: 0 -10px 24px -14px rgba(16, 24, 40, 0.55); }
+.pt .pt-tabs a { flex: 0 1 140px; min-width: 0; gap: 4px; padding: 2px 4px; border-radius: 12px; color: rgba(226, 232, 255, 0.72); font-size: 12px; font-weight: 600; transition: color 0.15s; }
+.pt .pt-tabs a:hover { color: #fff; text-decoration: none; }
+.pt-tab-ic { width: 44px; height: 30px; border-radius: 999px; display: grid; place-items: center; transition: background 0.15s, color 0.15s; }
+.pt .pt-tabs a.on { color: #fff; }
+.pt .pt-tabs a.on .pt-tab-ic { background: #fff; color: #2643c9; box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.6); }
+.pt .pt-tabs a.book .pt-tab-ic { background: linear-gradient(135deg, #5d86ff, #2643c9); color: #fff; box-shadow: 0 6px 14px -6px rgba(93, 134, 255, 0.8); }
+.pt .pt-tabs a:focus-visible { outline: 2px solid #8eaaff; outline-offset: 1px; }
+.pt-tab-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pt-tab-label.short { display: none; }
+@media (max-width: 480px) {
+  .pt-tab-label.full { display: none; }
+  .pt-tab-label.short { display: block; }
+}
 /* Sign-in card: Mobile/Email switch, one joined phone field, arrow buttons; centred with a badge on the sign-in pages. */
 .pt-signin .pt-form { margin-top: 16px; }
 .pt-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: #e9edf7; }

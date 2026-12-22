@@ -213,17 +213,18 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
 function PortalTabs() {
   const here = window.location.pathname.slice(BASE.length);
   const tabs = [
-    { to: '/my', label: 'Bookings', icon: 'clock', on: here === '/my' },
-    { to: '/my/bills', label: 'Bills & records', icon: 'receipt', on: here.startsWith('/my/bills') },
-    { to: '/my/profile', label: 'Profile & family', icon: 'users', on: here.startsWith('/my/profile') },
-    { to: '/book', label: 'Book', icon: 'plus', on: here.startsWith('/book') },
+    { to: '/my', label: 'Bookings', short: 'Bookings', icon: 'calendar', on: here === '/my' },
+    { to: '/my/bills', label: 'Bills & records', short: 'Bills', icon: 'receipt', on: here.startsWith('/my/bills') },
+    { to: '/my/profile', label: 'Profile & family', short: 'Profile', icon: 'users', on: here.startsWith('/my/profile') },
+    { to: '/book', label: 'Book', short: 'Book', icon: 'plus', on: here.startsWith('/book'), book: true },
   ];
   return (
     <nav className="pt-tabs" aria-label="My account">
       {tabs.map((t) => (
-        <Link key={t.to} to={t.to} className={t.on ? 'on' : ''} aria-current={t.on ? 'page' : undefined}>
-          <Icon name={t.icon} size={18} />
-          <span>{t.label}</span>
+        <Link key={t.to} to={t.to} className={`${t.on ? 'on' : ''} ${t.book ? 'book' : ''}`} aria-current={t.on ? 'page' : undefined} aria-label={t.label}>
+          <span className="pt-tab-ic" aria-hidden="true"><Icon name={t.icon} size={18} /></span>
+          <span className="pt-tab-label full" aria-hidden="true">{t.label}</span>
+          <span className="pt-tab-label short" aria-hidden="true">{t.short}</span>
         </Link>
       ))}
     </nav>
