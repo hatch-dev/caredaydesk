@@ -34,6 +34,15 @@ function useNearMe() {
   return { near, state, supported, locate, clear };
 }
 
+/** The practitioner's photo when the clinic uploaded one (and it loads), else their initials on a colour. */
+function PractitionerMark({ p }) {
+  const [broken, setBroken] = useState(false);
+  if (p.photoUrl && !broken) {
+    return <span className="pt-avatar photo" aria-hidden="true"><img src={p.photoUrl} alt="" onError={() => setBroken(true)} /></span>;
+  }
+  return <span className={`pt-avatar tone-${toneOf(p.name)}`} aria-hidden="true">{p.initials}</span>;
+}
+
 /** The clinic's own logo when it has one (and it loads), else its initials on a colour. */
 function ClinicMark({ clinic }) {
   const [broken, setBroken] = useState(false);
@@ -351,7 +360,7 @@ export function ChoosePractitioner() {
               const away = !p.next && p.onLeaveUntil;
               const body = (
                 <>
-                  <span className={`pt-avatar tone-${toneOf(p.name)}`} aria-hidden="true">{p.initials}</span>
+                  <PractitionerMark p={p} />
                   <span className="pt-choice-body">
                     <b>{p.name}</b>
                     <span className="muted small">{[p.title, p.qualifications].filter(Boolean).join(' · ')}</span>
