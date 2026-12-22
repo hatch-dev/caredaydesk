@@ -1,5 +1,24 @@
-/* On Windows, Chrome draws newer currency signs such as ₹ as an empty box in Segoe UI and Arial. Currency signs
-   (and only those) therefore come first from Nirmala UI (in Windows 10 and 11), else from another system font. */
+/* One font for every panel (admin, clinic, patient portal): Inter, shipped with the app (assets/fonts, SIL Open
+   Font License), so it looks the same whatever fonts a computer has. Latin and extended Latin, which has the ₹ sign. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* A fallback for any currency sign Inter lacks. On Windows, Chrome draws newer currency signs such as ₹ as an empty box
+   in Segoe UI and Arial, so those (and only those) come from Nirmala UI (Windows 10 and 11) or another system font. */
 @font-face {
   font-family: 'CDD Currency';
   src: local('Nirmala UI'), local('NirmalaUI'), local('Roboto'), local('Helvetica Neue'), local('Segoe UI'), local('Arial');
@@ -34,7 +53,7 @@
   --danger-soft: #fdecea;
   --radius: 10px;
   --radius-sm: 7px;
-  font-family: 'CDD Currency', Inter, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Inter', 'CDD Currency', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
   line-height: 1.45;
   color: var(--text);
@@ -1288,12 +1307,14 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .ready-section { padding: 22px 24px; }
 .ready-title { font-size: 16px; margin-bottom: 14px; }
 .ready-details { margin: 0; display: flex; flex-direction: column; }
-.ready-details > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); align-items: start; }
+.ready-details > div { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 16px; padding: 10px 0; border-top: 1px solid #eef0f3; align-items: start; }
 .ready-details > div:first-child { border-top: 0; padding-top: 0; }
-.ready-details dt { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 14px; line-height: 32px; }
+.ready-details dt { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 14.5px; line-height: 1.45; min-height: 21px; }
 .ready-details dt svg { color: #8a909b; flex-shrink: 0; }
-.ready-details dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 32px; font-size: 14.5px; overflow-wrap: anywhere; }
-.ready-details dd a { font-weight: 600; }
+.ready-details dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14.5px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
+.ready-details dd b { font-weight: 600; }
+.ready-details dd a { font-weight: 500; text-decoration: none; }
+.ready-details dd a:hover { text-decoration: underline; }
 .ready-url { font-variant-numeric: tabular-nums; }
 .ready-invite { flex-direction: column; align-items: flex-start !important; justify-content: center; gap: 4px !important; }
 .ready-channels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
@@ -1308,7 +1329,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* With progress (clinic page): finished steps ticked in green, the next one filled */
 .journey.tracked li:first-child .journey-num { background: var(--surface); color: var(--primary); }
 .journey.tracked li.current .journey-num { background: var(--primary); color: #fff; }
-.journey li.done .journey-num { background: var(--success); border-color: var(--success); color: #fff; }
+.journey li.done .journey-num, .journey.tracked li.done:first-child .journey-num { background: var(--success); border-color: var(--success); color: #fff; }
 .journey li.done:not(:last-child)::after { background: var(--success); }
 .journey li.done b { color: var(--text); }
 .journey-note { display: inline-block; margin-top: 6px; margin-right: 6px; padding: 1px 8px; border-radius: 6px; background: var(--primary-soft); color: #1d3fa8; font-size: 12px; font-weight: 600; }
@@ -1317,7 +1338,6 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .onboarding-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .onboarding-count { font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .onboarding-sub { margin: 22px 0 14px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 14.5px; }
-.journey-ref { display: inline-block; margin-top: 6px; padding: 1px 7px; border-radius: 6px; background: var(--surface-muted); color: #6b717c; font-size: 12px; font-weight: 600; }
 @media (max-width: 900px) {
   .journey { grid-template-columns: 1fr; gap: 14px; }
   .journey li { flex-direction: row; gap: 12px; }
@@ -1349,8 +1369,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .profile-kv > dt:last-of-type, .profile-kv > dd:last-of-type { padding-bottom: 0; }
 .profile-kv dt { color: var(--text-muted); }
 .profile-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.profile-kv dd a { color: inherit; text-decoration: none; border-bottom: 1px dashed #b9c2d3; }
-.profile-kv dd a:hover { color: var(--primary); border-bottom-color: var(--primary); }
+.profile-kv dd a { color: var(--primary); text-decoration: none; }
+.profile-kv dd a:hover { text-decoration: underline; }
 .profile-kv dd .muted { font-weight: 400; }
 .profile-kv img.profile-logo { display: block; width: 52px; height: 52px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; object-fit: contain; background: #fff; }
 .profile-notice { margin-bottom: 14px; }
@@ -1417,7 +1437,9 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .clinic-facts .mini-progress > span { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
 .clinic-facts dd.fact-link { flex-direction: row; align-items: center; gap: 4px; }
 .clinic-facts dd.fact-link { align-items: flex-start; }
-.clinic-facts dd.fact-link a { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.clinic-facts dd.fact-link a { min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.45; text-decoration: none; }
+.clinic-facts dd.fact-link a:hover { text-decoration: underline; }
+.clinic-facts dd .small { line-height: 1.45; }
 .btn.icon-only { width: 30px; height: 30px; padding: 0; justify-content: center; flex-shrink: 0; }
 @media (max-width: 1100px) {
   .clinic-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -349,3 +349,10 @@ export function CopyButton({ value, label = 'Copy', className = 'btn sm', iconOn
     </button>
   );
 }
+
+/** A web address that may wrap only after a "/" or "." (never mid-word), e.g. in a narrow column. */
+export function BreakableUrl({ value }) {
+  // Plain text with break points, no wrapping elements, so styles meant for spans around it don't apply to its parts.
+  const parts = String(value ?? '').split(/(?<=[/.])/);
+  return parts.flatMap((p, i) => (i ? [<wbr key={i} />, p] : [p]));
+}

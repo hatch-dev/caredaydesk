@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { useMeta } from '../meta.jsx';
-import { Badge, CopyButton, CopyField, ErrorBox, Field, Loading, Modal, noLeadingSpace } from '../components/ui.jsx';
+import { Badge, BreakableUrl, CopyButton, CopyField, ErrorBox, Field, Loading, Modal, noLeadingSpace } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { initials } from '../components/AdminLayout.jsx';
 import { fmtDate, fmtDateTime, shortUrl, statusLabel } from '../format.js';
@@ -148,7 +148,7 @@ function UsageCard({ d, onEdit }) {
         {rows.map(([label, value, share]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd><b>{value}</b>{share > 1 && <span className="small error"> · over the limit</span>}</dd>
+            <dd><b>{value}</b>{share > 1 && <span className="small error-text">Over the limit</span>}</dd>
           </div>
         ))}
       </dl>
@@ -422,7 +422,7 @@ export default function ClinicDetail() {
               {c.isPilot && <Badge>Pilot</Badge>}
             </div>
             <p className="clinic-hero-meta">
-              <span><Icon name="globe" size={15} />{shortUrl(c.signInUrl)}</span>
+              <span><Icon name="globe" size={15} /><bdi><BreakableUrl value={shortUrl(c.signInUrl)} /></bdi></span>
               <span><Icon name="mapPin" size={15} />{[c.address.city, country?.name ?? c.country].filter(Boolean).join(', ')}</span>
               <span><Icon name="clock" size={15} />Created {fmtDate(c.createdAt)}{c.createdBy ? ` by ${c.createdBy}` : ''}</span>
             </p>
@@ -464,13 +464,13 @@ export default function ClinicDetail() {
           <div>
             <dt>Staff sign-in</dt>
             <dd className="fact-link">
-              <a href={c.signInUrl} target="_blank" rel="noreferrer">{shortUrl(c.signInUrl)}</a>
+              <a href={c.signInUrl} target="_blank" rel="noreferrer"><BreakableUrl value={shortUrl(c.signInUrl)} /></a>
               <CopyButton value={c.signInUrl} label="Copy staff sign-in link" iconOnly className="btn sm ghost icon-only" />
             </dd>
           </div>
           <div>
             <dt>Booking page</dt>
-            <dd><b>{c.bookingPagePublished ? 'Live' : 'Not published yet'}</b><span className="small">{c.bookingUrl}</span></dd>
+            <dd><b>{c.bookingPagePublished ? 'Live' : 'Not published yet'}</b><span className="small"><BreakableUrl value={c.bookingUrl} /></span></dd>
           </div>
         </dl>
       </section>

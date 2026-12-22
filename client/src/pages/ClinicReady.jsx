@@ -14,10 +14,10 @@ export const CHANNEL = {
 
 const OWNER_STEPS = [
   { title: 'Opens the invite', text: (name) => `"Set up ${name} on CareDayDesk" by email and SMS, with a one-time link.` },
-  { title: 'Sets password and 2FA', text: () => 'Signs in to the staff app for the first time.', ref: 'A00' },
-  { title: 'Clinic setup checklist', text: () => 'Hours, rooms, prices and schedules.', ref: 'A02' },
-  { title: 'Invites the team', text: () => 'Managers, reception, practitioners and nurses.', ref: 'A03' },
-  { title: 'Publishes the booking page', text: () => 'Patients can start booking online.', ref: 'P02' },
+  { title: 'Sets password and 2FA', text: () => 'Signs in to the staff app for the first time.' },
+  { title: 'Clinic setup checklist', text: () => 'Hours, rooms, prices and schedules.' },
+  { title: 'Invites the team', text: () => 'Managers, reception, practitioners and nurses.' },
+  { title: 'Publishes the booking page', text: () => 'Patients can start booking online.' },
 ];
 
 /** The owner's steps. With `progress` ([{ done, note }] per step), finished steps are ticked and the next one stands out. */
@@ -35,7 +35,6 @@ export function JourneySteps({ name, progress }) {
               <b>{s.title}{p && <span className="sr-only">{p.done ? ' (done)' : ' (not yet)'}</span>}</b>
               <p>{s.text(name)}</p>
               {p?.note && <span className={`journey-note${p.done ? ' done' : ''}`}>{p.note}</span>}
-              {s.ref && <span className="journey-ref">{s.ref}</span>}
             </div>
           </li>
         );

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { useMeta } from '../meta.jsx';
-import { Badge, Field, MultiSelect, useForm } from '../components/ui.jsx';
+import { Badge, BreakableUrl, Field, MultiSelect, useForm } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import AddressFields from '../components/AddressFields.jsx';
 import { Flag } from '../components/CountrySelect.jsx';
@@ -354,7 +354,7 @@ function Region({ d, meta, region, card, onSaved }) {
       </form>
     )}>
       <dl className="profile-kv">
-        <dt>Workspace name</dt><dd><span className="nowrap">{workspaceAddress(meta, c.slug)}</span> <Locked /></dd>
+        <dt>Workspace name</dt><dd><BreakableUrl value={workspaceAddress(meta, c.slug)} /> <Locked /></dd>
         <dt>Country</dt><dd>{country && <Flag code={country.code} />} {country?.name ?? c.country} <Locked /></dd>
         <dt>Currency</dt><dd>{c.currency}{region?.currency?.symbol ? ` (${region.currency.symbol})` : ''} <Locked /></dd>
         <dt>Time zone</dt><dd>{c.timezone.replace(/_/g, ' ')}{zone?.abbr ? ` (${zone.abbr})` : ''}</dd>
