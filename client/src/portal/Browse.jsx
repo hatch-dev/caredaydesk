@@ -449,6 +449,10 @@ export function PickTime() {
   const day = days.data?.days.find((d) => d.date === date);
   const parts = ['Morning', 'Afternoon', 'Evening'].map((p) => ({ part: p, times: (times.data?.times ?? []).filter((t) => t.part === p) })).filter((p) => p.times.length);
   const monthOf = (iso) => dateLabel(iso, { month: 'long', year: 'numeric' });
+  const shown = days.data?.days ?? [];
+  const months = shown.length ? [...new Set([monthOf(shown[0].date), monthOf(shown.at(-1).date)])].join(' – ') : '';
+  const anyTaken = parts.some((p) => p.times.some((t) => !t.free));
+  const PART_ICON = { Morning: 'sunrise', Afternoon: 'sun', Evening: 'moon' };
   const emergency = service?.kind === 'emergency';
   const back = reschedule ? '/my' : emergency ? `/book/${slug}?type=emergency` : service?.kind === 'other' ? `/book/${slug}?type=regular` : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
   const here = `${window.location.pathname.slice(BASE.length)}${window.location.search}`;
@@ -476,12 +480,22 @@ export function PickTime() {
         <>
           {reschedule && <p className="alert info">Moving your booking. Your current time stays booked until you confirm the new one.</p>}
           <section className="pt-card pt-picker">
-          <h2 className="pt-h2 first">Available times</h2>
+          <div className="pt-picker-head">
+            <h2 className="pt-h2 first">Available times</h2>
+            <span className="pt-tz"><Icon name="globe" size={14} />Clinic time · {tzName}</span>
+          </div>
           {days.data && (
             <>
               <div className="pt-month">
-                <b>{monthOf(date ?? days.data.from)}</b>
-                <span className="muted small">Clinic time ({tzName})</span>
+                <b>{months}</b>
+                <div className="pt-month-nav">
+                  <button type="button" className="pt-arrow back" aria-label="Back to this week" title="Back to this week" disabled={!(days.data.from > days.data.today)} onClick={() => setFrom('')}>
+                    <Icon name="chevron" size={18} />
+                  </button>
+                  <button type="button" className="pt-arrow" aria-label="Later dates" title="Later dates" disabled={!(days.data.days.at(-1).date < days.data.lastDay)} onClick={() => setFrom(nextDay(days.data.days.at(-1).date))}>
+                    <Icon name="chevron" size={18} />
+                  </button>
+                </div>
               </div>
               <div className="pt-days" role="radiogroup" aria-label="Day">
                 {days.data.days.map((d) => {
@@ -492,22 +506,16 @@ export function PickTime() {
                       type="button"
                       role="radio"
                       aria-checked={d.date === date}
-                      className={`pt-day ${d.date === date ? 'on' : ''} ${off ? 'off' : ''}`}
+                      className={`pt-day ${d.date === date ? 'on' : ''} ${off ? 'off' : ''} ${d.date === days.data.today ? 'today' : ''}`}
                       onClick={() => setDate(d.date)}
                       aria-label={`${dateLabel(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${off ? `, ${d.status === 'holiday' ? d.holiday || 'holiday' : d.status}` : ''}`}
                     >
                       <span>{dateLabel(d.date, { weekday: 'short' })}</span>
                       <b>{Number(d.date.slice(8))}</b>
-                      {off && <small>{d.status === 'full' ? 'Full' : d.status === 'holiday' ? 'Holiday' : 'Closed'}</small>}
+                      <small>{off ? (d.status === 'full' ? 'Full' : d.status === 'holiday' ? 'Holiday' : 'Closed') : d.date === days.data.today ? 'Today' : ''}</small>
                     </button>
                   );
                 })}
-              </div>
-              <div className="pt-days-nav">
-                {days.data.from > days.data.today && <button type="button" className="linklike" onClick={() => setFrom('')}>Back to this week</button>}
-                {days.data.days.at(-1).date < days.data.lastDay && (
-                  <button type="button" className="linklike" onClick={() => setFrom(nextDay(days.data.days.at(-1).date))}>Later dates</button>
-                )}
               </div>
             </>
           )}
@@ -518,7 +526,7 @@ export function PickTime() {
               <div className="pt-times">
                 {parts.map((p) => (
                   <div key={p.part}>
-                    <h3>{p.part}</h3>
+                    <h3><span className={`pt-part-ic ${p.part.toLowerCase()}`}><Icon name={PART_ICON[p.part]} size={15} /></span>{p.part}<span className="pt-part-count">{p.times.filter((t) => t.free).length} free</span></h3>
                     <div className="pt-time-grid" role="radiogroup" aria-label={`${p.part} times`}>
                       {p.times.map((t) => (
                         <button
@@ -537,7 +545,7 @@ export function PickTime() {
                     </div>
                   </div>
                 ))}
-                <p className="muted small">Crossed-out times are taken or held by someone else.</p>
+                {anyTaken && <p className="muted small">Crossed-out times are taken or held by someone else.</p>}
               </div>
             ) : (
               <p className="muted pt-empty">
