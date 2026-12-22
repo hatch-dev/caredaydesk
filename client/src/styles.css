@@ -2904,7 +2904,7 @@ button[aria-busy='true']::after, .btn.busy::after {
 .pt-hint { margin: -4px 0 12px; }
 
 /* ---------------------------------------------------------------- clinic home overview (HomeCharts.jsx) */
-.hc { margin-bottom: 8px; }
+.hc { margin-bottom: 16px; }
 .hc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .hc-head h2 { font-size: 18px; }
 .hc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

@@ -15,14 +15,14 @@ import { getPlan } from '../services/clinicSetup.js';
 import { SECTION_KEYS, practitionerKey, stateCodeOf, updateClinicSection } from '../services/clinicProfile.js';
 import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
 import { discardDocument } from '../lib/documentStore.js';
-import { isUuid, listClinics, listDrafts, platformStats } from '../services/overview.js';
+import { dashboardCharts, isUuid, listClinics, listDrafts, platformStats } from '../services/overview.js';
 import { setupChecklist } from '../services/clinicWorkspace.js';
 
 const router = Router();
 
 router.get('/dashboard', async (req, res) => {
   const [stats, clinics, drafts] = await Promise.all([platformStats(), listClinics(), listDrafts()]);
-  res.json({ stats, recentClinics: clinics.slice(0, 5), drafts });
+  res.json({ stats, recentClinics: clinics.slice(0, 5), drafts, charts: await dashboardCharts(clinics) });
 });
 
 router.get('/clinics', async (req, res) => {

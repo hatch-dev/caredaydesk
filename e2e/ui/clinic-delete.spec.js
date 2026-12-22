@@ -129,7 +129,11 @@ test('the dashboard has no platform-alerts card, no Needs attention list and no 
   await expect(page.getByRole('link', { name: 'Start clinic setup' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Main menu' }).getByText('Menu', { exact: true }), 'no Menu label').toHaveCount(0);
   const body = await (await page.request.get('/api/dashboard', { headers: HEADERS })).json();
-  expect(Object.keys(body).sort()).toEqual(['drafts', 'recentClinics', 'stats']);
+  expect(Object.keys(body).sort()).toEqual(['charts', 'drafts', 'recentClinics', 'stats']);
+  // The overview charts: clinic counts only, no patient or clinical figures.
+  expect(Object.keys(body.charts).sort()).toEqual(['liveCount', 'months', 'onboarding', 'plans', 'seats', 'statuses', 'total']);
+  expect(body.charts.months).toHaveLength(12);
+  await expect(page.getByRole('heading', { level: 3 })).toContainText(['Clinics added, last 12 months', 'Clinics by status', 'Clinics by plan', 'Owner onboarding']);
   expect(body.stats).not.toHaveProperty('failures24h');
   await page.screenshot({ path: test.info().outputPath('dashboard.png') });
 });

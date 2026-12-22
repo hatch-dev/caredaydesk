@@ -112,3 +112,47 @@ export async function listDrafts() {
   const { rows } = await query(`SELECT * FROM clinic_drafts WHERE status IN ('draft', 'failed') ORDER BY updated_at DESC`);
   return rows.map(draftSummary);
 }
+
+const CHART_STATUSES = [['active', 'Active'], ['trial', 'Trial'], ['past_due', 'Past due'], ['suspended', 'Suspended']];
+const ONBOARDING_STAGES = [
+  ['not_sent', 'Invite not sent'],
+  ['pending', 'Invite not accepted'],
+  ['expired', 'Invite expired'],
+  ['setting_up', 'Owner setting up'],
+  ['live', 'Live'],
+];
+const stageOf = (c) => {
+  if (c.owner.status === 'active') return c.onboarding.done === c.onboarding.total ? 'live' : 'setting_up';
+  if (c.onboarding.label === 'Invite not sent') return 'not_sent';
+  return c.onboarding.label === 'Invite expired' ? 'expired' : 'pending';
+};
+
+/**
+ * The admin dashboard's charts (S03), from the clinic list: clinics added per month over the last 12 (UTC months),
+ * clinics by status, clinics by plan with the practitioner seats in use, and where each owner is in onboarding
+ * (suspended clinics left out). Business figures only: no patient or clinical data.
+ */
+export async function dashboardCharts(clinics) {
+  const now = new Date();
+  const months = [];
+  for (let i = 11; i >= 0; i -= 1) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    months.push({ key: d.toISOString().slice(0, 7), count: 0 });
+  }
+  const byMonth = new Map(months.map((m) => [m.key, m]));
+  for (const c of clinics) {
+    const m = byMonth.get(new Date(c.createdAt).toISOString().slice(0, 7));
+    if (m) m.count += 1;
+  }
+  const plans = (await query('SELECT code, name FROM plans ORDER BY sort')).rows;
+  const live = clinics.filter((c) => c.status !== 'suspended');
+  return {
+    total: clinics.length,
+    months,
+    statuses: CHART_STATUSES.map(([key, label]) => ({ key, label, count: clinics.filter((c) => c.status === key).length })),
+    plans: plans.map((p) => ({ key: p.code, label: p.name, count: clinics.filter((c) => c.plan.code === p.code).length })),
+    seats: live.reduce((s, c) => ({ used: s.used + c.seats.used, total: s.total + (c.seats.total ?? 0) }), { used: 0, total: 0 }),
+    onboarding: ONBOARDING_STAGES.map(([key, label]) => ({ key, label, count: live.filter((c) => stageOf(c) === key).length })),
+    liveCount: live.length,
+  };
+}

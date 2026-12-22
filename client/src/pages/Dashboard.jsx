@@ -6,6 +6,7 @@ import { useMeta } from '../meta.jsx';
 import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { initials } from '../components/AdminLayout.jsx';
+import AdminCharts from './AdminCharts.jsx';
 import { fmtShortDate, greeting, STATUS_LABEL } from '../format.js';
 
 export function DraftList({ drafts, compact }) {
@@ -91,6 +92,8 @@ export default function Dashboard() {
             </Link>
             <Stat icon="file" tone="violet" label="Setups in draft" value={data.stats.drafts.count} hint={data.stats.drafts.oldest ? `oldest ${fmtShortDate(data.stats.drafts.oldest)}` : 'none'} />
           </div>
+
+          {data.charts && <AdminCharts charts={data.charts} />}
 
           <div className="dash-grid">
             <div className="card flush">

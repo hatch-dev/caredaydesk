@@ -1,9 +1,10 @@
 // The clinic home's overview (A01): four charts drawn in plain SVG and HTML, from GET /home/stats. Each chart has a
 // hover tooltip and a table for screen readers; the full figures are in Reports.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
+import { AXIS, BarList, ChartCard, GRID, ONE, SrTable, Tip, roundTop, ticksFor, useWidth } from '../components/charts.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
@@ -14,55 +15,9 @@ const SERIES = [
   { key: 'desk', color: '#f47230' },
   { key: 'walk_in', color: '#00b894' },
 ];
-const ONE = '#257de0';
-const GRID = '#e7e7e7';
-const AXIS = '#c2c2c2';
-const INK = '#5b6270';
-
-/** The width of an element, kept up to date. */
-function useWidth() {
-  const ref = useRef(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, width];
-}
-
-/** Round axis steps: 0, step, 2·step … covering max, about four of them. */
-function ticksFor(max) {
-  if (max <= 0) return [0, 1];
-  const raw = max / 4;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
-  const out = [];
-  for (let v = 0; v < max + step * 0.001; v += step) out.push(Math.round(v * 100) / 100);
-  if (out[out.length - 1] < max) out.push(out[out.length - 1] + step);
-  return out;
-}
 
 const dayNum = (iso) => String(Number(iso.slice(8, 10)));
 const rangeLabel = (days) => (days.length ? `${days[0].label.replace(/^\w+ /, '')} – ${days[days.length - 1].label.replace(/^\w+ /, '')}` : '');
-
-/** A path for a bar of height h whose top corners are rounded and bottom is square. */
-function roundTop(x, y, w, h, r) {
-  const k = Math.min(r, h, w / 2);
-  if (h <= 0) return '';
-  return `M${x},${y + h}V${y + k}Q${x},${y} ${x + k},${y}H${x + w - k}Q${x + w},${y} ${x + w},${y + k}V${y + h}Z`;
-}
-
-function Tip({ x, y, width, children }) {
-  const left = Math.max(4, Math.min(x, width - 4));
-  return (
-    <div className="hc-tip" style={{ left, top: y }} role="presentation">
-      {children}
-    </div>
-  );
-}
 
 /** Appointments per day, stacked by source. */
 function BookingsChart({ data }) {
@@ -71,7 +26,7 @@ function BookingsChart({ data }) {
   const H = 190;
   const pad = { l: 30, r: 4, t: 10, b: 22 };
   const days = data.days;
-  const ticks = ticksFor(Math.max(...days.map((d) => d.total), 0));
+  const ticks = ticksFor(Math.max(...days.map((d) => d.total), 0), true);
   const top = ticks[ticks.length - 1];
   const plotW = Math.max(0, width - pad.l - pad.r);
   const plotH = H - pad.t - pad.b;
@@ -183,59 +138,6 @@ function RevenueChart({ data, money }) {
       )}
       {values.every((v) => v === 0) && <p className="hc-empty wide">No payments in these 14 days.</p>}
     </div>
-  );
-}
-
-/** Horizontal bars, one hue; the value at each bar's tip. */
-function BarList({ rows, label, empty }) {
-  const [active, setActive] = useState(null);
-  const max = Math.max(...rows.map((r) => r.count), 0);
-  const total = rows.reduce((s, r) => s + r.count, 0);
-  if (!rows.length || (empty && total === 0)) return <p className="hc-empty static">{empty}</p>;
-  return (
-    <ul className="hc-bars" aria-hidden="true">
-      {rows.map((r) => (
-        <li key={r.key ?? r.id} onMouseEnter={() => setActive(r)} onMouseLeave={() => setActive(null)}>
-          <span className="hc-bar-name" title={r.label ?? r.name}>{r.label ?? r.name}</span>
-          <span className="hc-bar-track">
-            {r.count > 0 && <span className="hc-bar" style={{ width: `calc((100% - 34px) * ${r.count / max})`, background: ONE }} />}
-            <span className="hc-bar-value">{r.count}</span>
-          </span>
-          {active === r && (
-            <span className="hc-tip inline" role="presentation">
-              <b>{r.label ?? r.name}</b>
-              <span className="hc-tip-row total">{label}<em>{r.count}{total ? ` · ${Math.round((r.count / total) * 100)}%` : ''}</em></span>
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ChartCard({ id, icon, tone, title, value, sub, legend, table, children }) {
-  return (
-    <section className="card hc-card" aria-labelledby={`${id}-title`}>
-      <div className="card-title-row hc-title">
-        <span className={`card-icon ${tone}`} aria-hidden="true"><Icon name={icon} size={17} /></span>
-        <h3 id={`${id}-title`}>{title}</h3>
-      </div>
-      <div className="hc-value">{value}</div>
-      <p className="hc-sub">{sub}</p>
-      {legend}
-      {children}
-      {table}
-    </section>
-  );
-}
-
-function SrTable({ caption, head, rows }) {
-  return (
-    <table className="sr-only">
-      <caption>{caption}</caption>
-      <thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-      <tbody>{rows.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody>
-    </table>
   );
 }
 
