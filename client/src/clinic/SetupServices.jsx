@@ -86,7 +86,7 @@ export default function SetupServices() {
               min={0}
               step="0.01"
               inputMode="decimal"
-              placeholder="Needs a price"
+              placeholder="No price"
               value={value}
               aria-label={`${s.name} price`}
               onChange={(e) => {
@@ -99,7 +99,7 @@ export default function SetupServices() {
         </>
       );
     }
-    return s.price != null ? money(s.price, meta.currency) : <span className="svc-tag warn">Needs a price</span>;
+    return s.price != null ? money(s.price, meta.currency) : <span className="muted">No price</span>;
   };
 
   return (
@@ -112,7 +112,7 @@ export default function SetupServices() {
             {services.length > 0 && (
               <p className="muted small">
                 {unpriced.length
-                  ? <span className="warn-text">{unpriced.length} {unpriced.length === 1 ? 'service needs' : 'services need'} a price</span>
+                  ? `${services.length} services, ${unpriced.length} without a price`
                   : `${services.length} services, all priced`}
                 {canManage && unpriced.length > 0 && !prices && <> · <button type="button" className="linklike" onClick={startPrices}>Add prices</button></>}
               </p>

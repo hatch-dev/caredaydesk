@@ -286,7 +286,7 @@ const serviceFields = {
 // One service as the editor saves it: also what patients read, tax, deposit, online booking, who offers it and what it needs.
 const serviceSchema = z.object({
   ...serviceFields,
-  price: price.refine((p) => p != null, 'Enter a price'),
+  price, // optional: a service without a price is booked and billed at 0
   specialty: z.string({ error: 'Choose a specialty' }),
   description: z.string().trim().max(200, 'Use at most 200 characters').default(''),
   taxRateId: z.string({ error: 'Choose the tax' }).uuid('Choose the tax').nullable().default(null),
@@ -340,7 +340,7 @@ async function checkService(clinic, body, id = null) {
   else if ((await query('SELECT 1 FROM clinic_services WHERE clinic_id = $1 AND specialty = $2 AND lower(name) = lower($3) AND ($4::uuid IS NULL OR id <> $4)', [
     clinic.id, v.specialty, v.name, id,
   ])).rows.length) fields.name = 'There is already a service with this name';
-  if (v.deposit != null && v.deposit > v.price) fields.deposit = 'The deposit can’t be more than the price';
+  if (v.deposit != null && v.price != null && v.deposit > v.price) fields.deposit = 'The deposit can’t be more than the price';
   if (v.taxRateId == null) v.taxRateId = await defaultTaxRateId(clinic);
   else if (!(await query('SELECT 1 FROM clinic_tax_rates WHERE clinic_id = $1 AND id = $2', [clinic.id, v.taxRateId])).rows.length) {
     fields.taxRateId = 'Choose one of the clinic’s tax rates. Reload the page if the list changed.';
@@ -527,12 +527,13 @@ export async function setupChecklist(clinic) {
       detail: n.rooms ? `${plural(n.rooms, 'room')} ready for bookings.` : 'Add the rooms or chairs where patients are seen.',
     },
     service_prices: {
-      done: n.services > 0 && n.unpriced === 0,
+      // Prices are optional: the step is done once there are services to book.
+      done: n.services > 0,
       path: 'setup/services',
       detail: !n.services
         ? 'Add the services patients can book.'
         : n.unpriced
-          ? `${n.unpriced} of ${plural(n.services, 'service')} still need a price.`
+          ? `${plural(n.services, 'service')} ready; ${n.unpriced} without a price.`
           : `All ${plural(n.services, 'service')} have a price.`,
     },
     schedules: {

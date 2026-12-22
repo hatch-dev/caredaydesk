@@ -422,7 +422,7 @@ test('practitioner profile and photo: changes are listed, only real images are t
 test('alerts: setup steps for the owner, and expired staff invites', async ({ newClient }) => {
   const owner = await signInOwner(await newClient());
   const keys = async () => (await owner.get(at('/alerts'))).json.alerts.map((a) => a.key);
-  expect(await keys()).toEqual(['setup:profile_hours', 'setup:rooms', 'setup:service_prices', 'setup:schedules', 'setup:staff_invited', 'setup:booking_published']);
+  expect(await keys()).toEqual(['setup:profile_hours', 'setup:rooms', 'setup:schedules', 'setup:staff_invited', 'setup:booking_published']);
   const anitaId = await invite(owner, { name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception' });
   expect(await keys()).not.toContain('setup:staff_invited');
   await q(`UPDATE clinic_invites SET expires_at = now() - interval '1 minute' WHERE clinic_user_id = $1`, [anitaId]);

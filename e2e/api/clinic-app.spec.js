@@ -78,7 +78,7 @@ test('sign-in: password, then the code; each code works once; a session stays in
   expect(home.status).toBe(200);
   expect(home.json.clinic.name).toBe(A.name);
   expect(home.json.checklist.items.map((i) => [i.key, i.done])).toEqual([
-    ['invite_accepted', true], ['profile_hours', false], ['rooms', false], ['service_prices', false], ['schedules', false],
+    ['invite_accepted', true], ['profile_hours', false], ['rooms', false], ['service_prices', true], ['schedules', false],
     ['staff_invited', false], ['booking_published', false],
   ]);
   expect(home.json.checklist.items.filter((i) => i.soon).map((i) => i.key)).toEqual([]);
@@ -283,11 +283,11 @@ test('setup: opening hours, rooms, prices and schedules each tick the checklist'
     expect((await checklist()).rooms).toMatchObject({ done: true, detail: '1 room ready for bookings.' });
   });
 
-  await test.step('services: every bookable service needs a price', async () => {
+  await test.step('services: a price is optional; the step is done once there are services', async () => {
     const { services } = (await owner.get(inA('/services'))).json;
     expect(services.length).toBe(6);
     expect(services.every((s) => s.price === null && s.specialty === 'dental')).toBe(true);
-    expect((await checklist()).service_prices).toMatchObject({ done: false, detail: '6 of 6 services still need a price.' });
+    expect((await checklist()).service_prices).toMatchObject({ done: true, detail: '6 services ready; 6 without a price.' });
 
     const [first, second, ...rest] = services;
     const bad = await owner.req('PUT', inA('/services'), {
@@ -301,7 +301,7 @@ test('setup: opening hours, rooms, prices and schedules each tick the checklist'
     });
     expect(priced.status).toBe(200);
     expect(priced.json.changed.length).toBe(5);
-    expect((await checklist()).service_prices.detail).toBe('1 of 6 services still need a price.');
+    expect((await checklist()).service_prices.detail).toBe('6 services ready; 1 without a price.');
     const last = rest[3];
     await owner.req('PUT', inA('/services'), { body: { services: [{ ...last, isActive: false }] } });
     expect((await checklist()).service_prices).toMatchObject({ done: true, detail: 'All 5 services have a price.' });
@@ -515,7 +515,6 @@ test('the service editor: price, tax and deposit, who offers it, the room and eq
     expect((await put({ specialty: 'cardiology' })).error.fields).toEqual({ specialty: 'Choose one of the clinic’s specialties' });
     expect((await put({ deposit: 900 })).error.fields).toEqual({ deposit: 'The deposit can’t be more than the price' });
     expect((await put({ taxRateId: '00000000-0000-4000-8000-000000000000' })).error.fields.taxRateId).toMatch(/^Choose one of the clinic’s tax rates/);
-    expect((await put({ price: null })).error.fields).toEqual({ price: 'Enter a price' });
     expect((await put({ name: services[1].name.toUpperCase() })).error.fields).toEqual({ name: 'There is already a service with this name' });
     expect((await put({ description: 'x'.repeat(201) })).error.fields).toEqual({ description: 'Use at most 200 characters' });
     expect((await put({ resourceIds: [chair.id, chair2.id] })).error.fields).toEqual({ resourceIds: 'Choose one room' });
@@ -537,6 +536,10 @@ test('the service editor: price, tax and deposit, who offers it, the room and eq
     expect(rooms.map((r) => [r.name, r.neededBy])).toEqual([['Chair A', ['Check-up & cleaning']], ['Chair B', []], ['X-ray unit', ['Check-up & cleaning']]]);
     const audit = await one(`SELECT meta FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.updated' ORDER BY created_at DESC LIMIT 1`, [b.clinicId]);
     expect(audit.meta).toEqual({ section: 'Services and prices', changed: `Check-up & cleaning: ${saved.json.changed.join(', ').toLowerCase()}` });
+    // A price is optional, also with a deposit.
+    const noPrice = await owner.req('PUT', inB(`/services/${svc.id}`), { body: { ...body, price: null } });
+    expect(noPrice.json).toMatchObject({ changed: ['Price'], service: { price: null, deposit: 200 } });
+    await owner.req('PUT', inB(`/services/${svc.id}`), { body });
   });
 
   await test.step('taking a practitioner off a service updates their services too', async () => {

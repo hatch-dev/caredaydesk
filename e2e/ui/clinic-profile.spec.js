@@ -113,7 +113,7 @@ test('the Overview shows everything set at creation, and each section can be edi
     await expect(invite.locator('.onboarding-count')).toHaveText('2 of 5 steps done');
     await expect(invite.locator('.journey li.done')).toHaveCount(2);
     await expect(invite).toContainText(/Accepted \d+ \w+ \d{4}/);
-    await expect(invite.locator('.journey-note')).toHaveText('0 of 4 done');
+    await expect(invite.locator('.journey-note')).toHaveText('1 of 4 done'); // services count as done: a price is optional
     await expect(invite.locator('.ready-channels')).toHaveCount(0);
     await q(`UPDATE clinic_users SET status = 'invited', totp_enabled = false, activated_at = NULL WHERE clinic_id = $1 AND role = 'owner'`, [id]);
     await q(`UPDATE clinic_invites SET accepted_at = NULL WHERE clinic_user_id = (SELECT id FROM clinic_users WHERE clinic_id = $1 AND role = 'owner')`, [id]);

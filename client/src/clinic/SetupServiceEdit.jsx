@@ -106,10 +106,10 @@ function ServiceForm({ service, practitioners, rooms, taxRates, specialties, cur
                 {withValue(LENGTHS, v.durationMin).map((m) => <option key={m} value={m}>{fmtLength(m)}</option>)}
               </select>
             </Field>
-            <Field label="Price *" htmlFor="svc-price" error={errors.price}>
+            <Field label="Price (optional)" htmlFor="svc-price" error={errors.price}>
               <div className="input-prefix">
                 <span>{currency.symbol}</span>
-                <input id="svc-price" type="number" min={0} step="0.01" inputMode="decimal" value={v.price} placeholder="0" onChange={(e) => set('price', e.target.value)} />
+                <input id="svc-price" type="number" min={0} step="0.01" inputMode="decimal" value={v.price} placeholder="No price" onChange={(e) => set('price', e.target.value)} />
               </div>
             </Field>
           </div>

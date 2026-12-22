@@ -275,12 +275,10 @@ export async function setupOverview(clinic) {
         : 'No rooms yet',
     },
     {
-      key: 'services', label: 'Services & prices', path: 'setup/services', done: n.services > 0 && !n.unpriced,
+      key: 'services', label: 'Services & prices', path: 'setup/services', done: n.services > 0,
       detail: !n.services
         ? 'No services yet'
-        : n.unpriced
-          ? `${n.unpriced} of ${plural(n.services, 'service')} need a price`
-          : `${plural(n.services, 'service')} in ${plural(n.specialties, 'specialty', 'specialties')}`,
+        : `${plural(n.services, 'service')} in ${plural(n.specialties, 'specialty', 'specialties')}${n.unpriced ? ` · ${n.unpriced} without a price` : ''}`,
     },
     { key: 'booking', label: 'Booking rules', path: 'setup/booking', done: !!clinic.settings?.booking_rules, detail: clinic.settings?.booking_rules ? rulesSummary(clinic) : 'Notice, cancellation and no-shows' },
     { key: 'tax', label: 'Tax & invoices', path: 'setup/tax', done: !!clinic.settings?.invoicing, detail: clinic.settings?.invoicing ? await taxSummary(clinic) : 'Rates, tax number and invoice numbering' },

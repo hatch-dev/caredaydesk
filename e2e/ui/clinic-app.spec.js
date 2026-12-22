@@ -65,11 +65,11 @@ test('the owner signs in to their clinic and works through the setup checklist',
   // The Dashboard's setup banner: the progress and a button to the next step (the full list is in Clinic setup).
   const nextStep = (label) => page.getByRole('link', { name: `Next step: ${label}` });
 
-  await test.step('dashboard: a greeting and the setup banner, one step done', async () => {
+  await test.step('dashboard: a greeting and the setup banner; services count as done (a price is optional)', async () => {
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), QA$/);
     await expect(page.locator('.page-head .sub')).toHaveText(`${C.name} · Owner`);
-    await expect(page.locator('.setup-progress')).toHaveAccessibleName('1 of 7 done');
+    await expect(page.locator('.setup-progress')).toHaveAccessibleName('2 of 7 done');
     await expect(nextStep('clinic profile and hours')).toBeVisible();
     await expect(page.locator('.setup-item'), 'no list of steps on the Dashboard').toHaveCount(0);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Clinical', 'Billing', 'Review']);
@@ -100,7 +100,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await shot(page, 'clinic-profile-hours.png');
     await backHome();
     // The hours also count for the practitioner's schedule (until it's saved, they work the clinic's hours).
-    await expect(page.locator('.setup-progress')).toHaveAccessibleName('3 of 7 done');
+    await expect(page.locator('.setup-progress')).toHaveAccessibleName('4 of 7 done');
     await expect(nextStep('rooms & equipment')).toBeVisible();
   });
 
@@ -150,10 +150,11 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await backHome();
   });
 
-  await test.step('services: every bookable service gets a price', async () => {
-    await nextStep('service prices').click();
-    await expect(page.getByText('6 services need a price')).toBeVisible();
-    await expect(page.locator('.svc-tag', { hasText: 'Needs a price' })).toHaveCount(6);
+  await test.step('services: prices are optional, and can be added all at once', async () => {
+    await page.getByRole('link', { name: 'Clinic setup' }).click();
+    await page.getByRole('navigation', { name: 'Clinic setup' }).getByRole('link', { name: 'Services & prices' }).click();
+    await expect(page.getByText('6 services, 6 without a price')).toBeVisible();
+    await expect(page.locator('.svc-table').getByText('No price', { exact: true })).toHaveCount(6);
     await page.getByRole('button', { name: 'Add prices' }).click();
     const prices = page.getByRole('spinbutton', { name: /price$/ });
     await expect(prices).toHaveCount(6);

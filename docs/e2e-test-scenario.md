@@ -248,10 +248,10 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 ### TC-C05 Services & prices
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Open **Services & prices** | "N services need a price", and each such service is tagged "Needs a price" |
-| 2 | Click **Add prices**, fill in every price (for example check-up 500, filling 1500, root canal 4500, physio session 800) and click **Save prices** | "Saved: …". "N services, all priced" |
+| 1 | Open **Services & prices** | "N services, N without a price". Each service without a price shows "No price" (prices are optional) |
+| 2 | Click **Add prices**, fill in the prices (for example check-up 500, filling 1500, root canal 4500, physio session 800), leave one empty and click **Save prices** | "Saved: …". "N services, 1 without a price" |
 | 3 | Open one service, change its length, and save | "…: saved length, price, tax, online booking." |
-| 4 | Click **Add service** and save it empty | "Enter a name" and "Enter a price" |
+| 4 | Click **Add service** and save it empty | "Enter a name" only: the price is optional |
 | 5 | Add `Night guard fitting` at 2000 | "Night guard fitting added." |
 | 6 | Stop offering Night guard fitting | "Night guard fitting is no longer offered." Its row shows "Not offered" |
 | 7 | Back on the Dashboard | Next step: staff invited (practitioner schedules count as done, because they follow the clinic hours) |

@@ -44,9 +44,9 @@ test('the overview, the clinic profile, and hours with holidays', async ({ page 
     await expect(page.locator('.clinic-nav a.active')).toHaveText('Clinic setup');
     await expect(side.locator('a.on')).toHaveText('Overview');
     await expect(page.locator('.setup-side-note')).toHaveText('Practitioner hours and leave are on each person in Staff & roles.');
-    await expect(page.locator('.overview-head')).toContainText('2 of 8 done');
+    await expect(page.locator('.overview-head')).toContainText('3 of 8 done');
     await expect(rows.locator('h3')).toHaveText([
-      'Clinic profile (done)', 'Hours & holidays (to finish)', 'Rooms & equipment (to finish)', 'Services & prices (to finish)',
+      'Clinic profile (done)', 'Hours & holidays (to finish)', 'Rooms & equipment (to finish)', 'Services & prices (done)',
       'Booking rules (done)', 'Tax & invoices (to finish)', 'Payments (to finish)', 'Forms & consent (to finish)',
     ]);
     await expect(rows.first()).toContainText('QA Setup Dental · Bengaluru, India · no logo yet');
@@ -126,7 +126,7 @@ test('the overview, the clinic profile, and hours with holidays', async ({ page 
 
   await test.step('back on the overview: the hours are done, with the holiday counted', async () => {
     await side.getByRole('link', { name: 'Overview' }).click();
-    await expect(page.locator('.overview-head')).toContainText('3 of 8 done');
+    await expect(page.locator('.overview-head')).toContainText('4 of 8 done');
     await expect(rows.nth(1)).toContainText('Mon–Sat 09:00–13:00, 17:00–20:00 · 1 holiday');
     await expect(rows.first()).toContainText('QA Setup Smiles · Bengaluru, India · logo added');
     await side.getByRole('link', { name: /Booking rules/ }).click();
@@ -221,14 +221,14 @@ test('services & prices: the list, the service editor, adding a service and no l
   const rows = page.locator('.svc-table tbody tr');
   const notice = page.locator('.svc-saved');
 
-  await test.step('the list: by specialty, what needs a price', async () => {
+  await test.step('the list: by specialty; a price is optional', async () => {
     await page.goto(`/clinic/${C.slug}/setup`);
     await page.getByRole('link', { name: /services & prices/i }).last().click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Services & prices');
     await expect(page.locator('.svc-table thead th')).toHaveText(['Service', 'Length', 'Price', 'Booking', 'Edit']);
     await expect(rows).toHaveCount(6);
-    await expect(page.getByText('6 services need a price')).toBeVisible();
-    await expect(rows.first()).toContainText('Needs a price');
+    await expect(page.getByText('6 services, 6 without a price')).toBeVisible();
+    await expect(rows.first()).toContainText('No price');
     await expect(rows.first()).toContainText('Online');
   });
 
@@ -261,7 +261,7 @@ test('services & prices: the list, the service editor, adding a service and no l
     await expect(row).toContainText('45 min');
     await expect(row).toContainText('₹600');
     await expect(row).toContainText('Staff only');
-    await expect(page.getByText('5 services need a price')).toBeVisible();
+    await expect(page.getByText('6 services, 5 without a price')).toBeVisible();
   });
 
   await test.step('adding a service, then no longer offering it', async () => {
@@ -271,7 +271,7 @@ test('services & prices: the list, the service editor, adding a service and no l
     await expect(page.getByRole('group', { name: /^Practitioners/ }).getByRole('checkbox').first()).toBeChecked();
     await page.getByRole('button', { name: 'Add service' }).click();
     await expect(page.getByText('Enter a name')).toBeVisible();
-    await expect(page.getByText('Enter a price')).toBeVisible();
+    await expect(page.getByText('Enter a price'), 'a price is optional').toHaveCount(0);
     await page.getByRole('textbox', { name: /^Name/ }).fill('Night guard fitting');
     await page.getByRole('spinbutton', { name: /^Price/ }).fill('4500');
     await page.getByRole('button', { name: 'Add service' }).click();
