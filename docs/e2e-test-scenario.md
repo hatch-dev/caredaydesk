@@ -140,7 +140,7 @@ Every case ends with a result line. Replace the box you need: `☐` becomes `☒
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
 ### TC-A08 Clinic page and plan limits
-The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse and Manager, raise the staff logins first.
+Seat limits are off for now: a clinic can invite as many practitioners and staff as it needs, whatever its plan. Step 2 only checks that the admin can still change the included staff logins.
 
 | # | Step | Expected result |
 |---|---|---|
@@ -317,7 +317,7 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Click **Staff & roles › Invite staff**, then **Next** with nothing filled in | "Enter their full name" and "Choose a role" |
-| 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | "3 of 4 practitioner seats free". On **Next**: "Dr. Asha Menon already uses this email here." |
+| 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | No seat count is shown under the role. On **Next**: "Dr. Asha Menon already uses this email here." |
 | 3 | Change it to Rahul's email, enter the mobile and click **Next** | Step 2: Practitioner profile. The display name is filled in |
 | 4 | Set the display name `Dr. Rahul Verma` and specialty Physiotherapy. In Qualifications pick **BPT**, then type `Kinesio taping` and press Enter. Pick languages English, Hindi and Kannada | They appear as chips. Typing a specialty the clinic doesn't offer (for example "cardio") offers nothing |
 | 5 | Click **Upload photo** and choose the **PDF**, then the **JPG**. Untick one service (for example Post-operative rehab) and click **Send invite** | The PDF: "Choose a JPG, PNG or WebP photo up to 2 MB." The JPG shows, with **Change photo**. On Send: "Enter the registration number" |
@@ -342,8 +342,8 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 |---|---|---|
 | 1 | Invite Anita Rao as **Reception** | It's a single step, with **Send invite** straight away. "Invite sent". "Their menu follows the Reception role." |
 | 2 | Invite Meena Iyer as **Nurse** and Vikram Shah as **Clinic manager** | Both invites are sent |
-| 3 | Back on the staff list | The sub-title says "1 active · 4 invited". Seats: Practitioner seats 2 of 4 · Staff logins 3 of 4 |
-| 4 | Click **Invite staff** and choose **Practitioner** | "2 of 4 practitioner seats free" (cancel without sending) |
+| 3 | Back on the staff list | The sub-title says "1 active · 4 invited". No seat counts are shown |
+| 4 | Click **Invite staff** and look at the roles | Every role can be chosen, with no "seats free" or "in use" note and no plan-limit message (cancel without sending) |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -472,7 +472,7 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | 3 | Choose **Other** and leave the details empty | "Say why they are being deactivated" |
 | 4 | Choose **On long leave** and click **Deactivate** | "Anita Rao was deactivated and signed out." A note: "Deactivated on … · On long leave. They can't sign in and don't use a seat. Their records stay." |
 | 5 | As Anita, click anywhere, then try to sign in again | She's signed out, and signing in is refused |
-| 6 | Owner: open the staff list | Anita shows as Deactivated, and Staff logins count one fewer |
+| 6 | Owner: open the staff list | Anita shows as Deactivated |
 | 7 | Open Anita and click **Reactivate** | "Anita Rao can sign in again." She can sign in as before |
 | 8 | Open Dr. Rahul Verma and click **Deactivate** (don't finish) | An **Upcoming appointments** section lists any of his bookings, each with **Move** and **Cancel it**. **Deactivate** stays disabled until none are left. Go back without deactivating |
 
@@ -483,11 +483,11 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Invite **Temp Tester** as **Reception** with temp.sunrise@yopmail.com and 98450 12350 | "Invite sent". The staff list shows Temp Tester as Invited, using the last free staff login |
+| 1 | Invite **Temp Tester** as **Reception** with temp.sunrise@yopmail.com and 98450 12350 | "Invite sent". The staff list shows Temp Tester as Invited |
 | 2 | On the invite-sent page, click **Copy invite link** | "Link copied" |
 | 3 | Paste the link in a private window | The invite page for Temp Tester opens. Don't accept it; close the window |
 | 4 | Open Temp Tester and click **Cancel invite** | "Cancel the invite to Temp Tester?" "The link in their email stops working and they're removed from the staff list. You can invite them again later." |
-| 5 | Confirm | "The invite to temp.sunrise@yopmail.com was cancelled." Temp Tester is gone from the list, and the staff login is free again |
+| 5 | Confirm | "The invite to temp.sunrise@yopmail.com was cancelled." Temp Tester is gone from the list |
 | 6 | Open the copied link again in a private window | "This invite link is no longer valid…" |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
