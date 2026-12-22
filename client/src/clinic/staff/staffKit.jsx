@@ -83,7 +83,7 @@ export const profileForm = (p, { name = '', specialties = [] } = {}) => {
 // Patients can always choose a practitioner on the booking page by name.
 export const profileBody = (v) => ({ ...v, qualifications: v.qualifications.join(', '), choosableByName: true });
 
-/** Choosing a photo: shows it at once; the caller uploads it. */
+/** Choosing a photo: shows it at once; the caller uploads it (or refuses it by returning false). */
 function PhotoPicker({ name, url, onPick, onRemove, error }) {
   const input = useRef(null);
   const [preview, setPreview] = useState(null);
@@ -101,9 +101,8 @@ function PhotoPicker({ name, url, onPick, onRemove, error }) {
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (!file) return;
+          if (!file || onPick(file) === false) return;
           setPreview(URL.createObjectURL(file));
-          onPick(file);
         }}
       />
       <button type="button" className="btn sm" onClick={() => input.current.click()}>

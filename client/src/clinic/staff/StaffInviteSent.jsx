@@ -16,7 +16,7 @@ export default function StaffInviteSent() {
   const { data, error, reload } = useClinicData(`/staff/${id}`);
   const [sent, setSent] = useState(location.state?.invite ?? null);
   const [link, setLink] = useState(location.state?.invite?.link ?? null);
-  const [notice, setNotice] = useState(null);
+  const [notice, setNotice] = useState(location.state?.photoProblem ? { ok: false, text: location.state.photoProblem } : null);
   const [busy, setBusy] = useState(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
 

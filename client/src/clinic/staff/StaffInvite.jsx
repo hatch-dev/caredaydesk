@@ -9,6 +9,8 @@ import { useClinicMeta } from '../ClinicLayout.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Crumbs, PractitionerFields, profileBody, profileForm } from './staffKit.jsx';
 
+const PHOTO_MAX_BYTES = 2 * 1024 * 1024; // as the server takes
+
 /** The second step a role has: a practitioner profile (roles patients can book) or who they assist (nurses). */
 const stepTwo = (role) => (role?.bookable ? 'Practitioner profile' : role?.assists ? 'Who they assist' : null);
 
@@ -50,6 +52,18 @@ export default function StaffInvite() {
   const [assists, setAssists] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // The practitioner's photo: kept here and uploaded once the invite has created them.
+  const [photo, setPhoto] = useState(null);
+  const [photoError, setPhotoError] = useState(null);
+  const pickPhoto = (file) => {
+    setPhotoError(null);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > PHOTO_MAX_BYTES) {
+      setPhotoError('Choose a JPG, PNG or WebP photo up to 2 MB.');
+      return false;
+    }
+    setPhoto(file);
+    return true;
+  };
 
   if (loadError) return <div className="page"><ErrorBox error={loadError} onRetry={reload} /></div>;
   if (!form) return <Loading />;
@@ -92,7 +106,17 @@ export default function StaffInvite() {
       if (asPractitioner) body.practitioner = profileBody(profile.values);
       if (asAssistant) body.assists = assists;
       const r = await api('/staff', { method: 'POST', body });
-      navigate(to(`staff/${r.staff.id}/invite-sent`), { state: { invite: r.invite } });
+      let photoProblem = null;
+      if (asPractitioner && photo) {
+        const data = new FormData();
+        data.append('photo', photo);
+        try {
+          await api(`/staff/${r.staff.id}/photo`, { method: 'POST', form: data });
+        } catch (err) {
+          photoProblem = `The invite was sent, but the photo wasn't saved: ${err.message} Add it from their profile.`;
+        }
+      }
+      navigate(to(`staff/${r.staff.id}/invite-sent`), { state: { invite: r.invite, photoProblem } });
     } catch (err) {
       // Something in step 1 became wrong meanwhile (e.g. the last seat was taken): go back to it.
       const stepOneFields = ['name', 'email', 'mobile', 'role'];
@@ -170,6 +194,7 @@ export default function StaffInvite() {
               set={profile.set}
               errors={profile.errors}
               form={form}
+              photo={{ url: null, onPick: pickPhoto, onRemove: () => { setPhoto(null); setPhotoError(null); }, error: photoError }}
               note="Working hours and leave are set after the invite, on their profile."
             />
           )}

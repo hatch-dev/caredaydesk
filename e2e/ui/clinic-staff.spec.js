@@ -6,6 +6,9 @@ import { enrollAdmin, signInPage, watchOutbox } from '../support/flows.js';
 import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { timeStep, totpAt } from '../support/totp.js';
 
+// A 1×1 PNG, for the photo picked in the invite.
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
 const C = { name: 'QA Physio Care', slug: 'qa-ui-staff', ownerEmail: 'qa-ui-staff-owner@example.test', specialties: ['physiotherapy'], practitionerType: 'physiotherapy' };
 const HEADERS = { 'X-Requested-With': 'caredaydesk' };
 const HOURS = {
@@ -111,6 +114,13 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await expect(services).toHaveCount(4);
     for (const box of await services.all()) await expect(box).toBeChecked();
     await page.getByRole('checkbox', { name: /Post-operative rehab/ }).uncheck();
+    // A photo for patients can be added in the invite: only a JPG, PNG or WebP is taken.
+    await page.getByLabel('Photo file').setInputFiles({ name: 'neha.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
+    await expect(page.getByText('Choose a JPG, PNG or WebP photo up to 2 MB.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Upload photo' })).toBeVisible();
+    await page.getByLabel('Photo file').setInputFiles({ name: 'neha.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1PX, 'base64') });
+    await expect(page.getByRole('button', { name: 'Change photo' })).toBeVisible();
+    await expect(page.getByText('Choose a JPG, PNG or WebP photo up to 2 MB.')).toHaveCount(0);
     await page.getByRole('button', { name: 'Send invite' }).click();
     await expect(page.getByText('Enter the registration number')).toBeVisible();
     await page.getByLabel('Registration no.').fill('MH-PT-2019-0412');
@@ -139,6 +149,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
   });
 
   await test.step('their profile: what patients see, the invite, what the role can do', async () => {
+    await expect(page.locator('.page-head img, .staff-head img').first(), 'the photo picked in the invite').toHaveAttribute('src', /\/uploads\/.+\.png$/);
     const profile = page.locator('.staff-card', { has: page.getByRole('heading', { name: 'Practitioner profile' }) });
     await expect(profile).toContainText('Dr. Neha Kulkarni · Physiotherapist · BPT, MPT (Sports)');
     await expect(profile).toContainText('MH-PT-2019-0412');

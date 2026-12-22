@@ -320,9 +320,9 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | "3 of 4 practitioner seats free". On **Next**: "Dr. Asha Menon already uses this email here." |
 | 3 | Change it to Rahul's email, enter the mobile and click **Next** | Step 2: Practitioner profile. The display name is filled in |
 | 4 | Set the display name `Dr. Rahul Verma` and specialty Physiotherapy. In Qualifications pick **BPT**, then type `Kinesio taping` and press Enter. Pick languages English, Hindi and Kannada | They appear as chips. Typing a specialty the clinic doesn't offer (for example "cardio") offers nothing |
-| 5 | Untick one service (for example Post-operative rehab) and click **Send invite** | "Enter the registration number" |
+| 5 | Click **Upload photo** and choose the **PDF**, then the **JPG**. Untick one service (for example Post-operative rehab) and click **Send invite** | The PDF: "Choose a JPG, PNG or WebP photo up to 2 MB." The JPG shows, with **Change photo**. On Send: "Enter the registration number" |
 | 6 | Enter `KA-PT-2019-0412` and click **Send invite** | "Invite sent to rahul… and +91…" and "The link works once". There's a **Copy invite link** button |
-| 7 | Open Rahul's profile from the staff list | It shows the display name, specialty, qualifications, reg. no., services and languages, and the status **Invited** |
+| 7 | Open Rahul's profile from the staff list | It shows the display name, specialty, qualifications, reg. no., services and languages, the status **Invited**, and the photo you picked at the top |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
