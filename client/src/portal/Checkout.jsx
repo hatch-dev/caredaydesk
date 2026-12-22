@@ -5,7 +5,9 @@ import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
-import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, usePatient, usePortal, useCountdown } from './kit.jsx';
+import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
+
+const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceId}/time?with=${h.practitionerId ?? 'any'}${extra}`;
 
@@ -39,7 +41,7 @@ function HoldTimer({ hold, reload }) {
   const left = useCountdown(hold.secondsLeft, reload);
   return (
     <p className={`pt-timer ${left < 60 ? 'low' : ''}`} role="timer" aria-live={left < 60 ? 'polite' : 'off'}>
-      <Icon name="clock" size={16} />
+      <span className="pt-timer-ic"><Icon name="clock" size={17} /></span>
       <span>Time held for <b>{clock(left)}</b>. Released if you don't finish.</span>
     </p>
   );
@@ -144,28 +146,35 @@ function Details({ hold, reload }) {
       ) : !me.signedIn ? (
         <SignInCard onSignedIn={reloadMe} />
       ) : (
-        <form onSubmit={submit} noValidate className="mt-16 pt-stack">
-          <p className="muted small">Signed in as <b>{me.account.mobile ?? me.account.email}</b></p>
-          <fieldset className="pt-who">
-            <legend className="pt-legend">Who is this appointment for?</legend>
-            <label className={`pt-radio ${forId === 'self' ? 'on' : ''}`}>
-              <input type="radio" name="who" checked={forId === 'self'} onChange={() => setForId('self')} />
-              <span><b>Me</b>{me.self && ` · ${me.self.name}`}</span>
-            </label>
-            {me.family.map((f) => (
-              <label key={f.id} className={`pt-radio ${forId === f.id ? 'on' : ''}`}>
-                <input type="radio" name="who" checked={forId === f.id} onChange={() => setForId(f.id)} />
-                <span>{f.name} · {f.relationLabel.toLowerCase()}{f.age != null && `, ${f.age} yrs`}</span>
-              </label>
-            ))}
-            <label className={`pt-radio ${forId === 'new' ? 'on' : ''}`}>
-              <input type="radio" name="who" checked={forId === 'new'} onChange={() => setForId('new')} />
-              <span className="pt-add">+ Add a family member</span>
-            </label>
-          </fieldset>
+        <form onSubmit={submit} noValidate className="pt-stack">
+          <section className="pt-card">
+            <fieldset className="pt-who">
+              <legend className="pt-card-h"><span className="pt-ic blue"><Icon name="users" size={16} /></span>Who is this appointment for?</legend>
+              <p className="muted small pt-card-sub">Signed in as <b>{me.account.mobile ?? me.account.email}</b></p>
+              <div className="pt-people">
+                <label className={`pt-radio ${forId === 'self' ? 'on' : ''}`}>
+                  <input type="radio" name="who" checked={forId === 'self'} onChange={() => setForId('self')} />
+                  <span className={`pt-avatar sm tone-${toneOf(me.self?.name || 'Me')}`} aria-hidden="true">{initialsOf(me.self?.name) || <Icon name="user" size={16} />}</span>
+                  <span className="pt-person"><b>Me</b>{me.self?.name && <small>{me.self.name}</small>}</span>
+                </label>
+                {me.family.map((f) => (
+                  <label key={f.id} className={`pt-radio ${forId === f.id ? 'on' : ''}`}>
+                    <input type="radio" name="who" checked={forId === f.id} onChange={() => setForId(f.id)} />
+                    <span className={`pt-avatar sm tone-${toneOf(f.name)}`} aria-hidden="true">{initialsOf(f.name)}</span>
+                    <span className="pt-person"><b>{f.name}</b><small>{f.relationLabel}{f.age != null && `, ${f.age} yrs`}</small></span>
+                  </label>
+                ))}
+                <label className={`pt-radio add ${forId === 'new' ? 'on' : ''}`}>
+                  <input type="radio" name="who" checked={forId === 'new'} onChange={() => setForId('new')} />
+                  <span className="pt-avatar sm add" aria-hidden="true"><Icon name="plus" size={16} /></span>
+                  <span className="pt-add">Add a family member</span>
+                </label>
+              </div>
+            </fieldset>
+          </section>
 
           <section className="pt-card">
-            <h2>Patient details</h2>
+            <h2 className="pt-card-h"><span className="pt-ic teal"><Icon name="user" size={16} /></span>Patient details</h2>
             <div className="pt-form mt-12">
               {forId === 'new' && (
                 <div className="field">
@@ -218,7 +227,8 @@ function Details({ hold, reload }) {
           </section>
 
           <section className="pt-card">
-            <h2>Health questions</h2>
+            <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
+            <p className="muted small pt-card-sub">Helps the practitioner prepare. Only the clinic sees this.</p>
             <div className="pt-form mt-12">
               <div className="field">
                 <label htmlFor="d-allergies">Allergies <span className="opt">Optional</span></label>
@@ -231,21 +241,32 @@ function Details({ hold, reload }) {
             </div>
           </section>
 
-          <div className="pt-checks">
-            <label className="pt-check">
-              <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); clearError('agree'); }} aria-invalid={!!errors.agree} />
-              <span>I agree to the clinic's terms, privacy notice and cancellation policy: {hold.rules.policy}</span>
-            </label>
-            <FieldErr msg={errors.agree} />
-            <label className="pt-check">
-              <input type="checkbox" checked={reminders.whatsapp} onChange={(e) => setReminders((r) => ({ ...r, whatsapp: e.target.checked }))} />
-              <span>Send reminders by WhatsApp</span>
-            </label>
-            <label className="pt-check">
-              <input type="checkbox" checked={reminders.sms} onChange={(e) => setReminders((r) => ({ ...r, sms: e.target.checked }))} />
-              <span>Send reminders by SMS</span>
-            </label>
-          </div>
+          <section className="pt-card">
+            <h2 className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Reminders</h2>
+            <div className="pt-remind mt-12">
+              <label className={`pt-radio ${reminders.whatsapp ? 'on' : ''}`}>
+                <input type="checkbox" checked={reminders.whatsapp} onChange={(e) => setReminders((r) => ({ ...r, whatsapp: e.target.checked }))} />
+                <Icon name="message" size={17} />
+                <span>Send reminders by WhatsApp</span>
+              </label>
+              <label className={`pt-radio ${reminders.sms ? 'on' : ''}`}>
+                <input type="checkbox" checked={reminders.sms} onChange={(e) => setReminders((r) => ({ ...r, sms: e.target.checked }))} />
+                <Icon name="phone" size={17} />
+                <span>Send reminders by SMS</span>
+              </label>
+            </div>
+            <div className="pt-policy mt-16">
+              <Icon name="info" size={16} />
+              <p><b>Cancellation policy.</b> {hold.rules.policy}</p>
+            </div>
+            <div className="pt-checks mt-12">
+              <label className="pt-check">
+                <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); clearError('agree'); }} aria-invalid={!!errors.agree} />
+                <span>I agree to the clinic's terms, privacy notice and cancellation policy.</span>
+              </label>
+              <FieldErr msg={errors.agree} />
+            </div>
+          </section>
           {errors.form && <p className="alert error" role="alert">{errors.form}</p>}
           {Object.keys(errors).length > 0 && !errors.form && <p className="alert error" role="alert">Check the highlighted fields.</p>}
           <button className="btn primary lg block" disabled={busy}>

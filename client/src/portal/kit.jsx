@@ -320,7 +320,8 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile' }) {
 
   return (
     <section className="pt-card" aria-labelledby="signin-title">
-      <h2 id="signin-title">{title}</h2>
+      <h2 id="signin-title" className="pt-card-h"><span className="pt-ic blue"><Icon name={useEmail ? 'mail' : 'phone'} size={16} /></span>{title}</h2>
+      <p className="muted small pt-card-sub">We'll send you a 6-digit code. No password needed.</p>
       {!sent ? (
         <form onSubmit={send} className="pt-form" noValidate>
           {useEmail ? (

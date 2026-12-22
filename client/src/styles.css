@@ -2511,6 +2511,52 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-summary-icon.tone-practitioner { background: #e1f5f2; color: #0f766e; }
 .pt-summary-icon.tone-time { background: #fff1de; color: #b45309; }
 .pt-summary-icon.tone-patient { background: #e6f6eb; color: #15803d; }
+/* Card headings with a small icon tile (details step, sign-in). */
+.pt-card-h { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+.pt-ic { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
+.pt-ic.blue { background: #e8eeff; color: #2f5be7; }
+.pt-ic.teal { background: #e1f5f2; color: #0f766e; }
+.pt-ic.rose { background: #ffe8ec; color: #be123c; }
+.pt-ic.amber { background: #fff1de; color: #b45309; }
+.pt-card-sub { margin: 4px 0 0 42px; }
+.pt-card-sub + .pt-form { margin-top: 14px; }
+.pt-card > .pt-card-h + .pt-form { margin-top: 14px; }
+/* The hold timer: a white strip with an amber clock tile (red in the last minute). */
+.pt-timer { background: var(--surface); color: var(--text); border: 1px solid rgba(180, 83, 9, 0.22); box-shadow: var(--pt-shadow-sm); gap: 10px; padding: 8px 12px; }
+.pt-timer b { color: #b45309; font-variant-numeric: tabular-nums; }
+.pt-timer-ic { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #fff1de; color: #b45309; }
+.pt-timer.low { background: var(--surface); border-color: rgba(190, 18, 60, 0.3); }
+.pt-timer.low b, .pt-timer.low .pt-timer-ic { color: #be123c; }
+.pt-timer.low .pt-timer-ic { background: #ffe8ec; }
+/* Who it's for: person cards with avatars. */
+.pt-who > legend.pt-card-h { float: left; width: 100%; }
+.pt-who { gap: 0; }
+.pt-who > .pt-card-sub { clear: both; margin-top: 2px; }
+.pt-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+.pt-who .pt-radio { padding: 10px 12px; min-height: 60px; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.pt-who .pt-radio:hover:not(.on) { border-color: var(--pt-ring); }
+.pt-who .pt-radio.on { background: #f7f9ff; }
+.pt-radio.add { border-style: dashed; }
+.pt-radio.add.on { border-style: solid; }
+.pt-avatar.sm { width: 38px; height: 38px; font-size: 13px; }
+.pt-avatar.add { color: var(--primary); background: var(--primary-soft); box-shadow: none; }
+.pt-person { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.pt-person b { font-size: 15px; }
+.pt-person small { color: var(--text-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Reminders as two option cards; the policy in a soft note above the agreement. */
+.pt-remind { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pt-remind .pt-radio { font-size: 14.5px; }
+.pt-remind .pt-radio svg { color: var(--text-muted); flex: 0 0 auto; }
+.pt-remind .pt-radio.on { background: #f7f9ff; }
+.pt-remind .pt-radio.on svg { color: var(--primary); }
+.pt-policy { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--surface-muted); color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.pt-policy svg { flex: 0 0 auto; margin-top: 2px; color: var(--primary); }
+.pt-policy p { margin: 0; }
+.pt-policy b { color: var(--text); }
+@media (max-width: 560px) {
+  .pt-remind { grid-template-columns: 1fr; }
+  .pt-card-sub { margin-left: 0; margin-top: 8px; }
+}
 .pt-h2 { color: var(--text); }
 
 /* A02.1 Clinic profile: the map location. */
