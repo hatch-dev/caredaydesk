@@ -2987,3 +2987,32 @@ button[aria-busy='true']::after, .btn.busy::after {
   .staff-side, .hours-side, .role-side, .setup-side { top: calc(var(--topbar-h) + 16px); }
   .cal-panel { top: calc(var(--topbar-h) + 12px); }
 }
+
+/* The fixed header in the sidebar's navy (desktop; on phones it scrolls with the page on the light background). The
+   search results and alerts that drop from it stay white. */
+@media (min-width: 1024px) {
+  .clinic-topbar-wrap {
+    background:
+      radial-gradient(circle at 100% 0%, rgba(98, 132, 255, 0.22), transparent 40%),
+      linear-gradient(90deg, #141b2f 0%, #18223f 55%, #1c2b5e 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 4px 16px -8px rgba(15, 20, 35, 0.45);
+  }
+  .clinic-topbar .topbar-search > svg { color: #aab4cf; }
+  .clinic-topbar .topbar-search input {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    color-scheme: dark;
+  }
+  .clinic-topbar .topbar-search input::placeholder { color: #8f9abb; }
+  .clinic-topbar .topbar-search input:hover { border-color: rgba(255, 255, 255, 0.24); }
+  .clinic-topbar .topbar-search input:focus { outline: 2px solid #8eaaff; outline-offset: -1px; border-color: #8eaaff; background: rgba(255, 255, 255, 0.12); }
+  .clinic-topbar .topbar-date { color: #c3cbe0; }
+  .clinic-topbar .topbar-alerts .btn { border-color: rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color: #fff; box-shadow: none; }
+  .clinic-topbar .topbar-alerts .btn:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.14); }
+  .clinic-topbar .topbar-alerts .btn:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
+  .clinic-topbar .topbar-alerts .btn.has-alerts svg { color: #ffc46b; }
+}
