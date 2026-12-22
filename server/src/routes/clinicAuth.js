@@ -106,8 +106,10 @@ router.post('/login', async (req, res) => {
     throw new HttpError(401, 'INVALID_CREDENTIALS', `Email or password is incorrect. ${TRIES(left)}.`, { triesLeft: left });
   }
   // With 2-step on: the code next, unless this device is trusted. Without: straight in if the role allows it, else set it up first.
-  const trusted = user.totp_enabled && (await trustedDevice(req, clinic, user.id));
-  const stage = user.totp_enabled ? (trusted ? 'active' : 'mfa_pending') : (await roleRequires2fa(clinic.id, user.role)) ? 'mfa_setup' : 'active';
+  // CLINIC_TWO_STEP=off: the password alone, even for people who set up an authenticator.
+  const trusted = user.totp_enabled && config.clinicTwoStep && (await trustedDevice(req, clinic, user.id));
+  const stage = !config.clinicTwoStep ? 'active'
+    : user.totp_enabled ? (trusted ? 'active' : 'mfa_pending') : (await roleRequires2fa(clinic.id, user.role)) ? 'mfa_setup' : 'active';
 
   await query('DELETE FROM login_throttle WHERE email = $1', [key]);
   const old = req.cookies?.[CLINIC_SESSION_COOKIE];
@@ -121,7 +123,7 @@ router.post('/login', async (req, res) => {
   res.cookie(CLINIC_SESSION_COOKIE, token, clinicCookieOptions());
   if (stage === 'active') {
     await query('UPDATE clinic_users SET last_login_at = now() WHERE id = $1', [user.id]);
-    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.sign_in', clinicId: clinic.id, meta: { method: trusted ? 'trusted_device' : 'password' }, ip });
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.sign_in', clinicId: clinic.id, meta: { method: trusted ? 'trusted_device' : config.clinicTwoStep ? 'password' : 'password_only' }, ip });
     return res.json({ next: 'done', email: user.email });
   }
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic_auth.password_ok', clinicId: clinic.id, ip });

@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { pool, tx } from '../db.js';
+import { config } from '../config.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import {
@@ -45,6 +46,7 @@ export async function loadRole(clinicId, key, db = pool) {
 
 /** Must people with this role use 2-step sign-in? Owners and managers always; other roles as the clinic set them. */
 export async function roleRequires2fa(clinicId, role, db = pool) {
+  if (!config.clinicTwoStep) return false;
   const key = roleKeyOf(role);
   if (key === 'owner' || ALWAYS_2FA.includes(key)) return true;
   const row = await loadRole(clinicId, key, db);

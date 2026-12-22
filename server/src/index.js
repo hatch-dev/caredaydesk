@@ -17,6 +17,7 @@ try {
 const server = app.listen(config.port, () => {
   console.log(`CareDayDesk API listening on http://localhost:${config.port}`);
   if (!config.adminTwoStep) console.warn('[auth] ADMIN_TWO_STEP=off: platform admins sign in with their password only.');
+  if (!config.clinicTwoStep) console.warn('[auth] CLINIC_TWO_STEP=off: clinic staff sign in with their password only.');
 });
 
 startMessageScheduler();

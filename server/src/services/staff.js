@@ -360,7 +360,7 @@ export async function staffDetail(clinic, id, viewer) {
       access: accessLines(perms),
       accessGroups: accessGroups(perms),
       roleKey: roleKeyOf(u.role),
-      twoStepRequired: isOwner || require2faOf(roleRowOf(u)),
+      twoStepRequired: config.clinicTwoStep && (isOwner || require2faOf(roleRowOf(u))),
       createdAt: u.created_at,
       activatedAt: u.activated_at,
       device: deviceOf(sessions[0]?.user_agent),

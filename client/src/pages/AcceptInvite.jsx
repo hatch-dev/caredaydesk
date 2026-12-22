@@ -156,7 +156,7 @@ export default function AcceptInvite() {
   const moved = useRef(false);
 
   useEffect(() => {
-    api(`/invites/${token}`).then(setInvite, setLoadError);
+    api(`/invites/${token}`).then((inv) => { setInvite(inv); if (inv.twoStepOff) setTwoStep('later'); }, setLoadError);
   }, [token]);
 
   // After a step change, focus goes to the new step: its first field, or its heading when it has none.
@@ -326,7 +326,7 @@ export default function AcceptInvite() {
                   onChange={(e) => setConfirm(e.target.value)}
                 />
                 <PasswordRules password={password} confirm={confirm} rules={PASSWORD_RULES} />
-                {!invite.twoStepRequired && (
+                {!invite.twoStepRequired && !invite.twoStepOff && (
                   <fieldset className="invite-choice">
                     <legend>2-step sign-in</legend>
                     <label>

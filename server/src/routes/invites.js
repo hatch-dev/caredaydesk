@@ -65,6 +65,8 @@ router.get('/:token', async (req, res) => {
     user: { name: inv.name, email: inv.email, role: inv.role, roleLabel: inv.role === 'admin' ? ROLE_LABELS.admin : inv.role_name ?? ROLE_LABELS[inv.role] ?? inv.role },
     expiresAt: inv.expires_at,
     twoStepRequired: await roleRequires2fa(inv.clinic_id, inv.role),
+    // 2-step switched off for clinic staff: no authenticator step at all.
+    twoStepOff: !config.clinicTwoStep,
     mobile: mobileStep(inv) ? { masked: masked(inv.mobile), verified: !!inv.mobile_verified_at } : null,
     mfa: await totpEnrollment(secret, inv.email, `CareDayDesk ${inv.clinic_name}`),
   });
