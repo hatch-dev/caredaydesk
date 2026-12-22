@@ -2355,6 +2355,11 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-time:hover:not(:disabled):not(.on) { background: var(--primary-soft); border-color: var(--pt-ring); color: var(--primary); }
 .pt-time:disabled { box-shadow: none; font-weight: 500; }
 .pt-time.on { background: linear-gradient(160deg, #4a76ff, #2643c9); border-color: transparent; box-shadow: 0 10px 22px -10px rgba(47, 91, 231, 0.85); }
+/* A taken time: red, struck through, and not clickable. */
+.pt-time:disabled { background: #fff1f2; border-color: #fecdd3; color: #be123c; text-decoration: line-through; text-decoration-color: rgba(190, 18, 60, 0.6); cursor: not-allowed; box-shadow: none; opacity: 1; }
+.pt-time:disabled:hover { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+.pt-taken-note { display: flex; align-items: center; gap: 8px; }
+.pt-taken-dot { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 4px; background: #fff1f2; border: 1px solid #fecdd3; }
 /* Time step: head with the time zone, month with arrows, even day cells, parts of the day with icons. */
 .pt-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .pt-picker-head .pt-h2 { margin: 0; }

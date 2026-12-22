@@ -545,7 +545,7 @@ export function PickTime() {
                     </div>
                   </div>
                 ))}
-                {anyTaken && <p className="muted small">Crossed-out times are taken or held by someone else.</p>}
+                {anyTaken && <p className="muted small pt-taken-note"><span className="pt-taken-dot" aria-hidden="true" />Times in red are already booked or held by someone else.</p>}
               </div>
             ) : (
               <p className="muted pt-empty">
