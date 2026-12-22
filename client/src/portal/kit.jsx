@@ -111,6 +111,9 @@ export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'D
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
   const onMyPages = useLocation().pathname.startsWith('/my');
+  // Steps 2 to 6 show the booking so far beside the content: wide from the first paint, so the step bar doesn't
+  // stretch when the summary arrives after loading.
+  const isWide = Boolean(aside || wide || (step >= 2 && step <= 6));
   // The bar and the band are fixed at the top. Once the page scrolls they shrink to the logo bar and a slim step
   // line, and grow back near the top (two thresholds, so it doesn't flicker). A spacer keeps their full height in
   // the page, so shrinking never moves the content. Their current height keeps the booking summary and jumps to a
@@ -175,7 +178,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </header>
       <div className="pt-hero">
-        <div className={`pt-hero-in ${aside || wide ? 'wide' : ''} ${step ? '' : 'no-steps'}`}>
+        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? '' : 'no-steps'}`}>
         {step && (
           <div className="pt-steps">
             <ol className="pt-bar" aria-hidden="true">
@@ -205,7 +208,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </div>
       </div>
-      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${aside || wide ? 'wide' : ''}`}>
+      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${isWide ? 'wide' : ''}`}>
         {banner}
         {aside ? (
           <div className="pt-layout">
