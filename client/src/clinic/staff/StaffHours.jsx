@@ -8,7 +8,7 @@ import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { SaveMessage, useSaver } from '../SetupKit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import WeekEditor, { DAY_KEYS, copyWeek } from '../WeekEditor.jsx';
+import WeekEditor, { DAY_KEYS, copyWeek, dayMinutes, fmtMinutes } from '../WeekEditor.jsx';
 import { Crumbs } from './staffKit.jsx';
 import { fmtRange } from './StaffDetail.jsx';
 
@@ -100,6 +100,7 @@ function SlotsPreview({ practitionerId, week, leave, holidays = [], services, to
             {dirty
               ? <>From the unsaved hours, minus leave and clinic holidays ({service.durationMin} min visits, {service.bufferMin} min between). Save to see booked times too.</>
               : <>From the saved hours, minus leave and clinic holidays ({service.durationMin} min visits, {service.bufferMin} min between). Booked times are struck through.</>}
+            {' '}Visit lengths and gaps are set in {user.canManageSetup ? <Link to={to('setup/services')}>Clinic setup</Link> : 'Clinic setup'}.
           </p>
         </>
       )}
@@ -200,7 +201,7 @@ function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
 }
 
 function Hours({ data, onLeave, onOutside }) {
-  const { api, to, user } = useClinic();
+  const { api } = useClinic();
   const meta = useClinicMeta();
   const p = data.practitioner;
   // Not saved yet: start from the clinic's opening hours.
@@ -212,6 +213,8 @@ function Hours({ data, onLeave, onOutside }) {
   const [dialog, setDialog] = useState(null);
   const saver = useSaver();
   const dirty = !sameWeek(week, saved);
+  const workDays = DAY_KEYS.filter((d) => week[d]?.length).length;
+  const total = DAY_KEYS.reduce((n, d) => n + dayMinutes(week[d]), 0);
   // A room per session is rarely needed: its menus show only when asked for (or when a session already has one).
   const [byRoom, setByRoom] = useState(() => anyRoom(initial));
   const rooms = data.rooms.length && byRoom ? data.rooms : undefined;
@@ -230,7 +233,7 @@ function Hours({ data, onLeave, onOutside }) {
       <div className="hours-layout">
         <div className="hours-main">
           <form id="hours-form" onSubmit={submit} noValidate>
-            <section className="card staff-card" aria-labelledby="weekly-title">
+            <section className="card staff-card hours-card" aria-labelledby="weekly-title">
               <div className="staff-card-head">
                 <h2 id="weekly-title">Weekly hours</h2>
                 <button type="button" className="btn sm ghost" disabled={sameWeek(week, clinicWeek())} onClick={() => { setWeek(clinicWeek()); setByRoom(false); setErrors({}); }}>
@@ -251,6 +254,17 @@ function Hours({ data, onLeave, onOutside }) {
                 </label>
               )}
               {errors._ && <p className="error-text mt-8" role="alert">{errors._}</p>}
+              <div className="hours-foot">
+                <p className="hours-summary" aria-live="polite">
+                  {saver.error || saver.message
+                    ? <SaveMessage saver={saver} />
+                    : dirty
+                      ? <span className="hours-dirty">Unsaved changes to the weekly hours.</span>
+                      : <><b>{workDays ? `Works ${workDays} ${workDays === 1 ? 'day' : 'days'} a week` : 'No working days'}</b>{total > 0 && <span> · {fmtMinutes(total)} in total</span>}</>}
+                </p>
+                <button type="button" className="btn" disabled={!dirty || saver.busy} onClick={() => { setWeek(copyWeek(saved)); setErrors({}); saver.clear(); }}>Cancel</button>
+                <button type="submit" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save hours'}</button>
+              </div>
             </section>
           </form>
 
@@ -285,14 +299,6 @@ function Hours({ data, onLeave, onOutside }) {
         <aside className="hours-side">
           <SlotsPreview practitionerId={p.id} dirty={dirty} week={week} leave={data.leave} holidays={data.holidays} services={data.services} today={data.today} />
         </aside>
-      </div>
-
-      <div className="card staff-bar sticky">
-        <p aria-live="polite">
-          {saver.error || saver.message ? <SaveMessage saver={saver} /> : dirty ? 'Unsaved changes to the weekly hours.' : <>Service lengths and buffers are set in {user.canManageSetup ? <Link to={to('setup/services')}>Clinic setup</Link> : 'Clinic setup'}.</>}
-        </p>
-        <button type="button" className="btn" disabled={!dirty || saver.busy} onClick={() => { setWeek(copyWeek(saved)); setErrors({}); saver.clear(); }}>Cancel</button>
-        <button type="submit" form="hours-form" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save hours'}</button>
       </div>
 
       {dialog && (

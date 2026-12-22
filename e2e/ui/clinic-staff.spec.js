@@ -177,7 +177,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await page.getByRole('group', { name: 'Saturday' }).getByLabel('Saturday', { exact: true }).uncheck();
     await expect(page.getByText('Unsaved changes to the weekly hours.')).toBeVisible();
     await page.getByRole('button', { name: 'Save hours' }).click();
-    await expect(page.locator('.staff-bar.sticky')).toContainText('Saved: Monday, Tuesday, Wednesday and 4 more.');
+    await expect(page.locator('.hours-foot')).toContainText('Saved: Monday, Tuesday, Wednesday and 4 more.');
 
     await page.getByRole('button', { name: 'Add leave or change a date' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add leave or change a date' });

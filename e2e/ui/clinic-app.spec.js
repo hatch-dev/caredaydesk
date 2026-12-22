@@ -177,7 +177,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await page.getByRole('link', { name: 'Working hours and leave' }).click();
     await expect(page.getByText('Working the clinic’s opening hours.')).toBeVisible();
     await page.getByRole('button', { name: 'Save hours' }).click();
-    await expect(page.locator('.staff-bar')).toContainText(/Saved: Monday/);
+    await expect(page.locator('.hours-foot')).toContainText(/Saved: Monday/);
     await shot(page, 'clinic-schedules.png');
     await backHome();
   });
