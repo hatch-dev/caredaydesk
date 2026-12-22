@@ -114,20 +114,34 @@ function Bookings() {
               {offerError && <p className="alert error" role="alert">{offerError}</p>}
               <div className="pt-list">
                 {data.waiting.map((w) => (
-                  <div key={w.id} className={`pt-booking ${w.offer ? 'has-offer' : ''}`}>
-                    <div className="pt-booking-main">
-                      <b className="pt-booking-svc">{w.service}</b>
-                      <span className="pt-booking-meta"><Icon name="building" size={14} />{[w.clinic, w.practitioner ?? 'Any practitioner'].join(' · ')}</span>
-                      {w.offer ? (
-                        <span className="small pt-offer"><b>Free now: {w.offer.when}{w.offer.practitioner ? ` with ${w.offer.practitioner}` : ''}.</b> The first to book it gets it ({w.offer.minutesLeft} min left).</span>
-                      ) : (
-                        <span className="muted small">We’ll message you when a time opens.</span>
-                      )}
+                  <div key={w.id} className={`pt-booking pt-wl ${w.offer ? 'has-offer' : 'waiting'}`}>
+                    <div className="pt-booking-top">
+                      <span className="pt-wl-tile" aria-hidden="true"><Icon name={w.offer ? 'bell' : 'clock'} size={20} /></span>
+                      <div className="pt-booking-main">
+                        <div className="pt-booking-head">
+                          <b className="pt-booking-svc">{w.service}</b>
+                          <span className={`badge ${w.offer ? 'ok' : 'warn'} pt-wl-badge`}><i aria-hidden="true" />{w.offer ? 'Time free now' : 'Waiting'}</span>
+                        </div>
+                        <span className="pt-booking-meta"><Icon name="user" size={14} />{w.practitioner ?? 'Any practitioner'}{w.patient ? ` · for ${w.patient}` : ''}</span>
+                        <span className="pt-booking-meta"><Icon name="building" size={14} />{w.clinic}{w.since ? ` · joined ${longDate(w.since)}` : ''}</span>
+                      </div>
                     </div>
-                    <div className="pt-actions">
-                      {w.offer && <button type="button" className="btn sm primary" onClick={() => bookOffer(w)}>Book this time</button>}
+                    {w.offer ? (
+                      <div className="pt-offer">
+                        <div className="pt-offer-when">
+                          <b>{w.offer.when}</b>
+                          {w.offer.practitioner && <span>with {w.offer.practitioner}</span>}
+                        </div>
+                        <span className="pt-offer-left"><Icon name="clock" size={13} />{w.offer.minutesLeft} min left</span>
+                        <p>The first to book it gets it.</p>
+                      </div>
+                    ) : (
+                      <p className="pt-booking-meta"><Icon name="info" size={14} /><span>We’ll message you when a time opens.</span></p>
+                    )}
+                    <div className="pt-actions pt-booking-actions">
+                      {w.offer && <button type="button" className="btn sm primary pt-icon-btn" onClick={() => bookOffer(w)}><Icon name="check" size={14} />Book this time</button>}
                       {w.offer && <button type="button" className="btn sm" onClick={() => decline(w.id)}>Not this time</button>}
-                      <button type="button" className="btn sm" onClick={() => leave(w.id)}>Leave</button>
+                      <button type="button" className="btn sm pt-icon-btn" onClick={() => leave(w.id)}><Icon name="logout" size={14} />Leave</button>
                     </div>
                   </div>
                 ))}

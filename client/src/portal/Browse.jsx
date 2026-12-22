@@ -573,17 +573,22 @@ export function PickTime() {
 
           {/* The waiting list is for one regular service at a time. */}
           {!reschedule && clinic.rules.waitlist !== false && service.kind === 'regular' && service.ids.length === 1 && (
-            <section className="pt-card mt-16" aria-labelledby="wl-title">
-              <h2 id="wl-title">No time that works?</h2>
-              <p className="muted mt-4">Join the waiting list for this service{practitioner ? ' and practitioner' : ''}. The clinic will contact you if a time opens.</p>
-              {waitlist === 'joined' ? (
-                <p className="alert success mt-12">You're on the waiting list. <Link to="/my">See it in My bookings</Link></p>
-              ) : me?.signedIn ? (
-                <button type="button" className="btn mt-12" onClick={joinWaitlist}>Join waiting list</button>
+            <section className={`pt-card mt-16 pt-wl-join ${waitlist === 'joined' ? 'joined' : ''}`} aria-labelledby="wl-title">
+              <span className="pt-wl-tile" aria-hidden="true"><Icon name={waitlist === 'joined' ? 'check' : 'bell'} size={20} /></span>
+              <div className="pt-wl-text">
+                <h2 id="wl-title">{waitlist === 'joined' ? "You're on the waiting list" : 'No time that works?'}</h2>
+                <p className="muted">
+                  {waitlist === 'joined'
+                    ? <>We'll message you when a time opens. <Link to="/my">See it in My bookings</Link></>
+                    : <>Join the waiting list for this service{practitioner ? ' and practitioner' : ''}. The clinic will contact you if a time opens.</>}
+                </p>
+                {waitlist && waitlist !== 'joined' && <p className="alert error mt-8">{waitlist.message}</p>}
+              </div>
+              {waitlist !== 'joined' && (me?.signedIn ? (
+                <button type="button" className="btn pt-icon-btn pt-wl-btn" onClick={joinWaitlist}><Icon name="bell" size={15} />Join waiting list</button>
               ) : (
-                <Link className="btn mt-12" to={`/my/sign-in?next=${encodeURIComponent(here)}`}>Sign in to join the waiting list</Link>
-              )}
-              {waitlist && waitlist !== 'joined' && <p className="alert error mt-8">{waitlist.message}</p>}
+                <Link className="btn pt-icon-btn pt-wl-btn" to={`/my/sign-in?next=${encodeURIComponent(here)}`}><Icon name="lock" size={15} />Sign in to join the waiting list</Link>
+              ))}
             </section>
           )}
         </>

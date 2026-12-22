@@ -2521,6 +2521,28 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 /* Patient portal: no page scrollbar beside the fixed top block (wheel, touch and keys still scroll). */
 html.pt-root { scrollbar-width: none; }
 html.pt-root::-webkit-scrollbar { display: none; }
+/* Waiting list: the join card on the time step, and the entries on My bookings (waiting, or a time offered). */
+.pt-wl-join { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-color: rgba(180, 83, 9, 0.2); background: linear-gradient(135deg, #fff, #fffaf0); }
+.pt-wl-tile { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #f6a93b, #b45309); box-shadow: 0 6px 14px -8px rgba(180, 83, 9, 0.8); }
+.pt-wl-text { flex: 1 1 260px; min-width: 0; }
+.pt-wl-text h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.pt-wl-text p { margin: 4px 0 0; font-size: 14px; }
+.pt-wl-btn { flex: 0 0 auto; }
+.pt-wl-join.joined { border-color: rgba(21, 128, 61, 0.25); background: linear-gradient(135deg, #fff, #f0fbf3); }
+.pt-wl-join.joined .pt-wl-tile, .pt-wl.has-offer .pt-wl-tile { background: linear-gradient(135deg, #4ade80, #15803d); box-shadow: 0 6px 14px -8px rgba(21, 128, 61, 0.8); }
+.pt-booking.pt-wl.waiting::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #f6a93b, #b45309); }
+.pt-wl-badge { gap: 6px; }
+.pt-wl-badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pt-wl.waiting .pt-wl-badge i { animation: pt-pulse 1.6s ease-in-out infinite; }
+@keyframes pt-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.pt-wl > p.pt-booking-meta { margin: 0; }
+.pt .pt-offer { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; margin: 0; padding: 12px 14px; border-radius: 12px; background: #e6f6eb; border: 1px solid rgba(21, 128, 61, 0.2); color: #14532d; }
+.pt-offer-when { display: flex; flex-direction: column; }
+.pt-offer-when b { font-size: 16px; font-weight: 800; }
+.pt-offer-when span { font-size: 13.5px; }
+.pt-offer-left { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #fff; font-size: 12.5px; font-weight: 700; color: #15803d; white-space: nowrap; }
+.pt .pt-offer p { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .pt-wl.waiting .pt-wl-badge i { animation: none; } }
 /* Bottom tabs on the My pages: a navy bar like the header, the current tab's icon in a white pill, Book as a blue button. */
 .pt .pt-tabs { gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border-top: 0; background: radial-gradient(ellipse at 100% 100%, rgba(98, 132, 255, 0.28), transparent 55%), linear-gradient(90deg, #1f2a4d, #22305c 50%, #283c7c); box-shadow: 0 -10px 24px -14px rgba(16, 24, 40, 0.55); }
 .pt .pt-tabs a { flex: 0 1 140px; min-width: 0; gap: 4px; padding: 2px 4px; border-radius: 12px; color: rgba(226, 232, 255, 0.72); font-size: 12px; font-weight: 600; transition: color 0.15s; }
