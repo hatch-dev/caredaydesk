@@ -426,28 +426,38 @@ export function Done() {
   const cur = h.clinic.currency;
   return (
     <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={7}>
-      <section className="pt-card pt-center">
-        <span className="pt-icon ok" aria-hidden="true"><Icon name="check" size={24} /></span>
-        <h2 className="mt-8">{h.rescheduleOf ? 'Your booking is moved' : "You're booked"}</h2>
+      <section className="pt-card pt-center pt-done">
+        <span className="pt-done-check" aria-hidden="true"><Icon name="check" size={30} strokeWidth={2.4} /></span>
+        <h2>{h.rescheduleOf ? 'Your booking is moved' : "You're booked"}</h2>
         <p className="muted mt-4">We've sent you the details.</p>
+        <span className="pt-ref">Booking ref <b>{h.ref}</b></span>
       </section>
-      <section className="pt-card mt-12">
-        <dl className="pt-facts">
-          <div><dt>Ref</dt><dd>{h.ref}</dd></div>
-          <div><dt>Service</dt><dd>{h.service}</dd></div>
-          <div><dt>When</dt><dd>{h.when} to {h.endTime}</dd></div>
-          <div><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
-          <div><dt>Patient</dt><dd>{h.patient}</dd></div>
-          <div><dt>Clinic</dt><dd>{h.clinic.name}<br /><span className="muted small">{h.clinic.address}</span></dd></div>
+      <section className="pt-card pt-ticket mt-12" aria-label="Booking details">
+        <div className="pt-ticket-top">
+          <div className="pt-date-tile" aria-hidden="true">
+            <small>{dateLabel(h.date, { weekday: 'short' })}</small>
+            <b>{Number(h.date.slice(8))}</b>
+            <small>{dateLabel(h.date, { month: 'short' })}</small>
+          </div>
+          <div className="pt-ticket-main">
+            <b>{h.time} – {h.endTime}</b>
+            <span>{h.service} · {h.durationMin} min</span>
+          </div>
+        </div>
+        <dl className="pt-facts pt-ticket-rows">
+          <div><span className="pt-summary-icon tone-time" aria-hidden="true"><Icon name="clock" size={16} /></span><dt>When</dt><dd>{h.when} to {h.endTime}</dd></div>
+          <div><span className="pt-summary-icon tone-practitioner" aria-hidden="true"><Icon name="user" size={16} /></span><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
+          <div><span className="pt-summary-icon tone-patient" aria-hidden="true"><Icon name="users" size={16} /></span><dt>Patient</dt><dd>{h.patient}</dd></div>
+          <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="building" size={16} /></span><dt>Clinic</dt><dd>{h.clinic.name}<span className="muted small">{h.clinic.address}</span></dd></div>
           {h.payment?.status === 'paid' && (
-            <div><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
+            <div><span className="pt-summary-icon tone-paid" aria-hidden="true"><Icon name="card" size={16} /></span><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
           )}
         </dl>
       </section>
       {forms.length > 0 && (
         <section className="pt-card mt-12 pt-forms-due" aria-labelledby="forms-due">
-          <h2 id="forms-due" className="pt-h2 mt-0">Before your visit</h2>
-          <p className="muted small mt-4">Fill in {forms.length === 1 ? 'this form' : 'these forms'} now to save time at the clinic.</p>
+          <h2 id="forms-due" className="pt-card-h"><span className="pt-ic amber"><Icon name="clipboard" size={16} /></span>Before your visit</h2>
+          <p className="muted small pt-card-sub">Fill in {forms.length === 1 ? 'this form' : 'these forms'} now to save time at the clinic.</p>
           <ul className="pt-rows flat mt-8">
             {forms.map((f) => (
               <li key={f.id} className="pt-row">
@@ -459,13 +469,13 @@ export function Done() {
         </section>
       )}
       <div className="pt-actions mt-12">
-        <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="clock" size={16} /> Add to calendar</a>
+        <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="calendar" size={16} /> Add to calendar</a>
         <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">
-          <Icon name="globe" size={16} /> Get directions
+          <Icon name="mapPin" size={16} /> Get directions
         </a>
       </div>
       <Link className="btn primary lg block mt-12" to="/my">View my bookings</Link>
-      <p className="muted small pt-center mt-8">Free to reschedule or cancel until {instantLabel(h.freeUntil, h.clinic.timezone)}.</p>
+      <p className="muted small pt-center mt-8 pt-free-until"><Icon name="info" size={14} />Free to reschedule or cancel until {instantLabel(h.freeUntil, h.clinic.timezone)}.</p>
     </PortalPage>
   );
 }
