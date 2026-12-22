@@ -1635,7 +1635,6 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .topbar-search input { width: 100%; height: 42px; padding: 0 14px 0 38px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); }
 .topbar-search input:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: var(--primary); }
 .clinic-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.topbar-date { color: var(--text-muted); font-size: 14px; white-space: nowrap; }
 .topbar-alerts { position: relative; }
 .topbar-alerts .btn { gap: 6px; }
 .topbar-alerts .btn.has-alerts svg { color: var(--warn); }
@@ -3010,7 +3009,6 @@ button[aria-busy='true']::after, .btn.busy::after {
   .clinic-topbar .topbar-search input::placeholder { color: #8f9abb; }
   .clinic-topbar .topbar-search input:hover { border-color: rgba(255, 255, 255, 0.24); }
   .clinic-topbar .topbar-search input:focus { outline: 2px solid #8eaaff; outline-offset: -1px; border-color: #8eaaff; background: rgba(255, 255, 255, 0.12); }
-  .clinic-topbar .topbar-date { color: #c3cbe0; }
   .clinic-topbar .topbar-alerts .btn { border-color: rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color: #fff; box-shadow: none; }
   .clinic-topbar .topbar-alerts .btn:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.14); }
   .clinic-topbar .topbar-alerts .btn:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }

@@ -49,18 +49,13 @@ export default function Dashboard() {
   useEffect(load, [load]);
 
   const now = new Date();
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const tzShort = tz === 'Asia/Kolkata' ? 'IST' : new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>{greeting(now)}, {admin.name.split(' ')[0]}</h1>
-          <p className="sub">
-            {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} ·{' '}
-            {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} {tzShort}
-          </p>
+          <p className="sub">{now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
         </div>
       </div>
 

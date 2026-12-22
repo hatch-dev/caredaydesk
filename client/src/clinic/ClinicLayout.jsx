@@ -1,5 +1,5 @@
 // The signed-in clinic app: a sidebar grouped in the order the work happens (setup, front desk, clinical, billing, review) that shows only what the
-// person's role may use, a top bar (patient search, the clinic's date, alerts) and the page.
+// person's role may use, a top bar (patient search, alerts) and the page.
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { lastActivityAt } from '../api.js';
@@ -93,26 +93,6 @@ function ClinicBrand({ clinic, to }) {
       </span>
     </Link>
   );
-}
-
-/** "Tue 15 Dec 2026 · IST": today in the clinic's time zone, which may differ from this computer's. */
-function clinicDate(timeZone, now = new Date()) {
-  try {
-    const date = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone }).format(now).replace(',', '');
-    const zone = new Intl.DateTimeFormat('en-IN', { timeZone, timeZoneName: 'short' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
-    return zone ? `${date} · ${zone}` : date;
-  } catch {
-    return now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  }
-}
-
-function ClinicDate({ timeZone }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return <span className="topbar-date">{clinicDate(timeZone, now)}</span>;
 }
 
 /** Closes a popover on Escape or a click outside it. */
@@ -316,7 +296,6 @@ export default function ClinicLayout() {
               <header className="clinic-topbar">
                 <PatientSearch />
                 <div className="clinic-topbar-right">
-                  <ClinicDate timeZone={meta.data.timezone} />
                   <Alerts />
                 </div>
               </header>

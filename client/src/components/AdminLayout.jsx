@@ -34,19 +34,6 @@ function Brand() {
   );
 }
 
-/** "Tue 22 Dec 2026 · 10:10 IST" on this computer's clock, refreshed every minute. */
-function TopbarDate() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  const date = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '');
-  const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const zone = new Intl.DateTimeFormat('en-IN', { timeZoneName: 'short' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value;
-  return <span className="topbar-date">{date} · {time}{zone ? ` ${zone}` : ''}</span>;
-}
-
 /** Clinic search by name, workspace or city: opens the clinic. Enter opens the first match. The list loads on first use. */
 function ClinicSearch() {
   const navigate = useNavigate();
@@ -190,9 +177,6 @@ export default function AdminLayout() {
         <div className="clinic-topbar-wrap">
           <header className="clinic-topbar">
             <ClinicSearch />
-            <div className="clinic-topbar-right">
-              <TopbarDate />
-            </div>
           </header>
         </div>
         <MetaProvider>
