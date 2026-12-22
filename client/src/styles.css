@@ -2409,6 +2409,62 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   .pt-choice:hover:not(:disabled):not(.off), .pt-day:hover:not(.on) { transform: none; }
 }
 
+/* Patient portal in the admin and clinic panels' colours: a navy bar and a navy band behind the steps and the title,
+   then the content on the light background. Coloured tiles mark the choices and the rows of the booking so far. */
+.pt { background: var(--bg); }
+.pt-head, .pt-hero {
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(98, 132, 255, 0.3), transparent 55%),
+    linear-gradient(90deg, #1f2a4d 0%, #22305c 50%, #283c7c 100%);
+  background-attachment: fixed;
+}
+.pt-head { backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.pt-head-link { display: inline-flex; align-items: center; gap: 7px; color: #fff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
+.pt-head-link svg { color: #8eaaff; }
+.pt-head-link:hover { background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.3); }
+.pt-head-link:focus-visible, .pt-hero .pt-back:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
+
+.pt-hero { color: #fff; box-shadow: 0 10px 30px -22px rgba(15, 20, 35, 0.8); }
+.pt-hero-in { max-width: 640px; margin: 0 auto; padding: 20px 16px 24px; }
+.pt-hero-in.wide { max-width: 1040px; }
+.pt-hero .pt-steps { margin-bottom: 18px; }
+.pt-hero .pt-bar-line { background: rgba(255, 255, 255, 0.16); }
+.pt-hero .pt-bar li.on .pt-bar-line { background: #6d8fff; }
+.pt-hero .pt-step-label { color: #c3cbe0; }
+.pt-hero .pt-titles { margin: 0; }
+.pt-hero .pt-titles h1 { color: #fff; }
+.pt-hero .pt-titles p { color: #c3cbe0; margin-top: 4px; }
+.pt-hero .pt-back { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); color: #fff; box-shadow: none; }
+.pt-hero .pt-back:hover { background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.36); color: #fff; }
+.pt-main { padding-top: 22px; }
+@media (min-width: 760px) {
+  .pt-hero-in { padding: 26px 16px 32px; }
+  .pt-main { padding-top: 28px; }
+  .pt-hero .pt-steps { background: none; border: 0; box-shadow: none; padding: 0 0 4px; margin-bottom: 26px; }
+  .pt-hero .pt-bar-dot { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.28); color: #aab4cf; }
+  .pt-hero .pt-bar li.done .pt-bar-dot { background: #4f7bff; border-color: #4f7bff; color: #fff; }
+  .pt-hero .pt-bar li.now .pt-bar-dot { background: #fff; border-color: #fff; color: #2643c9; box-shadow: 0 0 0 5px rgba(109, 143, 255, 0.35); }
+  .pt-hero .pt-bar-label { color: #8f9abb; }
+  .pt-hero .pt-bar li.done .pt-bar-label { color: #dfe5f5; }
+  .pt-hero .pt-bar li.now .pt-bar-label { color: #fff; }
+}
+
+/* Choice tiles and the booking so far. */
+.pt-tile { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -8px rgba(16, 24, 40, 0.45); }
+.pt-tile.blue { background: linear-gradient(135deg, #5d86ff, #2643c9); }
+.pt-tile.red { background: linear-gradient(135deg, #fb7185, #be123c); }
+.pt-tile.violet { background: linear-gradient(135deg, #a78bfa, #5b21b6); }
+/* Positioned for its top stripe: sticky beside the content on wide screens, relative above it on phones. */
+.pt-aside { overflow: hidden; }
+@media (max-width: 959px) { .pt-aside { position: relative; } }
+.pt-aside::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, #4f7bff, #6d3fd6 55%, #2bb3a4); }
+.pt-summary-icon.tone-clinic { background: #e8eeff; color: #2f5be7; }
+.pt-summary-icon.tone-service { background: #f1ebff; color: #6d3fd6; }
+.pt-summary-icon.tone-practitioner { background: #e1f5f2; color: #0f766e; }
+.pt-summary-icon.tone-time { background: #fff1de; color: #b45309; }
+.pt-summary-icon.tone-patient { background: #e6f6eb; color: #15803d; }
+.pt-h2 { color: var(--text); }
+
 /* A02.1 Clinic profile: the map location. */
 .map-locate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 

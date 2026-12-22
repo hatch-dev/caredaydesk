@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Link } from 'react-router';
 import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
-import logo from '../assets/logo.svg';
+import logoLight from '../assets/logo-light.svg';
 import OtpInput from '../components/OtpInput.jsx';
 
 // ---------------------------------------------------------------- data
@@ -100,8 +100,8 @@ export function useCountdown(seconds, onEnd) {
 export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'Deposit', 'Done'];
 
 /**
- * The portal page: a brand bar, the step bar when `step` is given (labelled on wide screens), the title with a back
- * button, and the content. With `aside` (the booking so far), wide screens show it in a sticky column on the right;
+ * The portal page: a navy brand bar, then a navy band (the admin and clinic panels' colours) with the step bar when
+ * `step` is given (labelled on wide screens) and the title with a back button, then the content. With `aside` (the booking so far), wide screens show it in a sticky column on the right;
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
@@ -110,12 +110,13 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
       <header className="pt-head">
         <div className="pt-head-in">
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
-            <img src={logo} alt="" />
+            <img src={logoLight} alt="" />
           </Link>
-          {!tabs && <Link to="/my" className="pt-head-link">My bookings</Link>}
+          {!tabs && <Link to="/my" className="pt-head-link"><Icon name="calendar" size={16} />My bookings</Link>}
         </div>
       </header>
-      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${aside || wide ? 'wide' : ''}`}>
+      <div className="pt-hero">
+        <div className={`pt-hero-in ${aside || wide ? 'wide' : ''}`}>
         {step && (
           <div className="pt-steps">
             <ol className="pt-bar" aria-hidden="true">
@@ -134,9 +135,12 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           {back && <Link to={back} className="pt-back" aria-label="Back"><Icon name="chevron" size={18} /></Link>}
           <div className="pt-titles-text">
             <h1>{title}</h1>
-            {subtitle && <p className="muted">{subtitle}</p>}
+            {subtitle && <p>{subtitle}</p>}
           </div>
         </div>
+        </div>
+      </div>
+      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${aside || wide ? 'wide' : ''}`}>
         {banner}
         {aside ? (
           <div className="pt-layout">
@@ -185,7 +189,7 @@ export function Summary({ rows }) {
     <dl className="pt-summary">
       {rows.filter(Boolean).map((r) => (
         <div key={r.label}>
-          <span className="pt-summary-icon" aria-hidden="true"><Icon name={SUMMARY_ICONS[r.label] ?? 'info'} size={16} /></span>
+          <span className={`pt-summary-icon tone-${r.label.toLowerCase()}`} aria-hidden="true"><Icon name={SUMMARY_ICONS[r.label] ?? 'info'} size={16} /></span>
           <dt>{r.label}</dt>
           <dd>{r.value}</dd>
           {r.to ? (
