@@ -81,6 +81,8 @@ Every case ends with a result line. Replace the box you need: `☐` becomes `☒
 | 1 | Click **Dashboard** | It shows the platform totals and charts. There's no "Platform alerts" card |
 | 2 | Click **Clinics** | The list shows the Active, On trial and Past due cards, and every existing clinic |
 | 3 | Search for a clinic by name | The list narrows to the matches |
+| 4 | In the header search box ("Search clinics by name, workspace or city"), type `sun` | A list of matching clinics drops down. Typing `zzz` shows "No clinics match." |
+| 5 | Type `sun` again and press **Enter** | The first matching clinic's page opens |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -142,7 +144,7 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Open **Clinics › Sunrise Dental & Physio** | The page has only the **Overview** and **Activity log** tabs. It shows Free, the owner and "Not published yet" |
-| 2 | Under usage, click **Edit limits** and set Staff logins to **4**, then save | Usage now shows Staff logins 0 of 4 |
+| 2 | Under **Usage and limits**, click **Edit limits**, set **Staff logins** to **4** and click **Save** | "Staff sign-ins: 0 of 4 included". The Activity log gets an entry for the change |
 | 3 | Edit the clinic's "About" or email section and save | "Saved: …" confirms it. Change it back afterwards |
 | 4 | Open **Activity log** | It lists the clinic creation and the limit change, with the admin as the actor |
 
@@ -181,6 +183,9 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 | 3 | Enter the right password, then the authenticator code, and click **Verify and sign in** | The Dashboard opens with "Good morning/afternoon/evening, Asha" and "Sunrise Dental & Physio · Owner" |
 | 4 | Look at the setup banner | It shows **1 of 7 done** and a **Next step: clinic profile and hours** button. There's no step list on the Dashboard |
 | 5 | Look at the sidebar | The groups are Dashboard · Setup · Front desk · Clinical · Billing · Review. The footer shows Dr. Asha Menon |
+| 6 | Click **Sign out**. Sign in again, and on the code step tick **Keep me signed in on this device** before you enter the code | The tick box reads "No code here for 30 days. Only on a device you alone use." You're signed in |
+| 7 | Sign out and sign in again with the password, in the same browser | There's no code step this time: the Dashboard opens straight after the password |
+| 8 | Sign in from the private window (another device, as far as the app knows) | The code step is asked for, as usual |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -477,6 +482,20 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
+### TC-E09 Who the nurse sees
+**Who:** the owner (normal window) and Meena (Nurse, a second browser)
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As the owner, open **Staff & roles** › Meena Iyer | An **Assists** card says "Every practitioner" (no one was ticked at the invite) |
+| 2 | Sign in as Meena and open **Patients** | Priya Sharma (booked with Dr. Asha Menon) is listed |
+| 3 | As the owner, on Meena's page click **Edit** under Assists. Tick only **Rahul Verma** and save | "Saved who they assist." The card says "Rahul Verma" |
+| 4 | As Meena, reload **Patients** | Priya Sharma is no longer listed; opening her record isn't possible |
+| 5 | As the owner, click **Edit**, untick everyone and save | The card says "Every practitioner" again |
+| 6 | As Meena, reload **Patients** | Priya Sharma is listed again (needed for section G) |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
 ---
 
 ## F. Patient portal (private window, ideally at phone size)
@@ -495,11 +514,13 @@ The Free plan allows 4 practitioners and 1 staff login. To test Reception, Nurse
 |---|---|---|
 | 1 | Click the Sunrise card | "Step 2 of 7 · Service". Prices are shown, and Others is last |
 | 2 | Choose a dental check-up | "Step 3 of 7 · Practitioner". Click **Any available** |
-| 3 | Pick a day 3 or more days ahead and a free time, then click **Hold … and continue** | "Step 5 of 7 · Details", with a timer "Time held for m:ss" |
-| 4 | Sign in. **UAT:** use the **email** box with `arjun.sunrise@yopmail.com`. Local: mobile (the code shows on screen) or email. Click **Send code**, enter the code and click **Continue** | "Who is this appointment for?" |
-| 5 | Enter the full name and click **Confirm booking** with no DOB, gender or terms | "Enter the date of birth", "Choose the gender", "Agree to the clinic's terms to book" (all at once) |
-| 6 | Fill them in and click **Confirm booking** | "You're booked", with the time and practitioner. A confirmation email arrives |
-| 7 | Desk window: refresh **Calendar** for that day | The online booking shows. Today/Dashboard flags it as new online |
+| 3 | Go back, choose **Dr. Asha Menon** and pick the day Priya is booked (TC-E04, 3 days ahead) | 10:00 shows in red with a line through it, and clicking it does nothing. Under the times: "Times in red are already booked or held by someone else." Go back and choose **Any available** again |
+| 4 | Pick a day 3 or more days ahead and a free time, then click **Hold … and continue** | "Step 5 of 7 · Details", with a timer "Time held for m:ss" |
+| 5 | *Local only:* on the sign-in card, look at the mobile box, then open the country list | It starts on 🇮🇳 **+91** (the clinic's country) with a sample number. The list has every country, with a search box (try `971`) |
+| 6 | Sign in. **UAT:** use the **email** box with `arjun.sunrise@yopmail.com`. Local: mobile (the code shows on screen) or email. Click **Send code**, enter the code and click **Continue** | "Who is this appointment for?" |
+| 7 | Enter the full name and click **Confirm booking** with no DOB, gender or terms | "Enter the date of birth", "Choose the gender", "Agree to the clinic's terms to book" (all at once) |
+| 8 | Fill them in and click **Confirm booking** | "You're booked", with the time and practitioner. A confirmation email arrives |
+| 9 | Desk window: refresh **Calendar** for that day | The online booking shows. Today/Dashboard flags it as new online |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -544,6 +565,22 @@ You don't need to finish these bookings.
 | 3 | Click **Add family member**: Aarav Nair, 02-03-2016, Male, **Save** | Aarav is listed as Child |
 | 4 | Open "Consents I've given" | Privacy notice is listed |
 | 5 | Start a booking and look at "Who is this appointment for?" | Aarav can be chosen |
+
+> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
+
+### TC-F07 Waiting list
+**Who:** Arjun (private window) and Anita at the desk (normal window). Needs the waiting list on (TC-C07) and the "Waiting-list offer" message on in **Messages**
+
+| # | Step | Expected result |
+|---|---|---|
+| 1 | As Arjun, start a booking for a dental check-up with **Dr. Asha Menon** and go to the time step | Below the times: "No time that works?" with a **Join waiting list** button |
+| 2 | Click **Join waiting list** | The card turns green: "You're on the waiting list", with a link to My bookings |
+| 3 | Open **My bookings** | A **Waiting list** section lists the check-up with a "Waiting" badge and a **Leave** button |
+| 4 | Desk window: open **Today** | The Waiting list card shows Arjun Nair, "Waiting since today", the service and practitioner, and an **Offer slot** button. The Dashboard's Waiting list tile counts 1 |
+| 5 | Click **Offer slot** | Local: "Offered Arjun Nair <day, time> by WhatsApp/SMS." His card turns green: "Offered · N min left". **UAT:** WhatsApp/SMS aren't connected, so it says "The offer couldn't be sent on any of the patient's channels. Call them instead: <day, time> is free." Skip steps 6 and 7 on UAT |
+| 6 | *Local only:* as Arjun, reload **My bookings** | The entry is green with "Time free now", the offered time, "N min left", and **Book this time** / **Not this time** |
+| 7 | *Local only:* click **Book this time** | The booking appears under Upcoming, and the entry leaves the waiting list. (**Not this time** instead says "Offer turned down. You stay on the waiting list.") |
+| 8 | On UAT, or if you didn't book: click **Leave** | The entry is removed; the desk's list no longer shows him after a refresh |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -722,6 +759,13 @@ You don't need to finish these bookings.
 | 1 | As the owner, click **Dashboard** | The setup banner is gone (setup is complete), and 4 charts show today's activity |
 | 2 | Click **Open reports** | Reports opens |
 | 3 | Click **Alerts** in the header | It lists items that need action (for example the new online booking) |
+| 4 | Look above **Overview** | Five tiles: **Today**, **Next 7 days**, **Patients** (with "+N new this month"), **Waiting list** and **Unpaid bills** (the amount and how many invoices). The figures match Today, Calendar, Patients and Invoices |
+| 5 | Click the **Unpaid bills** tile, then go back and click **Next 7 days** | They open Invoices and Calendar |
+| 6 | Look at the **Emergency booking** card | A red **On** badge, with "Patients can book emergency visits online · Mon–Fri 12:00–13:00 · … · ₹500" (from TC-C07) |
+| 7 | Click the switch to turn it off | The badge says **Off**: "Patients can only book regular visits online." In the private window, the services step no longer offers an emergency visit |
+| 8 | Click **Edit times** | Clinic setup › Booking rules opens (its Emergency booking section has the times, length and fee) |
+| 9 | Back on the Dashboard, turn the switch on again | The badge says **On**, and the emergency option is back on the booking page |
+| 10 | Sign in as Anita (Reception) | She lands on Today and has no Dashboard. As Rahul (Practitioner): the tiles say "Your patients" and count only his own figures, and there's no switch on the Emergency card |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -825,8 +869,8 @@ Do this only when you no longer need the test data.
 | B. Owner onboarding | 3 | | | |
 | C. Clinic setup | 10 | | | |
 | D. Staff & roles | 7 | | | |
-| E. Front desk | 8 | | | |
-| F. Patient portal | 6 | | | |
+| E. Front desk | 9 | | | |
+| F. Patient portal | 7 | | | |
 | G. Visit (8 steps) | 10 | | | |
 | H. Patient bills | 1 | | | |
 | I. Billing | 3 | | | |
@@ -834,7 +878,7 @@ Do this only when you no longer need the test data.
 | K. Dashboard, reports, audit | 3 | | | |
 | L. Security and edge cases | 4 | | | |
 | M. Admin wrap-up | 3 | | | |
-| **Total** | **67** | | | |
+| **Total** | **69** | | | |
 
 Tested by: ________ · Environment: Local / UAT · Build (commit): ________ · Date: ________
 
