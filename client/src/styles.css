@@ -2923,3 +2923,9 @@ button[aria-busy='true']::after, .btn.busy::after {
   .auth-main { flex-direction: column; align-items: center; justify-content: flex-start; }
   .auth-phone-logo { display: block; }
 }
+
+/* Admin dashboard (S03): the stat cards that open a filtered clinic list look like the other cards, not like links. */
+.stat-link { display: block; color: inherit; text-decoration: none; border-radius: 14px; }
+.stat-link > .stat { height: 100%; }
+.stat-link:hover > .stat { border-color: var(--primary); }
+.stat-link:focus-visible { outline: 3px solid rgba(47, 91, 231, 0.35); outline-offset: 2px; }
