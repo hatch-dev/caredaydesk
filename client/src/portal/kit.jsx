@@ -196,7 +196,8 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
               {back && <Link to={back} className="pt-back" aria-label="Back"><Icon name="chevron" size={18} /></Link>}
               <div className="pt-titles-text">
                 <h1>{title}</h1>
-                {subtitle && <p>{subtitle}</p>}
+                {/* A step page keeps its subtitle line while loading, so the band doesn't grow when it arrives. */}
+                {subtitle ? <p>{subtitle}</p> : step ? <p aria-hidden="true">{'\u00a0'}</p> : null}
               </div>
             </div>
           </div>

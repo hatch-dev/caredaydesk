@@ -29,7 +29,8 @@ export function HoldPage() {
       </PortalPage>
     );
   }
-  if (!hold || hold.status === 'confirmed') return <PortalPage title="Booking"><Loading /></PortalPage>;
+  // Loading: the same band as the details step, so it doesn't change size when the hold arrives.
+  if (!hold || hold.status === 'confirmed') return <PortalPage title="Your details" back="/book" step={5}><Loading /></PortalPage>;
   if (hold.status !== 'held') return <HoldEnded hold={hold} />;
   if (hold.rescheduleOf) return <ConfirmMove hold={hold} reload={reload} />;
   if (hold.payment && hold.payment.status !== 'paid') return <Deposit hold={hold} reload={reload} />;
@@ -422,7 +423,7 @@ export function Done() {
   const h = data?.hold;
   const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
-  if (!h) return <PortalPage title="Booking"><Loading /></PortalPage>;
+  if (!h) return <PortalPage title="You're booked" step={7}><Loading /></PortalPage>;
   if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
   const cur = h.clinic.currency;
   return (
