@@ -2,6 +2,7 @@
 // Workspace name, country, currency and data region are locked after creation (a database trigger enforces it),
 // so none of them is editable here; the clinic's address stays in its country for the same reason.
 import { FORMS, MODULES, SERVICE_CATALOG, SPECIALTIES, specialtyInfo } from '../catalog.js';
+import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -167,8 +168,8 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
     }
     if (value.practitionerType && !c.specialties.includes(value.practitionerType)) {
       fields.practitionerType = 'Choose one of the specialties the clinic offers';
-    } else if (value.practitionerType && !ownerKey) {
-      // Becoming a practitioner takes a seat.
+    } else if (value.practitionerType && !ownerKey && config.seatLimits) {
+      // Becoming a practitioner takes a seat (when seats are limited).
       const { rows } = await query(
         `SELECT s.practitioner_seats AS seats,
                 (SELECT count(*)::int FROM clinic_users u WHERE u.clinic_id = s.clinic_id AND u.is_practitioner AND u.status <> 'disabled') AS used

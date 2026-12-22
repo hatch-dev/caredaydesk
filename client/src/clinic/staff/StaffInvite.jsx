@@ -35,6 +35,7 @@ function Steps({ step, second }) {
 function seatNote(role, seats) {
   if (!seats) return null;
   const s = role.bookable ? seats.practitioners : seats.staffLogins;
+  if (s.total == null) return null; // no seat limits: nothing to count down
   const full = s.used >= s.total;
   const what = role.bookable ? 'practitioner seats' : 'staff logins';
   return { full, text: full ? `All ${s.total} ${what} in use` : `${s.total - s.used} of ${s.total} ${what} free` };
@@ -163,12 +164,12 @@ export default function StaffInvite() {
               {form.roles.map((r) => {
                 const seat = seatNote(r, form.seats);
                 return (
-                  <label key={r.key} className={`role-choice${values.role === r.key ? ' on' : ''}${seat.full ? ' full' : ''}${r.allowed ? '' : ' locked'}`}>
+                  <label key={r.key} className={`role-choice${values.role === r.key ? ' on' : ''}${seat?.full ? ' full' : ''}${r.allowed ? '' : ' locked'}`}>
                     <input type="radio" name="role" value={r.key} checked={values.role === r.key} disabled={!r.allowed} onChange={() => set('role', r.key)} />
                     <span className="role-choice-text">
                       <b>{r.label}{r.custom && <span className="role-custom"> (custom)</span>}</b>
                       <span>{r.desc}</span>
-                      <span className={`role-seat${seat.full ? ' warn-text' : ''}`}>{r.allowed ? seat.text : 'Only the owner can give this role'}</span>
+                      {(!r.allowed || seat) && <span className={`role-seat${seat?.full ? ' warn-text' : ''}`}>{r.allowed ? seat.text : 'Only the owner can give this role'}</span>}
                     </span>
                   </label>
                 );

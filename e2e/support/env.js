@@ -71,6 +71,7 @@ export const SERVER_ENV = {
   SMS_PROVIDER: 'dev-log',
   WHATSAPP_PROVIDER: 'dev-log',
   MESSAGE_SCHEDULER: 'off', // the tests send due reminders on demand (POST messages/run-due)
+  SEAT_LIMITS: 'on', // the staff tests check the plan's seat limits; seat-limits-off.spec.js turns them off
   DOCUMENTS_DIR: E2E.documentsDir,
   DOCUMENT_MAX_MB: '2',
   CLAMD_HOST: '127.0.0.1', // the documents tests start a stand-in clamd here; elsewhere uploads aren't tried

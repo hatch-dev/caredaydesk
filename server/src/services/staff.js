@@ -61,17 +61,19 @@ export async function seatUsage(clinicId, db = pool) {
        FROM clinic_subscriptions s WHERE s.clinic_id = $1`,
     [clinicId],
   );
-  return { practitioners: { used: r?.practitioners ?? 0, total: r?.seats ?? 0 }, staffLogins: { used: r?.staff ?? 0, total: r?.logins ?? 0 } };
+  // Without seat limits (SEAT_LIMITS off) there's no total: nothing to run out of.
+  const total = (n) => (config.seatLimits ? n ?? 0 : null);
+  return { practitioners: { used: r?.practitioners ?? 0, total: total(r?.seats) }, staffLogins: { used: r?.staff ?? 0, total: total(r?.logins) } };
 }
 
 /** The message when one more practitioner (or staff login) doesn't fit the plan, else null. */
 function seatProblem(usage, isPractitioner) {
   if (isPractitioner) {
     const { used, total } = usage.practitioners;
-    return used >= total ? `All ${plural(total, 'practitioner seat')} on your plan are in use. Deactivate a practitioner, or ask CareDayDesk to add seats.` : null;
+    return total != null && used >= total ? `All ${plural(total, 'practitioner seat')} on your plan are in use. Deactivate a practitioner, or ask CareDayDesk to add seats.` : null;
   }
   const { used, total } = usage.staffLogins;
-  if (used < total) return null;
+  if (total == null || used < total) return null;
   return total === 0
     ? 'Your plan has no staff logins besides practitioners. Ask CareDayDesk to change the plan.'
     : `Your plan includes ${plural(total, 'staff login')} (besides practitioners) and ${total === 1 ? 'it is' : 'all are'} in use. Deactivate someone, or ask CareDayDesk to change the plan.`;

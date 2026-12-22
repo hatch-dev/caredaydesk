@@ -52,6 +52,10 @@ export const config = {
   // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
   adminTwoStep: env.ADMIN_TWO_STEP !== 'off',
 
+  // SEAT_LIMITS=on caps practitioners and staff logins at the clinic's plan. Off for now: a clinic can add as many
+  // practitioners and staff as it needs, and the clinic app shows no seat counts.
+  seatLimits: env.SEAT_LIMITS === 'on',
+
   // Patient documents, encrypted, outside the public uploads folder. Back this folder up with the database.
   documentsDir: path.resolve(SERVER_ROOT, env.DOCUMENTS_DIR || 'storage/documents'),
   // Largest document a clinic may upload, in MB.

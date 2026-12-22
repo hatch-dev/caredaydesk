@@ -42,7 +42,7 @@ export function StaffHead({ sub, seats, action }) {
       <div>
         <h1>Staff &amp; roles</h1>
         {sub && <p className="sub">{sub}</p>}
-        {seats && (
+        {seats?.practitioners.total != null && (
           <p className="staff-seats">
             <Seats label="Practitioner seats" {...seats.practitioners} /> · <Seats label="Staff logins" {...seats.staffLogins} />
           </p>
