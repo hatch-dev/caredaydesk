@@ -3,20 +3,24 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Loading } from '../components/ui.jsx';
+import Icon from '../components/Icon.jsx';
 import { FieldErr, PortalPage, portal, usePortal } from './kit.jsx';
 import { SignedIn } from './My.jsx';
 
+const Opt = () => <span className="pt-opt">Optional</span>;
+
 function Question({ q, i, value, onChange, error }) {
   const id = `q-${i}`;
-  const label = <label htmlFor={id}>{q.label}{!q.required && <span className="opt"> Optional</span>}</label>;
+  const num = <span className="pt-q-num" aria-hidden="true">{i + 1}</span>;
   if (q.type === 'yesno') {
     return (
-      <fieldset className="field" aria-invalid={!!error}>
-        <legend>{q.label}{!q.required && <span className="opt"> Optional</span>}</legend>
-        <div className="pt-two">
+      <fieldset className={`pt-q${error ? ' invalid' : ''}`} aria-invalid={!!error}>
+        <legend className="pt-q-label">{num}<span>{q.label}{!q.required && <Opt />}</span></legend>
+        <div className="pt-yesno">
           {['yes', 'no'].map((x) => (
-            <label key={x} className="pt-check">
+            <label key={x} className={`pt-yesno-opt${value === x ? ' on' : ''}`}>
               <input type="radio" name={id} checked={value === x} onChange={() => onChange(x)} />
+              <Icon name={x === 'yes' ? 'check' : 'close'} size={15} />
               <span>{x === 'yes' ? 'Yes' : 'No'}</span>
             </label>
           ))}
@@ -26,11 +30,11 @@ function Question({ q, i, value, onChange, error }) {
     );
   }
   return (
-    <div className="field">
-      {label}
+    <div className={`pt-q${error ? ' invalid' : ''}`}>
+      <label htmlFor={id} className="pt-q-label">{num}<span>{q.label}{!q.required && <Opt />}</span></label>
       {q.type === 'long'
-        ? <textarea id={id} className="input" rows={3} maxLength={2000} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />
-        : <input id={id} className="input" type={q.type === 'date' ? 'date' : 'text'} maxLength={2000} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />}
+        ? <textarea id={id} className="input" rows={3} maxLength={2000} placeholder="Type your answer" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />
+        : <input id={id} className="input" type={q.type === 'date' ? 'date' : 'text'} maxLength={2000} placeholder={q.type === 'date' ? undefined : 'Type your answer'} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} />}
       <FieldErr msg={error} />
     </div>
   );
@@ -59,34 +63,56 @@ function Fill({ data, bookingId, formId }) {
       setBusy(false);
     }
   };
+  const answered = answers.filter((a) => String(a).trim()).length;
+  const total = f.questions.length;
+  const consent = f.kind === 'consent';
+  const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <form onSubmit={submit} noValidate>
-      <p className="muted">For {data.booking.patient} · {data.booking.clinic} · {data.booking.ref}</p>
-      {f.kind === 'consent' ? (
-        <section className="pt-card mt-12">
-          <div className="pt-consent">{f.body}</div>
-          <label className="pt-check mt-12">
+    <form onSubmit={submit} noValidate className="pt-stack pt-fill">
+      <div className="pt-fill-meta">
+        <span><Icon name="user" size={13} />{data.booking.patient}</span>
+        <span><Icon name="building" size={13} />{data.booking.clinic}</span>
+        <span className="pt-nowrap"><Icon name="calendar" size={13} />{data.booking.ref}</span>
+      </div>
+      {consent ? (
+        <section className="pt-card pt-sign">
+          <h2 className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Please read</h2>
+          <div className="pt-consent" tabIndex={0}>{f.body}</div>
+          <label className={`pt-agree${agree ? ' on' : ''}${errors.agree ? ' invalid' : ''}`}>
             <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); clear('agree'); }} aria-invalid={!!errors.agree} />
             <span>I have read this and I agree.</span>
           </label>
           <FieldErr msg={errors.agree} />
-          <div className="field mt-12">
+          <div className="field">
             <label htmlFor="sign-name">Type your full name to sign</label>
-            <input id="sign-name" className="input" autoComplete="name" maxLength={80} value={name} onChange={(e) => { setName(e.target.value); clear('signedName'); }} aria-invalid={!!errors.signedName} />
+            <input id="sign-name" className="input" autoComplete="name" maxLength={80} placeholder="e.g. Priya Sharma" value={name} onChange={(e) => { setName(e.target.value); clear('signedName'); }} aria-invalid={!!errors.signedName} />
             <FieldErr msg={errors.signedName} />
+          </div>
+          <div className={`pt-signature${name.trim() ? ' on' : ''}`} aria-hidden="true">
+            <span className="pt-signature-name">{name.trim() || 'Your signature'}</span>
+            <span className="pt-signature-line">Signed electronically · {today}</span>
           </div>
         </section>
       ) : (
-        <section className="pt-card pt-form mt-12">
+        <section className="pt-card pt-questions">
+          <div className="pt-fill-head">
+            <h2 className="pt-card-h"><span className="pt-ic violet"><Icon name="clipboard" size={16} /></span>Your answers</h2>
+            <span className="pt-fill-count">{answered} of {total} answered</span>
+          </div>
+          <div className="pt-progress" aria-hidden="true"><span style={{ width: `${total ? (answered / total) * 100 : 0}%` }} /></div>
           {f.questions.map((q, i) => (
-            <Question key={i} q={q} i={i} value={answers[i]} error={errors[`answers.${i}`]}
-              onChange={(val) => { setAnswers((a) => a.map((x, j) => (j === i ? val : x))); clear(`answers.${i}`); }} />
+            <div key={i} className="pt-q-row">
+              <Question q={q} i={i} value={answers[i]} error={errors[`answers.${i}`]}
+                onChange={(val) => { setAnswers((a) => a.map((x, j) => (j === i ? val : x))); clear(`answers.${i}`); }} />
+            </div>
           ))}
         </section>
       )}
       <ErrorBox error={error} />
-      <button type="submit" className="btn primary lg block mt-16" disabled={busy}>{busy ? 'Sending…' : f.kind === 'consent' ? 'Sign' : 'Send'}</button>
-      <p className="muted small pt-center mt-8">Only the clinic sees your answers. Version {f.version}.</p>
+      <button type="submit" className="btn primary lg block pt-icon-btn" disabled={busy}>
+        {busy ? 'Sending…' : consent ? <><Icon name="edit" size={16} />Sign</> : <><Icon name="send" size={16} />Send</>}
+      </button>
+      <p className="muted small pt-center pt-fill-note"><Icon name="lock" size={13} />Only the clinic sees your {consent ? 'signature' : 'answers'} · version {f.version}</p>
     </form>
   );
 }
@@ -99,7 +125,7 @@ function FillPage() {
       {error && <ErrorBox error={error} />}
       {!data && !error && <Loading />}
       {data && (data.done
-        ? <section className="pt-card pt-center"><p>This form is already filled in.</p><Link className="btn mt-12" to="/my">Back to my bookings</Link></section>
+        ? <section className="pt-card pt-empty-card"><span className="pt-done-mini" aria-hidden="true"><Icon name="check" size={22} /></span><p>This form is already filled in.</p><Link className="btn mt-12" to="/my">Back to my bookings</Link></section>
         : <Fill data={data} bookingId={bookingId} formId={formId} />)}
     </PortalPage>
   );

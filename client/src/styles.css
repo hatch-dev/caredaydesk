@@ -3427,3 +3427,51 @@ button[aria-busy='true']::after, .btn.busy::after {
   .clinic-topbar .topbar-alerts .btn:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
   .clinic-topbar .topbar-alerts .btn.has-alerts svg { color: #ffc46b; }
 }
+
+/* Patient portal: a clinic form (numbered questions, yes/no buttons, progress) and a consent to read and sign. */
+.pt-fill-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.pt-fill-meta span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--surface); border: 1px solid rgba(16, 24, 40, 0.08); font-size: 12.5px; font-weight: 600; color: #3d434d; }
+.pt-fill-meta svg { color: var(--primary); }
+.pt-fill-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pt-fill-count { font-size: 12.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.pt-progress { height: 6px; margin: 12px 0 4px; border-radius: 999px; background: #e8eeff; overflow: hidden; }
+.pt-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #5d86ff, #2f5be7); transition: width 0.25s; }
+.pt-questions { display: flex; flex-direction: column; gap: 0; }
+.pt-q { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pt-q-row { padding-top: 16px; }
+.pt-q-row + .pt-q-row { border-top: 1px dashed var(--border); margin-top: 16px; }
+fieldset.pt-q > legend { margin-bottom: 8px; }
+.pt-q-label { display: flex; align-items: flex-start; gap: 10px; padding: 0; font-size: 14.5px; font-weight: 600; color: var(--text); line-height: 1.4; }
+.pt-q-num { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; background: #e8eeff; color: #2f5be7; font-size: 12px; font-weight: 700; margin-top: -1px; }
+.pt-q-label > span:last-child { flex: 1; min-width: 0; }
+.pt-q > .input, .pt-q > .pt-yesno, .pt-q > .error { margin-left: 34px; width: calc(100% - 34px); }
+.pt-q textarea.input { resize: vertical; min-height: 80px; }
+.pt-q.invalid .pt-q-num { background: #ffe8ec; color: var(--danger); }
+.pt-opt { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #eceef1; color: #5b616b; font-size: 11px; font-weight: 600; vertical-align: 2px; white-space: nowrap; }
+.pt-yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pt-yesno-opt { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); font-weight: 600; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.pt-yesno-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pt-yesno-opt svg { color: var(--text-soft); }
+.pt-yesno-opt:hover { border-color: #aebcf0; }
+.pt-yesno-opt:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pt-yesno-opt.on { border-color: var(--primary); background: #eef2ff; color: #2643c9; box-shadow: 0 0 0 1px var(--primary); }
+.pt-yesno-opt.on svg { color: #2f5be7; }
+.pt-fill-note { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.pt-sign { display: flex; flex-direction: column; gap: 14px; }
+.pt-sign .pt-consent { margin: 0; padding: 14px 16px; border-radius: 12px; background: #f7f8fb; border: 1px solid var(--border); font-size: 14.5px; color: #2b3038; }
+.pt-agree { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 12px; cursor: pointer; font-weight: 600; transition: border-color 0.15s, background 0.15s; }
+.pt-agree input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary); flex: 0 0 auto; }
+.pt-agree.on { border-color: rgba(21, 128, 61, 0.4); background: #f4fbf6; }
+.pt-agree.invalid { border-color: var(--danger); }
+.pt-agree + .error { margin-top: -8px; }
+.pt-sign .field { margin: 0; }
+.pt-signature { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 10px; border: 1px dashed var(--border-strong); border-radius: 12px; background: #fcfcfe; }
+.pt-signature-name { min-height: 34px; font-family: 'Segoe Script', 'Brush Script MT', 'Snell Roundhand', cursive; font-size: 24px; line-height: 1.3; color: #a3a8b3; border-bottom: 1px solid var(--border-strong); overflow-wrap: anywhere; }
+.pt-signature.on .pt-signature-name { color: #1f3a9e; }
+.pt-signature-line { font-size: 12px; color: var(--text-muted); }
+.pt-done-mini { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #e6f6eb; color: #15803d; }
+/* A signed form, read back from Bills & records. */
+.pt-record .pt-consent { margin: 0; padding: 14px 16px; border-radius: 12px; background: #f7f8fb; border: 1px solid var(--border); }
+.pt-record-sign { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: #f4fbf6; border: 1px solid rgba(21, 128, 61, 0.25); }
+.pt-record-sign b { display: block; font-family: 'Segoe Script', 'Brush Script MT', 'Snell Roundhand', cursive; font-size: 20px; font-weight: 400; color: #1f3a9e; line-height: 1.3; }
+.pt-record-sign small { color: var(--text-muted); font-size: 12px; }

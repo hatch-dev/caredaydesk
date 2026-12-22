@@ -364,7 +364,7 @@ function FormRecord() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {f && (
-        <section className="pt-card pt-stack">
+        <section className="pt-card pt-stack pt-record">
           {f.body && <p className="pt-consent">{f.body}</p>}
           {f.answers.length > 0 && (
             <dl className="pt-facts">
@@ -373,7 +373,10 @@ function FormRecord() {
               ))}
             </dl>
           )}
-          <p className="muted small">Signed by {f.signedName ?? f.patient} on {longDate(f.date)}, {f.time} · version {f.version}</p>
+          <div className="pt-record-sign">
+            <span className="pt-ic teal" aria-hidden="true"><Icon name="check" size={16} /></span>
+            <div><b aria-hidden="true">{f.signedName ?? f.patient}</b><small>Signed by {f.signedName ?? f.patient} on {longDate(f.date)}, {f.time} · version {f.version}</small></div>
+          </div>
         </section>
       )}
     </PortalPage>
