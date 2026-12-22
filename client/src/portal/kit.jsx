@@ -139,9 +139,16 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Each page and each booking step opens at the top with the full band: the scroll left over from the step before
+  // (or a reload) would otherwise open it shrunk.
+  const { pathname } = useLocation();
+  useLayoutEffect(() => {
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    window.scrollTo(0, 0);
+    setCompact(false);
+  }, [pathname, step]);
   useEffect(() => {
     const onScroll = () => setCompact((c) => (c ? window.scrollY > 24 : window.scrollY > 72));
-    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
