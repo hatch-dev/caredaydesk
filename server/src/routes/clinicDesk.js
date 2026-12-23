@@ -35,7 +35,7 @@ router.get('/patients/search', async (req, res) => {
   res.json({ patients: await searchPatients(req.clinic, req.clinicUser, req.query.q) });
 });
 router.get('/patients', async (req, res) => {
-  res.json({ patients: await listPatients(req.clinic, req.clinicUser, req.query.q) });
+  res.json(await listPatients(req.clinic, req.clinicUser, req.query.q));
 });
 /** What the register / edit form offers. */
 router.get('/patients/form', async (req, res) => {

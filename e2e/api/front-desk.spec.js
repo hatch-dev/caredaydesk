@@ -115,7 +115,11 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect(await names('31001')).toEqual(expect.arrayContaining(['Priya Sharma', 'P Sharma']));
   expect(await names(priya.patientNo.toLowerCase())).toEqual(['Priya Sharma']);
   expect(await names('a')).toEqual([]);
-  expect((await desk.get(at('/patients'))).json.patients.map((p) => p.name)).toEqual(['P Sharma', 'Aarav Sharma', 'Priya Sharma']);
+  const listed = (await desk.get(at('/patients'))).json;
+  expect(listed.patients.map((p) => p.name)).toEqual(['P Sharma', 'Aarav Sharma', 'Priya Sharma']);
+  expect(listed.total).toBe(3);
+  expect(listed.patients[2]).toMatchObject({ nextVisit: null, lastVisit: null, guardian: null });
+  expect(listed.patients[1].guardian).toBe('Priya Sharma');
 
   // Edit: what changed is listed and audited.
   const edit = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: [{ kind: 'condition', text: 'Diabetic' }] });

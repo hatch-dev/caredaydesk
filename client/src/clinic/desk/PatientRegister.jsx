@@ -2,7 +2,7 @@
 // questions and reminders with the privacy notice, plus the family link a patient under 18 needs. Allergies and
 // medicines or conditions are saved as the patient's medical alerts. Warns about a possible duplicate before saving;
 // "Not the same, continue" saves anyway.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -67,12 +67,12 @@ function ageFrom(dob) {
 const ageText = (age) => (age === 0 ? 'Under 1 year old' : `${age} year${age === 1 ? '' : 's'} old`);
 
 /** Moves to the first field the save marked, so it's the next thing typed in. */
-const focusFirstError = () => requestAnimationFrame(() => {
+const focusFirstError = () => {
   const el = document.querySelector('.desk-pt [aria-invalid="true"]');
   if (!el) return;
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el.focus({ preventScroll: true });
-});
+};
 
 function PatientForm({ form, record }) {
   const { api, to } = useClinic();
@@ -84,6 +84,9 @@ function PatientForm({ form, record }) {
   const { values, set, bind, errors, setErrors } = useForm(start.current);
   const saver = useSaver();
   const [familyOk, setFamilyOk] = useState(false);
+  // Bumped by a failed save; the effect runs once the red marks are on the page.
+  const [failedSaves, setFailedSaves] = useState(0);
+  useEffect(() => { if (failedSaves) focusFirstError(); }, [failedSaves]);
   const allergyCount = useRef(0);
   const privacySigned = !!record?.forms.signed.some((s) => form.privacy && s.title === form.privacy.title && s.version === form.privacy.version);
   const reported = (p?.alerts ?? []).filter((a) => a.reported);
@@ -112,7 +115,7 @@ function PatientForm({ form, record }) {
       delete out[k];
     }
     setErrors(out);
-    focusFirstError();
+    setFailedSaves((n) => n + 1);
   };
   const save = async (notDuplicate = false) => {
     const r = await saver.run(

@@ -3888,3 +3888,39 @@ tr.busy td { background: var(--warn-soft); }
 .rec-page .card-title-row label.btn { gap: 5px; }
 .rec-tile { max-width: 260px; }
 .rec-facts a { text-decoration: none; }
+
+/* Patients list: a large search box, rows that open the record, the next and last visit, and Book / Open on each row. */
+.pl-card { padding: 0; overflow: hidden; }
+.pl-search { position: relative; display: flex; align-items: center; margin: 18px 20px 0; }
+.pl-search > svg { position: absolute; left: 14px; color: #9aa1ad; pointer-events: none; }
+.pl-search .input { height: 48px; padding: 0 44px; font-size: 15.5px; border-radius: 12px; width: 100%; }
+.pl-clear { position: absolute; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.pl-clear:hover { background: var(--surface-muted); color: var(--text); }
+.pl-hint { margin: 8px 20px 14px; font-size: 13px; color: var(--text-muted); }
+.pl-table { margin: 0; }
+.pl-table th:first-child, .pl-table td:first-child { padding-left: 20px; }
+.pl-table th:last-child, .pl-table td:last-child { padding-right: 20px; }
+.pl-row { cursor: pointer; }
+.pl-row:hover td { background: #f7f9fc; }
+.pl-row td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.pl-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pl-who .pt-avatar { width: 40px; height: 40px; font-size: 13.5px; }
+.pl-who-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-name { font-weight: 600; font-size: 15px; color: var(--text); text-decoration: none; }
+.pl-name:hover { color: var(--primary); text-decoration: underline; }
+.pl-meta { font-size: 13px; color: var(--text-muted); }
+.pl-who-text .alert-chips { margin-top: 3px; }
+.pl-contact { line-height: 1.45; }
+.pl-tel { display: block; color: var(--text); text-decoration: none; white-space: nowrap; }
+.pl-tel:hover { color: var(--primary); text-decoration: underline; }
+.pl-email { display: block; font-size: 13px; color: var(--text-muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-next { font-weight: 600; color: var(--primary); }
+.pl-actions { text-align: right; white-space: nowrap; }
+.pl-actions .btn + .btn { margin-left: 8px; }
+.pl-empty { margin: 8px 20px 24px; }
+.pl-more { margin: 0; padding: 12px 20px 16px; font-size: 13px; border-top: 1px solid var(--border); }
+@media (max-width: 1100px) { .pl-last { display: none; } }
+@media (max-width: 760px) {
+  .pl-contact { display: none; }
+  .pl-actions .btn:first-child { display: none; }
+}

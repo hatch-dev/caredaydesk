@@ -110,6 +110,28 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('status')).toContainText('Registered Riya Sharma');
   });
 
+  await test.step('the Patients list: count, rows with contact and visits, search, Enter opens the only match', async () => {
+    await page.goto(`/clinic/${C.slug}/patients`);
+    await expect(page.getByText('3 patients · newest first')).toBeVisible();
+    const box = page.getByLabel('Find a patient');
+    await expect(box).toBeFocused();
+    const row = page.getByRole('row').filter({ hasText: 'Priya Sharma' });
+    await expect(row).toContainText('98450 41001');
+    await expect(row).toContainText('None booked');
+    await expect(row.getByRole('link', { name: 'Book' })).toBeVisible();
+    await shot(page, 'desk-patients.png');
+    await box.fill('p');
+    await expect(page.getByText('Type one more letter to search.')).toBeVisible();
+    await box.fill('zzzz');
+    await expect(page.getByText('No patients match “zzzz”.')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear the search' }).first().click();
+    await expect(box).toHaveValue('');
+    await box.fill('P Sharma');
+    await expect(page.getByText('1 match for “P Sharma”')).toBeVisible();
+    await box.press('Enter');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('P Sharma');
+  });
+
   await test.step('the top-bar search opens the record; Book from there', async () => {
     const search = page.getByRole('searchbox', { name: 'Search patients' });
     await search.fill('priya');

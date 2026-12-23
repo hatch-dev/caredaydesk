@@ -103,7 +103,7 @@ export async function searchPatients(clinic, user, q) {
   const params = [clinic.id, `%${text.toLowerCase()}%`, num.length >= 3 ? `%${num}%` : null, text.toUpperCase()];
   if (scope === 'own') params.push(await ownOf(user));
   const { rows } = await query(
-    `${SELECT}
+    `${LIST_SELECT}
       WHERE cp.clinic_id = $1 AND p.removed_at IS NULL
         AND (lower(p.name) LIKE $2 OR upper(p.patient_no) LIKE '%' || $4 || '%'
              OR ($3::text IS NOT NULL AND regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g') LIKE $3))
@@ -113,11 +113,19 @@ export async function searchPatients(clinic, user, q) {
     params,
   );
   const today = clinicToday(clinic);
-  return rows.map((r) => brief(patientJson(r, today)));
+  return rows.map((r) => listItem(r, today));
 }
 
 /** A line about a patient, as search results and the booking panel show them. */
 const brief = (p) => ({ id: p.id, patientNo: p.patientNo, name: p.name, mobile: p.mobile, age: p.age, gender: p.gender, alerts: p.alerts.map((a) => a.label) });
+// The list and search rows also carry the email, the guardian and the next and last visit, so the desk can tell people apart.
+const LIST_SELECT = SELECT.replace('cp.created_at AS since,', `cp.created_at AS since,
+         (SELECT min(a.starts_at) FROM appointments a WHERE a.clinic_id = cp.clinic_id AND a.patient_id = p.id AND a.status = 'confirmed' AND a.starts_at > now()) AS next_visit,
+         (SELECT max(a.starts_at) FROM appointments a WHERE a.clinic_id = cp.clinic_id AND a.patient_id = p.id AND a.status IN ('completed', 'arrived', 'in_treatment')) AS last_visit,`);
+const listItem = (r, today) => {
+  const p = patientJson(r, today);
+  return { ...brief(p), email: p.email, guardian: p.guardian?.name ?? null, nextVisit: r.next_visit ?? null, lastVisit: r.last_visit ?? null };
+};
 
 /** The patient strip on the visit screens; access is checked on the appointment instead. */
 export async function patientCard(clinic, id) {
@@ -132,15 +140,19 @@ export async function patientBrief(clinic, user, id) {
 }
 
 /** The patients list (Patients page): newest first, or a search. */
+/** The newest 50 patients (or a search), and how many patients the user can see in all. */
 export async function listPatients(clinic, user, q) {
-  if (String(q ?? '').trim().length >= 2) return searchPatients(clinic, user, q);
+  if (String(q ?? '').trim().length >= 2) {
+    const patients = await searchPatients(clinic, user, q);
+    return { patients, total: patients.length };
+  }
   const scope = patientScope(user);
   const { rows } = await query(
-    `${SELECT} WHERE cp.clinic_id = $1 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(2)}` : ''} ORDER BY cp.created_at DESC LIMIT 50`,
+    `SELECT *, count(*) OVER () AS total FROM (${LIST_SELECT} WHERE cp.clinic_id = $1 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(2)}` : ''}) x ORDER BY since DESC LIMIT 50`,
     scope === 'own' ? [clinic.id, await ownOf(user)] : [clinic.id],
   );
   const today = clinicToday(clinic);
-  return rows.map((r) => brief(patientJson(r, today)));
+  return { patients: rows.map((r) => listItem(r, today)), total: Number(rows[0]?.total ?? 0) };
 }
 
 // ---------------------------------------------------------------- register and edit
