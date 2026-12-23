@@ -100,10 +100,10 @@ test('my day with history and plans, then the plans list', async ({ page }) => {
   await expect(molar).toContainText('₹4,500 done');
   await expect(molar).toContainText('Accepted');
   await shot(page, 'treatment-plans.png');
-  await page.getByRole('button', { name: 'Waiting for patient (1)' }).click();
+  await page.getByRole('button', { name: 'Waiting for patient 1' }).click();
   await expect(planRows).toHaveCount(1);
   await expect(planRows.first()).toContainText('Braces');
-  await page.getByRole('button', { name: 'Open (2)' }).click();
+  await page.getByRole('button', { name: 'Open 2' }).click();
   await page.getByRole('searchbox', { name: 'Search plans' }).fill('priya');
   await expect(planRows).toHaveCount(1);
   await planRows.first().getByRole('link', { name: 'Open plan: Priya Sharma' }).click();

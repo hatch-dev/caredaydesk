@@ -240,19 +240,19 @@ function FollowUp({ data, done, money }) {
 
 // ---------------------------------------------------------------- V00 the map
 const MAP = [
-  ['Check-in', 'Reception', 'Arrived', 'Identity, alerts, intake, consent, room'],
-  ['Consultation & charting', 'Practitioner', 'In treatment', 'History, vitals, assessment, notes, diagnosis'],
-  ['Treatment plan', 'Practitioner', 'Plan proposed → accepted', 'Stages, estimate, patient’s acceptance'],
-  ['Procedures completed', 'Practitioner', 'Completed', 'What was done today; signing locks the notes'],
-  ['Invoice', 'Reception', 'Invoice issued', 'Items from step 4, discount, tax, deposit applied'],
-  ['Payment / part-payment', 'Reception', 'Partly paid or paid', 'Several methods; the rest stays on account'],
-  ['Receipt', 'Reception', 'Receipt issued', 'Print, SMS or email; balance shown'],
-  ['Follow-up', 'Reception', 'Visit closed', 'Next visit booked, reminder set, or none needed'],
+  ['Check-in', 'Reception', 'Arrived', 'Identity, alerts, intake, consent, room', 'user'],
+  ['Consultation & charting', 'Practitioner', 'In treatment', 'History, vitals, assessment, notes, diagnosis', 'stethoscope'],
+  ['Treatment plan', 'Practitioner', 'Plan proposed → accepted', 'Stages, estimate, patient’s acceptance', 'clipboard'],
+  ['Procedures completed', 'Practitioner', 'Completed', 'What was done today; signing locks the notes', 'clipboardCheck'],
+  ['Invoice', 'Reception', 'Invoice issued', 'Items from step 4, discount, tax, deposit applied', 'receipt'],
+  ['Payment / part-payment', 'Reception', 'Partly paid or paid', 'Several methods; the rest stays on account', 'card'],
+  ['Receipt', 'Reception', 'Receipt issued', 'Print, SMS or email; balance shown', 'send'],
+  ['Follow-up', 'Reception', 'Visit closed', 'Next visit booked, reminder set, or none needed', 'calendarCheck'],
 ];
 export function VisitMap() {
   const { to } = useClinic();
   return (
-    <div className="page desk-page">
+    <div className="page desk-page pk-page">
       <div className="page-head">
         <div>
           <h1>In-clinic visit</h1>
@@ -260,20 +260,27 @@ export function VisitMap() {
         </div>
       </div>
       <ol className="visit-map">
-        {MAP.map(([title, who, status, what], i) => (
-          <li key={title} className="card">
-            <span className="muted small">{i + 1} · {who}</span>
+        {MAP.map(([title, who, status, what, icon], i) => (
+          <li key={title} className={`card vm-step ${who.toLowerCase()}`}>
+            <span className="vm-top">
+              <span className="vm-no">{i + 1}</span>
+              <span className="vm-ic" aria-hidden="true"><Icon name={icon} size={18} /></span>
+              <span className={`vm-who ${who.toLowerCase()}`}>{who}</span>
+            </span>
             <strong>{title}</strong>
-            <span className="small visit-map-status">{status}</span>
             <span className="muted small">{what}</span>
+            <span className="vm-status"><Icon name="check" size={13} /> {status}</span>
           </li>
         ))}
       </ol>
-      <ul className="muted small mt-16 visit-map-notes">
-        <li>No plan needed: the practitioner goes from step 2 to step 4.</li>
-        <li>Nothing done but a consultation: step 4 records the consultation, so the invoice still comes from what was done.</li>
-        <li>Signing at step 4 puts the visit on the desk’s list to bill (the Bill button in Today).</li>
-      </ul>
+      <section className="card desk-card mt-16 vm-notes" aria-label="Good to know">
+        <span className="side-ic blue" aria-hidden="true"><Icon name="info" size={16} /></span>
+        <ul>
+          <li>No plan needed: the practitioner goes from step 2 to step 4.</li>
+          <li>Nothing done but a consultation: step 4 records the consultation, so the invoice still comes from what was done.</li>
+          <li>Signing at step 4 puts the visit on the desk’s list to bill (the Bill button in Today).</li>
+        </ul>
+      </section>
     </div>
   );
 }

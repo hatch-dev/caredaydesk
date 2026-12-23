@@ -6,8 +6,11 @@ import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney, longDate } from '../desk/deskKit.jsx';
+import Icon from '../../components/Icon.jsx';
+import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
 
 const CARDS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card (POS)'], ['bank', 'Bank transfer'], ['online', 'Online (gateway)']];
+const LOOK = { cash: ['receipt', 'teal'], upi: ['phone', 'violet'], card: ['card', 'blue'], bank: ['building', 'amber'], online: ['globe', 'blue'] };
 const TONE = { recorded_offline: 'muted', reconciled: 'ok', gateway_verified: 'ok', mismatch: 'danger', pending: 'warn', refund: 'info' };
 
 function csvOf(rows) {
@@ -102,49 +105,55 @@ export default function Collections() {
   const pickable = rows.filter((r) => r.reconcilable && r.state !== 'reconciled');
 
   return (
-    <div className="page desk-page">
+    <div className="page desk-page pk-page">
       <div className="page-head">
         <div>
           <h1>Daily collections</h1>
           <p className="sub">Match what was recorded with the cash drawer, POS slips, bank and gateway.</p>
         </div>
+        <div className="head-actions no-print">
+          <button type="button" className="btn" onClick={exportCsv} disabled={!data.rows.length}><Icon name="download" size={15} /> Export CSV</button>
+          <button type="button" className="btn" onClick={() => window.print()} disabled={!data.rows.length}><Icon name="file" size={15} /> Export PDF</button>
+          {can && <button type="button" className="btn primary" onClick={() => setAsking({ kind: 'close' })}><Icon name="lock" size={15} /> Close the day</button>}
+        </div>
       </div>
-      <div className="list-tools mb-16 no-print">
-        <input type="date" className="input" aria-label="Day" max={data.today} value={date || data.date} onChange={(e) => { setDate(e.target.value); setPicked([]); }} />
-        <select className="input" aria-label="Collected by" value={staff} onChange={(e) => setStaff(e.target.value)}>
-          <option value="">All staff</option>
-          {data.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-        <button type="button" className="btn" onClick={exportCsv} disabled={!data.rows.length}>Export CSV</button>
-        <button type="button" className="btn" onClick={() => window.print()} disabled={!data.rows.length}>Export PDF</button>
-        {can && <button type="button" className="btn primary" onClick={() => setAsking({ kind: 'close' })}>Close the day</button>}
-      </div>
+      <Toolbar>
+        <label className="pk-inline-field"><Icon name="calendar" size={16} />
+          <input type="date" className="input" aria-label="Day" max={data.today} value={date || data.date} onChange={(e) => { setDate(e.target.value); setPicked([]); }} />
+        </label>
+        <label className="pk-inline-field"><Icon name="user" size={16} />
+          <select className="input" aria-label="Collected by" value={staff} onChange={(e) => setStaff(e.target.value)}>
+            <option value="">All staff</option>
+            {data.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      </Toolbar>
       <p className="print-only"><strong>Daily collections · {longDate(data.date)}</strong>{staff ? ` · ${data.staff.find((s) => s.id === staff)?.name ?? ''}` : ''}</p>
       {locked && <p className="alert info mb-16">{longDate(data.date)} was closed by {data.closed.by} on {new Date(data.closed.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Its payments are locked.</p>}
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
-      <div className="collect-cards">
+      <div className="pk-tiles five">
         {CARDS.map(([k, l]) => (
-          <section key={k} className="card collect-card" aria-label={l}>
-            <span className="muted small">{l}</span>
-            <strong>{money(data.totals[k])}</strong>
-            <span className="muted small">{sub[k]}</span>
+          <section key={k} className="pk-tile" aria-label={l}>
+            <span className="pk-tile-top">
+              <span className="pk-tile-label">{l}</span>
+              <span className={`side-ic ${LOOK[k][1]}`} aria-hidden="true"><Icon name={LOOK[k][0]} size={15} /></span>
+            </span>
+            <strong className="pk-tile-value">{money(data.totals[k])}</strong>
+            <span className="pk-tile-sub">{sub[k]}</span>
           </section>
         ))}
       </div>
-      <section className="card mt-16" aria-labelledby="pay-title">
-        <div className="card-title-row">
-          <h2 id="pay-title">Payments</h2>
-          <div className="seg" role="group" aria-label="Show">
-            {[['all', `All ${data.counts.all}`], ['open', `Unreconciled ${data.counts.unreconciled}`], ['mismatch', `Mismatch ${data.counts.mismatch}`]].map(([k, l]) => (
-              <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>
-            ))}
-          </div>
-          {can && <button type="button" className="btn sm" disabled={!picked.length} onClick={reconcileSelected}>Mark selected reconciled</button>}
+      <section className="card desk-card mt-16" aria-labelledby="pay-title">
+        <CardHead id="pay-title" icon="card" title="Payments">
+          {can && <button type="button" className="btn sm" disabled={!picked.length} onClick={reconcileSelected}><Icon name="check" size={14} /> Mark selected reconciled</button>}
+        </CardHead>
+        <div className="mb-16">
+          <Seg label="Show" value={show} onChange={setShow}
+            options={[['all', 'All', data.counts.all], ['open', 'Unreconciled', data.counts.unreconciled], ['mismatch', 'Mismatch', data.counts.mismatch]]} />
         </div>
-        {rows.length === 0 ? <p className="rooms-empty muted">No payments.</p> : (
-          <div className="table-wrap">
-            <table className="table">
+        {rows.length === 0 ? <Empty icon="card">No payments.</Empty> : (
+          <ListTable>
               <thead><tr>
                 {can && <th scope="col"><input type="checkbox" aria-label="Select all" checked={pickable.length > 0 && pickable.every((r) => picked.includes(r.id))}
                   onChange={(e) => setPicked(e.target.checked ? pickable.map((r) => r.id) : [])} /></th>}
@@ -166,8 +175,7 @@ export default function Collections() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </ListTable>
         )}
         <p className="muted small mt-8">Closing the day locks its payments and notes who closed it. Corrections are new entries.</p>
       </section>

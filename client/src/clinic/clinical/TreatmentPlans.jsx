@@ -6,6 +6,7 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
+import { Empty, ListTable, Person, SearchBox, Seg, Toolbar } from '../pageKit.jsx';
 
 const SHOW = [['open', 'Open'], ['proposed', 'Waiting for patient'], ['accepted', 'Accepted'], ['draft', 'Draft'], ['completed', 'Completed'], ['declined', 'Declined']];
 const TONE = { draft: 'muted', proposed: 'warn', accepted: 'info', in_progress: 'info', completed: 'ok', declined: 'danger' };
@@ -22,7 +23,7 @@ export default function TreatmentPlans() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   return (
-    <div className="page desk-page">
+    <div className="page desk-page pk-page">
       <div className="page-head">
         <div>
           <h1>Treatment plans</h1>
@@ -32,38 +33,30 @@ export default function TreatmentPlans() {
           </p>
         </div>
       </div>
-      <section className="card">
-        <div className="list-tools">
-          <input className="input" type="search" aria-label="Search plans" placeholder="Patient, patient ID or plan" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="seg" role="group" aria-label="Show">
-            {SHOW.map(([k, l]) => (
-              <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l} ({data.counts[k]})</button>
-            ))}
-          </div>
-        </div>
-        {data.plans.length === 0 ? <p className="rooms-empty muted">No plans{term ? ' match' : ' here'}.</p> : (
-          <div className="table-wrap">
-            <table className="table">
+      <Toolbar>
+        <SearchBox label="Search plans" placeholder="Patient, patient ID or plan" value={q} onChange={setQ} />
+        <Seg label="Show" value={show} onChange={setShow} options={SHOW.map(([k, l]) => [k, l, data.counts[k]])} />
+      </Toolbar>
+      <section className="card pk-list">
+        {data.plans.length === 0 ? <Empty icon="clipboard">No plans{term ? ' match' : ' here'}.</Empty> : (
+          <ListTable>
               <thead>
                 <tr><th scope="col">Patient</th><th scope="col">Plan</th><th scope="col">Done</th><th scope="col" className="num">Estimate</th><th scope="col">Next</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {data.plans.map((p) => (
                   <tr key={p.id}>
+                    <td><Person name={p.patient.name} to={to(`patients/${p.patient.id}`)} sub={p.patient.patientNo} /></td>
                     <td>
-                      <Link to={to(`patients/${p.patient.id}`)}>{p.patient.name}</Link>
-                      <span className="muted small block">{p.patient.patientNo}</span>
-                    </td>
-                    <td>
-                      {p.title} <span className="muted small">v{p.version}</span>
+                      <b>{p.title}</b> <span className="muted small">v{p.version}</span>
                       {p.practitioners && <span className="muted small block">{p.practitioners}</span>}
                     </td>
                     <td className="nowrap">
                       {p.done} of {p.total}
-                      <span className="plan-bar" aria-hidden="true"><span style={{ width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span>
+                      <span className="plan-bar wide" aria-hidden="true"><span style={{ width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span>
                     </td>
                     <td className="num nowrap">
-                      {money(p.estimate)}
+                      <b>{money(p.estimate)}</b>
                       {p.doneValue > 0 && <span className="muted small block">{money(p.doneValue)} done</span>}
                     </td>
                     <td>{p.next ? <>{p.next.name}{p.next.on && <span className="muted small block">{short(p.next.on)}</span>}</> : <span className="muted">—</span>}</td>
@@ -72,12 +65,11 @@ export default function TreatmentPlans() {
                       {p.acceptedHow === 'portal' && <span className="muted small block">In the patient portal</span>}
                       {p.status === 'declined' && p.declinedReason && <span className="muted small block">{p.declinedReason}</span>}
                     </td>
-                    <td>{p.visitId && ['draft', 'proposed', 'accepted', 'in_progress'].includes(p.status) && <Link className="btn sm" to={to(`visits/${p.visitId}/3`)} aria-label={`Open plan: ${p.patient.name}`}>Open</Link>}</td>
+                    <td className="num">{p.visitId && ['draft', 'proposed', 'accepted', 'in_progress'].includes(p.status) && <Link className="btn sm" to={to(`visits/${p.visitId}/3`)} aria-label={`Open plan: ${p.patient.name}`}>Open</Link>}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </ListTable>
         )}
       </section>
     </div>

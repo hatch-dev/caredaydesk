@@ -7,6 +7,8 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { addDays, formatMoney, longDate } from './desk/deskKit.jsx';
+import Icon from '../components/Icon.jsx';
+import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
 
 const TABS = [
   ['overview', 'Overview'], ['appointments', 'Appointments'], ['no-shows', 'No-shows'], ['collections', 'Daily collections'],
@@ -69,7 +71,7 @@ function csvOf(tab, d) {
 function CollectionsChart({ rows, money }) {
   const [hover, setHover] = useState(null);
   const max = Math.max(...rows.map((r) => r.collected), 0);
-  if (!max) return <p className="muted small mt-8">No payments in this range.</p>;
+  if (!max) return <Empty icon="card">No payments in this range.</Empty>;
   const every = Math.ceil(rows.length / 16);
   const h = rows[hover];
   return (
@@ -107,7 +109,7 @@ function CollectionsChart({ rows, money }) {
 function Mix({ rows }) {
   const top = rows.filter((s) => s.appointments).slice(0, 5);
   const rest = rows.filter((s) => s.appointments).slice(5).reduce((n, s) => n + s.share, 0);
-  if (!top.length) return <p className="muted small mt-8">No appointments in this range.</p>;
+  if (!top.length) return <Empty icon="chart">No appointments in this range.</Empty>;
   return (
     <ul className="mix">
       {[...top.map((s) => [s.id, s.name, s.share]), ...(rest > 0 ? [['other', 'Other', Math.round(rest * 10) / 10]] : [])].map(([id, name, share]) => (
@@ -121,22 +123,20 @@ function Mix({ rows }) {
 }
 
 const Table = ({ head, children, foot }) => (
-  <div className="table-wrap">
-    <table className="table">
+  <ListTable>
       <thead><tr>{head.map(([l, num]) => <th key={l} scope="col" className={num ? 'num' : undefined}>{l}</th>)}</tr></thead>
       <tbody>{children}</tbody>
       {foot}
-    </table>
-  </div>
+    </ListTable>
 );
 
 function PractitionerTable({ rows, money }) {
-  if (!rows.length) return <p className="rooms-empty muted">Nothing in this range.</p>;
+  if (!rows.length) return <Empty icon="users">Nothing in this range.</Empty>;
   return (
     <Table head={[['Practitioner'], ['Appointments', 1], ['Completed', 1], ['No-shows', 1], ['Cancelled', 1], ['Invoiced', 1], ['Collected', 1]]}>
       {rows.map((p) => (
         <tr key={p.id}>
-          <td>{p.name}</td><td className="num">{p.appointments}</td><td className="num">{p.completed}</td><td className="num">{p.noShows}</td>
+          <td><b>{p.name}</b></td><td className="num">{p.appointments}</td><td className="num">{p.completed}</td><td className="num">{p.noShows}</td>
           <td className="num">{p.cancelled}</td><td className="num">{money(p.invoiced)}</td><td className="num">{money(p.collected)}</td>
         </tr>
       ))}
@@ -145,13 +145,13 @@ function PractitionerTable({ rows, money }) {
 }
 
 function ApptTable({ rows, empty }) {
-  if (!rows.length) return <p className="rooms-empty muted">{empty}</p>;
+  if (!rows.length) return <Empty icon="calendar">{empty}</Empty>;
   return (
     <Table head={[['Date'], ['Time'], ['Patient'], ['Service'], ['Practitioner'], ['Source'], ['Status']]}>
       {rows.map((a) => (
         <tr key={a.id}>
-          <td>{shortDay(a.date)}</td><td>{a.time}</td><td>{a.patient}</td><td>{a.service}</td><td>{a.practitioner}</td><td>{a.sourceLabel}</td>
-          <td>{a.statusLabel}{a.depositOutcome === 'kept' && <span className="muted small"> · deposit kept</span>}</td>
+          <td className="nowrap">{shortDay(a.date)}</td><td className="nowrap muted">{a.time}</td><td><b>{a.patient}</b></td><td>{a.service}</td><td>{a.practitioner}</td><td>{a.sourceLabel}</td>
+          <td><span className="badge muted">{a.statusLabel}</span>{a.depositOutcome === 'kept' && <span className="muted small"> · deposit kept</span>}</td>
         </tr>
       ))}
     </Table>
@@ -194,26 +194,26 @@ export default function Reports() {
   };
 
   return (
-    <div className="page desk-page reports-page">
+    <div className="page desk-page reports-page pk-page">
       <div className="page-head">
         <div>
           <h1>Reports</h1>
           <p className="sub">{data.own ? 'Your own figures' : 'How the clinic is doing'} · money counts confirmed payments only.</p>
         </div>
-        <div className="row-actions no-print">
-          <button type="button" className="btn" onClick={exportCsv}>Export CSV</button>
-          <button type="button" className="btn" onClick={() => window.print()}>Export PDF</button>
+        <div className="head-actions no-print">
+          <button type="button" className="btn" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
+          <button type="button" className="btn" onClick={() => window.print()}><Icon name="file" size={15} /> Export PDF</button>
         </div>
       </div>
 
-      <div className="tabs no-print" role="tablist" aria-label="Report">
+      <div className="tabs pk-tabs no-print" role="tablist" aria-label="Report">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
       <p className="print-only"><strong>{label}</strong> · {filterLine}</p>
 
-      <div className="report-filters no-print">
+      <div className="report-filters pk-toolbar pk-filters no-print">
         <div className="field">
           <label htmlFor="r-range">Date range</label>
           <select id="r-range" className="input" value={preset} onChange={choosePreset}>
@@ -257,36 +257,25 @@ export default function Reports() {
 
       {tab === 'overview' && (
         <>
-          <div className="collect-cards">
-            {[
-              ['Appointments', o.appointments, `${pct(o.onlineShare)} booked online`],
-              ['No-show rate', pct(o.noShowRate), `${o.noShows} no-show${o.noShows === 1 ? '' : 's'}`],
-              ['Collected', money(o.collected), `${pct(o.reconciledShare)} reconciled`],
-              ['Receivables', money(o.receivables), `${o.openInvoices} invoice${o.openInvoices === 1 ? '' : 's'} open`],
-              ['Refunds', money(o.refunds), `${o.refundCount} refund${o.refundCount === 1 ? '' : 's'}`],
-            ].map(([l, v, sub]) => (
-              <section key={l} className="card collect-card" aria-label={l}>
-                <span className="muted small">{l}</span>
-                <strong>{v}</strong>
-                <span className="muted small">{sub}</span>
-              </section>
-            ))}
-          </div>
+          <Tiles className="five" items={[
+            { label: 'Appointments', value: o.appointments, sub: `${pct(o.onlineShare)} booked online`, icon: 'calendar', tone: 'blue' },
+            { label: 'No-show rate', value: pct(o.noShowRate), sub: `${o.noShows} no-show${o.noShows === 1 ? '' : 's'}`, icon: 'alert', tone: 'amber' },
+            { label: 'Collected', value: money(o.collected), sub: `${pct(o.reconciledShare)} reconciled`, icon: 'card', tone: 'teal' },
+            { label: 'Receivables', value: money(o.receivables), sub: `${o.openInvoices} invoice${o.openInvoices === 1 ? '' : 's'} open`, icon: 'receipt', tone: 'violet' },
+            { label: 'Refunds', value: money(o.refunds), sub: `${o.refundCount} refund${o.refundCount === 1 ? '' : 's'}`, icon: 'refund', tone: 'red' },
+          ]} />
           <div className="two-col report-cols mt-16">
             <section className="card" aria-labelledby="chart-title">
-              <div className="card-title-row">
-                <h2 id="chart-title">Daily collections</h2>
-                <span className="muted small">Confirmed payments</span>
-              </div>
+              <CardHead id="chart-title" icon="chart" title="Daily collections"><span className="muted small">Confirmed payments</span></CardHead>
               <CollectionsChart rows={data.daily.rows} money={money} />
             </section>
             <section className="card" aria-labelledby="mix-title">
-              <h2 id="mix-title">Service mix</h2>
+              <CardHead id="mix-title" icon="layers" tone="violet" title="Service mix" />
               <Mix rows={data.serviceMix} />
             </section>
           </div>
           <section className="card mt-16" aria-labelledby="pr-title">
-            <h2 id="pr-title">Practitioner revenue and attendance</h2>
+            <CardHead id="pr-title" icon="users" tone="teal" title="Practitioner revenue and attendance" />
             <PractitionerTable rows={data.practitioners} money={money} />
           </section>
         </>
@@ -294,7 +283,7 @@ export default function Reports() {
 
       {tab === 'appointments' && (
         <section className="card" aria-labelledby="ap-title">
-          <h2 id="ap-title">Appointments · {data.appointments.total}</h2>
+          <CardHead id="ap-title" icon="calendar" title={`Appointments · ${data.appointments.total}`} />
           <p className="muted small">
             {data.appointments.byStatus.filter((s) => s.count).map((s) => `${s.label} ${s.count}`).join(' · ') || 'None'}
             {' — '}
@@ -307,7 +296,7 @@ export default function Reports() {
 
       {tab === 'no-shows' && (
         <section className="card" aria-labelledby="ns-title">
-          <h2 id="ns-title">No-shows · {data.noShows.count}</h2>
+          <CardHead id="ns-title" icon="alert" tone="amber" title={`No-shows · ${data.noShows.count}`} />
           <p className="muted small">{pct(data.noShows.rate)} of {o.appointments} booked appointments (cancelled ones not counted).</p>
           <ApptTable rows={data.noShows.rows} empty="No no-shows in this range." />
         </section>
@@ -315,7 +304,7 @@ export default function Reports() {
 
       {tab === 'collections' && (
         <section className="card" aria-labelledby="dc-title">
-          <h2 id="dc-title">Daily collections</h2>
+          <CardHead id="dc-title" icon="card" tone="teal" title="Daily collections" />
           <p className="muted small">Desk payments and gateway-confirmed online payments, less refunds paid out. Pending online payments aren’t counted.</p>
           <Table
             head={[['Day'], ...METHODS.map(([, l]) => [l, 1]), ['Refunds', 1], ['Net', 1]]}
@@ -335,18 +324,12 @@ export default function Reports() {
 
       {tab === 'receivables' && (
         <section className="card" aria-labelledby="rc-title">
-          <h2 id="rc-title">Receivables · {money(data.receivables.total)}</h2>
+          <CardHead id="rc-title" icon="receipt" tone="violet" title={`Receivables · ${money(data.receivables.total)}`} />
           <p className="muted small">Owed now, on issued invoices; the date range doesn’t apply.</p>
-          <div className="collect-cards mt-8 mb-16 buckets">
-            {data.receivables.buckets.map((b) => (
-              <section key={b.label} className="card collect-card" aria-label={b.label}>
-                <span className="muted small">{b.label}</span>
-                <strong>{money(b.amount)}</strong>
-                <span className="muted small">{b.count} invoice{b.count === 1 ? '' : 's'}</span>
-              </section>
-            ))}
-          </div>
-          {data.receivables.rows.length === 0 ? <p className="rooms-empty muted">Nothing is owed.</p> : (
+          <Tiles className="four flat mt-8 mb-16" items={data.receivables.buckets.map((b) => (
+            { label: b.label, value: money(b.amount), sub: `${b.count} invoice${b.count === 1 ? '' : 's'}` }
+          ))} />
+          {data.receivables.rows.length === 0 ? <Empty icon="check">Nothing is owed.</Empty> : (
             <Table head={[['Invoice'], ['Patient'], ['Practitioner'], ['Issued'], ['Days', 1], ['Total', 1], ['Due', 1]]}>
               {data.receivables.rows.map((r) => (
                 <tr key={r.id}>
@@ -361,7 +344,7 @@ export default function Reports() {
 
       {tab === 'practitioners' && (
         <section className="card" aria-labelledby="pt-title">
-          <h2 id="pt-title">Practitioner revenue</h2>
+          <CardHead id="pt-title" icon="users" tone="teal" title="Practitioner revenue" />
           <p className="muted small">Invoiced: invoices issued in the range. Collected: confirmed payments in the range for their appointments.</p>
           <PractitionerTable rows={data.practitioners} money={money} />
         </section>
@@ -369,9 +352,9 @@ export default function Reports() {
 
       {tab === 'services' && (
         <section className="card" aria-labelledby="sm-title">
-          <h2 id="sm-title">Service mix</h2>
+          <CardHead id="sm-title" icon="layers" tone="violet" title="Service mix" />
           <p className="muted small">Share of booked appointments (not cancelled); invoiced from invoice lines issued in the range.</p>
-          {data.serviceMix.length === 0 ? <p className="rooms-empty muted">Nothing in this range.</p> : (
+          {data.serviceMix.length === 0 ? <Empty icon="layers">Nothing in this range.</Empty> : (
             <Table head={[['Service'], ['Appointments', 1], ['Share', 1], ['Invoiced', 1]]}>
               {data.serviceMix.map((s) => (
                 <tr key={s.id}><td>{s.name}</td><td className="num">{s.appointments}</td><td className="num">{pct(s.share)}</td><td className="num">{money(s.invoiced)}</td></tr>

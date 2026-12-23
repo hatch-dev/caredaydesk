@@ -4,8 +4,10 @@ import { Link, useSearchParams } from 'react-router';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { AlertChips, StatusBadge, addDays, longDate } from '../desk/deskKit.jsx';
+import { DayStepper, Empty, ListTable, Person, Toolbar } from '../pageKit.jsx';
 
 const short = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const pctOf = (done, total) => (total ? Math.round((done / total) * 100) : 0);
 
 export default function MyVisits() {
   const { to } = useClinic();
@@ -19,33 +21,32 @@ export default function MyVisits() {
   if (!data) return <Loading />;
   const c = data.counts;
   return (
-    <div className="page desk-page">
-      <div className="page-head cal-head">
-        <div className="cal-nav">
+    <div className="page desk-page pk-page">
+      <div className="page-head">
+        <div>
           <h1>My visits</h1>
-          <button type="button" className="btn sm" aria-label="Previous day" onClick={() => step(-1)}>‹</button>
-          <b className="cal-date">{longDate(data.date)}</b>
-          <button type="button" className="btn sm" aria-label="Next day" onClick={() => step(1)}>›</button>
-          {data.date !== data.today && <button type="button" className="btn sm" onClick={() => go(null)}>Today</button>}
+          <p className="sub">{c.all ? `${c.all} ${c.all === 1 ? 'patient' : 'patients'} · ${c.toSee} to see · ${c.waiting} waiting · ${c.done} done` : ''}</p>
         </div>
-        <p className="sub">{c.all ? `${c.all} ${c.all === 1 ? 'patient' : 'patients'} · ${c.toSee} to see · ${c.waiting} waiting · ${c.done} done` : ''}</p>
       </div>
-      <section className="card">
-        {data.visits.length === 0 ? <p className="rooms-empty muted">No patients booked with you on this day.</p> : (
-          <div className="table-wrap">
-            <table className="table my-visits">
+      <Toolbar>
+        <DayStepper label={longDate(data.date)} onPrev={() => step(-1)} onNext={() => step(1)} onToday={data.date !== data.today ? () => go(null) : null} />
+      </Toolbar>
+      <section className="card pk-list">
+        {data.visits.length === 0 ? <Empty icon="stethoscope">No patients booked with you on this day.</Empty> : (
+          <ListTable className="my-visits">
               <thead>
                 <tr><th scope="col">Time</th><th scope="col">Patient</th><th scope="col">Last visit</th><th scope="col">Treatment plan</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {data.visits.map((v) => (
-                  <tr key={v.id} className={v.status === 'cancelled' ? 'muted-row' : ''}>
-                    <td className="nowrap">{v.time}–{v.endTime}</td>
+                  <tr key={v.id} className={`pk-row is-${v.status}${v.status === 'cancelled' ? ' muted-row' : ''}`}>
+                    <td className="nowrap pk-time"><b>{v.time}</b><span>–{v.endTime}</span></td>
                     <td>
-                      <Link to={to(`patients/${v.patient.id}`)}><b>{v.patient.name}</b></Link>
-                      <span className="muted small block">{[v.service, v.patient.age != null ? `${v.patient.age} y` : null].filter(Boolean).join(' · ')}</span>
-                      <AlertChips alerts={v.patient.alerts} />
-                      {v.note && <span className="muted small block">Desk: {v.note}</span>}
+                      <Person name={v.patient.name} to={to(`patients/${v.patient.id}`)} tone={`tone-${v.status}`}
+                        sub={[v.service, v.patient.age != null ? `${v.patient.age} y` : null].filter(Boolean).join(' · ')}>
+                        <AlertChips alerts={v.patient.alerts} />
+                        {v.note && <span className="pk-person-sub">Desk: {v.note}</span>}
+                      </Person>
                     </td>
                     <td>
                       {v.lastVisit ? (
@@ -55,25 +56,25 @@ export default function MyVisits() {
                             {v.lastVisit.restricted ? 'Restricted notes' : v.lastVisit.diagnoses.join('; ') || `With ${v.lastVisit.practitioner}`}
                           </span>
                         </>
-                      ) : <span className="muted">First visit</span>}
+                      ) : <span className="badge muted">First visit</span>}
                     </td>
                     <td>
                       {v.plan ? (
                         <>
                           {v.plan.title} <span className="muted small">· {v.plan.done} of {v.plan.total} done</span>
+                          <span className="plan-bar wide" aria-hidden="true"><span style={{ width: `${pctOf(v.plan.done, v.plan.total)}%` }} /></span>
                           <span className="muted small block">{v.plan.next ? `Next: ${v.plan.next}` : v.plan.statusLabel}</span>
                         </>
                       ) : <span className="muted">—</span>}
                     </td>
                     <td><StatusBadge status={v.status} label={v.statusLabel} /></td>
-                    <td className="nowrap">
+                    <td className="nowrap num">
                       {v.canOpen && <Link className={`btn sm${v.status !== 'completed' ? ' primary' : ''}`} to={to(`visits/${v.id}`)} aria-label={`Open visit: ${v.patient.name}`}>{v.status === 'completed' ? 'View' : 'Open visit'}</Link>}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </ListTable>
         )}
       </section>
     </div>

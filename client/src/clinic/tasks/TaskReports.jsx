@@ -4,21 +4,25 @@ import { Link, useSearchParams } from 'react-router';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { addDays } from '../desk/deskKit.jsx';
+import { CardHead, Empty, ListTable, Person, Tiles, Toolbar } from '../pageKit.jsx';
 import { stamp } from './taskKit.jsx';
 
 const pct = (r) => (r == null ? '—' : `${r}%`);
 
-function Table({ title, cols, rows, empty = 'Nothing in this period.' }) {
+/** A completion rate as a short bar with its figure. */
+const Rate = ({ r }) => (r == null ? '—' : (
+  <span className="pk-rate"><span className="plan-bar" aria-hidden="true"><span style={{ width: `${r}%` }} /></span>{r}%</span>
+));
+
+function Table({ title, icon, tone, cols, rows, empty = 'Nothing in this period.' }) {
   return (
     <section className="card desk-card" aria-label={title}>
-      <h2>{title}</h2>
-      {rows.length === 0 ? <p className="muted">{empty}</p> : (
-        <div className="table-wrap">
-          <table className="table">
+      <CardHead icon={icon} tone={tone} title={title}>{rows.length > 0 && <span className="seg-count">{rows.length}</span>}</CardHead>
+      {rows.length === 0 ? <Empty icon={icon}>{empty}</Empty> : (
+        <ListTable>
             <thead><tr>{cols.map(([l]) => <th key={l} scope="col">{l}</th>)}</tr></thead>
             <tbody>{rows.map((r, i) => <tr key={r.id ?? `${r.name}${i}`}>{cols.map(([l, f]) => <td key={l}>{f(r)}</td>)}</tr>)}</tbody>
-          </table>
-        </div>
+          </ListTable>
       )}
     </section>
   );
@@ -35,54 +39,63 @@ export default function TaskReports() {
   if (!data) return <Loading />;
   const t = data.total;
   const preset = (days) => setParams({ from: addDays(data.to, -(days - 1)), to: data.to });
-  const rate = [['Completion', (r) => pct(r.rate)]];
+  const span = Math.round((Date.parse(data.to) - Date.parse(data.from)) / 86400000) + 1;
+  const rate = [['Completion', (r) => <Rate r={r.rate} />]];
   return (
-    <div className="page desk-page tasks-page">
+    <div className="page desk-page tasks-page pk-page">
       <div className="page-head">
         <div>
           <p className="breadcrumbs"><Link to={to('tasks')}>Tasks</Link></p>
           <h1>Task reports</h1>
           <p className="sub">Tasks due from {data.from} to {data.to}, for the people you cover.</p>
         </div>
-        <div className="head-actions report-period">
-          <button type="button" className="btn sm" onClick={() => preset(7)}>7 days</button>
-          <button type="button" className="btn sm" onClick={() => preset(30)}>30 days</button>
-          <button type="button" className="btn sm" onClick={() => preset(90)}>90 days</button>
+      </div>
+      <Toolbar>
+        <div className="seg pk-seg" role="group" aria-label="Period">
+          {[7, 30, 90].map((d) => (
+            <button key={d} type="button" className={span === d ? 'on' : ''} aria-pressed={span === d} onClick={() => preset(d)}>{d} days</button>
+          ))}
+        </div>
+        <div className="pk-range">
           <input type="date" className="input" aria-label="From" value={data.from} max={data.to} onChange={(e) => e.target.value && setParams({ from: e.target.value, to: data.to })} />
+          <span className="muted">to</span>
           <input type="date" className="input" aria-label="To" value={data.to} min={data.from} onChange={(e) => e.target.value && setParams({ from: data.from, to: e.target.value })} />
         </div>
-      </div>
+      </Toolbar>
 
-      <div className="task-tiles" role="list" aria-label="Totals">
-        {[['Tasks', t.tasks], ['Completed', t.done], ['Completion rate', pct(t.rate)], ['On time', t.onTime], ['Couldn’t do', t.notDone], ['Overdue now', t.overdue]].map(([l, v]) => (
-          <div key={l} className="task-tile" role="listitem"><span><b>{v}</b><small>{l}</small></span></div>
-        ))}
-      </div>
+      <Tiles className="six" items={[
+        { label: 'Tasks', value: t.tasks, icon: 'listChecks', tone: 'blue' },
+        { label: 'Completed', value: t.done, icon: 'check', tone: 'teal' },
+        { label: 'Completion rate', value: pct(t.rate), icon: 'chart', tone: 'violet' },
+        { label: 'On time', value: t.onTime, icon: 'clock', tone: 'teal' },
+        { label: 'Couldn’t do', value: t.notDone, icon: 'alert', tone: 'amber' },
+        { label: 'Overdue now', value: t.overdue, icon: 'bell', tone: 'red' },
+      ]} />
 
       <div className="report-stack">
         <Table
-          title="By person"
+          title="By person" icon="user" tone="blue"
           rows={data.byPerson}
-          cols={[['Person', (r) => <b>{r.name}</b>], ['Department', (r) => r.department ?? '—'], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['On time', (r) => r.onTime], ['Couldn’t do', (r) => r.notDone], ['Open', (r) => r.open], ['Overdue', (r) => r.overdue], ...rate]}
+          cols={[['Person', (r) => <Person name={r.name} />], ['Department', (r) => r.department ?? '—'], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['On time', (r) => r.onTime], ['Couldn’t do', (r) => r.notDone], ['Open', (r) => r.open], ['Overdue', (r) => r.overdue], ...rate]}
         />
         <Table
-          title="By department"
+          title="By department" icon="building" tone="violet"
           rows={data.byDepartment}
           cols={[['Department', (r) => <b>{r.name}</b>], ['People', (r) => r.people], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['Couldn’t do', (r) => r.notDone], ['Open', (r) => r.open], ['Overdue', (r) => r.overdue], ...rate]}
         />
         <Table
-          title="By category"
+          title="By category" icon="layers" tone="teal"
           rows={data.byCategory}
           cols={[['Category', (r) => <b>{r.name}</b>], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['Couldn’t do', (r) => r.notDone], ...rate]}
         />
         <Table
-          title="Overdue now"
+          title="Overdue now" icon="bell" tone="red"
           rows={data.overdue}
           empty="Nothing overdue."
           cols={[['Task', (r) => <Link to={to(`tasks?task=${r.id}`)}>{r.title}</Link>], ['Patient', (r) => r.patient ?? '—'], ['Assigned to', (r) => r.assignee], ['Due', (r) => r.due], ['Priority', (r) => r.priority]]}
         />
         <Table
-          title="Couldn’t do (missed doses and other exceptions)"
+          title="Couldn’t do (missed doses and other exceptions)" icon="alert" tone="amber"
           rows={data.exceptions}
           empty="None in this period."
           cols={[
@@ -92,9 +105,9 @@ export default function TaskReports() {
           ]}
         />
         <Table
-          title="Activity"
+          title="Activity" icon="activity" tone="blue"
           rows={data.activity}
-          cols={[['When', (r) => stamp(r.at)], ['Who', (r) => r.by], ['What', (r) => r.what], ['Task', (r) => r.title], ['Details', (r) => r.detail]]}
+          cols={[['When', (r) => <span className="nowrap muted">{stamp(r.at)}</span>], ['Who', (r) => r.by], ['What', (r) => r.what], ['Task', (r) => r.title], ['Details', (r) => r.detail]]}
         />
       </div>
     </div>

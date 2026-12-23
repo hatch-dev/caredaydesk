@@ -7,6 +7,7 @@ import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
+import { CardHead, Empty, ListTable } from '../pageKit.jsx';
 
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const TONE = { pending: 'warn', rejected: 'danger', approved: 'info', refunded: 'ok', credited: 'ok' };
@@ -70,7 +71,7 @@ function NewRequest({ page, onDone, money }) {
 
   return (
     <form className="card desk-card" onSubmit={submit} noValidate aria-labelledby="new-title">
-      <h2 id="new-title">New request</h2>
+      <CardHead id="new-title" icon="plus" tone="blue" title="New request" />
       <div className="field mt-8">
         <label htmlFor="cn-invoice">Invoice</label>
         {invoice ? (
@@ -202,7 +203,7 @@ export default function Refunds() {
     await reload();
   };
   return (
-    <div className="page desk-page">
+    <div className="page desk-page pk-page">
       <div className="page-head">
         <div>
           <h1>Credit notes and refunds</h1>
@@ -213,11 +214,13 @@ export default function Refunds() {
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       <div className={data.canRequest ? 'two-col even refunds-cols' : ''}>
         {data.canRequest && <NewRequest page={data} onDone={done} money={money} />}
-        <section className="card" aria-labelledby="queue-title">
-          <div className="card-title-row"><h2 id="queue-title">Approval queue</h2>{data.canApprove && <span className="muted small">Approving asks for your 2-step code</span>}</div>
+        <section className="card desk-card" aria-labelledby="queue-title">
+          <CardHead id="queue-title" icon="shieldCheck" tone="amber" title="Approval queue">
+            {data.pending.length > 0 && <span className="seg-count">{data.pending.length}</span>}
+          </CardHead>
+          {data.canApprove && <p className="muted small pk-hint">Approving asks for your 2-step code.</p>}
           {data.pending.length ? (
-            <div className="table-wrap">
-              <table className="table">
+            <ListTable>
                 <thead><tr><th scope="col">Requested</th><th scope="col">Invoice</th><th scope="col">Reason</th><th scope="col" className="num">Amount</th>{data.canApprove && <th scope="col">Decision</th>}</tr></thead>
                 <tbody>
                   {data.pending.map((c) => (
@@ -235,13 +238,11 @@ export default function Refunds() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-          ) : <p className="muted small">Nothing is waiting.</p>}
-          <h3 className="mt-24">Recently processed</h3>
+              </ListTable>
+          ) : <Empty icon="check">Nothing is waiting.</Empty>}
+          <div className="mt-24"><CardHead icon="refund" tone="teal" title="Recently processed" level={3} /></div>
           {data.recent.length ? (
-            <div className="table-wrap mt-8">
-              <table className="table">
+            <ListTable>
                 <thead><tr><th scope="col">Credit note</th><th scope="col">Decided</th><th scope="col">Paid out</th><th scope="col">Status</th></tr></thead>
                 <tbody>
                   {data.recent.map((c) => (
@@ -254,9 +255,8 @@ export default function Refunds() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-          ) : <p className="muted small mt-8">None yet.</p>}
+              </ListTable>
+          ) : <Empty icon="refund">None yet.</Empty>}
         </section>
       </div>
       {deciding && <Decide c={deciding.c} mode={deciding.mode} money={money} onClose={() => setDeciding(null)} onDone={done} />}
