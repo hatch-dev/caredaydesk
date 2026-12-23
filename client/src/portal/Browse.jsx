@@ -252,7 +252,11 @@ export function ChooseService() {
               <button type="button" className="btn lg block pt-emergency-btn" onClick={() => navigate(`/book/${slug}/${emergency.id}/time?with=any`)}>Find the soonest emergency time<Icon name="arrow" size={18} /></button>
             </div>
           </section>
-          <p className="pt-foot-link"><button type="button" className="linklike" onClick={() => choose('regular')}>Not an emergency? Book a regular visit</button></p>
+          <div className="pt-skip-cta">
+            <span className="pt-skip-ic" aria-hidden="true"><Icon name="calendarCheck" size={22} /></span>
+            <span className="pt-skip-text"><b>Not an emergency?</b><span>Book a check-up, treatment or other planned visit instead.</span></span>
+            <button type="button" className="btn pt-skip-btn" onClick={() => choose('regular')}>Book a regular visit<Icon name="arrow" size={16} /></button>
+          </div>
         </>
       )}
       {clinic && type === 'regular' && (
