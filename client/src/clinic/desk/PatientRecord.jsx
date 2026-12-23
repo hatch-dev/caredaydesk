@@ -240,7 +240,7 @@ export default function PatientRecord() {
     ['Date of birth', p.dateOfBirth ? `${DOB(p.dateOfBirth)}${p.age != null ? ` (${p.age} yrs)` : ''}` : '—'],
     ['Gender', p.gender || '—'],
     ['Mobile', p.mobile || (p.guardian ? 'Uses the guardian’s' : '—')],
-    ['Email', p.email || '—'],
+    ['Email', p.email ? <span className="rec-email">{p.email.split('@')[0]}@<wbr />{p.email.split('@').slice(1).join('@')}</span> : '—'],
     ['Reminders', reminders.join(', ') || 'None'],
     ['Consent', privacy ? `${privacy.title} ${privacy.version} · signed` : 'Not signed'],
     ['Portal', p.hasAccount ? 'Has an account' : 'No account'],
