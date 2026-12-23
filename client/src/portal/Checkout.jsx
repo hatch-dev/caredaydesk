@@ -31,7 +31,7 @@ export function HoldPage() {
     );
   }
   // Loading: the same band as the details step, so it doesn't change size when the hold arrives.
-  if (!hold || hold.status === 'confirmed') return <PortalPage title="Your details" back="/book" step={5}><Loading /></PortalPage>;
+  if (!hold || hold.status === 'confirmed') return <PortalPage title="Your details" back="/book" step={4}><Loading /></PortalPage>;
   if (hold.status !== 'held') return <HoldEnded hold={hold} />;
   if (hold.rescheduleOf) return <ConfirmMove hold={hold} reload={reload} />;
   if (hold.payment && hold.payment.status !== 'paid') return <Deposit hold={hold} reload={reload} />;
@@ -59,7 +59,7 @@ function HoldSummary({ hold }) {
   return (
     <Summary
       rows={[
-        { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', '), onChange: release('/book') },
+        { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', ') },
         { label: 'Service', value: `${hold.service} · ${hold.durationMin} min`, onChange: release(`/book/${hold.clinic.slug}`) },
         { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: release(`/book/${hold.clinic.slug}/${hold.serviceId}`) },
         { label: 'Time', value: hold.when, to: timePath(hold, `&hold=${hold.id}`) },
@@ -148,7 +148,7 @@ function Details({ hold, reload }) {
       title="Your details"
       subtitle={`${hold.when}${end}`}
       back={timePath(hold, `&hold=${hold.id}`)}
-      step={5}
+      step={4}
       banner={<HoldTimer hold={hold} reload={reload} />}
       aside={<HoldSummary hold={hold} />}
     >
@@ -376,7 +376,7 @@ function Deposit({ hold, reload }) {
       title={status === 'failed' ? "Payment didn't go through" : 'Deposit'}
       subtitle={`${hold.when} to ${hold.endTime}`}
       back={timePath(hold, `&hold=${hold.id}`)}
-      step={6}
+      step={5}
       banner={<HoldTimer hold={hold} reload={reload} />}
       aside={(
         <Summary
@@ -459,14 +459,14 @@ export function Done() {
   const h = data?.hold;
   const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
-  if (!h) return <PortalPage title="You're booked" step={7}><Loading /></PortalPage>;
+  if (!h) return <PortalPage title="You're booked" step={6}><Loading /></PortalPage>;
   if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
   const cur = h.clinic.currency;
   const tel = h.clinic.phone;
   // Inside the free-change window the patient can still move or cancel it here; after it, only the clinic can.
   const freeToChange = new Date(h.freeUntil) > new Date();
   return (
-    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={7} wide>
+    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={6} wide>
       <div className="pt-done-grid">
         <div className="pt-done-main">
           <section className="pt-card pt-done">

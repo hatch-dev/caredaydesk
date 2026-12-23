@@ -92,7 +92,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await expect(go).toBeVisible();
     await shot(phone, 'p02-two-services.png');
     await go.click();
-    await expect(phone.getByText('Step 3 of 7 · Practitioner')).toBeVisible();
+    await expect(phone.getByText('Step 2 of 6 · Practitioner')).toBeVisible();
     await expect(phone.getByRole('heading', { level: 1 }).locator('..')).toContainText(`${a.name} + ${b.name}`);
   });
 

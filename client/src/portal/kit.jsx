@@ -101,7 +101,13 @@ export function useCountdown(seconds, onEnd) {
 }
 
 // ---------------------------------------------------------------- layout
-export const STEPS = ['Clinic', 'Service', 'Practitioner', 'Time', 'Details', 'Deposit', 'Done'];
+// Each clinic has its own booking page (/book/:slug), so booking starts at the service.
+export const STEPS = ['Service', 'Practitioner', 'Time', 'Details', 'Deposit', 'Done'];
+
+// The clinic last booked with on this device: "Book" links go back to its page.
+const CLINIC_KEY = 'pt-clinic';
+export function rememberClinic(slug) { try { if (slug) localStorage.setItem(CLINIC_KEY, slug); } catch { /* private mode */ } }
+export const lastClinicSlug = () => { try { return localStorage.getItem(CLINIC_KEY); } catch { return null; } };
 
 /**
  * The portal page: a navy brand bar, then a navy band (the admin and clinic panels' colours) with the step bar when
@@ -298,11 +304,11 @@ export function StepHead({ title, text, eyebrow = 'Book an appointment', id }) {
 }
 
 /** A choice card (clinic, service, practitioner). */
-export function ChoiceCard({ onClick, disabled, children, selected, label }) {
+export function ChoiceCard({ onClick, disabled, children, selected, label, pressed }) {
   return (
-    <button type="button" className={`pt-choice ${selected ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
+    <button type="button" className={`pt-choice ${selected ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={pressed}>
       {children}
-      {!disabled && <span className="pt-go" aria-hidden="true"><Icon name="arrow" size={18} /></span>}
+      {!disabled && pressed === undefined && <span className="pt-go" aria-hidden="true"><Icon name="arrow" size={18} /></span>}
     </button>
   );
 }

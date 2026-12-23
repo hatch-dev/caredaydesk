@@ -1,7 +1,7 @@
 // The patient portal: /book (booking steps), /my (home, bookings, bills & records, profile & family), /pay/test (development checkout).
 import { Outlet, Route } from 'react-router';
 import { PatientProvider } from './kit.jsx';
-import { ChoosePractitioner, ChooseService, FindClinic, PickTime } from './Browse.jsx';
+import { BookStart, ChoosePractitioner, ChooseService, PickTime } from './Browse.jsx';
 import { Done, HoldPage, TestGateway } from './Checkout.jsx';
 import { MyBookings, MyProfile, MyResetPassword, MySignIn } from './My.jsx';
 import { FillForm } from './FillForm.jsx';
@@ -20,7 +20,7 @@ function PortalShell() {
 /** Routes to place inside the app's <Routes>. */
 export const portalRoutes = (
   <Route element={<PortalShell />}>
-    <Route path="/book" element={<FindClinic />} />
+    <Route path="/book" element={<BookStart />} />
     <Route path="/book/hold/:id" element={<HoldPage />} />
     <Route path="/book/done/:id" element={<Done />} />
     <Route path="/book/:slug" element={<ChooseService />} />

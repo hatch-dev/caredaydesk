@@ -61,47 +61,35 @@ async function signInWithPassword(page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-test('Near me lists clinics nearest first, with the distance', async ({ page, context }) => {
-  await q('UPDATE clinics SET latitude = 12.9716, longitude = 77.5946 WHERE id = $1', [c.clinicId]);
-  await context.grantPermissions(['geolocation']);
-  await context.setGeolocation({ latitude: 12.98, longitude: 77.6 });
-  await page.goto('/book');
-  await page.getByRole('button', { name: 'Near me' }).click();
-  await expect(page.getByText('Clinics near you, nearest first')).toBeVisible();
-  await expect(page.getByRole('button', { name: /QA Portal Smile/ })).toContainText('1.1 km away');
-  await shot(page, 'p01-near-me.png');
-  await page.getByRole('button', { name: 'Near me is on. Turn off' }).click();
-  await expect(page.getByText('Find your clinic')).toBeVisible();
-  await expect(page.getByRole('button', { name: /QA Portal Smile/ })).not.toContainText('km away');
-});
-
 test('book without a deposit, see it in My bookings and cancel it', async ({ page }) => {
   await page.goto(`/clinic/${C.slug}/book`);
   await expect(page).toHaveURL(new RegExp(`/book/${C.slug}$`));
 
-  await page.goto('/book');
-  await page.getByLabel('Search by area, clinic or doctor').fill('QA Portal Smile');
-  const card = page.getByRole('button', { name: /QA Portal Smile/ });
-  await expect(card).toContainText('Next:');
-  await shot(page, 'p01-clinic.png');
-  await card.click();
-
-  await expect(page.getByText('Step 2 of 7 · Service')).toBeVisible();
+  // The clinic's own link starts at the service: there is no clinic step, and no "Change" for the clinic.
+  await expect(page.getByText('Step 1 of 6 · Service')).toBeVisible();
+  await expect(page.locator('.pt-summary')).toContainText(C.name);
+  await expect(page.locator('.pt-summary').getByRole('link', { name: 'Change clinic' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(svc.withDeposit.name.replace(/[()]/g, '.')) })).toContainText('₹300 deposit');
   await shot(page, 'p02-service.png');
-  await page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) }).click();
+  // A click anywhere on the card ticks it (and again unticks it); Continue goes on.
+  const plainCard = page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) });
+  await plainCard.click();
+  await expect(plainCard).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel(`Add ${svc.plain.name}`)).toBeChecked();
+  await expect(page.getByText('Step 1 of 6 · Service')).toBeVisible();
+  await page.getByRole('button', { name: /^Continue with 1 service/ }).click();
 
-  await expect(page.getByText('Step 3 of 7 · Practitioner')).toBeVisible();
+  await expect(page.getByText('Step 2 of 6 · Practitioner')).toBeVisible();
   await expect(page.getByRole('button', { name: /Dr\. QA Owner/ })).toContainText('Next:');
   await shot(page, 'p03-practitioner.png');
   await page.getByRole('button', { name: /^Any available/ }).click();
 
-  await expect(page.getByText('Step 4 of 7 · Time')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
   const time = await holdATime(page);
   await shot(page, 'p04-time.png');
   await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
 
-  await expect(page.getByText('Step 5 of 7 · Details')).toBeVisible();
+  await expect(page.getByText('Step 4 of 6 · Details')).toBeVisible();
   await expect(page.getByRole('timer')).toContainText(/Time held for \d+:\d{2}/);
   // A first booking: no sign-in, the email makes the account.
   await expect(page.getByText('Booked with us before?')).toBeVisible();
@@ -184,7 +172,7 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await page.getByLabel(/I agree to the clinic's terms/).check();
   await page.getByRole('button', { name: 'Continue to deposit' }).click();
 
-  await expect(page.getByText('Step 6 of 7 · Deposit')).toBeVisible();
+  await expect(page.getByText('Step 5 of 6 · Deposit')).toBeVisible();
   await expect(page.locator('.pt-facts')).toContainText('₹4,500');
   await expect(page.locator('.pt-facts')).toContainText('₹4,200');
   await shot(page, 'p06-deposit.png');

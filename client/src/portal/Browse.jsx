@@ -1,40 +1,14 @@
 // Booking steps 1–4: clinic, service, practitioner (optional), and a time, which is held on Continue.
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { ChoiceCard, PortalPage, StepHead, Summary, dateLabel, holdTokenOf, money, portal, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { ChoiceCard, PortalPage, StepHead, Summary, dateLabel, holdTokenOf, lastClinicSlug, money, portal, rememberClinic, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
 /** "800 m", "2.4 km", "18 km". */
-const distanceLabel = (km) => (km < 1 ? `${Math.max(100, Math.round(km * 10) * 100)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`);
-
-/** The patient's location from the browser, rounded to about 100 m. It is sent with the search only, never saved. */
-function useNearMe() {
-  const [near, setNear] = useState(null);
-  const [state, setState] = useState('off');
-  const supported = typeof navigator !== 'undefined' && !!navigator.geolocation;
-  const locate = () => {
-    setState('finding');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setNear({ lat: pos.coords.latitude.toFixed(3), lng: pos.coords.longitude.toFixed(3) });
-        setState('on');
-      },
-      (err) => setState(err.code === 1 ? 'denied' : 'failed'),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
-    );
-  };
-  const clear = () => {
-    setNear(null);
-    setState('off');
-  };
-  return { near, state, supported, locate, clear };
-}
-
-/** The practitioner's photo when the clinic uploaded one (and it loads), else their initials on a colour. */
 function PractitionerMark({ p }) {
   const [broken, setBroken] = useState(false);
   if (p.photoUrl && !broken) {
@@ -44,94 +18,21 @@ function PractitionerMark({ p }) {
 }
 
 /** The clinic's own logo when it has one (and it loads), else its initials on a colour. */
-function ClinicMark({ clinic }) {
-  const [broken, setBroken] = useState(false);
-  if (clinic.logoUrl && !broken) {
-    return <span className="pt-avatar clinic logo" aria-hidden="true"><img src={clinic.logoUrl} alt="" onError={() => setBroken(true)} /></span>;
-  }
-  return <span className={`pt-avatar clinic tone-${toneOf(clinic.name)}`} aria-hidden="true">{initialsOf(clinic.name)}</span>;
-}
-
-/** Step 1 (P01): find a clinic by area, name or doctor, and specialty. */
-export function FindClinic() {
-  const [q, setQ] = useState('');
-  const [specialty, setSpecialty] = useState('');
-  const [query, setQuery] = useState('');
-  useEffect(() => {
-    const id = setTimeout(() => setQuery(q.trim()), 300);
-    return () => clearTimeout(id);
-  }, [q]);
-  const nearMe = useNearMe();
-  const near = nearMe.near ? `&lat=${nearMe.near.lat}&lng=${nearMe.near.lng}` : '';
-  const { data, error, reload } = usePortal(`/clinics?q=${encodeURIComponent(query)}&specialty=${encodeURIComponent(specialty)}${near}`);
-  const navigate = useNavigate();
-  const where = (c) => [c.distanceKm != null && `${distanceLabel(c.distanceKm)} away`, c.area, c.specialties.join(', ')].filter(Boolean).join(' · ');
-
+/**
+ * /book: each clinic has its own booking page. Opens the clinic last booked with on this device, or says to use the
+ * clinic's booking link.
+ */
+export function BookStart() {
+  const slug = lastClinicSlug();
+  if (slug) return <Navigate to={`/book/${slug}`} replace />;
   return (
-    <PortalPage title="Book an appointment" subtitle={nearMe.near ? 'Clinics near you, nearest first' : 'Find your clinic'} step={1} wide>
-      <StepHead title="Choose your clinic" text="Search by area, clinic or doctor, or turn on Near me to see the closest first." />
-      <div className="pt-finder">
-        <div className="pt-search">
-          <Icon name="search" size={18} />
-          <input className="input" type="search" placeholder="Area, clinic or doctor" aria-label="Search by area, clinic or doctor" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <div className="pt-chips">
-          {nearMe.supported && (
-            nearMe.state === 'on' ? (
-              <button type="button" className="pt-chip pt-locate on" onClick={nearMe.clear} aria-label="Near me is on. Turn off">
-                <Icon name="mapPin" size={15} />Near me<Icon name="close" size={14} />
-              </button>
-            ) : (
-              <button type="button" className="pt-chip pt-locate" onClick={nearMe.locate} disabled={nearMe.state === 'finding'}>
-                <Icon name="mapPin" size={15} />{nearMe.state === 'finding' ? 'Finding you…' : 'Near me'}
-              </button>
-            )
-          )}
-          {data?.specialties?.length > 0 && (
-            <div className="pt-chip-group" role="group" aria-label="Specialty">
-              {[{ key: '', label: 'All' }, ...data.specialties].map((s) => (
-                <button key={s.key} type="button" className={`pt-chip ${specialty === s.key ? 'on' : ''}`} aria-pressed={specialty === s.key} onClick={() => setSpecialty(s.key)}>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        {['denied', 'failed'].includes(nearMe.state) && (
-          <p className="pt-locate-note" role="status">
-            {nearMe.state === 'denied' ? 'Location is blocked. Allow it for this site in your browser, or search by area.' : 'Couldn’t find your location. Try again, or search by area.'}
-          </p>
-        )}
-      </div>
-      <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
-      {data && !data.clinics.length && <p className="muted pt-empty">No clinics match. Try another area or name.</p>}
-      <div className="pt-list pt-grid">
-        {data?.clinics.map((c) =>
-          c.published && c.bookable ? (
-            <ChoiceCard key={c.slug} onClick={() => navigate(`/book/${c.slug}`)}>
-              <ClinicMark clinic={c} />
-              <span className="pt-choice-body">
-                <b>{c.name}</b>
-                <span className="pt-meta"><Icon name="mapPin" size={14} />{where(c)}</span>
-                <span className="pt-tags">
-                  {c.next ? <span className="pt-next"><Icon name="clock" size={13} />Next: {c.next}</span> : <span className="muted small">No free times in the next 2 weeks</span>}
-                  {c.deposits && <span className="badge warn">Deposit for some services</span>}
-                </span>
-              </span>
-            </ChoiceCard>
-          ) : (
-            <div key={c.slug} className="pt-choice off">
-              <ClinicMark clinic={c} />
-              <span className="pt-choice-body">
-                <b>{c.name}</b>
-                <span className="pt-meta"><Icon name="mapPin" size={14} />{where(c)}</span>
-                <span className="muted small">{c.paused ? 'Online booking paused.' : 'Online booking not offered.'} <a href={tel(c.phone)}>Call {c.phone}</a></span>
-              </span>
-            </div>
-          ),
-        )}
-      </div>
+    <PortalPage title="Book an appointment">
+      <section className="pt-card pt-book-start">
+        <span className="pt-tile blue" aria-hidden="true"><Icon name="calendarCheck" size={24} /></span>
+        <h2>Book with your clinic</h2>
+        <p className="muted">Open the booking link your clinic shared with you, on its website, a message or a QR code at the front desk.</p>
+        <Link className="btn pt-icon-btn" to="/my"><Icon name="calendarCheck" size={16} />See my bookings</Link>
+      </section>
     </PortalPage>
   );
 }
@@ -141,13 +42,14 @@ function useClinic(slug) {
   const r = usePortal(`/c/${slug}/services`);
   const country = r.data?.clinic?.country;
   useEffect(() => { rememberCountry(country); }, [country]);
+  useEffect(() => { if (r.data?.clinic) rememberClinic(slug); }, [r.data, slug]);
   return r;
 }
 
 function ClosedForBooking({ error, slug }) {
   const { data } = usePortal(error?.code === 'NOT_PUBLISHED' ? `/c/${slug}` : null);
   return (
-    <PortalPage title={data?.clinic.name ?? 'Online booking'} back="/book">
+    <PortalPage title={data?.clinic.name ?? 'Online booking'}>
       <div className="pt-card">
         <p>{error.message}</p>
         {data?.clinic.phone && <a className="btn primary block mt-12" href={tel(data.clinic.phone)}>Call {data.clinic.phone}</a>}
@@ -157,10 +59,10 @@ function ClosedForBooking({ error, slug }) {
 }
 
 /**
- * Step 2 (P02). With emergency booking on, the patient first chooses a regular or an emergency booking. Regular: one
- * service (click it), several in one visit (tick them, then Continue), or "Others" (last: they write the service they
- * want). Emergency: the soonest
- * emergency time; they say what's wrong at the details step.
+ * Step 1 (P02), the clinic's own booking page. With emergency booking on, the patient first chooses a regular or an
+ * emergency booking. Regular: tick one or more services (a click anywhere on the card ticks it), then Continue; or
+ * "Others" (last: they write the service they want). Emergency: the soonest emergency time; they say what's wrong at
+ * the details step.
  */
 export function ChooseService() {
   const { slug } = useParams();
@@ -198,9 +100,9 @@ export function ChooseService() {
     <PortalPage
       title={clinic?.name ?? 'Choose a service'}
       subtitle={clinic && (clinic.todayHours ? `Open today ${clinic.todayHours}` : 'Closed today')}
-      back={emergency && type ? `/book/${slug}` : '/book'}
-      step={2}
-      aside={clinic && <Summary rows={[{ label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', '), to: '/book' }]} />}
+      back={emergency && type ? `/book/${slug}` : null}
+      step={1}
+      aside={clinic && <Summary rows={[{ label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') }]} />}
     >
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
@@ -291,8 +193,8 @@ export function ChooseService() {
               return s.online ? (
                 <div key={s.id} className="pt-pick">
                   <input type="checkbox" className="pt-pick-box" aria-label={`Add ${s.name}`} checked={on} onChange={() => toggle(s.id)} />
-                  {/* Nothing ticked: a click books this service; once some are ticked, a click adds or removes it. */}
-                  <ChoiceCard selected={on} onClick={() => (picked.length ? toggle(s.id) : go([s.id]))}>
+                  {/* A click anywhere on the card ticks or unticks it; Continue goes on. */}
+                  <ChoiceCard selected={on} pressed={on} onClick={() => toggle(s.id)}>
                     <span className="pt-choice-body">
                       <b>{s.name}</b>
                       <span className="pt-meta"><Icon name="clock" size={14} />{facts}</span>
@@ -347,7 +249,7 @@ export function ChooseService() {
             </div>
           )}
           {chosen.length > 0 && (
-            <div className="pt-cta">
+            <div className="pt-cta pt-svc-continue">
               <button type="button" className="btn primary lg block" onClick={() => go(picked)}>
                 Continue with {chosen.length === 1 ? '1 service' : `${chosen.length} services`} · {minutes} min
               </button>
@@ -382,11 +284,11 @@ export function ChoosePractitioner() {
       title="Choose practitioner"
       subtitle={data && `${data.service.name} · ${data.service.durationMin} min`}
       back={`/book/${slug}`}
-      step={3}
+      step={2}
       aside={data && clinic && (
         <Summary
           rows={[
-            { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', '), to: '/book' },
+            { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') },
             { label: 'Service', value: `${data.service.name} · ${data.service.durationMin} min`, to: `/book/${slug}` },
           ]}
         />
@@ -524,11 +426,11 @@ export function PickTime() {
       title={reschedule ? 'Pick a new time' : 'Pick a time'}
       subtitle={service && `${service.name} · ${service.durationMin} min`}
       back={back}
-      step={reschedule ? null : 4}
+      step={reschedule ? null : 3}
       aside={clinic && service && !reschedule && (
         <Summary
           rows={[
-            { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', '), to: '/book' },
+            { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') },
             { label: 'Service', value: `${service.name} · ${service.durationMin} min`, to: `/book/${slug}` },
             { label: 'Practitioner', value: practitioner?.name ?? 'Any available', to: emergency ? null : `/book/${slug}/${serviceId}` },
             time && { label: 'Time', value: `${dateLabel(date)}, ${time}` },
