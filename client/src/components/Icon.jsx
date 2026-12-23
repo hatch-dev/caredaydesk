@@ -80,6 +80,24 @@ const ICONS = {
       <path d="M9 5H6a1 1 0 00-1 1v14a1 1 0 001 1h12a1 1 0 001-1V6a1 1 0 00-1-1h-3 M9 3.5h6v3H9z M9 14l2 2 4-4" />
     </>
   ),
+  shieldCheck: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+      <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z M9 12l2 2 4-4" />
+    </>
+  ),
+  stack: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M12 3l9 5-9 5-9-5 9-5z" />
+      <path d="M12 3l9 5-9 5-9-5 9-5z M3 12.5l9 5 9-5 M3 17l9 5 9-5" />
+    </>
+  ),
+  headset: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M4 13h3v6H5a1 1 0 01-1-1z M20 13h-3v6h2a1 1 0 001-1z" />
+      <path d="M4 15v-3a8 8 0 0116 0v3 M4 13h3v6H5a1 1 0 01-1-1v-5z M20 13h-3v6h2a1 1 0 001-1v-5z M19 19c0 1.7-2 2.5-5 2.5" />
+    </>
+  ),
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
 };
 
