@@ -4462,11 +4462,13 @@ tr.busy td { background: var(--warn-soft); }
 }
 
 /* Specialty tabs on the service step. */
-.pt-spec-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 0 16px; padding: 4px; background: #fff; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--pt-shadow-sm); }
+/* Specialty tabs: pills that wrap on wide screens; one sideways-scrolling row on phones (below). */
+.pt-spec-wrap { position: relative; margin: 0 0 16px; }
+.pt-spec-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .pt-spec-tabs::-webkit-scrollbar { display: none; }
-.pt-spec-tabs button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.pt-spec-tabs button { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
 .pt-spec-tabs button:hover { color: var(--pt-ink); background: var(--pt-page); }
-.pt-spec-tabs button.on { background: var(--pt-teal); color: #fff; box-shadow: 0 6px 14px -8px rgba(15, 123, 111, 0.8); }
+.pt-spec-tabs button.on { background: var(--pt-teal); border-color: var(--pt-teal); color: #fff; box-shadow: 0 6px 14px -8px rgba(15, 123, 111, 0.8); }
 .pt-spec-count { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12px; background: var(--pt-page); color: var(--text-muted); }
 .pt-spec-tabs button.on .pt-spec-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
 /* Services two to a row on wide screens, so the cards aren't long and empty. */
@@ -4477,9 +4479,19 @@ tr.busy td { background: var(--warn-soft); }
 }
 
 @media (max-width: 759px) {
-  .pt-spec-tabs { gap: 4px; }
-  .pt-spec-tabs button { padding: 0 10px; gap: 6px; font-size: 13.5px; }
+  .pt-spec-tabs { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; padding: 2px; margin: -2px; }
+  .pt-spec-tabs::-webkit-scrollbar { display: none; }
+  .pt-spec-tabs button { padding: 0 12px; gap: 6px; font-size: 13.5px; scroll-snap-align: start; min-height: 40px; }
+  /* A fade on the side with more, so it is clear the row goes on. */
+  .pt-spec-wrap.more-right .pt-spec-tabs { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
+  .pt-spec-wrap.more-left .pt-spec-tabs { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px); mask-image: linear-gradient(90deg, transparent, #000 56px); }
+  .pt-spec-wrap.more-left.more-right .pt-spec-tabs { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
 }
+.pt-spec-arrow { position: absolute; top: 50%; width: 30px; height: 30px; margin-top: -15px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: #fff; color: var(--pt-ink); box-shadow: var(--pt-shadow-sm); cursor: pointer; }
+.pt-spec-arrow.next { right: -4px; }
+.pt-spec-arrow.prev { left: -4px; }
+.pt-spec-arrow.prev svg { transform: rotate(180deg); }
+@media (min-width: 760px) { .pt-spec-arrow { display: none; } }
 
 /* Appointment type: the two choices side by side as tiles on wide screens, so no empty band runs through each card. */
 @media (min-width: 1100px) {

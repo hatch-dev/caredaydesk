@@ -1,10 +1,53 @@
 // Booking steps 1–4: clinic, service, practitioner (optional), and a time, which is held on Continue.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ChoiceCard, PortalPage, StepHead, Summary, dateLabel, holdTokenOf, lastClinicSlug, money, portal, rememberClinic, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+
+/**
+ * The specialty tabs. On wide screens they wrap onto more rows, so every specialty shows. On phones they stay on one
+ * row that scrolls sideways: a fade and an arrow on the side that has more, and the chosen tab is scrolled into view.
+ */
+function SpecialtyTabs({ options, value, onChange }) {
+  const row = useRef(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = row.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+  };
+  useLayoutEffect(() => {
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [options.length]);
+  // When they pick a tab (not on load, which could move the page).
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    row.current?.querySelector('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [value]);
+  const nudge = (dir) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.7, behavior: 'smooth' });
+  return (
+    <div className={`pt-spec-wrap${more.left ? ' more-left' : ''}${more.right ? ' more-right' : ''}`}>
+      <div ref={row} className="pt-spec-tabs" role="group" aria-label="Specialty" onScroll={measure}>
+        {options.map(([key, label, count]) => (
+          <button key={key || 'all'} type="button" aria-pressed={value === key} className={value === key ? 'on' : ''} onClick={() => onChange(key)}>
+            {label}
+            <span className="pt-spec-count">{count}</span>
+          </button>
+        ))}
+      </div>
+      {/* Mouse users on a narrow window: the arrows scroll the row; touch users swipe. */}
+      {more.left && <button type="button" className="pt-spec-arrow prev" aria-label="Earlier specialties" tabIndex={-1} onClick={() => nudge(-1)}><Icon name="chevron" size={16} /></button>}
+      {more.right && <button type="button" className="pt-spec-arrow next" aria-label="More specialties" tabIndex={-1} onClick={() => nudge(1)}><Icon name="chevron" size={16} /></button>}
+    </div>
+  );
+}
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
@@ -168,14 +211,10 @@ export function ChooseService() {
             text={regular.length > 1 ? 'Pick what you’d like to book. Need more than one? Tick them to book them in one visit.' : 'Pick what you’d like to book.'}
           />
           {specialties.length > 1 && (
-            <div className="pt-spec-tabs" role="group" aria-label="Specialty">
-              {['', ...specialties].map((sp) => (
-                <button key={sp || 'all'} type="button" aria-pressed={inTab === sp} className={inTab === sp ? 'on' : ''} onClick={() => setTab(sp)}>
-                  {sp || 'All'}
-                  <span className="pt-spec-count">{sp ? regular.filter((s) => s.specialty === sp).length : regular.length}</span>
-                </button>
-              ))}
-            </div>
+            <SpecialtyTabs
+              value={inTab} onChange={setTab}
+              options={[['', 'All', regular.length], ...specialties.map((sp) => [sp, sp, regular.filter((s) => s.specialty === sp).length])]}
+            />
           )}
           {regular.length > 12 && (
             <div className="pt-search">
