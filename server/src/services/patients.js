@@ -95,11 +95,19 @@ export async function loadPatient(clinic, user, id, db = { query }) {
 }
 
 // ---------------------------------------------------------------- search
+// The Patients page's filters. Each is a condition on one patient row (cp, p, acc); tz is the clinic's time zone.
+export const PATIENT_SHOWS = ['all', 'booked', 'new', 'alerts'];
+const SHOW_WHERE = (tz) => ({
+  booked: `EXISTS (SELECT 1 FROM appointments sa WHERE sa.clinic_id = cp.clinic_id AND sa.patient_id = p.id AND sa.status = 'confirmed' AND sa.starts_at > now())`,
+  new: `cp.created_at >= (date_trunc('month', now() AT TIME ZONE '${tz}') AT TIME ZONE '${tz}')`,
+  alerts: `(jsonb_array_length(cp.alerts) > 0 OR (acc.id IS NOT NULL AND coalesce(p.allergies, '') <> ''))`,
+});
+
 /**
  * The patients the user can see, newest first, or those matching q by name, mobile (any part of the digits)
  * or patient ID, best matches first. One page of them, and how many there are in all.
  */
-async function findPatients(clinic, user, { q = '', limit = 20, page = 1 } = {}) {
+async function findPatients(clinic, user, { q = '', limit = 20, page = 1, show = 'all', counts: withCounts = false } = {}) {
   const scope = patientScope(user);
   const text = String(q ?? '').trim().slice(0, 60);
   const search = text.length >= 2;
@@ -117,15 +125,25 @@ async function findPatients(clinic, user, { q = '', limit = 20, page = 1 } = {})
     params.push(await ownOf(user));
     where += ` AND ${OWN(params.length)}`;
   }
-  const total = Number((await query(
-    `SELECT count(*) AS n FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id LEFT JOIN patient_accounts acc ON acc.id = p.account_id WHERE ${where}`,
-    params,
-  )).rows[0].n);
+  const FROM = 'FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id LEFT JOIN patient_accounts acc ON acc.id = p.account_id';
+  const conds = SHOW_WHERE(String(clinic.timezone || 'UTC').replace(/'/g, "''"));
+  const filter = PATIENT_SHOWS.includes(show) && show !== 'all' ? show : 'all';
+  let counts = null;
+  if (withCounts) {
+    // How many each filter would show, for this search: one pass over the same rows.
+    const c = (await query(
+      `SELECT count(*) AS "all", ${Object.entries(conds).map(([k, w]) => `count(*) FILTER (WHERE ${w}) AS "${k}"`).join(', ')} ${FROM} WHERE ${where}`,
+      params,
+    )).rows[0];
+    counts = Object.fromEntries(PATIENT_SHOWS.map((k) => [k, Number(c[k])]));
+  }
+  if (filter !== 'all') where += ` AND ${conds[filter]}`;
+  const total = counts ? counts[filter] : Number((await query(`SELECT count(*) AS n ${FROM} WHERE ${where}`, params)).rows[0].n);
   const pages = Math.max(1, Math.ceil(total / limit));
   const at = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
   const { rows } = await query(`${LIST_SELECT} WHERE ${where} ORDER BY ${order}, p.id LIMIT ${limit} OFFSET ${(at - 1) * limit}`, params);
   const today = clinicToday(clinic);
-  return { patients: rows.map((r) => listItem(r, today)), total, page: at, pages, pageSize: limit, q: search ? text : '' };
+  return { patients: rows.map((r) => listItem(r, today)), total, page: at, pages, pageSize: limit, q: search ? text : '', show: filter, counts };
 }
 
 /** By name, mobile or patient ID, for the pickers. Twenty at most, best matches first. */
@@ -142,7 +160,7 @@ const LIST_SELECT = SELECT.replace('cp.created_at AS since,', `cp.created_at AS 
          (SELECT max(a.starts_at) FROM appointments a WHERE a.clinic_id = cp.clinic_id AND a.patient_id = p.id AND a.status IN ('completed', 'arrived', 'in_treatment')) AS last_visit,`);
 const listItem = (r, today) => {
   const p = patientJson(r, today);
-  return { ...brief(p), email: p.email, guardian: p.guardian?.name ?? null, nextVisit: r.next_visit ?? null, lastVisit: r.last_visit ?? null };
+  return { ...brief(p), email: p.email, guardian: p.guardian?.name ?? null, portal: p.hasAccount, nextVisit: r.next_visit ?? null, lastVisit: r.last_visit ?? null };
 };
 
 /** The patient strip on the visit screens; access is checked on the appointment instead. */
@@ -158,9 +176,9 @@ export async function patientBrief(clinic, user, id) {
 }
 
 export const PATIENTS_PER_PAGE = 20;
-/** The patients list (Patients page): one page of 20, newest first or matching q; a page past the last gives the last. */
-export async function listPatients(clinic, user, { q, page } = {}) {
-  return findPatients(clinic, user, { q, page, limit: PATIENTS_PER_PAGE });
+/** The patients list (Patients page): one page of 20, newest first or matching q, narrowed by show; a page past the last gives the last. Counts per filter come with it. */
+export async function listPatients(clinic, user, { q, page, show } = {}) {
+  return findPatients(clinic, user, { q, page, show, limit: PATIENTS_PER_PAGE, counts: true });
 }
 
 // ---------------------------------------------------------------- register and edit

@@ -125,6 +125,13 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect(listed.total).toBe(3);
   expect(listed.patients[2]).toMatchObject({ nextVisit: null, lastVisit: null, guardian: null });
   expect(listed.patients[1].guardian).toBe('Priya Sharma');
+  // Filters, each counted for the same search: Priya has an alert, all three are new this month, none has a visit booked.
+  expect(listed).toMatchObject({ show: 'all', counts: { all: 3, booked: 0, new: 3, alerts: 1 } });
+  const withAlerts = (await desk.get(at('/patients?show=alerts'))).json;
+  expect(withAlerts).toMatchObject({ show: 'alerts', total: 1, pages: 1 });
+  expect(withAlerts.patients.map((p) => p.name)).toEqual(['Priya Sharma']);
+  expect((await desk.get(at('/patients?q=sharma&show=new'))).json).toMatchObject({ total: 3, counts: { all: 3, alerts: 1 } });
+  expect((await desk.get(at('/patients?show=nonsense'))).json).toMatchObject({ show: 'all', total: 3 });
 
   // Edit: what changed is listed and audited.
   const edit = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: [{ kind: 'condition', text: 'Diabetic' }] });
@@ -198,6 +205,10 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
 
   const booked = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, practitionerId: 'any', date: day, time: '09:00', note: 'Sensitivity lower left' });
   expect(booked.status, JSON.stringify(booked.json)).toBe(201);
+  // The Patients list's Visit booked filter now finds her, with the visit on her row.
+  const bookedList = (await desk.get(at('/patients?show=booked'))).json;
+  expect(bookedList).toMatchObject({ show: 'booked', total: 1, counts: { booked: 1 } });
+  expect(bookedList.patients[0]).toMatchObject({ id: priya.id, portal: false, nextVisit: expect.any(String) });
   expect(booked.json.appointments).toEqual([expect.objectContaining({ date: day, time: '09:00', practitioner: 'Dr. QA Owner', status: 'confirmed', statusLabel: 'Scheduled' })]);
   // She ticked no channels: a confirmation still goes, on the first channel that reaches her.
   expect(booked.json.sent).toEqual(['WhatsApp']);

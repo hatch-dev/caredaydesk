@@ -127,6 +127,19 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(row).toContainText('98450 41001');
     await expect(row).toContainText('None booked');
     await expect(row.getByRole('link', { name: 'Book' })).toBeVisible();
+    // Filters with their counts: all three were added this month, only Priya has an alert, none has a visit booked yet.
+    const show = page.getByRole('group', { name: 'Show' });
+    await expect(show.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(show.getByRole('button', { name: 'New this month 3' })).toBeVisible();
+    await show.getByRole('button', { name: 'With alerts 1' }).click();
+    await expect(page.getByText('1 patient with an alert, of 3')).toBeVisible();
+    await expect(page).toHaveURL(/[?&]show=alerts/);
+    await expect(page.getByRole('link', { name: 'Priya Sharma', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'P Sharma', exact: true })).toHaveCount(0);
+    await show.getByRole('button', { name: 'Visit booked 0' }).click();
+    await expect(page.getByText('No patients with a visit booked.')).toBeVisible();
+    await page.getByRole('button', { name: 'Show all patients' }).click();
+    await expect(page.getByText('3 patients · newest first')).toBeVisible();
     await shot(page, 'desk-patients.png');
     await box.fill('p');
     await expect(page.getByText('Type one more letter to search.')).toBeVisible();

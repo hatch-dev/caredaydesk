@@ -4111,12 +4111,16 @@ tr.busy td { background: var(--warn-soft); }
 
 /* Patients list: a large search box, rows that open the record, the next and last visit, and Book / Open on each row. */
 .pl-card { padding: 0; overflow: hidden; }
-.pl-search { position: relative; display: flex; align-items: center; margin: 18px 20px 0; }
+.pl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.pl-tools .seg { flex: 0 1 auto; }
+.pl-tools .pk-seg button { height: 36px; }
+.pl-search { position: relative; display: flex; align-items: center; flex: 1 1 340px; min-width: 220px; margin: 0; }
 .pl-search > svg { position: absolute; left: 14px; color: #9aa1ad; pointer-events: none; }
-.pl-search .input { height: 48px; padding: 0 44px; font-size: 15.5px; border-radius: 12px; width: 100%; }
+.pl-search .input { height: 46px; padding: 0 44px; font-size: 15px; border-radius: 12px; width: 100%; }
+.pl-kbd { position: absolute; right: 12px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font: 600 12px/1 inherit; pointer-events: none; }
 .pl-clear { position: absolute; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .pl-clear:hover { background: var(--surface-muted); color: var(--text); }
-.pl-hint { margin: 8px 20px 14px; font-size: 13px; color: var(--text-muted); }
+.pl-hint { margin: 10px 20px 0; font-size: 13px; color: var(--text-muted); }
 .pl-table { margin: 0; }
 .pl-table th:first-child, .pl-table td:first-child { padding-left: 20px; }
 .pl-table th:last-child, .pl-table td:last-child { padding-right: 20px; }
@@ -4126,23 +4130,48 @@ tr.busy td { background: var(--warn-soft); }
 .pl-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pl-who .pt-avatar { width: 40px; height: 40px; font-size: 13.5px; }
 .pl-who-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-name-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .pl-name { font-weight: 600; font-size: 15px; color: var(--text); text-decoration: none; }
+.pl-badge { padding: 1px 8px; border-radius: 999px; background: #e3f4f1; color: #0f766e; font-size: 11.5px; font-weight: 600; line-height: 18px; }
+.pl-no { font-variant-numeric: tabular-nums; }
 .pl-name:hover { color: var(--primary); text-decoration: underline; }
 .pl-meta { font-size: 13px; color: var(--text-muted); }
 .pl-who-text .alert-chips { margin-top: 3px; }
 .pl-contact { line-height: 1.45; }
-.pl-tel { display: block; color: var(--text); text-decoration: none; white-space: nowrap; }
+.pl-tel { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.pl-tel svg, .pl-email svg { flex: none; color: #9aa1ad; }
 .pl-tel:hover { color: var(--primary); text-decoration: underline; }
-.pl-email { display: block; font-size: 13px; color: var(--text-muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-next { font-weight: 600; color: var(--primary); }
+.pl-email { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 13px; color: var(--text-muted); max-width: 260px; }
+.pl-email span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-when { white-space: nowrap; }
+.pl-next { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 13.5px; font-weight: 600; }
+.pl-none { color: #9aa1ad; font-size: 13.5px; }
 .pl-actions { text-align: right; white-space: nowrap; }
-.pl-actions .btn + .btn { margin-left: 8px; }
+.pl-actions > * { vertical-align: middle; }
+.pl-open { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: 8px; border-radius: 8px; color: #9aa1ad; }
+.pl-row:hover .pl-open, .pl-open:hover, .pl-open:focus-visible { background: var(--primary-soft); color: var(--primary); }
+.pl-book { opacity: 0.85; }
+.pl-row:hover .pl-book { opacity: 1; }
 .pl-empty { margin: 8px 20px 24px; }
 
 @media (max-width: 1100px) { .pl-last { display: none; } }
 @media (max-width: 760px) {
   .pl-contact { display: none; }
-  .pl-actions .btn:first-child { display: none; }
+  .pl-tools { padding: 14px 16px; }
+  .pl-tools .seg { width: 100%; }
+}
+/* Phones: each patient is a card: who they are and the arrow, then the next visit and Book. */
+@media (max-width: 600px) {
+  .pl-table thead { display: none; }
+  .pl-table, .pl-table tbody { display: block; }
+  .pl-table tr.pl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "who act" "next next"; gap: 8px 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .pl-table tr.pl-row td { display: block; padding: 0; border: 0; background: none; }
+  .pl-row .pl-who-cell { grid-area: who; min-width: 0; }
+  .pl-row .pl-actions { grid-area: act; align-self: center; }
+  .pl-row .pl-when:not(.pl-last) { grid-area: next; padding-left: 52px; }
+  .pl-row .pl-when:not(.pl-last)::before { content: attr(data-label) ": "; color: var(--text-muted); font-size: 13px; }
+  .pl-row .pl-book { display: none; }
+  .pl-table tr.pl-row td.pl-last, .pl-table tr.pl-row td.pl-contact { display: none; }
 }
 .pl-table.stale { opacity: 0.55; transition: opacity 0.15s; }
 .pl-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 14px 20px 16px; border-top: 1px solid var(--border); }
