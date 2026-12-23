@@ -4216,3 +4216,14 @@ tr.busy td { background: var(--warn-soft); }
 .pt .pt-aside-title .pt-secure-badge svg { width: 14px; height: 14px; color: var(--pt-teal); }
 .pt .pt-aside-title { white-space: nowrap; }
 .pt .pt-aside-title .pt-secure-badge { font-size: 11.5px; padding: 4px 9px; gap: 4px; }
+/* Bigger, bolder icons for the reassurance lines and strip. */
+.pt-note-ic { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--pt-teal); }
+@media (min-width: 960px) {
+  .pt .pt-aside-notes svg { color: var(--pt-teal); opacity: 1; stroke-width: 2; }
+  .pt .pt-aside-notes li { gap: 12px; }
+}
+.pt .pt-trust-ic svg { width: 24px; height: 24px; stroke-width: 2; }
+@media (min-width: 760px) {
+  .pt .pt-trust-ic { width: 52px; height: 52px; border-radius: 15px; }
+  .pt .pt-trust-ic svg { width: 28px; height: 28px; }
+}

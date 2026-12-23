@@ -98,6 +98,30 @@ const ICONS = {
       <path d="M4 15v-3a8 8 0 0116 0v3 M4 13h3v6H5a1 1 0 01-1-1v-5z M20 13h-3v6h2a1 1 0 001-1v-5z M19 19c0 1.7-2 2.5-5 2.5" />
     </>
   ),
+  shieldLock: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+      <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z M9.5 11.5h5a.5.5 0 01.5.5v3.5a.5.5 0 01-.5.5h-5a.5.5 0 01-.5-.5V12a.5.5 0 01.5-.5z M10.5 11.5V10a1.5 1.5 0 013 0v1.5" />
+    </>
+  ),
+  padlock: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M6 11h12a1 1 0 011 1v8a1 1 0 01-1 1H6a1 1 0 01-1-1v-8a1 1 0 011-1z" />
+      <path d="M6 11h12a1 1 0 011 1v8a1 1 0 01-1 1H6a1 1 0 01-1-1v-8a1 1 0 011-1z M8 11V8a4 4 0 018 0v3 M12 15v2" />
+    </>
+  ),
+  listChecks: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M3 4h6v6H3z M3 14h6v6H3z" />
+      <path d="M3 4h6v6H3z M3 14h6v6H3z M4.5 7l1.2 1.2 2-2.4 M4.5 17l1.2 1.2 2-2.4 M12 6h9 M12 8.5h6 M12 16h9 M12 18.5h6" />
+    </>
+  ),
+  supportAgent: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M5 21c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5z" />
+      <path d="M12 4.5a3.2 3.2 0 110 6.4 3.2 3.2 0 010-6.4z M5 21c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5 M6.8 9V8a5.2 5.2 0 0110.4 0v1 M5.8 7.5h1.6v3H5.8z M16.6 7.5h1.6v3h-1.6z M17.4 10.5v.6a2.4 2.4 0 01-2.4 2.4h-1.5" />
+    </>
+  ),
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
 };
 

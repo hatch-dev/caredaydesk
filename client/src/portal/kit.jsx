@@ -216,8 +216,8 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
               <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
               {aside}
               <ul className="pt-aside-notes">
-                <li><Icon name="lock" size={16} />Your information is encrypted and secure</li>
-                <li><Icon name="log" size={16} />A simple, clear {STEPS.length}-step booking process</li>
+                <li><span className="pt-note-ic" aria-hidden="true"><Icon name="padlock" size={17} /></span>Your information is encrypted and secure</li>
+                <li><span className="pt-note-ic" aria-hidden="true"><Icon name="listChecks" size={17} /></span>A simple, clear {STEPS.length}-step booking process</li>
               </ul>
             </aside>
             <div className="pt-content">{children}</div>
@@ -225,9 +225,9 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         ) : children}
         {step && (
           <ul className="pt-trust" aria-label="About booking here">
-            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="shieldCheck" size={22} /></span><span><b>Trusted &amp; secure</b><span>Your health data is protected</span></span></li>
-            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="stack" size={22} /></span><span><b>Transparent &amp; simple</b><span>A clear {STEPS.length}-step booking process</span></span></li>
-            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="headset" size={22} /></span><span><b>Here to help</b><span>Your clinic helps if you get stuck</span></span></li>
+            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="shieldLock" size={26} /></span><span><b>Trusted &amp; secure</b><span>Your health data is protected</span></span></li>
+            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="listChecks" size={26} /></span><span><b>Transparent &amp; simple</b><span>A clear {STEPS.length}-step booking process</span></span></li>
+            <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="supportAgent" size={26} /></span><span><b>Here to help</b><span>Your clinic helps if you get stuck</span></span></li>
           </ul>
         )}
       </main>
