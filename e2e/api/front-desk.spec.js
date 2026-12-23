@@ -247,6 +247,23 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   const rec = (await desk.get(at(`/patients/${priya.id}`))).json;
   expect(rec.appointments.map((a) => a.statusLabel)).toEqual(['Scheduled', 'Scheduled', 'Scheduled', 'Scheduled', 'Cancelled', 'Arrived']);
   expect(rec.appointments[0].series).toBe('3 of 3');
+
+  // Several services in one visit, as in the portal ("id,id"): one longer visit with all of them, the prices added.
+  const extra = svc.services.find((x) => x.id !== s.id && x.id !== svc.withDeposit.id);
+  const both = `${s.id},${extra.id}`;
+  const visitDay = addDays(today, 5);
+  const free2 = (await desk.get(at(`/desk/times?serviceId=${both}&practitionerId=any&date=${visitDay}`))).json.times.find((t) => t.free);
+  const two = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: both, practitionerId: c.ownerId, date: visitDay, time: free2.time, notify: false });
+  expect(two.status, JSON.stringify(two.json)).toBe(201);
+  const twoRow = await one(
+    'SELECT service_id, extra_service_ids, service_label, price::float AS price, extract(epoch FROM ends_at - starts_at)::int / 60 AS mins FROM appointments WHERE id = $1',
+    [two.json.appointments[0].id],
+  );
+  expect(twoRow).toEqual({ service_id: s.id, extra_service_ids: [extra.id], service_label: `${s.name} + ${extra.name}`, price: 1000, mins: s.duration_min + extra.duration_min });
+  // Moving it keeps both; the same service twice, or more than 5, is refused.
+  expect((await desk.get(at(`/desk/book?reschedule=${two.json.appointments[0].id}`))).json.original.serviceIds).toEqual([s.id, extra.id]);
+  const twice = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: `${s.id},${s.id}`, date: visitDay, time: '15:00' });
+  expect(twice.json.error.fields).toEqual({ serviceId: 'Choose up to 5 different services' });
 });
 
 test('the visit day: check in, send in, complete, no-show and cancel; Today, the desk note, the waiting list and the calendar', async ({ newClient }) => {

@@ -268,6 +268,15 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
     await expect(page.locator('.pt-time.on')).toHaveCount(1);
     await expect(page.locator('.alert.info')).toHaveCount(0);
+    // Several services in one visit: tick them, then Continue; the visit is as long as all of them.
+    const extra = svc.services.find((x) => x.id !== svc.plain.id && x.id !== svc.withDeposit.id);
+    await page.locator('.book-summary').getByRole('button', { name: 'Change service' }).click();
+    await page.getByRole('checkbox', { name: `Add ${svc.plain.name}` }).check();
+    await page.getByRole('checkbox', { name: `Add ${extra.name}` }).check();
+    await shot(page, 'desk-book-services.png');
+    await page.getByRole('button', { name: `Continue with 2 services · ${svc.plain.duration_min + extra.duration_min} min` }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await expect(page.locator('.book-summary')).toContainText(`${svc.plain.name} + ${extra.name} · ${svc.plain.duration_min + extra.duration_min} min`);
     await page.goBack();
     await block.click();
     await panel.getByRole('button', { name: 'Cancel' }).click();

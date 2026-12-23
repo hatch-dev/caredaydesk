@@ -103,16 +103,34 @@ function PatientStep({ patient, onPick, error, registerTo }) {
   );
 }
 
-function ServiceStep({ services, serviceId, onPick, error, currency }) {
+/**
+ * The services, as in the portal: click one to book it, or tick several (up to 5) to book them in one visit, then
+ * Continue. Emergency and "Others" visits are booked on their own, so they have no tick box.
+ */
+function ServiceStep({ services, serviceIds, onPick, error, currency }) {
   const [q, setQ] = useState('');
+  const [picked, setPicked] = useState(serviceIds.length > 1 ? serviceIds : []);
   const needle = q.trim().toLowerCase();
-  const shown = services.filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
+  const regular = services.filter((s) => s.kind === 'regular');
+  const single = services.filter((s) => s.kind !== 'regular');
+  const shown = regular.filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
   const groups = [];
   for (const s of shown) {
     if (groups.at(-1)?.specialty !== s.specialty) groups.push({ specialty: s.specialty, items: [] });
     groups.at(-1).items.push(s);
   }
-  const named = new Set(services.map((s) => s.specialty)).size > 1;
+  const named = new Set(regular.map((s) => s.specialty)).size > 1;
+  const toggle = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length < 5 ? [...x, id] : x));
+  const chosen = picked.map((id) => regular.find((s) => s.id === id)).filter(Boolean);
+  const card = (s, onClick, selected) => (
+    <ChoiceCard selected={selected} onClick={onClick} label={`${s.name}, ${s.durationMin} min`}>
+      <span className="pt-choice-body">
+        <b>{s.name}</b>
+        <span className="pt-meta"><Icon name="clock" size={14} />{s.durationMin} min{s.bufferMin ? ` + ${s.bufferMin} min buffer` : ''}</span>
+      </span>
+      {s.price != null && <span className="pt-price">{formatMoney(s.price, currency)}</span>}
+    </ChoiceCard>
+  );
   return (
     <>
       {services.length > 6 && (
@@ -125,20 +143,48 @@ function ServiceStep({ services, serviceId, onPick, error, currency }) {
       {groups.map((g) => (
         <div key={g.specialty} className="pt-list">
           {named && <h3 className="pt-group">{g.specialty || 'Other'}</h3>}
-          {g.items.map((s) => (
-            <ChoiceCard key={s.id} selected={s.id === serviceId} onClick={() => onPick(s.id)} label={`${s.name}, ${s.durationMin} min`}>
-              <span className="pt-choice-body">
-                <b>{s.name}</b>
-                <span className="pt-meta"><Icon name="clock" size={14} />{s.durationMin} min{s.bufferMin ? ` + ${s.bufferMin} min buffer` : ''}</span>
-              </span>
-              {s.price != null && <span className="pt-price">{formatMoney(s.price, currency)}</span>}
-            </ChoiceCard>
-          ))}
+          {g.items.map((s) => {
+            const on = picked.includes(s.id);
+            return (
+              <div key={s.id} className="pt-pick">
+                <input type="checkbox" className="pt-pick-box" aria-label={`Add ${s.name}`} checked={on} disabled={!on && picked.length >= 5} onChange={() => toggle(s.id)} />
+                {/* Nothing ticked: a click books this service; once some are ticked, a click adds or removes it. */}
+                {card(s, () => (picked.length ? toggle(s.id) : onPick([s.id])), on || (!picked.length && serviceIds.length === 1 && serviceIds[0] === s.id))}
+              </div>
+            );
+          })}
         </div>
       ))}
       {!shown.length && <p className="muted pt-empty">{needle ? 'No services match.' : 'No services yet (Clinic setup › Services).'}</p>}
+      {single.length > 0 && !picked.length && (
+        <div className="pt-list">
+          <h3 className="pt-group">Booked on its own</h3>
+          {single.map((s) => <div key={s.id}>{card(s, () => onPick([s.id]), serviceIds.length === 1 && serviceIds[0] === s.id)}</div>)}
+        </div>
+      )}
+      {chosen.length > 0 && (
+        <div className="pt-cta desk-pick-cta">
+          <button type="button" className="btn primary lg block" onClick={() => onPick(picked)}>
+            Continue with {chosen.length === 1 ? '1 service' : `${chosen.length} services`} · {chosen.reduce((n, s) => n + s.durationMin, 0)} min
+          </button>
+          <p className="muted small pt-center mt-8">{chosen.map((s) => s.name).join(' + ')}{chosen.length === 5 ? ' (5 at most)' : ''}</p>
+        </div>
+      )}
     </>
   );
+}
+
+/** Several services in one visit, as the server books them: one after another, the longest buffer, the prices added. */
+function combine(list) {
+  if (!list.length) return null;
+  if (list.length === 1) return list[0];
+  return {
+    ...list[0],
+    name: list.map((s) => s.name).join(' + '),
+    durationMin: list.reduce((n, s) => n + s.durationMin, 0),
+    bufferMin: Math.max(...list.map((s) => s.bufferMin ?? 0)),
+    price: list.every((s) => s.price != null) ? list.reduce((n, s) => n + Number(s.price), 0) : null,
+  };
 }
 
 function PractitionerStep({ who, practitionerId, onPick, error }) {
@@ -187,7 +233,9 @@ function BookFlow({ form, params }) {
   const original = form.original;
   const [mode, setMode] = useState(original ? 'reschedule' : params.get('mode') === 'walk_in' ? 'walk_in' : 'scheduled');
   const [patient, setPatient] = useState(form.patient);
-  const [serviceId, setServiceId] = useState(original?.serviceId ?? (form.services.some((s) => s.id === params.get('service')) ? params.get('service') : ''));
+  // One service, or several in one visit; the server takes them as "id,id".
+  const [serviceIds, setServiceIds] = useState(() => (original ? original.serviceIds ?? [original.serviceId] : form.services.some((s) => s.id === params.get('service')) ? [params.get('service')] : []));
+  const serviceId = serviceIds.join(',');
   // Dropped on the calendar (FD-08), or a free time clicked there: the practitioner and the time.
   const [practitionerId, setPractitionerId] = useState((original && params.get('practitioner')) || (original?.practitionerId ?? params.get('practitioner') ?? 'any'));
   const fromCalendar = useRef(Boolean(params.get('practitioner')));
@@ -209,11 +257,15 @@ function BookFlow({ form, params }) {
   const [busy, setBusy] = useState(false);
   const [waitMsg, setWaitMsg] = useState(null);
 
-  const service = form.services.find((s) => s.id === serviceId);
+  const found = serviceIds.map((id) => form.services.find((s) => s.id === id)).filter(Boolean);
+  // A booking being moved keeps its own name (the server books all its services, even one no longer offered).
+  const service = found.length ? { ...combine(found), ...(original && { name: original.service }) } : null;
   const walkIn = mode === 'walk_in';
   const n = repeat && !original ? Math.max(2, Math.min(12, Number(count) || 2)) : 1;
   const steps = original ? ['practitioner', 'time', 'confirm'] : walkIn ? ['patient', 'service', 'practitioner', 'confirm'] : ['patient', 'service', 'practitioner', 'time', 'confirm'];
-  const offers = (pid) => pid !== 'any' && form.practitioners.find((p) => p.id === pid)?.serviceIds.includes(serviceId);
+  // Emergency and "Others" visits are open to every practitioner (the server says who, for emergencies).
+  const offersAll = (pid, ids) => pid !== 'any' && ids.every((id) => form.services.find((s) => s.id === id)?.kind !== 'regular' || form.practitioners.find((p) => p.id === pid)?.serviceIds.includes(id));
+  const offers = (pid) => offersAll(pid, serviceIds);
   const [step, setStep] = useState(() => {
     if (original) return params.get('time') && params.get('practitioner') ? 'time' : 'practitioner';
     if (!form.patient) return 'patient';
@@ -277,16 +329,16 @@ function BookFlow({ form, params }) {
   const clear = (k) => setErrors((e) => ({ ...e, [k]: undefined }));
 
   const pickPatient = (p) => { setPatient(p); clear('patientId'); next('patient'); };
-  const pickService = (id) => {
-    setServiceId(id);
+  const pickService = (ids) => {
+    setServiceIds(ids);
     clear('serviceId');
-    const s = form.services.find((x) => x.id === id);
-    if (practitionerId !== 'any' && s && !form.practitioners.find((p) => p.id === practitionerId)?.serviceIds.includes(s.id)) {
+    const keeps = offersAll(practitionerId, ids);
+    if (practitionerId !== 'any' && !keeps) {
       setPractitionerId('any');
       fromCalendar.current = false;
     }
     let s2 = steps[steps.indexOf('service') + 1];
-    if (s2 === 'practitioner' && fromCalendar.current && practitionerId !== 'any' && form.practitioners.find((p) => p.id === practitionerId)?.serviceIds.includes(id)) s2 = steps[steps.indexOf('service') + 2];
+    if (s2 === 'practitioner' && fromCalendar.current && keeps) s2 = steps[steps.indexOf('service') + 2];
     go(s2);
   };
   const pickPractitioner = (id) => { setPractitionerId(id); clear('practitionerId'); fromCalendar.current = false; next('practitioner'); };
@@ -402,8 +454,8 @@ function BookFlow({ form, params }) {
 
           {step === 'service' && (
             <>
-              <StepHead title="Choose a service" sub={patient && `For ${patient.name}`} onBack={back} />
-              <ServiceStep services={form.services} serviceId={serviceId} onPick={pickService} error={errors.serviceId} currency={form.currency} />
+              <StepHead title="Choose a service" sub={`${patient ? `For ${patient.name}. ` : ''}Need more than one? Tick them to book them in one visit.`} onBack={back} />
+              <ServiceStep services={form.services} serviceIds={serviceIds} onPick={pickService} error={errors.serviceId} currency={form.currency} />
             </>
           )}
 
@@ -487,7 +539,7 @@ function BookFlow({ form, params }) {
                 </div>
               </section>
 
-              {form.waitlist && !original && patient && (
+              {form.waitlist && !original && patient && serviceIds.length === 1 && (
                 <section className={`pt-card mt-16 pt-wl-join ${waitMsg ? 'joined' : ''}`} aria-labelledby="wl-title">
                   <span className="pt-wl-tile" aria-hidden="true"><Icon name={waitMsg ? 'check' : 'bell'} size={20} /></span>
                   <div className="pt-wl-text">

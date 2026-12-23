@@ -57,13 +57,24 @@ const money = (n) => (n == null ? null : Number(n));
 async function deskServices(clinic) {
   return (await query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinic.id])).rows;
 }
+/**
+ * The service booked: one id, or several in one visit ("id,id", up to 5, as in the portal: see combineServices).
+ * A booking moved with several services (`extraIds`) keeps all of them, even one no longer offered.
+ */
 async function deskService(clinic, id, extraIds = []) {
-  const s = isUuid(id) ? (await query('SELECT * FROM clinic_services WHERE id = $1 AND clinic_id = $2 AND is_active', [id, clinic.id])).rows[0] : null;
-  if (!s) throw validationError({ serviceId: 'Choose a service' });
-  if (!extraIds.length) return s;
-  // A booking with several services (booked online) moves with all of them.
-  const rows = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2', [extraIds, clinic.id])).rows;
-  return combineServices([s, ...extraIds.map((x) => rows.find((r) => r.id === x)).filter(Boolean)]);
+  const ids = String(id ?? '').split(',').filter(Boolean);
+  if (!ids.length || !ids.every(isUuid)) throw validationError({ serviceId: 'Choose a service' });
+  if (ids.length > 5 || new Set(ids).size !== ids.length) throw validationError({ serviceId: 'Choose up to 5 different services' });
+  const rows = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active', [ids, clinic.id])).rows;
+  const list = ids.map((x) => rows.find((r) => r.id === x));
+  if (list.some((x) => !x)) throw validationError({ serviceId: 'Choose a service' });
+  if (list.length > 1 && list.some((x) => (x.kind ?? 'regular') !== 'regular')) throw validationError({ serviceId: 'Book an emergency or “Others” visit on its own' });
+  const more = extraIds.filter((x) => !ids.includes(x));
+  if (more.length) {
+    const kept = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2', [more, clinic.id])).rows;
+    list.push(...more.map((x) => kept.find((r) => r.id === x)).filter(Boolean));
+  }
+  return list.length === 1 ? list[0] : combineServices(list);
 }
 /** A practitioner who offers the service ('any' / empty: null). */
 function deskPractitioner(data, service, id) {
@@ -104,7 +115,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     const w = whenOf(clinic, a.starts_at);
     patient = await patientBrief(clinic, user, a.patient_id);
     original = {
-      id: a.id, ref: a.ref, serviceId: a.service_id, service: a.service_label ?? s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
+      id: a.id, ref: a.ref, serviceId: a.service_id, serviceIds: [a.service_id, ...(a.extra_service_ids ?? [])], service: a.service_label ?? s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
       note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: rulesOf(clinic).freeCancellationHours,
       series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
     };
@@ -113,7 +124,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     today,
     patient,
     original,
-    services: services.map((s) => ({ id: s.id, name: s.name, specialty: s.specialty ?? '', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price) })),
+    services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'regular', specialty: s.specialty ?? '', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price) })),
     practitioners: data.practitioners
       .filter((p) => mayTouch(limit, p.id))
       .map((p) => ({ id: p.id, name: practitionerName(p), serviceIds: p.service_ids ?? [] })),
@@ -429,6 +440,7 @@ export async function addToWaitlist({ clinic, user, ip }, body) {
   manageScope(user);
   if (!rulesOf(clinic).waitlist) throw new HttpError(409, 'NO_WAITLIST', 'The waiting list is turned off in Booking rules.');
   const patient = await patientBrief(clinic, user, body?.patientId);
+  if (String(body?.serviceId ?? '').includes(',')) throw validationError({ serviceId: 'The waiting list takes one service at a time' });
   const service = await deskService(clinic, body?.serviceId);
   const today = clinicNow(clinic).date;
   const p = deskPractitioner(await loadDesk(clinic, today, today), service, body?.practitionerId);
