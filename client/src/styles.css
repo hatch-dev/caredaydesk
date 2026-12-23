@@ -3801,6 +3801,12 @@ tr.busy td { background: var(--warn-soft); }
    The patient record (.rec-page) uses the same cards. */
 .desk-pt, .rec-page {
   --pt-radius: 16px;
+  /* The portal theme colours its picked states with these; in the clinic they are the clinic's own blue. */
+  --pt-teal: var(--primary);
+  --pt-teal-2: var(--primary);
+  --pt-blue: var(--primary);
+  --pt-ink: var(--text);
+  --pt-shadow-hover: 0 2px 4px rgba(16, 24, 40, 0.05), 0 18px 36px -20px rgba(47, 91, 231, 0.45);
   --pt-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
   --pt-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 28px -14px rgba(16, 24, 40, 0.14);
   --pt-ring: #c9d6fb;
