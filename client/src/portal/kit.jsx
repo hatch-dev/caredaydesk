@@ -224,11 +224,13 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           </div>
         ) : children}
         {step && (
+          <div className="pt-trust-bar">
           <ul className="pt-trust" aria-label="About booking here">
             <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="shieldLock" size={26} /></span><span><b>Trusted &amp; secure</b><span>Your health data is protected</span></span></li>
             <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="listChecks" size={26} /></span><span><b>Transparent &amp; simple</b><span>A clear {STEPS.length}-step booking process</span></span></li>
             <li><span className="pt-trust-ic" aria-hidden="true"><Icon name="supportAgent" size={26} /></span><span><b>Here to help</b><span>Your clinic helps if you get stuck</span></span></li>
           </ul>
+          </div>
         )}
       </main>
       {tabs && <PortalTabs />}

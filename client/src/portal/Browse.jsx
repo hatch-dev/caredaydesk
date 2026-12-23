@@ -167,6 +167,7 @@ export function ChooseService() {
   const { data, error, reload } = useClinic(slug);
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
+  const [tab, setTab] = useState('');
   const [picked, setPicked] = useState([]);
   const [need, setNeed] = useState(null);
   const navigate = useNavigate();
@@ -178,7 +179,10 @@ export function ChooseService() {
   const regular = all.filter((s) => (s.kind ?? 'regular') === 'regular');
   const type = emergency ? params.get('type') : 'regular';
   const needle = q.trim().toLowerCase();
-  const services = regular.filter((s) => !needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle));
+  // A tab per specialty (with All first) once the clinic offers more than one.
+  const specialties = [...new Set(regular.map((s) => s.specialty))];
+  const inTab = specialties.includes(tab) ? tab : '';
+  const services = regular.filter((s) => (!inTab || s.specialty === inTab) && (!needle || `${s.name} ${s.specialty}`.toLowerCase().includes(needle)));
   // Grouped by specialty (the server sends them in that order); a heading only when there is more than one.
   const groups = [];
   for (const s of services) {
@@ -239,14 +243,24 @@ export function ChooseService() {
             title="Choose a service"
             text={regular.length > 1 ? 'Pick what you’d like to book. Need more than one? Tick them to book them in one visit.' : 'Pick what you’d like to book.'}
           />
-          {regular.length > 6 && (
+          {specialties.length > 1 && (
+            <div className="pt-spec-tabs" role="group" aria-label="Specialty">
+              {['', ...specialties].map((sp) => (
+                <button key={sp || 'all'} type="button" aria-pressed={inTab === sp} className={inTab === sp ? 'on' : ''} onClick={() => setTab(sp)}>
+                  {sp || 'All'}
+                  <span className="pt-spec-count">{sp ? regular.filter((s) => s.specialty === sp).length : regular.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {regular.length > 12 && (
             <div className="pt-search">
               <Icon name="search" size={17} />
               <input className="input" type="search" placeholder="Search services" aria-label="Search services" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           )}
           {groups.map((g) => (
-          <div key={g.specialty} className="pt-list">
+          <div key={g.specialty} className="pt-list pt-svc-list">
             {groups.length > 1 && <h3 className="pt-group">{g.specialty}</h3>}
             {g.items.map((s) => {
               const facts = [`${s.durationMin} min`, s.online && `${s.practitioners} ${s.practitioners === 1 ? 'practitioner' : 'practitioners'}`].filter(Boolean).join(' · ');

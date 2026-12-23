@@ -4335,3 +4335,42 @@ tr.busy td { background: var(--warn-soft); }
   .pt-head-in, .pt-main.wide, .pt-hero-in.wide { max-width: 1400px; }
   .pt-layout { grid-template-columns: minmax(0, 1fr) 400px; gap: 48px; }
 }
+
+/* Specialty tabs on the service step. */
+.pt-spec-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 0 16px; padding: 4px; background: #fff; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--pt-shadow-sm); }
+.pt-spec-tabs::-webkit-scrollbar { display: none; }
+.pt-spec-tabs button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.pt-spec-tabs button:hover { color: var(--pt-ink); background: var(--pt-page); }
+.pt-spec-tabs button.on { background: var(--pt-teal); color: #fff; box-shadow: 0 6px 14px -8px rgba(15, 123, 111, 0.8); }
+.pt-spec-count { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12px; background: var(--pt-page); color: var(--text-muted); }
+.pt-spec-tabs button.on .pt-spec-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+/* Services two to a row on wide screens, so the cards aren't long and empty. */
+@media (min-width: 1100px) {
+  .pt-svc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pt-svc-list > .pt-group { grid-column: 1 / -1; }
+  .pt-svc-list .pt-pick, .pt-svc-list .pt-pick > .pt-choice { height: 100%; }
+}
+
+/* The reassurance strip sits fixed at the bottom on tablets and up (in the page flow on phones and short screens). */
+@media (min-width: 760px) and (min-height: 640px) {
+  .pt-trust-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(6px); border-top: 1px solid var(--border); box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.35); }
+  .pt-trust-bar .pt-trust { max-width: 1040px; margin: 0 auto; padding: 10px 8px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+  .pt .pt-trust-bar .pt-trust-ic { width: 42px; height: 42px; border-radius: 12px; }
+  .pt .pt-trust-bar .pt-trust-ic svg { width: 24px; height: 24px; }
+  .pt-main:has(.pt-trust-bar) { padding-bottom: 120px; }
+}
+@media (min-width: 1280px) { .pt-trust-bar .pt-trust { max-width: 1240px; } }
+@media (min-width: 1600px) { .pt-trust-bar .pt-trust { max-width: 1400px; } }
+@media (min-width: 760px) and (min-height: 640px) {
+  .pt-trust-bar .pt-trust li { flex-direction: row; text-align: left; gap: 12px; padding: 2px 18px; }
+}
+@media (min-width: 760px) and (max-width: 1099px) and (min-height: 640px) {
+  .pt-trust-bar .pt-trust li > span:last-child > span { display: none; }
+  .pt .pt-trust-bar .pt-trust-ic { width: 36px; height: 36px; }
+  .pt .pt-trust-bar .pt-trust-ic svg { width: 21px; height: 21px; }
+  .pt-main:has(.pt-trust-bar) { padding-bottom: 96px; }
+}
+@media (max-width: 759px) {
+  .pt-spec-tabs { gap: 4px; }
+  .pt-spec-tabs button { padding: 0 10px; gap: 6px; font-size: 13.5px; }
+}
