@@ -5,7 +5,7 @@ import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
-import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { FieldErr, MobileField, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -281,8 +281,8 @@ export function MyProfile() {
   );
 }
 
-const personForm = (p) => ({
-  name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', address: p?.address ?? '',
+const personForm = (p, mobile = '') => ({
+  name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', mobile: p?.mobile || mobile, address: p?.address ?? '',
   allergies: p?.allergies ?? '', conditions: p?.conditions ?? '', relation: p?.relation && p.relation !== 'self' ? p.relation : 'child',
 });
 
@@ -340,18 +340,19 @@ function Profile() {
             <h2>{self?.name ?? 'Your profile'}</h2>
             <div className="pt-me-chips">
               {self?.patientNo && <span className="pt-chip"><Icon name="badge" size={13} />Patient ID {self.patientNo}</span>}
-              {me.account.mobile && <span className="pt-chip"><Icon name="phone" size={13} />{me.account.mobile}</span>}
+              {(self?.mobile || me.account.mobile) && <span className="pt-chip"><Icon name="phone" size={13} />{self?.mobile || me.account.mobile}</span>}
             </div>
           </div>
           {editing !== 'self' && <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing('self')}><Icon name="edit" size={14} />Edit</button>}
         </div>
         {editing === 'self' ? (
-          <PersonForm person={self} self email={me.account.email} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} genders={me.genders} />
+          <PersonForm person={self} self email={me.account.email} accountMobile={me.account.mobile ?? ''} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} genders={me.genders} />
         ) : (
           <dl className="pt-facts pt-me-facts">
             {[
               ['calendar', 'Date of birth', self?.dateOfBirth ? longDate(self.dateOfBirth) : null, 'Not added'],
               ['user', 'Gender', self?.gender, 'Not added'],
+              ['phone', 'Mobile', self?.mobile || me.account.mobile, 'Not added'],
               ['mail', 'Email', me.account.email, 'Not added'],
               ['mapPin', 'Address', self?.address, 'Not added'],
               ['alert', 'Allergies', self?.allergies, 'None noted'],
@@ -449,13 +450,13 @@ function Profile() {
 }
 
 /** Edit yourself or a family member, or add one. */
-function PersonForm({ person, self = false, email: emailNow = '', relations, genders, onCancel, onSaved }) {
-  const [v, setV] = useState(personForm(person));
+function PersonForm({ person, self = false, email: emailNow = '', accountMobile = '', relations, genders, onCancel, onSaved }) {
+  const [v, setV] = useState(personForm(person, accountMobile));
   const [email, setEmail] = useState(emailNow ?? '');
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState(null);
-  useEffect(() => setV(personForm(person)), [person]);
+  useEffect(() => setV(personForm(person, accountMobile)), [person, accountMobile]);
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
   const idp = person?.id ?? (self ? 'self' : 'new');
   const submit = async (e) => {
@@ -510,18 +511,23 @@ function PersonForm({ person, self = false, email: emailNow = '', relations, gen
           <FieldErr msg={errors.gender} />
         </div>
       </div>
-      {self && (
+      {self ? (
         <>
-          <div className="field">
-            <label htmlFor="self-email">Email <span className="opt">Optional</span></label>
-            <input id="self-email" className="input" type="email" placeholder="e.g. priya@gmail.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
-            <FieldErr msg={errors.email} />
+          <div className="pt-two">
+            <MobileField id="self-mobile" required value={v.mobile} error={errors.mobile} onChange={(m) => setV((x) => ({ ...x, mobile: m }))} />
+            <div className="field">
+              <label htmlFor="self-email">Email <span className="opt">Optional</span></label>
+              <input id="self-email" className="input" type="email" placeholder="e.g. priya@gmail.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+              <FieldErr msg={errors.email} />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="self-address">Address <span className="opt">Optional</span></label>
             <input id="self-address" className="input" placeholder="e.g. 14, 2nd Cross, Indiranagar, Bengaluru" value={v.address} onChange={set('address')} />
           </div>
         </>
+      ) : (
+        <MobileField id={`${idp}-mobile`} optional hint="Leave empty to use yours" value={v.mobile} error={errors.mobile} onChange={(m) => setV((x) => ({ ...x, mobile: m }))} />
       )}
       <div className="field">
         <label htmlFor={`${idp}-allergies`}>Allergies <span className="opt">Optional</span></label>

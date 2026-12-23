@@ -129,6 +129,7 @@ export const personJson = (p) => ({
   dateOfBirth: p.date_of_birth,
   age: age(p.date_of_birth),
   gender: p.gender,
+  mobile: p.mobile ?? '',
   address: p.address ?? '',
   allergies: p.allergies ?? '',
   conditions: p.conditions ?? '',
@@ -167,6 +168,8 @@ export const personSchema = z.object({
   name: z.string({ message: 'Enter the full name' }).trim().min(2, 'Enter the full name').max(100, 'Use at most 100 characters'),
   dateOfBirth: z.string({ message: 'Enter the date of birth' }).trim().min(1, 'Enter the date of birth').pipe(dobSchema),
   gender: z.string({ message: 'Choose the gender' }).trim().min(1, 'Choose the gender').max(30),
+  // International format, from the box with the country code ("+91 98450 12345"). Not sent: the saved one is kept.
+  mobile: z.string().trim().max(25, 'Enter a valid mobile number').optional(),
   address: text(300),
   allergies: text(300),
   conditions: text(500),
@@ -175,13 +178,28 @@ const familySchema = personSchema.extend({
   relation: z.enum(RELATIONS.map((r) => r.key), { error: 'Choose how they are related to you' }),
 });
 
+/**
+ * The account holder's own mobile is required when the form has the box (the clinic sends booking messages to it); a
+ * family member's is optional (messages then go to the account holder's). It is checked against its country's rules.
+ */
 export function parsePerson(body, family = false) {
   const r = (family ? familySchema : personSchema).safeParse(body ?? {});
-  if (r.success) return r.data;
   const fields = {};
-  for (const i of r.error.issues) fields[i.path[0]] ??= i.message;
-  throw validationError(fields);
+  if (!r.success) for (const i of r.error.issues) fields[i.path[0]] ??= i.message;
+  const v = r.success ? r.data : null;
+  const typed = typeof body?.mobile === 'string' ? body.mobile.trim() : undefined;
+  if (typed === '' && !family) fields.mobile ??= 'Enter your mobile number';
+  else if (typed && !fields.mobile) {
+    const checked = checkPhone(typed.startsWith('+') ? typed : `+91 ${typed.replace(/^0+/, '')}`, { mobile: true });
+    if (checked.error) fields.mobile = checked.error;
+    else if (v) v.mobile = checked.phone;
+  }
+  if (Object.keys(fields).length) throw validationError(fields);
+  return v;
 }
+
+// An update keeps the saved mobile when the form sent none (an older page still open).
+const mobileArgs = (v) => [v.mobile !== undefined, v.mobile || null];
 
 /** Saves the account holder's own details (creating "self" on first use) and their email. */
 /**
@@ -215,12 +233,13 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
   const existing = (await db.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
   const row = existing
     ? (await db.query(
-        `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, address = $5, allergies = $6, conditions = $7, updated_at = now() WHERE id = $1 RETURNING *`,
-        [existing.id, ...values],
+        `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, address = $5, allergies = $6, conditions = $7,
+                mobile = CASE WHEN $8::boolean THEN $9 ELSE mobile END, updated_at = now() WHERE id = $1 RETURNING *`,
+        [existing.id, ...values, ...mobileArgs(v)],
       )).rows[0]
     : (await db.query(
-        `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions) VALUES ($1, 'self', $2, $3, $4, $5, $6, $7) RETURNING *`,
-        [account.id, ...values],
+        `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions, mobile) VALUES ($1, 'self', $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        [account.id, ...values, v.mobile || null],
       )).rows[0];
   // PP-10: the account holder becomes the guardian of the minors on the account.
   await db.query(
@@ -252,8 +271,8 @@ export async function addFamily(account, body, db = { query }, ip = null) {
   if (n >= 10) throw validationError({ name: 'You can add up to 10 family members.' });
   const row = (
     await db.query(
-      `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions, guardian_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [account.id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
+      `INSERT INTO patients (account_id, relation, name, date_of_birth, gender, address, allergies, conditions, guardian_id, mobile) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [account.id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian, v.mobile || null],
     )
   ).rows[0];
   if (ip) await auditAccount(account, 'portal.family_added', { meta: { relation: v.relation }, ip });
@@ -273,8 +292,9 @@ export async function updateFamily(account, id, body, ip = null) {
   const row = (
     await query(
       `UPDATE patients SET relation = $2, name = $3, date_of_birth = $4, gender = $5, address = $6, allergies = $7, conditions = $8,
-              guardian_id = CASE WHEN $9::uuid IS NOT NULL THEN $9::uuid ELSE guardian_id END, updated_at = now() WHERE id = $1 RETURNING *`,
-      [id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian],
+              guardian_id = CASE WHEN $9::uuid IS NOT NULL THEN $9::uuid ELSE guardian_id END,
+              mobile = CASE WHEN $10::boolean THEN $11 ELSE mobile END, updated_at = now() WHERE id = $1 RETURNING *`,
+      [id, v.relation, v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null, guardian, ...mobileArgs(v)],
     )
   ).rows[0];
   await auditAccount(account, 'portal.family_updated', { patientId: id, ip });

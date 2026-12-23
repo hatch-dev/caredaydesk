@@ -205,8 +205,9 @@ async function patientFor(t, account, body) {
     if (body?.details) {
       const v = parsePerson({ ...body.details, relation: 'other' }, true);
       await t.query(
-        `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, allergies = $5, conditions = $6, updated_at = now() WHERE id = $1`,
-        [p.id, v.name, v.dateOfBirth || null, v.gender || null, v.allergies || null, v.conditions || null],
+        `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, allergies = $5, conditions = $6,
+                mobile = CASE WHEN $7::boolean THEN $8 ELSE mobile END, updated_at = now() WHERE id = $1`,
+        [p.id, v.name, v.dateOfBirth || null, v.gender || null, v.allergies || null, v.conditions || null, v.mobile !== undefined, v.mobile || null],
       );
     }
     return p.id;
@@ -229,6 +230,8 @@ export async function saveDetails(id, token, account, body) {
   if (String(person.name ?? '').trim().length < 2) fields.name = 'Enter the full name';
   if (!String(person.dateOfBirth ?? '').trim()) fields.dateOfBirth = 'Enter the date of birth';
   if (!String(person.gender ?? '').trim()) fields.gender = 'Choose the gender';
+  const forSelf = !body?.newMember && (!body?.patientId || body.patientId === 'self');
+  if (forSelf && typeof person.mobile === 'string' && !person.mobile.trim()) fields.mobile = 'Enter your mobile number';
   const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
   if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
     fields.reason = kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need';

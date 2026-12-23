@@ -6,7 +6,7 @@ import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
-import { FieldErr, PortalPage, SignInCard, StepHead, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
+import { FieldErr, MobileField, PortalPage, SignInCard, StepHead, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -68,8 +68,8 @@ function HoldSummary({ hold }) {
   );
 }
 
-const blankPerson = { name: '', dateOfBirth: '', gender: '', allergies: '', conditions: '', relation: 'child' };
-const personValues = (p) => ({ ...blankPerson, name: p.name, dateOfBirth: p.dateOfBirth ?? '', gender: p.gender ?? '', allergies: p.allergies, conditions: p.conditions });
+const blankPerson = { name: '', dateOfBirth: '', gender: '', mobile: '', allergies: '', conditions: '', relation: 'child' };
+const personValues = (p, mobile = '') => ({ ...blankPerson, name: p.name, dateOfBirth: p.dateOfBirth ?? '', gender: p.gender ?? '', mobile: p.mobile || mobile, allergies: p.allergies, conditions: p.conditions });
 
 /** Step 5 (P05): sign in, who it's for, their details and health answers, then confirm or go to the deposit. */
 function Details({ hold, reload }) {
@@ -88,7 +88,9 @@ function Details({ hold, reload }) {
   useEffect(() => {
     if (!me?.signedIn) return;
     const p = forId === 'self' ? me.self : me.family.find((f) => f.id === forId);
-    setV(p ? personValues(p) : blankPerson);
+    // Your own mobile starts as the one you signed in with.
+    const own = forId === 'self' ? me.account.mobile ?? '' : '';
+    setV(p ? personValues(p, own) : { ...blankPerson, mobile: own });
     setErrors({});
   }, [me, forId]);
   useEffect(() => {
@@ -111,7 +113,7 @@ function Details({ hold, reload }) {
     e.preventDefault();
     setBusy(true);
     setErrors({});
-    const details = { name: v.name, dateOfBirth: v.dateOfBirth, gender: v.gender, allergies: v.allergies, conditions: v.conditions };
+    const details = { name: v.name, dateOfBirth: v.dateOfBirth, gender: v.gender, mobile: v.mobile, allergies: v.allergies, conditions: v.conditions };
     const body = {
       agree,
       reason,
@@ -208,12 +210,19 @@ function Details({ hold, reload }) {
                   <FieldErr msg={errors.gender} />
                 </div>
               </div>
-              {forId === 'self' && (
-                <div className="field">
-                  <label htmlFor="d-email">Email (for receipts) <span className="opt">Optional</span></label>
-                  <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
-                  <FieldErr msg={errors.email} />
+              {forId === 'self' ? (
+                <div className="pt-two">
+                  <MobileField id="d-mobile" required country={hold.clinic.country} value={v.mobile} error={errors.mobile}
+                    onChange={(m) => { setV((x) => ({ ...x, mobile: m })); clearError('mobile'); }} />
+                  <div className="field">
+                    <label htmlFor="d-email">Email (for receipts) <span className="opt">Optional</span></label>
+                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
+                    <FieldErr msg={errors.email} />
+                  </div>
                 </div>
+              ) : (
+                <MobileField id="d-mobile" optional hint="Leave empty to use yours" country={hold.clinic.country} value={v.mobile} error={errors.mobile}
+                  onChange={(m) => { setV((x) => ({ ...x, mobile: m })); clearError('mobile'); }} />
               )}
               <div className="field">
                 {/* An emergency or "Others" booking needs to say what it's for. */}

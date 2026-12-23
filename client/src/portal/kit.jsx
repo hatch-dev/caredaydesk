@@ -6,7 +6,7 @@ import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
 import OtpInput from '../components/OtpInput.jsx';
-import PhoneInput from '../components/PhoneInput.jsx';
+import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../components/PhoneInput.jsx';
 
 // ---------------------------------------------------------------- data
 /** A hold made before signing in is continued with its token, kept for this tab. */
@@ -319,6 +319,49 @@ export function rememberCountry(code) {
   try { if (code) localStorage.setItem(COUNTRY_KEY, code); } catch { /* private mode: India is used */ }
 }
 const lastCountry = () => { try { return localStorage.getItem(COUNTRY_KEY); } catch { return null; } };
+
+/**
+ * A mobile number box with the country code in front, as on sign-in. `value` and onChange use the international
+ * format ("+91 98450 12345"); the country starts from the saved number, else the clinic's (or the last one looked at).
+ */
+export function MobileField({ id, label = 'Mobile number', required = false, optional = false, hint, value, onChange, error, country: clinicCountry }) {
+  const countries = useSignInCountries();
+  const start = clinicCountry || lastCountry() || 'IN';
+  const [country, setCountry] = useState(() => countryOfNumber(value, countries, start));
+  const find = (code) => countries.find((c) => c.code === code);
+  const chosen = find(country);
+  // What is typed, without the country code (kept as typed, spaces and all).
+  const [typed, setTyped] = useState(() => localNumber(value, chosen));
+  // A number from outside (another person picked, the saved one loaded, or the full country list arriving).
+  useEffect(() => {
+    if (fullNumber(typed, chosen) === String(value ?? '').trim()) return;
+    const code = countryOfNumber(value, countries, country);
+    setCountry(code);
+    setTyped(localNumber(value, find(code)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, countries]);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label} {required && <span className="req" aria-hidden="true">*</span>}{optional && <span className="opt">Optional</span>}</label>
+      <div className={error ? 'invalid' : ''}>
+        <PhoneInput id={id} mobile countries={countries} value={typed}
+          country={country}
+          onCountryChange={(c) => {
+            const next = c || 'IN';
+            setCountry(next);
+            onChange(fullNumber(typed, find(next)));
+          }}
+          onChange={(v) => {
+            const t = v.replace(/[^0-9 ]/g, '');
+            setTyped(t);
+            onChange(fullNumber(t, chosen));
+          }} />
+      </div>
+      {hint && !error && <span className="hint">{hint}</span>}
+      <FieldErr msg={error} />
+    </div>
+  );
+}
 
 export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false, country: clinicCountry }) {
   const [useEmail, setUseEmail] = useState(false);

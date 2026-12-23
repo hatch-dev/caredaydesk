@@ -7,6 +7,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
+import { checkPhone } from '../lib/phone.js';
 import { channelStatus, sendEmail, sendSms } from '../lib/messaging.js';
 import { ensureStarterForms } from './clinicForms.js';
 import { GENDERS } from './patients.js';
@@ -52,7 +53,7 @@ export async function sendSelfRegistration({ clinic, user, ip }, body) {
 
 async function loadLink(token) {
   const r = /^[A-Za-z0-9_-]{20,100}$/.test(String(token)) && (await query(
-    `SELECT r.*, c.display_name, c.phone, c.status AS clinic_status, c.timezone FROM patient_self_registrations r JOIN clinics c ON c.id = r.clinic_id WHERE r.token_hash = $1`,
+    `SELECT r.*, c.display_name, c.phone, c.status AS clinic_status, c.timezone, coalesce(c.address_country, c.country) AS clinic_country FROM patient_self_registrations r JOIN clinics c ON c.id = r.clinic_id WHERE r.token_hash = $1`,
     [sha256(token)],
   )).rows[0];
   if (!r || r.clinic_status === 'suspended') throw new HttpError(404, 'LINK_INVALID', 'This registration link isn’t valid. Ask the clinic to send a new one.');
@@ -67,7 +68,7 @@ export async function selfRegistrationForm(token) {
   await ensureStarterForms(r.clinic_id);
   const privacy = (await query(`SELECT title, version, body FROM clinic_forms WHERE clinic_id = $1 AND key = 'privacy_notice'`, [r.clinic_id])).rows[0];
   return {
-    clinic: { name: r.display_name, phone: r.phone ?? '' },
+    clinic: { name: r.display_name, phone: r.phone ?? '', country: r.clinic_country ?? null },
     prefill: r.channel === 'email' ? { email: r.sent_to } : { mobile: r.sent_to },
     genders: GENDERS,
     privacy: privacy ? { title: privacy.title, version: privacy.version, body: privacy.body } : null,
@@ -100,8 +101,11 @@ export async function submitSelfRegistration(token, body, ip) {
   const [ty, tm, td] = today.split('-').map(Number);
   const age = ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
   if (!fields.dateOfBirth && age < 18) fields.dateOfBirth = 'Under 18: ask a parent or guardian to register you, or register at the clinic.';
-  const mobile = v.mobile ? normalMobile(v.mobile) : null;
+  // The form sends it with its country code ("+44 7911 123456"), checked against that country's rules.
+  const checked = v.mobile.startsWith('+') ? checkPhone(v.mobile, { mobile: true }) : null;
+  const mobile = checked ? checked.phone ?? null : v.mobile ? normalMobile(v.mobile) : null;
   if (!v.mobile) fields.mobile = 'Enter your mobile number';
+  else if (checked?.error) fields.mobile = checked.error;
   else if (!mobile) fields.mobile = 'Enter a valid mobile number';
   if (v.gender && !GENDERS.includes(v.gender)) fields.gender = 'Choose from the list';
   if (Object.keys(fields).length) throw validationError(fields);

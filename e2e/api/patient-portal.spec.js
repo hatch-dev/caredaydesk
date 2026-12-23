@@ -378,6 +378,25 @@ test('waiting list, profile, family members, preferences and data export', async
   await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
   expect((await priya.get(P('/me'))).json.self.address).toBe('14 MG Road');
 
+  // Her own mobile, with its country code: required, checked against that country, kept when a page sends none. The
+  // number she signs in with stays as it was.
+  const me = { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', address: '14 MG Road' };
+  expect((await priya.put(P('/me'), { ...me, mobile: '' })).error.fields).toEqual({ mobile: 'Enter your mobile number' });
+  expect((await priya.put(P('/me'), { ...me, mobile: '+91 12345' })).error.fields.mobile).toEqual(expect.any(String));
+  expect((await priya.put(P('/me'), { ...me, mobile: '+44 7911 123456' })).json.self.mobile).toBe('+44 7911 123456');
+  expect((await priya.put(P('/me'), me)).json.self.mobile).toBe('+44 7911 123456');
+  expect((await priya.get(P('/me'))).json.account.mobile).toBe(MOBILES[0]);
+  // A booking for herself with the box emptied is refused with the other missing fields.
+  const h2 = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...(await freeTime(priya, C.slug, svc.plain.id)) });
+  const noMobile = await priya.post(P(`/holds/${h2.hold.id}/details`), { ...details(), details: { ...me, mobile: '' } }, { headers: h2.headers });
+  expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter your mobile number' });
+  await priya.del(P(`/holds/${h2.hold.id}`), { headers: h2.headers });
+  // A family member's is optional (messages then go to hers).
+  const withMobile = await priya.post(P('/me/family'), { name: 'Meera Sharma', relation: 'parent', dateOfBirth: '1962-01-20', gender: 'Female', mobile: '+91 98450 22222' });
+  expect(withMobile.json.person.mobile).toBe('+91 98450 22222');
+  expect((await priya.put(P(`/me/family/${withMobile.json.person.id}`), { name: 'Meera Sharma', relation: 'parent', dateOfBirth: '1962-01-20', gender: 'Female', mobile: '' })).json.person.mobile).toBe('');
+  expect((await priya.del(P(`/me/family/${withMobile.json.person.id}`))).status).toBe(200);
+
   expect((await priya.post(P('/me/family'), { name: 'Aarav', relation: 'cousin' })).error.fields).toEqual(expect.objectContaining({ relation: expect.any(String), dateOfBirth: 'Enter the date of birth', gender: 'Choose the gender' }));
   const kid = await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2016-03-02', gender: 'Male' });
   expect(kid.json.person).toEqual(expect.objectContaining({ relationLabel: 'Child', age: expect.any(Number) }));

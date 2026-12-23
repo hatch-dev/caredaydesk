@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { FieldErr, PortalPage, portal, usePortal } from './kit.jsx';
+import { FieldErr, MobileField, PortalPage, portal, usePortal } from './kit.jsx';
 
 const EMPTY = { firstName: '', lastName: '', dateOfBirth: '', gender: '', mobile: '', email: '', address: '', emergencyContact: '', allergies: '', conditions: '' };
 
@@ -75,7 +75,7 @@ function RegisterForm({ token, data, onDone }) {
         </div>
       </div>
       <div className="pt-two">
-        {field('mobile', 'Mobile number', { type: 'tel', auto: 'tel', placeholder: 'e.g. 98450 12345' })}
+        <MobileField id="reg-mobile" country={data.clinic.country} value={v.mobile} error={errors.mobile} onChange={(m) => set('mobile')({ target: { value: m } })} />
         {field('email', 'Email', { type: 'email', optional: true, auto: 'email', placeholder: 'e.g. priya@gmail.com' })}
       </div>
       {field('address', 'Address', { optional: true, auto: 'street-address', placeholder: 'e.g. 14, 2nd Cross, Indiranagar, Bengaluru' })}
