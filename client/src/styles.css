@@ -4442,25 +4442,6 @@ tr.busy td { background: var(--warn-soft); }
   .pt-svc-list .pt-pick, .pt-svc-list .pt-pick > .pt-choice { height: 100%; }
 }
 
-/* The reassurance strip sits fixed at the bottom on tablets and up (in the page flow on phones and short screens). */
-@media (min-width: 760px) and (min-height: 640px) {
-  .pt-trust-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(6px); border-top: 1px solid var(--border); box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.35); }
-  .pt-trust-bar .pt-trust { max-width: 1040px; margin: 0 auto; padding: 10px 8px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-  .pt .pt-trust-bar .pt-trust-ic { width: 42px; height: 42px; border-radius: 12px; }
-  .pt .pt-trust-bar .pt-trust-ic svg { width: 24px; height: 24px; }
-  .pt-main:has(.pt-trust-bar) { padding-bottom: 120px; }
-}
-@media (min-width: 1280px) { .pt-trust-bar .pt-trust { max-width: 1240px; } }
-@media (min-width: 1600px) { .pt-trust-bar .pt-trust { max-width: 1400px; } }
-@media (min-width: 760px) and (min-height: 640px) {
-  .pt-trust-bar .pt-trust li { flex-direction: row; text-align: left; gap: 12px; padding: 2px 18px; }
-}
-@media (min-width: 760px) and (max-width: 1099px) and (min-height: 640px) {
-  .pt-trust-bar .pt-trust li > span:last-child > span { display: none; }
-  .pt .pt-trust-bar .pt-trust-ic { width: 36px; height: 36px; }
-  .pt .pt-trust-bar .pt-trust-ic svg { width: 21px; height: 21px; }
-  .pt-main:has(.pt-trust-bar) { padding-bottom: 96px; }
-}
 @media (max-width: 759px) {
   .pt-spec-tabs { gap: 4px; }
   .pt-spec-tabs button { padding: 0 10px; gap: 6px; font-size: 13.5px; }
