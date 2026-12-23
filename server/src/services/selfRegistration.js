@@ -9,6 +9,7 @@ import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { checkPhone } from '../lib/phone.js';
 import { channelStatus, sendEmail, sendSms } from '../lib/messaging.js';
+import { renderEmail } from '../lib/emailTemplate.js';
 import { ensureStarterForms } from './clinicForms.js';
 import { GENDERS } from './patients.js';
 import { clinicToday } from './staff.js';
@@ -44,7 +45,19 @@ export async function sendSelfRegistration({ clinic, user, ip }, body) {
   )).rows[0];
   const text = `${clinic.display_name} asks you to fill in your details before your visit: ${linkOf(token)} (the link works for ${DAYS} days).`;
   const sent = channel === 'email'
-    ? await sendEmail({ to: address, clinicId: clinic.id, template: 'self_registration', sentBy: user.id, subject: `Your details for ${clinic.display_name}`, text })
+    ? await sendEmail({
+      to: address, clinicId: clinic.id, template: 'self_registration', sentBy: user.id, subject: `Your details for ${clinic.display_name}`, text,
+      html: renderEmail({
+        subject: `Your details for ${clinic.display_name}`,
+        preheader: 'Fill in your details before your visit: it takes about 2 minutes.',
+        eyebrow: clinic.display_name,
+        heading: 'Fill in your details before your visit',
+        paragraphs: [`${clinic.display_name} asks you to fill in your details, so the front desk is ready for you when you arrive. It takes about 2 minutes.`],
+        button: { label: 'Fill in my details', url: linkOf(token) },
+        note: `The link works for ${DAYS} days. If you didn’t expect this, you can ignore this email.`,
+        sender: [clinic.display_name, clinic.phone].filter(Boolean).join(' · '),
+      }).html,
+    })
     : await sendSms({ to: address, clinicId: clinic.id, template: 'self_registration', sentBy: user.id, body: text });
   if (sent.status === 'failed') throw new HttpError(502, 'NOT_SENT', 'The link couldn’t be sent. Check the address and try again.');
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.registration_link_sent', clinicId: clinic.id, targetType: 'registration', targetId: row.id, ip, meta: { channel } });

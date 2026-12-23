@@ -30,6 +30,11 @@ export function createApp() {
 
   // Helmet's defaults, plus blob: images: a logo or photo is previewed from the chosen file before it is uploaded.
   site.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'] } } }));
+  // The logo in emails is loaded by mail apps from their own sites: let any site show it.
+  site.use('/email-logo.png', (_req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  });
   site.use(express.json({ limit: '200kb' }));
   site.use(cookieParser());
 

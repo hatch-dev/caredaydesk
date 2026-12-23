@@ -11,6 +11,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { channelStatus, sendEmail, sendSms, sendWhatsApp } from '../lib/messaging.js';
+import { patientEmailHtml } from '../lib/patientEmail.js';
 import { addDays, localParts, mins } from '../lib/zonedTime.js';
 
 export const CHANNELS = ['whatsapp', 'sms', 'email'];
@@ -267,9 +268,9 @@ function channelsFor(s, key, to) {
   return order.filter((c) => reachable(to, c) && ready[c] !== 'off');
 }
 
-async function deliver(clinic, channel, to, { text, subject }, extra) {
+async function deliver(clinic, channel, to, { text, subject, vars }, extra) {
   const base = { to: addressOf(to, channel), clinicId: clinic.id, patientId: to.id, ...extra };
-  if (channel === 'email') return sendEmail({ ...base, subject, text });
+  if (channel === 'email') return sendEmail({ ...base, subject, text, html: patientEmailHtml(clinic, extra.template, { text, subject, vars }) });
   return channel === 'sms' ? sendSms({ ...base, body: text }) : sendWhatsApp({ ...base, body: text });
 }
 
@@ -288,7 +289,7 @@ export async function sendAuto(clinic, key, { patientId, vars = {} }) {
   const all = { ...baseVars(clinic, to), ...vars };
   const tpl = s.templates[key];
   for (const c of channelsFor(s, key, to)) {
-    const res = await deliver(clinic, c, to, { text: fill(tpl[c], all), subject: fill(tpl.subject, all) }, { template: key });
+    const res = await deliver(clinic, c, to, { text: fill(tpl[c], all), subject: fill(tpl.subject, all), vars: all }, { template: key });
     if (res.status !== 'failed') return { sent: [CHANNEL_LABEL[c]] };
   }
   return { sent: [] };
@@ -302,7 +303,7 @@ export async function sendChosen(clinic, key, { patientId, channel, vars = {}, s
   }
   const tpl = messageSettings(clinic).templates[key];
   const all = { ...baseVars(clinic, to), ...vars };
-  const res = await deliver(clinic, channel, to, { text: fill(tpl[channel], all), subject: fill(tpl.subject, all) }, { template: key, sentBy });
+  const res = await deliver(clinic, channel, to, { text: fill(tpl[channel], all), subject: fill(tpl.subject, all), vars: all }, { template: key, sentBy });
   return { ...res, to: addressOf(to, channel) };
 }
 

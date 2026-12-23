@@ -8,6 +8,7 @@ import { audit } from '../lib/audit.js';
 import { query, tx } from '../db.js';
 import { dummyPasswordCheck, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
+import { renderEmail } from '../lib/emailTemplate.js';
 import { sendEmail } from '../lib/messaging.js';
 import { checkPhone } from '../lib/phone.js';
 import { PATIENT_SESSION_DAYS } from '../middleware/patientAuth.js';
@@ -96,18 +97,21 @@ export async function forgotPassword(body, ip) {
     [account.id, sha256(token), RESET_MINUTES, ip ?? null],
   );
   const link = portalLink(`/my/reset-password?token=${token}`);
+  const subject = 'Choose a new password for CareDayDesk';
   await sendEmail({
     to: email,
-    subject: 'Choose a new password for CareDayDesk',
-    text: [
-      'Hello,',
-      '',
-      'Someone (we hope you) asked to choose a new password for your CareDayDesk patient account.',
-      `Open this link within ${RESET_MINUTES} minutes to choose it:`,
-      link,
-      '',
-      'If you didn’t ask, ignore this email: your password stays the same.',
-    ].join('\n'),
+    subject,
+    ...renderEmail({
+      subject,
+      preheader: `The link works for ${RESET_MINUTES} minutes, once.`,
+      heading: 'Choose a new password',
+      greeting: 'Hello,',
+      paragraphs: ['Someone (we hope you) asked to choose a new password for your CareDayDesk patient account.'],
+      button: { label: 'Choose a new password', url: link },
+      details: [['Account', email], ['Link works for', `${RESET_MINUTES} minutes, once`]],
+      note: 'If you didn’t ask, ignore this email: your password stays the same.',
+      footer: 'You’re getting this because someone asked to reset the password for this email on CareDayDesk.',
+    }),
     template: 'patient_password_reset',
   });
   return config.isProd ? out : { ...out, devToken: token };
@@ -182,22 +186,24 @@ export async function createAccountForBooking(t, { email: typed, mobile }, ctx) 
 
 /** The email a new account gets after its first booking: where to sign in, the email and the temporary password. */
 export async function sendWelcome(account, tempPassword, clinicName) {
+  const subject = 'Your CareDayDesk account';
   return sendEmail({
     to: account.email,
-    subject: 'Your CareDayDesk account',
-    text: [
-      'Hello,',
-      '',
-      `Thank you for booking${clinicName ? ` with ${clinicName}` : ''}. We’ve made you a CareDayDesk patient account, where you can see and`,
-      'change your bookings, pay bills, get receipts and book for your family.',
-      '',
-      `Sign in: ${portalLink('/my/sign-in')}`,
-      `Email: ${account.email}`,
-      `Temporary password: ${tempPassword}`,
-      '',
-      'The first time you sign in you’ll choose your own password.',
-      'If you didn’t make this booking, reply to this email or call the clinic.',
-    ].join('\n'),
+    subject,
+    ...renderEmail({
+      subject,
+      preheader: 'Your sign-in details: see, change or cancel your bookings online.',
+      eyebrow: clinicName || undefined,
+      heading: 'Your patient account is ready',
+      greeting: 'Hello,',
+      paragraphs: [`Thank you for booking${clinicName ? ` with ${clinicName}` : ''}. We’ve made you a CareDayDesk patient account, where you can see and change your bookings, pay bills, get receipts and book for your family.`],
+      highlight: { label: 'Temporary password', value: tempPassword },
+      button: { label: 'Sign in', url: portalLink('/my/sign-in') },
+      details: [['Sign-in email', account.email]],
+      steps: { title: 'How to sign in', items: ['Open the sign-in page with the button above.', 'Enter your email and the temporary password.', 'Choose your own password: you’ll use it from then on.'] },
+      note: 'If you didn’t make this booking, reply to this email or call the clinic.',
+      footer: 'You’re getting this because you booked online with this email.',
+    }),
     template: 'patient_welcome',
   });
 }
