@@ -174,7 +174,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
             <img src={logoLight} alt="" />
           </Link>
-          {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendar" size={16} />My bookings</Link>}
+          {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendarCheck" size={18} />My bookings</Link>}
         </div>
       </header>
       <div className="pt-hero">
@@ -213,7 +213,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         {aside ? (
           <div className="pt-layout">
             <aside className="pt-aside" aria-label="Your booking">
-              <h2 className="pt-aside-title"><Icon name="calendar" size={15} />Your booking</h2>
+              <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking</h2>
               {aside}
             </aside>
             <div className="pt-content">{children}</div>
@@ -247,7 +247,7 @@ function PortalTabs() {
   );
 }
 
-const SUMMARY_ICONS = { Clinic: 'building', Service: 'activity', Practitioner: 'user', Time: 'clock', Patient: 'users' };
+const SUMMARY_ICONS = { Clinic: 'hospital', Service: 'stethoscope', Practitioner: 'user', Time: 'clock', Patient: 'users' };
 
 /** Avatar colour picked from the name, so each clinic or practitioner keeps one. */
 export const toneOf = (name = '') => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 6;

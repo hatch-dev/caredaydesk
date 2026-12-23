@@ -462,7 +462,7 @@ export function Done() {
           <div><span className="pt-summary-icon tone-time" aria-hidden="true"><Icon name="clock" size={16} /></span><dt>When</dt><dd>{h.when} to {h.endTime}</dd></div>
           <div><span className="pt-summary-icon tone-practitioner" aria-hidden="true"><Icon name="user" size={16} /></span><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
           <div><span className="pt-summary-icon tone-patient" aria-hidden="true"><Icon name="users" size={16} /></span><dt>Patient</dt><dd>{h.patient}</dd></div>
-          <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="building" size={16} /></span><dt>Clinic</dt><dd>{h.clinic.name}<span className="muted small">{h.clinic.address}</span></dd></div>
+          <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd>{h.clinic.name}<span className="muted small">{h.clinic.address}</span></dd></div>
           {h.payment?.status === 'paid' && (
             <div><span className="pt-summary-icon tone-paid" aria-hidden="true"><Icon name="card" size={16} /></span><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
           )}

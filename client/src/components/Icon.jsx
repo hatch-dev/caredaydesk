@@ -55,6 +55,31 @@ const ICONS = {
   chart: <path d="M4 20h16 M7 16v-5 M12 16V6 M17 16v-8" />,
   badge: <path d="M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z M12 8a2.5 2.5 0 100 5 2.5 2.5 0 000-5z M8 17c.8-1.8 2.2-2.7 4-2.7s3.2.9 4 2.7" />,
   message: <path d="M4 5h16v11H9l-5 4V5z M8 9h8 M8 12h5" />,
+  // Two-tone icons: a soft fill under the line drawing, for the patient portal's larger tiles and headings.
+  calendarCheck: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M4 10h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2z" />
+      <path d="M6 5h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2z M4 10h16 M8 3v4 M16 3v4 M9 15.5l2 2 4-4" />
+    </>
+  ),
+  siren: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M7 18v-5a5 5 0 0110 0v5z" />
+      <path d="M7 18v-5a5 5 0 0110 0v5 M5 18h14v3H5z M12 2v2 M4.6 5.6L6 7 M19.4 5.6L18 7 M2.5 12.5h2 M19.5 12.5h2 M10 13.5a2 2 0 012-2" />
+    </>
+  ),
+  hospital: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M5 6a1 1 0 011-1h12a1 1 0 011 1v15H5z" />
+      <path d="M5 21V6a1 1 0 011-1h12a1 1 0 011 1v15 M3 21h18 M12 8v5 M9.5 10.5h5 M10 21v-4h4v4" />
+    </>
+  ),
+  clipboardCheck: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M5 6a1 1 0 011-1h12a1 1 0 011 1v14a1 1 0 01-1 1H6a1 1 0 01-1-1z" />
+      <path d="M9 5H6a1 1 0 00-1 1v14a1 1 0 001 1h12a1 1 0 001-1V6a1 1 0 00-1-1h-3 M9 3.5h6v3H9z M9 14l2 2 4-4" />
+    </>
+  ),
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
 };
 

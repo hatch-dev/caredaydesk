@@ -205,14 +205,14 @@ export function ChooseService() {
           <StepHead title="Choose your appointment type" text="Select the type of booking that best fits your need. You can add more details in the next steps." />
           <div className="pt-list">
             <ChoiceCard onClick={() => choose('regular')}>
-              <span className="pt-tile blue" aria-hidden="true"><Icon name="calendar" size={20} /></span>
+              <span className="pt-tile blue" aria-hidden="true"><Icon name="calendarCheck" size={24} /></span>
               <span className="pt-choice-body">
                 <b>Regular booking</b>
                 <span className="muted small">Check-ups, treatments and other planned visits</span>
               </span>
             </ChoiceCard>
             <ChoiceCard onClick={() => choose('emergency')}>
-              <span className="pt-tile red" aria-hidden="true"><Icon name="alert" size={20} /></span>
+              <span className="pt-tile red" aria-hidden="true"><Icon name="siren" size={24} /></span>
               <span className="pt-choice-body">
                 <b>Emergency booking</b>
                 <span className="muted small">Pain, swelling, bleeding or an injury that can’t wait</span>
