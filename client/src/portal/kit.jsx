@@ -175,6 +175,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
             <img src={logoLight} alt="" />
           </Link>
           {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendarCheck" size={18} />My bookings</Link>}
+          {tabs && <PortalTabs head />}
         </div>
       </header>
       <div className="pt-hero">
@@ -238,8 +239,8 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
   );
 }
 
-/** Signed-in navigation (bottom on phones). */
-function PortalTabs() {
+/** Signed-in navigation: in the top bar on wide screens (`head`), a bar at the bottom on phones and tablets. */
+function PortalTabs({ head = false }) {
   const here = window.location.pathname.slice(BASE.length);
   const tabs = [
     { to: '/my', label: 'Bookings', short: 'Bookings', icon: 'calendar', on: here === '/my' },
@@ -248,7 +249,7 @@ function PortalTabs() {
     { to: '/book', label: 'Book', short: 'Book', icon: 'plus', on: here.startsWith('/book'), book: true },
   ];
   return (
-    <nav className="pt-tabs" aria-label="My account">
+    <nav className={head ? 'pt-head-nav' : 'pt-tabs'} aria-label="My account">
       {tabs.map((t) => (
         <Link key={t.to} to={t.to} className={`${t.on ? 'on' : ''} ${t.book ? 'book' : ''}`} aria-current={t.on ? 'page' : undefined} aria-label={t.label}>
           <span className="pt-tab-ic" aria-hidden="true"><Icon name={t.icon} size={18} /></span>

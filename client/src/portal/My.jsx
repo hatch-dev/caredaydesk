@@ -84,28 +84,30 @@ function Bookings() {
   };
 
   return (
-    <PortalPage title="My bookings" tabs>
+    <PortalPage title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs wide>
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="pt-tabbar" role="tablist" aria-label="Bookings">
-            {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-                {label} <span className="pt-tab-count">{data[k].length}</span>
-              </button>
-            ))}
+          <div className="pt-my-bar">
+            <div className="pt-tabbar" role="tablist" aria-label="Bookings">
+              {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {label} <span className="pt-tab-count">{data[k].length}</span>
+                </button>
+              ))}
+            </div>
+            <Link className="btn primary pt-my-book" to={last ? `/book/${last.clinic.slug}` : '/book'}><Icon name="plus" size={16} />Book an appointment</Link>
           </div>
           {notice && <p className="alert success mt-12" role="status">{notice}</p>}
-          <div className="pt-list mt-12">
+          <div className={`pt-list pt-my-list mt-12 ${list.length ? '' : 'empty'}`}>
             {list.map((b) => (
               <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}`)} />
             ))}
             {!list.length && (
               <div className="pt-card pt-empty-card">
                 <span className="pt-ic blue lg" aria-hidden="true"><Icon name="calendar" size={22} /></span>
-                <p className="muted">{tab === 'upcoming' ? 'No upcoming bookings.' : 'No past bookings yet.'}</p>
-                <Link className="btn primary" to={last ? `/book/${last.clinic.slug}` : '/book'}>Book an appointment</Link>
+                <p className="muted">{tab === 'upcoming' ? 'No upcoming bookings. Book a visit and it shows here.' : 'No past bookings yet.'}</p>
               </div>
             )}
           </div>
@@ -113,7 +115,7 @@ function Bookings() {
             <section className="mt-24">
               <h2 className="pt-card-h pt-section-h"><span className="pt-ic amber"><Icon name="clock" size={16} /></span>Waiting list</h2>
               {offerError && <p className="alert error" role="alert">{offerError}</p>}
-              <div className="pt-list">
+              <div className="pt-list pt-my-list">
                 {data.waiting.map((w) => (
                   <div key={w.id} className={`pt-booking pt-wl ${w.offer ? 'has-offer' : 'waiting'}`}>
                     <div className="pt-booking-top">
@@ -203,7 +205,12 @@ function BookingCard({ b, onCancel, onBookAgain }) {
             </span>
           </span>
         )}
-        {b.upcoming && b.rescheduleNote && <span className="pt-booking-meta"><Icon name="info" size={14} /><span>{b.rescheduleNote} {b.clinic.phone}</span></span>}
+        {b.upcoming && b.rescheduleNote && (
+          <span className="pt-booking-meta pt-booking-call">
+            <Icon name="info" size={14} />
+            <span>{b.rescheduleNote}{b.clinic.phone && <> <a href={`tel:${b.clinic.phone.replace(/\s+/g, '')}`} className="pt-nowrap">{b.clinic.phone}</a></>}</span>
+          </span>
+        )}
         {b.upcoming && b.forms?.length > 0 && (
           <span className="pt-forms small">
             <Icon name="clipboard" size={15} />

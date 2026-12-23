@@ -438,58 +438,80 @@ export function Done() {
   if (!h) return <PortalPage title="You're booked" step={7}><Loading /></PortalPage>;
   if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
   const cur = h.clinic.currency;
+  const tel = h.clinic.phone;
+  // Inside the free-change window the patient can still move or cancel it here; after it, only the clinic can.
+  const freeToChange = new Date(h.freeUntil) > new Date();
   return (
-    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={7}>
-      <section className="pt-card pt-center pt-done">
-        <span className="pt-done-check" aria-hidden="true"><Icon name="check" size={30} strokeWidth={2.4} /></span>
-        <h2>{h.rescheduleOf ? 'Your booking is moved' : "You're booked"}</h2>
-        <p className="muted mt-4">We've sent you the details.</p>
-        <span className="pt-ref">Booking ref <b>{h.ref}</b></span>
-      </section>
-      <section className="pt-card pt-ticket mt-12" aria-label="Booking details">
-        <div className="pt-ticket-top">
-          <div className="pt-date-tile" aria-hidden="true">
-            <small>{dateLabel(h.date, { weekday: 'short' })}</small>
-            <b>{Number(h.date.slice(8))}</b>
-            <small>{dateLabel(h.date, { month: 'short' })}</small>
-          </div>
-          <div className="pt-ticket-main">
-            <b>{h.time} – {h.endTime}</b>
-            <span>{h.service} · {h.durationMin} min</span>
-          </div>
+    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={7} wide>
+      <div className="pt-done-grid">
+        <div className="pt-done-main">
+          <section className="pt-card pt-done">
+            <span className="pt-done-check" aria-hidden="true"><Icon name="check" size={28} strokeWidth={2.4} /></span>
+            <div className="pt-done-text">
+              <h2>See you on {dateLabel(h.date, { weekday: 'long', day: 'numeric', month: 'long' })} at {h.time}</h2>
+              <p className="muted">{h.rescheduleOf ? 'Your booking is moved. ' : ''}We’ve sent you the details.</p>
+            </div>
+            <span className="pt-ref">Booking ref <b>{h.ref}</b></span>
+          </section>
+          <section className="pt-card pt-ticket" aria-label="Booking details">
+            <div className="pt-ticket-top">
+              <div className="pt-date-tile" aria-hidden="true">
+                <small>{dateLabel(h.date, { weekday: 'short' })}</small>
+                <b>{Number(h.date.slice(8))}</b>
+                <small>{dateLabel(h.date, { month: 'short' })}</small>
+              </div>
+              <div className="pt-ticket-main">
+                <b>{h.time} – {h.endTime}</b>
+                <span>{h.service} · {h.durationMin} min</span>
+              </div>
+            </div>
+            <dl className="pt-facts pt-ticket-rows">
+              <div><span className="pt-summary-icon tone-practitioner" aria-hidden="true"><Icon name="user" size={16} /></span><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
+              <div><span className="pt-summary-icon tone-patient" aria-hidden="true"><Icon name="users" size={16} /></span><dt>Patient</dt><dd>{h.patient}</dd></div>
+              <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd>{h.clinic.name}<span className="muted small">{h.clinic.address}</span></dd></div>
+              {h.payment?.status === 'paid' && (
+                <div><span className="pt-summary-icon tone-paid" aria-hidden="true"><Icon name="card" size={16} /></span><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
+              )}
+            </dl>
+          </section>
         </div>
-        <dl className="pt-facts pt-ticket-rows">
-          <div><span className="pt-summary-icon tone-time" aria-hidden="true"><Icon name="clock" size={16} /></span><dt>When</dt><dd>{h.when} to {h.endTime}</dd></div>
-          <div><span className="pt-summary-icon tone-practitioner" aria-hidden="true"><Icon name="user" size={16} /></span><dt>Practitioner</dt><dd>{h.practitioner}</dd></div>
-          <div><span className="pt-summary-icon tone-patient" aria-hidden="true"><Icon name="users" size={16} /></span><dt>Patient</dt><dd>{h.patient}</dd></div>
-          <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd>{h.clinic.name}<span className="muted small">{h.clinic.address}</span></dd></div>
-          {h.payment?.status === 'paid' && (
-            <div><span className="pt-summary-icon tone-paid" aria-hidden="true"><Icon name="card" size={16} /></span><dt>Deposit paid</dt><dd>{money(h.payment.amount, cur)} · <Link to={`/my/deposit-receipts/${h.payment.id}`}>Receipt</Link></dd></div>
+        <div className="pt-done-side">
+          {forms.length > 0 && (
+            <section className="pt-card pt-forms-due" aria-labelledby="forms-due">
+              <h2 id="forms-due" className="pt-card-h"><span className="pt-ic amber"><Icon name="clipboard" size={16} /></span>Before your visit</h2>
+              <p className="muted small pt-card-sub">Fill in {forms.length === 1 ? 'this form' : 'these forms'} now to save time at the clinic.</p>
+              <ul className="pt-rows flat mt-8">
+                {forms.map((f) => (
+                  <li key={f.id} className="pt-row">
+                    <span>{f.title}</span>
+                    <Link className="btn sm primary" to={`/my/bookings/${h.id}/forms/${f.id}`}>Fill in</Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </dl>
-      </section>
-      {forms.length > 0 && (
-        <section className="pt-card mt-12 pt-forms-due" aria-labelledby="forms-due">
-          <h2 id="forms-due" className="pt-card-h"><span className="pt-ic amber"><Icon name="clipboard" size={16} /></span>Before your visit</h2>
-          <p className="muted small pt-card-sub">Fill in {forms.length === 1 ? 'this form' : 'these forms'} now to save time at the clinic.</p>
-          <ul className="pt-rows flat mt-8">
-            {forms.map((f) => (
-              <li key={f.id} className="pt-row">
-                <span>{f.title}</span>
-                <Link className="btn sm primary" to={`/my/bookings/${h.id}/forms/${f.id}`}>Fill in</Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <div className="pt-actions mt-12">
-        <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="calendar" size={16} /> Add to calendar</a>
-        <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">
-          <Icon name="mapPin" size={16} /> Get directions
-        </a>
+          <section className="pt-card pt-whatnext" aria-labelledby="next-h">
+            <h2 id="next-h" className="pt-card-h"><span className="pt-ic teal"><Icon name="listChecks" size={16} /></span>What’s next</h2>
+            <div className="pt-next-actions">
+              <a className="btn" href={`${BASE}/api/portal/bookings/${h.id}/calendar.ics`}><Icon name="calendar" size={17} />Add to calendar</a>
+              <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.clinic.name}, ${h.clinic.address}`)}`} target="_blank" rel="noreferrer">
+                <Icon name="mapPin" size={17} />Get directions
+              </a>
+              {tel && <a className="btn" href={`tel:${tel.replace(/\s+/g, '')}`}><Icon name="phone" size={17} />Call the clinic</a>}
+            </div>
+            <p className={`pt-change-note ${freeToChange ? '' : 'late'}`}>
+              <Icon name="info" size={15} />
+              <span>
+                {freeToChange
+                  ? <>Free to reschedule or cancel until <b>{instantLabel(h.freeUntil, h.clinic.timezone)}</b>, from My bookings.</>
+                  : <>It’s less than {h.rules.freeCancellationHours} hours to go. To change it, call the clinic{tel ? <> on <a href={`tel:${tel.replace(/\s+/g, '')}`}>{tel}</a></> : ''}.</>}
+              </span>
+            </p>
+          </section>
+          <Link className="btn primary lg block" to="/my">View my bookings</Link>
+          <Link className="btn lg block pt-done-again" to={`/book/${h.clinic.slug}`}>Book another visit</Link>
+        </div>
       </div>
-      <Link className="btn primary lg block mt-12" to="/my">View my bookings</Link>
-      <p className="muted small pt-center mt-8 pt-free-until"><Icon name="info" size={14} />Free to reschedule or cancel until {instantLabel(h.freeUntil, h.clinic.timezone)}.</p>
     </PortalPage>
   );
 }

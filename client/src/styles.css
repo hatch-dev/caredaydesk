@@ -4643,3 +4643,65 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt-emer-warn b { font-weight: 600; }
 .pt .pt-emer .btn.pt-emergency-btn { justify-content: center; min-height: 54px; font-size: 15.5px; }
 .pt-emer .pt-cta { margin-top: 0; }
+
+/* Booking done page: the confirmation and ticket on the left, what to do next on the right (one column on phones). */
+.pt-done-grid { display: grid; gap: 14px; align-items: start; }
+.pt-done-main, .pt-done-side { display: grid; gap: 14px; min-width: 0; }
+.pt .pt-done { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 26px 22px 22px; }
+.pt .pt-done h2 { margin: 0; font-size: 21px; line-height: 1.3; }
+.pt .pt-done-text p { margin: 4px 0 0; }
+.pt .pt-done .pt-ref { margin-top: 0; }
+.pt-whatnext { display: grid; gap: 12px; }
+.pt-whatnext .pt-card-h { margin: 0; }
+.pt-next-actions { display: grid; gap: 8px; }
+.pt .pt-next-actions .btn { justify-content: flex-start; gap: 10px; height: 46px; padding: 0 14px; font-weight: 600; }
+.pt .pt-next-actions .btn svg { color: var(--pt-teal); }
+.pt-change-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--pt-ink); font-size: 13.5px; line-height: 1.45; }
+.pt-change-note svg { flex: none; margin-top: 2px; color: var(--pt-teal); }
+.pt-change-note.late { background: #fff7e6; }
+.pt-change-note.late svg { color: #b45309; }
+.pt-change-note a { font-weight: 600; white-space: nowrap; }
+.pt .pt-done-again { margin-top: -4px; }
+@media (min-width: 960px) {
+  .pt-done-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 20px; }
+  .pt .pt-done { grid-template-columns: auto minmax(0, 1fr) auto; justify-items: start; text-align: left; gap: 18px; padding: 22px 24px; }
+  .pt .pt-done-check { width: 56px; height: 56px; box-shadow: 0 0 0 7px rgba(34, 197, 94, 0.12), 0 10px 20px -10px rgba(21, 128, 61, 0.7); }
+  .pt-done-side { position: sticky; top: calc(var(--pt-top, 0px) + 16px); }
+}
+
+/* Signed-in navigation: pills in the top bar on wide screens; the bottom bar stays on phones and tablets. */
+.pt-head-nav { display: none; }
+@media (min-width: 960px) {
+  .pt .pt-tabs { display: none; }
+  .pt .pt-main.with-tabs { padding-bottom: 40px; }
+  .pt-head-nav { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .pt-head-nav a { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; color: rgba(226, 236, 255, 0.82); font-size: 14px; font-weight: 600; text-decoration: none; transition: background 0.15s, color 0.15s; }
+  .pt-head-nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.1); text-decoration: none; }
+  .pt-head-nav a.on { background: #fff; color: var(--pt-ink); box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.6); }
+  .pt-head-nav a.on svg { color: var(--pt-teal); }
+  .pt-head-nav a.book { background: linear-gradient(160deg, #19a28f, #0c6c62); color: #fff; margin-left: 6px; }
+  .pt-head-nav a.book:hover { filter: brightness(1.08); }
+  .pt-head-nav a:focus-visible { outline: 2px solid #7ee2d3; outline-offset: 2px; }
+  .pt-head-nav .pt-tab-ic { display: inline-flex; }
+  .pt-head-nav .pt-tab-label.short { display: none; }
+}
+
+/* My bookings: tabs with the Book button beside them; booking cards two to a row on wide screens. */
+.pt-my-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pt-my-bar .pt-tabbar { flex: 1 1 260px; max-width: 360px; }
+.pt .pt-my-book { height: 46px; gap: 8px; }
+@media (max-width: 959px) { .pt .pt-my-book { display: none; } .pt-my-bar .pt-tabbar { max-width: none; } }
+@media (min-width: 960px) { .pt-my-bar { justify-content: space-between; } }
+@media (min-width: 1100px) {
+  .pt-my-list:not(.empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .pt-my-list > .pt-booking { display: flex; flex-direction: column; margin: 0; }
+  .pt-my-list > .pt-booking .pt-booking-actions { margin-top: auto; }
+}
+.pt-booking-call a { font-weight: 600; }
+.pt .pt-done .pt-ref { align-self: center; }
+@media (min-width: 960px) {
+  .pt .pt-done { align-items: center; }
+  .pt-head-nav .pt-tab-ic { width: auto; height: auto; display: inline-flex; background: none; box-shadow: none; }
+  .pt-head-nav a.on .pt-tab-ic { color: var(--pt-teal); }
+  .pt-head-nav a.book { padding: 0 18px 0 14px; }
+}
