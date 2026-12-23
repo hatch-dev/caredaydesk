@@ -173,14 +173,30 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
     await page.getByRole('link', { name: 'Book', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book appointment');
-    await expect(page.locator('.picked-patient')).toContainText('Priya Sharma');
-    await page.getByLabel('Service', { exact: true }).selectOption({ label: `${svc.plain.name} · ${svc.plain.duration_min} min` });
-    await page.getByLabel('Date', { exact: true }).fill(day);
-    await page.getByRole('button', { name: '10:00', exact: true }).click();
-    await expect(page.getByText('Available: Dr. QA Owner free at 10:00.')).toBeVisible();
-    await page.getByLabel('Note for practitioner').fill('Sensitivity lower left');
+    // In steps like the portal: the patient is chosen already, so it opens on Service.
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 5 · Service');
     await expect(page.locator('.book-summary')).toContainText('Priya Sharma');
+    await shot(page, 'desk-book-service.png');
+    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 3 of 5 · Practitioner');
+    await expect(page.getByRole('button', { name: 'Any available' })).toContainText('Next:');
+    await shot(page, 'desk-book-practitioner.png');
+    await page.getByRole('button', { name: 'Dr. QA Owner', exact: true }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await page.locator(`.pt-day[data-date="${day}"]`).click();
+    await page.getByRole('radio', { name: '10:00', exact: true }).click();
+    await expect(page.getByText('Available: Dr. QA Owner free at 10:00.')).toBeVisible();
     await shot(page, 'desk-book.png');
+    await page.getByRole('button', { name: /^Continue with .*, 10:00$/ }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 5 of 5 · Confirm');
+    await page.getByLabel('Note for practitioner').fill('Sensitivity lower left');
+    await expect(page.locator('.book-summary')).toContainText('10:00');
+    // Change from the summary goes back to that step, and on again.
+    await page.locator('.book-summary').getByRole('button', { name: 'Change time' }).click();
+    await expect(page.getByRole('radio', { name: '10:00', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: /^Continue with .*, 10:00$/ }).click();
+    await expect(page.getByLabel('Note for practitioner')).toHaveValue('Sensitivity lower left');
+    await shot(page, 'desk-book-confirm.png');
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByRole('status')).toContainText(/Booked: Priya Sharma, .* 10:00 with Dr\. QA Owner\. Ref CDD-\d+\. Confirmation sent by WhatsApp\./);
     await expect(page.getByRole('region', { name: 'Coming up' })).toContainText(svc.plain.name);
@@ -202,9 +218,13 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
   await test.step('a walk-in joins the queue, is sent in and completed', async () => {
     await page.getByRole('link', { name: 'Today', exact: true }).click();
     await page.getByRole('link', { name: '+ Walk-in' }).click();
+    // A walk-in has no Time step: Patient, Service, Practitioner, Confirm.
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 4 · Patient');
     await page.getByLabel('Search by name, mobile or ID').fill('Sharma');
-    await page.locator('.picker-results').getByRole('button', { name: /^P Sharma/ }).click();
-    await page.getByLabel('Service', { exact: true }).selectOption({ label: `${svc.plain.name} · ${svc.plain.duration_min} min` });
+    await page.getByRole('button', { name: /^P Sharma, / }).click();
+    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
+    await page.getByRole('button', { name: 'Any available' }).click();
+    await expect(page.locator('.book-summary')).toContainText('Now (walk-in)');
     await page.getByRole('button', { name: 'Add walk-in' }).click();
     await expect(page.getByRole('status').first()).toContainText('Walk-in added: P Sharma, now with Dr. QA Owner.');
     const row = page.locator('.queue-table tbody tr').filter({ hasText: 'P Sharma' });
@@ -234,11 +254,19 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     const [b, c] = [await block.boundingBox(), await col.boundingBox()];
     await block.dragTo(col, { sourcePosition: { x: 10, y: 5 }, targetPosition: { x: 10, y: b.y - c.y + 5 + 60 * 1.2 } });
     await expect(page).toHaveURL(/appointments\/new\?reschedule=.*&time=11:00/);
-    await expect(page.locator('.time-btn.on')).toHaveCount(1);
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 3 · Time');
+    await expect(page.locator('.pt-time.on')).toHaveText('11:00');
     await page.goBack();
     // A free stretch is a button: clicking it opens a new booking for that practitioner at that time.
     await page.getByRole('button', { name: /^Book Dr\. QA Owner at \d\d:\d\d$/ }).first().click();
     await expect(page).toHaveURL(/appointments\/new\?date=[\d-]+&practitioner=[0-9a-f-]+&time=\d\d:\d\d&back=calendar/);
+    // No patient yet: Patient first, then Service; the practitioner from the calendar skips their step.
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 5 · Patient');
+    await page.getByLabel('Search by name, mobile or ID').fill('Priya');
+    await page.getByRole('button', { name: /^Priya Sharma, / }).click();
+    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await expect(page.locator('.pt-time.on')).toHaveCount(1);
     await expect(page.locator('.alert.info')).toHaveCount(0);
     await page.goBack();
     await block.click();

@@ -9,7 +9,9 @@ import { pool, query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
-import { assignPractitioner, clinicNow, combineServices, leaveOn, loadBookingData, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
+import { uploadUrl } from '../config.js';
+import { assignPractitioner, clinicNow, combineServices, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
+import { initials, titleOf, whenLabel } from './portal.js';
 import { formsDueFor } from './clinicForms.js';
 import { messageSettings, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
@@ -111,7 +113,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     today,
     patient,
     original,
-    services: services.map((s) => ({ id: s.id, name: s.name, durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price) })),
+    services: services.map((s) => ({ id: s.id, name: s.name, specialty: s.specialty ?? '', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price) })),
     practitioners: data.practitioners
       .filter((p) => mayTouch(limit, p.id))
       .map((p) => ({ id: p.id, name: practitionerName(p), serviceIds: p.service_ids ?? [] })),
@@ -180,12 +182,64 @@ export const roomNames = (data, ids) => (ids ?? []).map((id) => data.rooms.get(i
  * The times on a date for the booking panel: { closed, holiday, times: [{ time, free, practitioner, rooms }] }, and
  * with `count` > 1 the planned visits of the series from `time`.
  */
+/** The service of a desk booking; moving a booking (skip) takes all of its services. */
+async function bookedService(clinic, q) {
+  const moving = isUuid(q.skip) ? (await query('SELECT extra_service_ids FROM appointments WHERE id = $1 AND clinic_id = $2', [q.skip, clinic.id])).rows[0] : null;
+  return deskService(clinic, q.serviceId, moving?.extra_service_ids ?? []);
+}
+const partOf = (time) => (mins(time) < 12 * 60 ? 'Morning' : mins(time) < 17 * 60 ? 'Afternoon' : 'Evening');
+const DESK_AHEAD = 30; // days searched for a practitioner's next free time
+
+/**
+ * The practitioner step: "any available" and each practitioner (that this user may book for) who offers the service,
+ * with their photo, title and next free time, as the portal shows them. The desk books with no minimum notice.
+ */
+export async function deskPractitioners(clinic, user, q) {
+  const limit = await limitOf(user, manageScope(user));
+  const service = await bookedService(clinic, q);
+  const today = clinicNow(clinic).date;
+  const data = await loadDesk(clinic, today, addDays(today, DESK_AHEAD - 1));
+  data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+  const skip = isUuid(q.skip) ? [q.skip] : [];
+  const opts = { skip, notice: 0 };
+  const any = nextFree(data, service, today, DESK_AHEAD, opts);
+  return {
+    any: any ? whenLabel(clinic, any) : null,
+    practitioners: offering(data, service).map((p) => {
+      const next = nextFree(data, service, today, DESK_AHEAD, { ...opts, practitionerId: p.id });
+      const name = practitionerName(p);
+      return {
+        id: p.id, name, initials: initials(name), photoUrl: p.photo_path ? uploadUrl(p.photo_path) : null, title: titleOf(p),
+        next: next ? whenLabel(clinic, next) : null, onLeaveUntil: !next ? leaveOn(data, p, today)?.end_date ?? null : null,
+      };
+    }),
+  };
+}
+
+/** The time step's day strip: 14 days from `from` (today at the earliest), each open | full | closed | holiday. */
+export async function deskDays(clinic, user, q) {
+  const limit = await limitOf(user, manageScope(user));
+  const service = await bookedService(clinic, q);
+  const today = clinicNow(clinic).date;
+  const start = DATE.test(String(q.from ?? '')) && q.from > today ? q.from : today;
+  const data = await loadDesk(clinic, start, addDays(start, 13));
+  data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+  const p = deskPractitioner(data, service, q.practitionerId);
+  const skip = isUuid(q.skip) ? [q.skip] : [];
+  const days = [];
+  for (let i = 0; i < 14; i++) {
+    const date = addDays(start, i);
+    const r = timesOn(data, service, date, { practitionerId: p?.id, skip, notice: 0 });
+    const free = r.times.filter((t) => t.free).length;
+    days.push({ date, status: r.closed === 'holiday' ? 'holiday' : r.closed ? 'closed' : free ? 'open' : 'full', free, holiday: r.holiday });
+  }
+  return { from: start, today, days };
+}
+
 export async function deskTimes(clinic, user, q) {
   const scope = manageScope(user);
   const limit = await limitOf(user, scope);
-  // Moving a booking (skip): its times are for all of its services.
-  const moving = isUuid(q.skip) ? (await query('SELECT extra_service_ids FROM appointments WHERE id = $1 AND clinic_id = $2', [q.skip, clinic.id])).rows[0] : null;
-  const service = await deskService(clinic, q.serviceId, moving?.extra_service_ids ?? []);
+  const service = await bookedService(clinic, q);
   const date = checkDate(q.date);
   const everyDays = REPEAT_WEEKS.includes(Number(q.everyWeeks)) ? Number(q.everyWeeks) * 7 : 7;
   const count = Math.min(12, Math.max(1, Number(q.count) || 1));
@@ -198,10 +252,10 @@ export async function deskTimes(clinic, user, q) {
   const times = r.times
     .filter((t) => date > today.date || (date === today.date && mins(t.time) >= today.minutes))
     .map((t) => {
-      if (!t.free) return { time: t.time, free: false };
+      if (!t.free) return { time: t.time, free: false, part: partOf(t.time) };
       const who = p?.id ?? assignPractitioner(data, date, t);
       const pr = data.practitioners.find((x) => x.id === who);
-      return { time: t.time, free: true, practitionerId: who, practitioner: practitionerName(pr), rooms: roomNames(data, t.resources[who]) };
+      return { time: t.time, free: true, part: partOf(t.time), practitionerId: who, practitioner: practitionerName(pr), rooms: roomNames(data, t.resources[who]) };
     });
   let series = null;
   if (count > 1 && TIME.test(String(q.time ?? ''))) {

@@ -13,7 +13,7 @@ import {
   ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, submitDeskForm, updatePatient,
 } from '../services/patients.js';
 import {
-  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
   addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
@@ -92,6 +92,12 @@ router.get('/desk/book', async (req, res) => {
 });
 router.get('/desk/times', async (req, res) => {
   res.json(await deskTimes(await fresh(req), req.clinicUser, req.query));
+});
+router.get('/desk/practitioners', async (req, res) => {
+  res.json(await deskPractitioners(await fresh(req), req.clinicUser, req.query));
+});
+router.get('/desk/days', async (req, res) => {
+  res.json(await deskDays(await fresh(req), req.clinicUser, req.query));
 });
 router.post('/appointments', async (req, res) => {
   res.status(201).json(await bookAppointment(ctx(req, await fresh(req)), req.body));

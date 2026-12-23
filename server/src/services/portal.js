@@ -15,8 +15,8 @@ const aheadOf = (c) => rulesOf(c).maxDaysAhead;
 
 export const isPublished = (c) => c.status === 'active' && !!c.onboarding?.booking_published;
 const areaOf = (c) => [c.address_line2, c.city].filter(Boolean).join(', ') || c.city || '';
-const initials = (name) => name.replace(/^dr\.?\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-const titleOf = (p) => (p.specialties?.length ? p.specialties : [p.specialty]).map((k) => k && specialtyInfo(k).practitioner).filter(Boolean).join(', ') || p.practitioner_type || '';
+export const initials = (name) => name.replace(/^dr\.?\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+export const titleOf = (p) => (p.specialties?.length ? p.specialties : [p.specialty]).map((k) => k && specialtyInfo(k).practitioner).filter(Boolean).join(', ') || p.practitioner_type || '';
 
 /** "today 16:15", "tomorrow 09:00", "Wed 11:00", "4 Jan 10:30" from a clinic date and time. */
 export function whenLabel(clinic, { date, time }) {

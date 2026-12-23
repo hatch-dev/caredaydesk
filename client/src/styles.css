@@ -3821,6 +3821,28 @@ tr.busy td { background: var(--warn-soft); }
 .desk-pt .input::placeholder { color: #9aa1ad; }
 .desk-pt .hint-warn { color: #92400e; font-weight: 600; }
 .desk-pt small.d-block { display: block; margin-top: 2px; font-size: 12.5px; }
+/* Book appointment (R03), in steps like the portal: the step bar, then the step beside the booking so far. */
+.desk-book { max-width: 1120px; }
+.desk-book .page-head { align-items: center; }
+.desk-book .desk-steps { margin-bottom: 18px; }
+.desk-book-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.desk-book-main { min-width: 0; }
+.desk-book-aside { position: sticky; top: 16px; }
+.desk-book-aside .pt-aside-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-soft); margin: 12px 0 6px; }
+.desk-book-aside .pt-summary > div { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.desk-book-extra { padding: 0 0 12px; }
+.desk-step-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.desk-step-head .pt-h2 { margin: 0; }
+.desk-step-head p { margin-top: 2px; }
+.desk-book .pt-list { display: flex; flex-direction: column; gap: 10px; }
+.desk-book .pt-list + .pt-list { margin-top: 14px; }
+.desk-book .pt-group { margin: 4px 0 0; }
+.desk-choice-link { text-decoration: none; color: inherit; }
+.desk-book .pt-search { position: relative; }
+@media (max-width: 1099px) {
+  .desk-book-grid { grid-template-columns: minmax(0, 1fr); }
+  .desk-book-aside { position: static; grid-row: 1; }
+}
 .desk-pt .plain-fieldset .error { display: block; margin-top: 5px; }
 
 /* Patient record: a header with the person's facts and alerts, tabs with counts, and every tab as a card with its

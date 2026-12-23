@@ -175,7 +175,21 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   // Services not bookable online are still booked at the desk.
   await q('UPDATE clinic_services SET online_booking = false WHERE id = $1', [s.id]);
   const times = (await desk.get(at(`/desk/times?serviceId=${s.id}&practitionerId=any&date=${day}`))).json;
-  expect(times.times[0]).toEqual({ time: '09:00', free: true, practitionerId: c.ownerId, practitioner: 'Dr. QA Owner', rooms: [] });
+  expect(times.times[0]).toEqual({ time: '09:00', free: true, part: 'Morning', practitionerId: c.ownerId, practitioner: 'Dr. QA Owner', rooms: [] });
+  // The steps the booking page shows, like the portal: who offers it and their next free time, then a day strip.
+  const who = (await desk.get(at(`/desk/practitioners?serviceId=${s.id}`))).json;
+  expect(who).toEqual({
+    any: expect.any(String),
+    practitioners: [{ id: c.ownerId, name: 'Dr. QA Owner', initials: 'QO', photoUrl: null, title: expect.any(String), next: who.any, onLeaveUntil: null }],
+  });
+  const strip = (await desk.get(at(`/desk/days?serviceId=${s.id}&practitionerId=${c.ownerId}&from=${day}`))).json;
+  expect(strip).toMatchObject({ from: day, today });
+  expect(strip.days).toHaveLength(14);
+  expect(strip.days[0]).toMatchObject({ date: day, status: 'open' });
+  expect(strip.days.every((d) => ['open', 'full', 'closed', 'holiday'].includes(d.status))).toBe(true);
+  // A date before today starts the strip at today; a practitioner who doesn't offer the service is refused.
+  expect((await desk.get(at(`/desk/days?serviceId=${s.id}&practitionerId=any&from=${addDays(today, -5)}`))).json.from).toBe(today);
+  expect((await desk.get(at(`/desk/days?serviceId=${s.id}&practitionerId=${crypto.randomUUID()}`))).status).toBe(422);
 
   const booked = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, practitionerId: 'any', date: day, time: '09:00', note: 'Sensitivity lower left' });
   expect(booked.status, JSON.stringify(booked.json)).toBe(201);
@@ -188,7 +202,7 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   const taken = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: day, time: '09:00' });
   expect(taken.status).toBe(409);
   expect(taken.json.error.code).toBe('TAKEN');
-  expect((await desk.get(at(`/desk/times?serviceId=${s.id}&date=${day}`))).json.times[0]).toEqual({ time: '09:00', free: false });
+  expect((await desk.get(at(`/desk/times?serviceId=${s.id}&date=${day}`))).json.times[0]).toEqual({ time: '09:00', free: false, part: 'Morning' });
   expect((await desk.post(at('/appointments'), { patientId: priya.id, serviceId: s.id, date: addDays(today, -1), time: '10:00' })).json.error.fields.time).toBe('Choose a time from now on');
 
   // A weekly series of 3 from day+0 at 11:00; the second week is a clinic holiday, so it moves to the next free time.
