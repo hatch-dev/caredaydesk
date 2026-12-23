@@ -124,6 +124,9 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(page.getByText('Use at least 8 characters')).toBeVisible();
   await page.getByLabel('New password').fill('Priya#Own2026');
   await page.getByLabel('Type it again').fill('Priya#Own2026');
+  // The message goes once she changes the password, and both checks tick.
+  await expect(page.getByText('Use at least 8 characters')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Password checks' }).getByRole('listitem')).toHaveText(['At least 8 characters: done', 'Both passwords match: done']);
   await shot(page, 'p09-new-password.png');
   await page.getByRole('button', { name: 'Save password' }).click();
 

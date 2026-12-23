@@ -28,11 +28,39 @@ export function SignedIn({ title, children }) {
 
 /** Signed in with the temporary password from the booking email: they choose their own before anything else. */
 function FirstPassword() {
-  const { reload } = usePatient();
+  const { me, reload } = usePatient();
   return (
-    <PortalPage title="Welcome" subtitle="One last step to finish your account">
-      <NewPasswordCard sub="Your account was made with a temporary password. Choose your own to keep using it." onDone={reload} />
+    <PortalPage title="Welcome" subtitle="One last step to finish your account" wide>
+      <PasswordPanel>
+        <NewPasswordCard sub="Your account was made with a temporary password. Choose your own to keep using it." email={me?.account?.email} onDone={reload} />
+      </PasswordPanel>
     </PortalPage>
+  );
+}
+
+/** Choosing a password, beside what the account is for (as on the sign-in page) and a tip for a good one. */
+function PasswordPanel({ children }) {
+  return (
+    <div className="pt-signin-split">
+      {children}
+      <aside className="pt-signin-side" aria-labelledby="pass-side-title">
+        <span className="pt-signin-side-kicker">Your patient account</span>
+        <h2 id="pass-side-title">Once it’s saved, it’s all here</h2>
+        <ul>
+          {ACCOUNT_PARTS.map(([icon, tone, title, text]) => (
+            <li key={title}>
+              <span className={`pt-signin-side-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={24} /></span>
+              <span><b>{title}</b><small>{text}</small></span>
+            </li>
+          ))}
+        </ul>
+        <div className="pt-signin-side-new">
+          <span className="pt-signin-side-ic teal" aria-hidden="true"><Icon name="key" size={22} /></span>
+          <span><b>A tip for a good password</b><small>A short sentence is easy to remember and hard to guess. Don’t reuse the one for your email.</small></span>
+        </div>
+        <p className="pt-signin-side-safe"><Icon name="shieldLock" size={18} /><span>Your details are private: only you and your clinic can see them.</span></p>
+      </aside>
+    </div>
   );
 }
 
@@ -43,9 +71,11 @@ export function MyResetPassword() {
   const navigate = useNavigate();
   const token = params.get('token');
   return (
-    <PortalPage title="New password" subtitle="Choose the password you’ll sign in with" back="/my/sign-in">
+    <PortalPage title="New password" subtitle="Choose the password you’ll sign in with" back="/my/sign-in" wide={!!token}>
       {token ? (
-        <NewPasswordCard title="Choose a new password" token={token} onDone={async () => { await reload(); navigate('/my', { replace: true }); }} />
+        <PasswordPanel>
+          <NewPasswordCard title="Choose a new password" token={token} onDone={async () => { await reload(); navigate('/my', { replace: true }); }} />
+        </PasswordPanel>
       ) : (
         <p className="alert error">This link is missing its code. Open the link from the email again, or ask for a new one on <Link to="/my/sign-in">Sign in</Link>.</p>
       )}

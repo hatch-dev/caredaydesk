@@ -4953,6 +4953,16 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt .pt-signin-side li, .pt .pt-signin-side-new { padding: 14px; gap: 14px; }
 }
 .pt .pt-signin-split .pt-signin.page .pt-signin-badge { background: #e3f6f2; color: var(--pt-teal); box-shadow: none; border: 1px solid #c8ece3; }
+/* Choosing a password: the account it is for, and checks that tick as they type. */
+.pt .pt-pass-for { display: inline-flex; align-items: center; gap: 8px; margin: 14px auto 0; padding: 6px 12px; border-radius: 999px; background: #f2f5f8; color: var(--text-muted); font-size: 13px; }
+.pt .pt-pass-for svg { color: var(--pt-teal); flex: none; }
+.pt .pt-pass-for b { color: var(--pt-ink); font-weight: 600; word-break: break-all; }
+.pt .pt-signin-split .pt-signin.page > .pt-pass-for { width: auto; max-width: 100%; align-self: flex-start; margin-left: 0; }
+.pt .pt-pass-checks { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--text-muted); }
+.pt .pt-pass-checks li { display: inline-flex; align-items: center; gap: 8px; transition: color 0.15s; }
+.pt-pass-check { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #c5ccd6; display: grid; place-items: center; transition: background 0.15s, border-color 0.15s; }
+.pt .pt-pass-checks li.ok { color: #0f766e; font-weight: 500; }
+.pt-pass-checks li.ok .pt-pass-check { background: var(--pt-teal); border-color: var(--pt-teal); color: #fff; }
 
 /* Service step: a tick card; Continue stays in view at the bottom while services are ticked */
 .pt .pt-cta.pt-svc-continue { position: sticky; bottom: 12px; z-index: 5; margin-top: 16px; padding: 14px 16px; background: rgba(255, 255, 255, 0.96); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 16px 32px -18px rgba(15, 35, 70, 0.45); backdrop-filter: blur(6px); }

@@ -499,12 +499,14 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
 }
 
 /** Choose a new password: after a reset link (token) or, signed in, the first time with a temporary password. */
-export function NewPasswordCard({ token = null, current = false, title = 'Choose your own password', sub, onDone, onCancel }) {
+export function NewPasswordCard({ token = null, current = false, title = 'Choose your own password', sub, email = null, onDone, onCancel }) {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [old, setOld] = useState('');
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  // A field's message goes once they change that field.
+  const edited = (set, key) => (v) => { set(v); setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e)); };
   const save = async (e) => {
     e.preventDefault();
     const missing = {};
@@ -529,11 +531,21 @@ export function NewPasswordCard({ token = null, current = false, title = 'Choose
       <span className="pt-signin-badge" aria-hidden="true"><Icon name="key" size={26} /></span>
       <h2 id="newpass-title" className="pt-card-h">{title}</h2>
       <p className="muted small pt-card-sub">{sub ?? 'You’ll sign in with it from now on.'}</p>
+      {email && <p className="pt-pass-for"><Icon name="mail" size={14} /><span>For <b>{email}</b></span></p>}
       <form onSubmit={save} className="pt-form" noValidate>
-        {current && <PasswordField id="pt-old" label="Current password" value={old} onChange={setOld} error={errors.currentPassword} />}
-        <PasswordField id="pt-new" label="New password" value={password} onChange={setPassword} error={errors.password}
-          autoComplete="new-password" placeholder="At least 8 characters" hint="At least 8 characters. A short sentence is easy to remember." autoFocus={!current} />
-        <PasswordField id="pt-again" label="Type it again" value={again} onChange={setAgain} error={errors.again} autoComplete="new-password" placeholder="The same password" />
+        {current && <PasswordField id="pt-old" label="Current password" value={old} onChange={edited(setOld, 'currentPassword')} error={errors.currentPassword} />}
+        <PasswordField id="pt-new" label="New password" value={password} onChange={edited(setPassword, 'password')} error={errors.password}
+          autoComplete="new-password" placeholder="At least 8 characters" autoFocus={!current} />
+        <PasswordField id="pt-again" label="Type it again" value={again} onChange={edited(setAgain, 'again')} error={errors.again} autoComplete="new-password" placeholder="The same password" />
+        {/* Ticked as they type, so they know before saving. */}
+        <ul className="pt-pass-checks" aria-label="Password checks">
+          {[[password.length >= 8, 'At least 8 characters'], [!!again && again === password, 'Both passwords match']].map(([ok, text]) => (
+            <li key={text} className={ok ? 'ok' : ''}>
+              <span className="pt-pass-check" aria-hidden="true">{ok && <Icon name="check" size={12} />}</span>
+              {text}<span className="sr-only">{ok ? ': done' : ': not yet'}</span>
+            </li>
+          ))}
+        </ul>
         {errors.form && <p className="alert error">{errors.form}</p>}
         <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy}>{busy ? 'Saving…' : <>Save password<Icon name="arrow" size={16} /></>}</button>
         {onCancel && <p className="muted small pt-center"><button type="button" className="linklike" onClick={onCancel}>Cancel</button></p>}
