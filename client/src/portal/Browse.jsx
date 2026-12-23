@@ -207,7 +207,7 @@ export function ChooseService() {
       {clinic && !type && (
         <>
           <StepHead title="Choose your appointment type" text="Select the type of booking that best fits your need. You can add more details in the next steps." />
-          <div className="pt-list">
+          <div className="pt-list pt-type-list">
             <ChoiceCard onClick={() => choose('regular')}>
               <span className="pt-tile blue" aria-hidden="true"><Icon name="calendarCheck" size={24} /></span>
               <span className="pt-choice-body">
@@ -369,7 +369,7 @@ export function ChoosePractitioner() {
       {data && clinic && (
         <>
           <StepHead title="Choose your practitioner" text="Pick who you’d like to see, or Any available for the soonest time." />
-          <div className="pt-list">
+          <div className="pt-list pt-svc-list">
             <ChoiceCard onClick={() => pick('any')}>
               <span className="pt-avatar any" aria-hidden="true"><Icon name="users" size={18} /></span>
               <span className="pt-choice-body">
