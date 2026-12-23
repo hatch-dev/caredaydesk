@@ -287,7 +287,44 @@ function Plan() {
   );
 }
 
-// ---------------------------------------------------------------- deposit receipt (PP-23)
+// ---------------------------------------------------------------- receipts: one layout for bill and deposit receipts
+/** A receipt as a paper slip: the clinic, a Paid stamp, the amount, then label/value rows; Download PDF prints it. */
+function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount, when, rows, footer, back, backLabel }) {
+  return (
+    <>
+      <section className="pt-card pt-receipt pt-slip" aria-labelledby="receipt-h">
+        <div className="pt-slip-top">
+          <div className="pt-slip-clinic">
+            <span className="pt-ic teal" aria-hidden="true"><Icon name="hospital" size={18} /></span>
+            <span>
+              <b>{clinic}</b>
+              {address && <small>{address}</small>}
+              {taxId && <small>Tax ID {taxId}</small>}
+            </span>
+          </div>
+          <span className={`pt-slip-stamp ${refunded ? 'refunded' : ''}`}><Icon name={refunded ? 'refund' : 'check'} size={14} />{refunded ? 'Refunded' : 'Paid'}</span>
+        </div>
+        <div className="pt-slip-amount">
+          <h2 id="receipt-h" className="pt-slip-no">Receipt {number}</h2>
+          {amount && <p className="pt-slip-total"><small>Amount paid</small><b>{amount}</b></p>}
+          {when && <p className="muted small">{when}</p>}
+        </div>
+        <dl className="pt-slip-rows">
+          {rows.filter(Boolean).map(([label, value, tone]) => (
+            <div key={label} className={tone ?? ''}><dt>{label}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
+        {footer && <p className="muted small pt-slip-foot">{footer}</p>}
+      </section>
+      <div className="pt-slip-actions no-print">
+        <button type="button" className="btn primary" onClick={() => window.print()}><Icon name="download" size={16} />Download PDF</button>
+        <Link className="btn" to={back}>{backLabel}</Link>
+      </div>
+      <p className="muted small pt-center no-print pt-slip-tip">Download PDF opens your browser’s print window: choose “Save as PDF” to keep a copy.</p>
+    </>
+  );
+}
+
 export function MyDepositReceipt() {
   return (
     <SignedIn title="Receipt">
@@ -299,26 +336,42 @@ export function MyDepositReceipt() {
 function DepositReceipt() {
   const { id } = useParams();
   const { data, error, reload } = usePortal(`/payments/${id}/receipt?format=json`);
-  const [title, clinic, ...rest] = data?.lines ?? [];
+  // The server sends the receipt as lines: "Receipt …", the clinic, its address and tax ID, a blank line, then
+  // "Label: value" lines and the clinic's footer.
+  const lines = data?.lines ?? [];
+  const blank = lines.indexOf('');
+  const head = blank < 0 ? lines : lines.slice(0, blank);
+  const body = blank < 0 ? [] : lines.slice(blank + 1).filter(Boolean);
+  const [title = '', clinic = '', ...more] = head;
+  const pairs = body.map((l) => l.match(/^([A-Z][A-Za-z ]+): (.*)$/)).filter(Boolean).map((m) => [m[1], m[2]]);
+  const value = (k) => pairs.find(([l]) => l === k)?.[1];
+  const footer = body.filter((l) => !/^([A-Z][A-Za-z ]+): /.test(l)).join(' ');
+  // "INR 300.00 (deposit)" → ₹300; "23/12/2026, 10:15:02" → 23 Dec 2026, 10:15. Anything else is shown as sent.
+  const amt = value('Amount')?.match(/^([A-Z]{3}) ([\d.]+)/);
+  const paid = value('Paid')?.match(/^(\d{2})\/(\d{2})\/(\d{4}),? (\d{2}:\d{2})/);
   return (
-    <PortalPage title="Receipt" back="/my">
+    <PortalPage title="Receipt" subtitle="Your booking deposit" back="/my">
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {data && (
-        <>
-          <section className="pt-card pt-receipt">
-            <b>{clinic}</b>
-            <h2 className="pt-h2">{title}</h2>
-            {rest.filter(Boolean).map((line, i) => <p key={i} className="small">{line}</p>)}
-          </section>
-          <button type="button" className="btn block mt-16 no-print" onClick={() => window.print()}>Download PDF</button>
-        </>
+        <ReceiptSlip
+          clinic={clinic}
+          address={more.find((l) => l && !l.startsWith('Tax ID'))}
+          taxId={more.find((l) => l?.startsWith('Tax ID'))?.slice(7)}
+          number={title.replace(/^Receipt /, '')}
+          refunded={Boolean(value('Refunded'))}
+          amount={amt ? money(Number(amt[2]), amt[1]) : value('Amount')}
+          when={value('Paid') && `Paid on ${paid ? `${longDate(`${paid[3]}-${paid[2]}-${paid[1]}`)}, ${paid[4]}` : value('Paid')}`}
+          rows={[['For', 'Booking deposit'], ...pairs.filter(([l]) => l !== 'Amount' && l !== 'Paid')]}
+          footer={footer}
+          back="/my"
+          backLabel="Back to my bookings"
+        />
       )}
     </PortalPage>
   );
 }
 
-// ---------------------------------------------------------------- receipt
 export function MyReceipt() {
   return (
     <SignedIn title="Receipt">
@@ -333,30 +386,27 @@ function Receipt() {
   const r = data?.receipt;
   const METHOD = { cash: 'Cash', card: 'Card', upi: 'UPI', bank: 'Bank transfer', online: 'Online', deposit: 'Deposit (online)', credit: 'Advance' };
   return (
-    <PortalPage title="Receipt" back="/my/bills">
+    <PortalPage title="Receipt" subtitle={r ? `For invoice ${r.invoice}` : undefined} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {r && (
-        <>
-          <section className="pt-card pt-receipt">
-            <b>{r.clinic.name}</b>
-            {r.clinic.address && <p className="muted small">{r.clinic.address}</p>}
-            {r.clinic.taxId && <p className="muted small">Tax ID {r.clinic.taxId}</p>}
-            <h2 className="pt-h2">Receipt {r.number}</h2>
-            <dl className="pt-facts">
-              <div><dt>Date</dt><dd>{longDate(r.date)}, {r.time}</dd></div>
-              <div><dt>Patient</dt><dd>{r.patient}</dd></div>
-              <div><dt>Invoice</dt><dd>{r.invoice} · {money(r.invoiceTotal, r.currency)}</dd></div>
-              {r.payments.map((x, i) => (
-                <div key={i}><dt>{METHOD[x.method] ?? x.method}</dt><dd>{money(x.amount, r.currency)}{x.reference ? ` · ${x.reference}` : ''}</dd></div>
-              ))}
-              <div><dt>Paid</dt><dd><b>{money(r.amount, r.currency)}</b></dd></div>
-              <div><dt>Balance due</dt><dd>{r.balance > 0 ? money(r.balance, r.currency) : 'Paid in full'}</dd></div>
-            </dl>
-            {r.footer && <p className="muted small mt-12">{r.footer}</p>}
-          </section>
-          <button type="button" className="btn block mt-16 no-print" onClick={() => window.print()}>Download PDF</button>
-        </>
+        <ReceiptSlip
+          clinic={r.clinic.name}
+          address={r.clinic.address}
+          taxId={r.clinic.taxId}
+          number={r.number}
+          amount={money(r.amount, r.currency)}
+          when={`Paid on ${longDate(r.date)}, ${r.time}`}
+          rows={[
+            ['Patient', r.patient],
+            ['Invoice', `${r.invoice} · ${money(r.invoiceTotal, r.currency)}`],
+            ...r.payments.map((x) => [`Paid by ${METHOD[x.method] ?? x.method}`, `${money(x.amount, r.currency)}${x.reference ? ` · ${x.reference}` : ''}`]),
+            ['Balance due', r.balance > 0 ? money(r.balance, r.currency) : 'Paid in full', r.balance > 0 ? 'due' : 'ok'],
+          ]}
+          footer={r.footer}
+          back="/my/bills"
+          backLabel="Back to bills"
+        />
       )}
     </PortalPage>
   );

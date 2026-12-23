@@ -4857,3 +4857,40 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt-signin-new svg { flex: none; margin-top: 2px; color: var(--pt-teal); }
 .pt .pt-signin-help { line-height: 1.6; }
 .pt .pt-sent-to svg { color: var(--pt-teal); }
+
+/* Receipts (bill and deposit): a paper slip with the clinic, a Paid stamp, the amount and label/value rows. */
+.pt .pt-slip { max-width: 620px; margin: 0 auto; padding: 0; overflow: hidden; position: relative; }
+.pt-slip::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #19a28f, #0f7b6f); }
+.pt-slip-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 16px; border-bottom: 1px solid var(--border); }
+.pt-slip-clinic { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.pt-slip-clinic > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pt-slip-clinic b { font-size: 16px; color: var(--pt-ink); }
+.pt-slip-clinic small { font-size: 12.5px; color: var(--text-muted); }
+.pt-slip-stamp { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #e6f6eb; color: #15803d; font-weight: 700; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid rgba(21, 128, 61, 0.25); }
+.pt-slip-stamp.refunded { background: #f1f3f7; color: var(--text-muted); border-color: var(--border); }
+.pt-slip-amount { padding: 20px 24px; text-align: center; background: linear-gradient(180deg, #f5fbfa, #fff); border-bottom: 2px dashed rgba(15, 123, 111, 0.18); }
+.pt .pt-slip-no { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.02em; }
+.pt-slip-total { margin: 8px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.pt-slip-total small { font-size: 12.5px; color: var(--text-muted); }
+.pt-slip-total b { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; color: var(--pt-ink); font-variant-numeric: tabular-nums; }
+.pt-slip-amount .muted { margin: 0; }
+.pt-slip-rows { margin: 0; padding: 6px 24px 10px; }
+.pt-slip-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.pt-slip-rows > div:last-child { border-bottom: 0; }
+.pt-slip-rows dt { color: var(--text-muted); font-size: 14px; }
+.pt-slip-rows dd { margin: 0; text-align: right; font-weight: 600; font-size: 14.5px; color: var(--pt-ink); overflow-wrap: anywhere; }
+.pt-slip-rows .ok dd { color: #15803d; }
+.pt-slip-rows .due dd { color: #b45309; }
+.pt-slip-foot { margin: 0; padding: 12px 24px 18px; border-top: 1px solid var(--border); }
+.pt-slip-actions { max-width: 620px; margin: 16px auto 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.pt .pt-slip-actions .btn { height: 48px; gap: 8px; flex: 1 1 200px; }
+.pt-slip-tip { max-width: 620px; margin: 10px auto 0; }
+@media (max-width: 559px) {
+  .pt-slip-top, .pt-slip-amount, .pt-slip-rows, .pt-slip-foot { padding-left: 16px; padding-right: 16px; }
+  .pt-slip-rows > div { flex-direction: column; gap: 2px; }
+  .pt-slip-rows dd { text-align: left; }
+}
+@media print {
+  .pt-top, .pt-top-space, .pt-trust-bar, .pt-head-nav, .pt-slip-tip { display: none !important; }
+  .pt .pt-slip { box-shadow: none; border: 1px solid #d0d5dd; max-width: none; }
+}

@@ -115,7 +115,7 @@ test('see the family’s bills, pay the balance online, open the receipt, accept
   await expect(page.getByText('Paid in full')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible();
   await shot(page, 'p09-receipt.png');
-  await page.getByRole('link', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
 
   // Review the plan and accept it.
   await page.getByRole('link', { name: 'Review & accept' }).click();
