@@ -188,12 +188,16 @@ function Panel({ id, onChanged, onClose, reasons }) {
   };
   return (
     <aside className="card desk-card cal-panel" aria-label="Appointment">
-      <div className="card-title-row">
-        <h2>{a.patient.name}</h2>
-        <StatusBadge status={a.status} label={a.statusLabel} />
+      <div className="cal-panel-head">
+        <span className={`cal-panel-avatar st-${a.status}`} aria-hidden="true">{initials(a.patient.name) || '?'}</span>
+        <div className="cal-panel-who">
+          <h2>{a.patient.name}</h2>
+          <StatusBadge status={a.status} label={a.statusLabel} />
+        </div>
+        <button type="button" className="cal-panel-close" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
+      <p className="cal-panel-when"><Icon name="clock" size={15} /><b>{a.time} – {a.endTime}</b></p>
       <dl className="kv mt-8">
-        <dt>When</dt><dd>{a.time} to {a.endTime}</dd>
         <dt>Service</dt><dd>{a.service}{a.series ? ` · ${a.series}` : ''}</dd>
         {a.reason && <><dt>Reason</dt><dd>{a.reason}</dd></>}
         <dt>With</dt><dd>{a.practitioner}</dd>
@@ -215,9 +219,11 @@ function Panel({ id, onChanged, onClose, reasons }) {
           {a.actions.includes('rebook') && <Link className="btn" to={to(`appointments/new?patient=${a.patient.id}`)}>Rebook</Link>}
         </div>
       </div>
-      <p className="mt-12">{(a.visit || a.actions.includes('check_in')) && <><Link to={to(`visits/${a.id}`)}>Open visit</Link> · </>}<Link to={to(`patients/${a.patient.id}`)}>Open patient record</Link></p>
+      <div className="cal-panel-links">
+        {(a.visit || a.actions.includes('check_in')) && <Link to={to(`visits/${a.id}`)}><Icon name="stethoscope" size={14} />Open visit</Link>}
+        <Link to={to(`patients/${a.patient.id}`)}><Icon name="user" size={14} />Open patient record</Link>
+      </div>
       {a.confirmationSentBy.length > 0 && <p className="muted small mt-8">Confirmation sent by {a.confirmationSentBy.join(' and ')}.</p>}
-      <button type="button" className="linklike small mt-8" onClick={onClose}>Close</button>
       {cancelling && (
         <CancelDialog appt={a} reasons={reasons} onClose={() => setCancelling(false)} onDone={() => { setCancelling(false); reload(); onChanged(); }} />
       )}
@@ -239,11 +245,11 @@ function WeekGrid({ data, selected, onSelect, onDay }) {
           {data.days.map((d) => (
             <button key={d.date} type="button" className={`cal-col-head cal-day-head${d.date === data.today ? ' today' : ''}`} onClick={() => onDay(d.date)} aria-label={`Open ${d.label}`}>
               <b>{d.label}</b>
-              <span>{d.holiday ? (d.holiday.closed ? `Closed: ${d.holiday.name}` : d.holiday.name) : `${d.appointments.filter((a) => a.status !== 'held').length} booked`}</span>
+              <span>{d.holiday ? (d.holiday.closed ? `Closed: ${d.holiday.name}` : d.holiday.name) : (() => { const n = d.appointments.filter((a) => a.status !== 'held').length; return n ? `${n} booked` : 'No bookings'; })()}</span>
             </button>
           ))}
           <div className="cal-times" style={{ height }}>
-            {scale.marks.map((m) => <span key={m} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
+            {scale.marks.map((m) => <span key={m} className={m % 60 ? 'half' : 'hour'} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
             {showNow && <NowAt scale={scale} nowMin={data.nowMin} />}
           </div>
           {data.days.map((d) => {
@@ -275,8 +281,8 @@ function WeekGrid({ data, selected, onSelect, onDay }) {
                       onClick={() => onSelect(a.id)} aria-label={`${a.patient.name}, ${d.label} ${a.time}, ${a.service}, ${a.practitioner}, ${a.statusLabel}`}
                     >
                       <span className="cal-appt-in">
-                        <b>{a.time} {a.patient.name}</b>
-                        <span> · {extra}</span>
+                        <b><span className="cal-appt-time">{a.time}</span> {a.patient.name}</b>
+                        <span className="cal-appt-sub">{extra}</span>
                       </span>
                     </button>
                   );
@@ -335,12 +341,27 @@ export default function Calendar() {
   const book = (c, m) => navigate(to(`appointments/new?date=${data.date}&practitioner=${c.id}&time=${hhmm(m)}&back=calendar`));
   const dayLabel = new Date(`${data.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
+  const booked = (list) => list.filter((a) => a.status !== 'held').length;
+  const total = week ? data.days.reduce((n, d) => n + booked(d.appointments), 0) : data.columns.reduce((n, c) => n + booked(c.appointments), 0);
+  const people = week ? null : data.columns.length;
+
   return (
     <div className="page desk-page cal-page">
-      <div className="page-head cal-head">
-        <div className="cal-nav">
+      <div className="page-head cal-page-head">
+        <div>
           <h1>Calendar</h1>
-          <button type="button" className="btn sm" aria-label={week ? 'Previous week' : 'Previous day'} onClick={() => step(-1)}>‹</button>
+          <p className="muted">
+            {total} booked {week ? 'this week' : data.date === data.today ? 'today' : 'on this day'}
+            {people > 1 ? ` · ${people} practitioners` : ''}
+            {bookFree ? ' · click a free time to book it' : ''}
+          </p>
+        </div>
+        {data.canBook && <div className="head-actions"><Link to={to(`appointments/new?date=${data.date}`)} className="btn primary">+ Book appointment</Link></div>}
+      </div>
+
+      <div className="cal-toolbar">
+        <div className="cal-nav">
+          <button type="button" className="btn cal-step prev" aria-label={week ? 'Previous week' : 'Previous day'} onClick={() => step(-1)}><Icon name="chevron" size={16} /></button>
           {/* The date opens a date picker; in the week view a day picked opens its week. */}
           <span className="cal-pick">
             <button
@@ -352,21 +373,20 @@ export default function Calendar() {
             </button>
             <input ref={picker} type="date" tabIndex={-1} aria-hidden="true" value={data.date} onChange={(e) => e.target.value && go({ date: e.target.value })} />
           </span>
-          <button type="button" className="btn sm" aria-label={week ? 'Next week' : 'Next day'} onClick={() => step(1)}>›</button>
-          {(week ? data.today < data.start || data.today > data.end : data.date !== data.today) && <button type="button" className="btn sm" onClick={() => go({ date: null })}>Today</button>}
+          <button type="button" className="btn cal-step" aria-label={week ? 'Next week' : 'Next day'} onClick={() => step(1)}><Icon name="chevron" size={16} /></button>
+          {(week ? data.today < data.start || data.today > data.end : data.date !== data.today) && <button type="button" className="btn cal-today" onClick={() => go({ date: null })}>Today</button>}
         </div>
-        <div className="head-actions">
-          <div className="seg" role="group" aria-label="View">
-            <button type="button" className={week ? '' : 'on'} aria-pressed={!week} onClick={() => go({ view: null, who: null })}>Day</button>
-            <button type="button" className={week ? 'on' : ''} aria-pressed={week} onClick={() => go({ view: 'week' })}>Week</button>
-          </div>
+        <div className="cal-views">
           {week && (
             <select className="input cal-who" aria-label="Practitioner" value={data.who} onChange={(e) => go({ who: e.target.value || null })}>
               <option value="">All practitioners</option>
               {data.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           )}
-          {data.canBook && <Link to={to(`appointments/new?date=${data.date}`)} className="btn primary">+ Book</Link>}
+          <div className="seg" role="group" aria-label="View">
+            <button type="button" className={week ? '' : 'on'} aria-pressed={!week} onClick={() => go({ view: null, who: null })}>Day</button>
+            <button type="button" className={week ? 'on' : ''} aria-pressed={week} onClick={() => go({ view: 'week' })}>Week</button>
+          </div>
         </div>
       </div>
       {!week && data.holiday && <div className="alert warn mb-16">{data.holiday.closed ? `Clinic closed: ${data.holiday.name}.` : `Shorter hours: ${data.holiday.name}.`}</div>}
@@ -382,10 +402,14 @@ export default function Calendar() {
               <div className="cal-grid" style={{ gridTemplateColumns: `56px repeat(${data.columns.length}, minmax(150px, 1fr))` }}>
                 <div className="cal-corner" />
                 {data.columns.map((c) => (
-                  <div key={c.id} className="cal-col-head"><b>{c.name}</b><span>{c.sub}</span></div>
+                  <div key={c.id} className="cal-col-head cal-person">
+                    <i className="cal-person-ini" aria-hidden="true">{initials(c.name) || '?'}</i>
+                    <span className="cal-person-main"><b>{c.name}</b><span>{c.sub}</span></span>
+                    <span className="cal-person-count">{booked(c.appointments)} booked</span>
+                  </div>
                 ))}
                 <div className="cal-times" style={{ height }}>
-                  {scale.marks.map((m) => <span key={m} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
+                  {scale.marks.map((m) => <span key={m} className={m % 60 ? 'half' : 'hour'} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
                   {showNow && <NowAt scale={scale} nowMin={data.nowMin} />}
                 </div>
                 {data.columns.map((c) => (
@@ -415,8 +439,7 @@ export default function Calendar() {
                           <span className="cal-appt-in">
                             {tall && initials(label) && <i className="cal-ini" aria-hidden="true">{initials(label)}</i>}
                             <b>{label}{a.walkIn ? ' (walk-in)' : ''}</b>
-                            <span> · {hhmm(a.startMin)}–{hhmm(a.endMin)}</span>
-                            <span className="cal-appt-sub">{tall ? '' : ' · '}{a.service}{a.rooms.length ? ` · ${a.rooms.join(', ')}` : ''} · {a.statusLabel}</span>
+                            <span className="cal-appt-sub">{tall ? '' : ' · '}{hhmm(a.startMin)}–{hhmm(a.endMin)} · {a.service}{a.rooms.length ? ` · ${a.rooms.join(', ')}` : ''}</span>
                           </span>
                         </button>
                       );
