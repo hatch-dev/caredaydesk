@@ -438,6 +438,10 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', pag
     setSent(null);
     setErrors({});
   };
+  // On the sign-in page the cursor starts in the box to type in (and moves there when switching mobile/email).
+  useEffect(() => {
+    if (page && !sent) document.getElementById(useEmail ? 'pt-email' : 'pt-mobile')?.focus();
+  }, [page, sent, useEmail]);
 
   return (
     <section className={`pt-card pt-signin ${page ? 'page' : ''}`} aria-labelledby="signin-title">
@@ -453,18 +457,21 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', pag
           {useEmail ? (
             <div className="field">
               <label htmlFor="pt-email">Email</label>
-              <input id="pt-email" className="input" type="email" inputMode="email" autoComplete="email" placeholder="e.g. name@example.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+              <input id="pt-email" className="input" type="email" inputMode="email" autoComplete="email" placeholder="e.g. name@example.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} aria-describedby="pt-email-hint" />
+              <p id="pt-email-hint" className="hint">The email you gave when you booked.</p>
               <FieldErr msg={errors.email} />
             </div>
           ) : (
             <div className="field">
               <label htmlFor="pt-mobile">Mobile number</label>
               <PhoneInput id="pt-mobile" mobile countries={countries} country={country} onCountryChange={(c) => setCountry(c || 'IN')} value={mobile} onChange={(v) => setMobile(v.replace(/[^0-9 ]/g, ''))} />
+              <p className="hint">The number you gave when you booked.</p>
               <FieldErr msg={errors.mobile} />
             </div>
           )}
           {errors.form && <p className="alert error">{errors.form}</p>}
           <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || (useEmail ? !email : !mobile.trim() || !dial)}>{busy ? 'Sending…' : <>Send code<Icon name="arrow" size={16} /></>}</button>
+          {page && <p className="pt-signin-new"><Icon name="info" size={14} /><span>First time here? Your account is made when you sign in. There is no password to remember.</span></p>}
         </form>
       ) : (
         <form onSubmit={verify} className="pt-form" noValidate>
@@ -477,9 +484,9 @@ export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', pag
           {sent.devCode && <p className="muted small">Development: the code is {sent.devCode}</p>}
           {errors.form && <p className="alert error">{errors.form}</p>}
           <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : <>Continue<Icon name="arrow" size={16} /></>}</button>
-          <p className="muted small pt-center">
-            Didn't get it?{' '}
-            {wait > 0 ? <span>Resend in {clock(wait)}</span> : <button type="button" className="linklike" onClick={send}>Resend code</button>}
+          <p className="muted small pt-center pt-signin-help">
+            Didn't get it? Check your {sent.channel === 'sms' ? 'messages' : 'spam folder'}, or{' '}
+            {wait > 0 ? <span>resend in {clock(wait)}</span> : <button type="button" className="linklike" onClick={send}>resend the code</button>}
             {' · '}
             <button type="button" className="linklike" onClick={switchChannel}>{useEmail ? 'Use mobile instead' : 'Use email instead'}</button>
           </p>

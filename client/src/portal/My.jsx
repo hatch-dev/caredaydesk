@@ -32,7 +32,7 @@ export function MySignIn() {
   const next = params.get('next')?.startsWith('/') ? params.get('next') : '/my';
   if (me?.signedIn) return <Navigate to={next} replace />;
   return (
-    <PortalPage title="Sign in" back={next}>
+    <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next}>
       <SignInCard onSignedIn={reload} page />
     </PortalPage>
   );

@@ -4845,3 +4845,15 @@ a.pk-person-name:hover { text-decoration: underline; }
   .ph-next-time { font-size: 19px; }
   .ph-todo-text small { white-space: normal; }
 }
+
+/* Portal sign-in: teal like the rest of the portal, a short hint under the box, readable disabled button. */
+.pt .pt-signin.page { max-width: 460px; padding: 30px 28px 26px; }
+.pt .pt-signin.page::before { background: linear-gradient(90deg, #19a28f, #0f7b6f); }
+.pt .pt-signin-badge { background: linear-gradient(160deg, #19a28f, #0c6c62); box-shadow: 0 0 0 8px rgba(15, 123, 111, 0.1), 0 14px 26px -12px rgba(12, 108, 98, 0.75); }
+.pt .pt-signin .hint { margin: 6px 0 0; font-size: 12.5px; color: var(--text-muted); }
+.pt .pt-signin-go { height: 50px; font-size: 15.5px; }
+.pt .pt-signin .btn.primary:disabled { background: #e8eef0; border-color: #e8eef0; color: #7b8794; }
+.pt-signin-new { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--pt-ink); font-size: 13px; line-height: 1.45; text-align: left; }
+.pt-signin-new svg { flex: none; margin-top: 2px; color: var(--pt-teal); }
+.pt .pt-signin-help { line-height: 1.6; }
+.pt .pt-sent-to svg { color: var(--pt-teal); }
