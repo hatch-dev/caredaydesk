@@ -143,12 +143,12 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(booking.locator('.pt-forms')).toHaveCount(0);
   await shot(page, 'p08-bookings.png');
   // Home: the next visit and nothing left to fill in, each tile opening its page.
-  await page.locator('.pt-tabs').getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('navigation', { name: 'My account' }).getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
   await expect(page.getByRole('link', { name: /^Next visit:/ })).toContainText(svc.plain.name);
   await expect(page.getByRole('link', { name: /^Forms to fill:/ })).toContainText('None');
   await expect(page.getByRole('region', { name: 'Your visits, last 12 months' })).toBeVisible();
-  await page.locator('.pt-tabs').getByRole('link', { name: 'Bookings' }).click();
+  await page.getByRole('navigation', { name: 'My account' }).getByRole('link', { name: 'Bookings' }).click();
   await booking.getByRole('button', { name: 'Cancel' }).click();
   const dialog = page.getByRole('dialog', { name: 'Cancel this booking?' });
   await expect(dialog).toContainText('There is no charge for cancelling.');
