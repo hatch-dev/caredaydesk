@@ -44,9 +44,10 @@ function BookForm({ form, params }) {
   const [mode, setMode] = useState(original ? 'reschedule' : params.get('mode') === 'walk_in' ? 'walk_in' : 'scheduled');
   const [patient, setPatient] = useState(form.patient);
   const [serviceId, setServiceId] = useState(original?.serviceId ?? params.get('service') ?? '');
-  // Dropped on the calendar (FD-08): the practitioner and time it was dropped at.
+  // Dropped on the calendar (FD-08), or a free time clicked there: the practitioner and the time.
   const [practitionerId, setPractitionerId] = useState((original && params.get('practitioner')) || (original?.practitionerId ?? params.get('practitioner') ?? 'any'));
-  const [dropped, setDropped] = useState(original ? params.get('time') : null);
+  const [dropped, setDropped] = useState(params.get('time'));
+  const [dropNote, setDropNote] = useState(null);
   const [date, setDate] = useState(params.get('date') ?? original?.date ?? form.today);
   const [time, setTime] = useState('');
   const [repeat, setRepeat] = useState(false);
@@ -80,13 +81,14 @@ function BookForm({ form, params }) {
     api(query).then((r) => live && setTimes(r), (err) => live && setTimes({ error: err }));
     return () => { live = false; };
   }, [query, api]);
-  // The free time nearest to where it was dropped (within 30 minutes), once.
+  // The free time nearest to where it was dropped or clicked (within 30 minutes), once the times are in.
   useEffect(() => {
     if (!dropped || !times?.times) return;
     const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
     const near = times.times.filter((t) => t.free && Math.abs(m(t.time) - m(dropped)) <= 30).sort((a, b) => Math.abs(m(a.time) - m(dropped)) - Math.abs(m(b.time) - m(dropped)))[0];
     if (near) setTime(near.time);
-    setDropped(near ? null : `No free time near ${dropped}. Choose another.`);
+    setDropNote(near ? null : `No free time near ${dropped}. Choose another.`);
+    setDropped(null);
   }, [dropped, times]);
   const chosen = times?.times?.find((t) => t.time === time && t.free);
   useEffect(() => {
@@ -159,7 +161,7 @@ function BookForm({ form, params }) {
         ? <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it is up to the clinic; a paid deposit moves with it. The move is logged.</div>
         : <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.</div>
       )}
-      {dropped?.startsWith('No free') && <div className="alert info mb-16">{dropped}</div>}
+      {dropNote && <div className="alert info mb-16">{dropNote}</div>}
 
       <div className="two-col book-cols">
         <div className="desk-col">

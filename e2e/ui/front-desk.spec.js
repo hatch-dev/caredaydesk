@@ -180,6 +180,11 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page).toHaveURL(/appointments\/new\?reschedule=.*&time=11:00/);
     await expect(page.locator('.time-btn.on')).toHaveCount(1);
     await page.goBack();
+    // A free stretch is a button: clicking it opens a new booking for that practitioner at that time.
+    await page.getByRole('button', { name: /^Book Dr\. QA Owner at \d\d:\d\d$/ }).first().click();
+    await expect(page).toHaveURL(/appointments\/new\?date=[\d-]+&practitioner=[0-9a-f-]+&time=\d\d:\d\d&back=calendar/);
+    await expect(page.locator('.alert.info')).toHaveCount(0);
+    await page.goBack();
     await block.click();
     await panel.getByRole('button', { name: 'Cancel' }).click();
     const dialog = page.getByRole('dialog');

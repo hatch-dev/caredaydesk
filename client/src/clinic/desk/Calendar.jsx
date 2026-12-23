@@ -9,8 +9,116 @@ import { CancelDialog } from './Today.jsx';
 import { AlertChips, StatusBadge, addDays, formatMoney } from './deskKit.jsx';
 
 const PX = 1.2; // pixels per minute
+const FOLD = 28; // pixels for a folded stretch of not-bookable time
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const initials = (name) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const KEYS = [['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['held', 'Held at checkout']];
+
+/**
+ * The time scale, minutes → pixels. A stretch of 90 minutes or more where no column is bookable and nothing is booked
+ * (a lunch break, a split shift) folds into one thin band, so the working day fits without scrolling past shading.
+ * cols: [{ sessions, appointments }].
+ */
+function makeScale(from, to, cols) {
+  const busy = cols.flatMap((c) => [
+    ...c.sessions.map((s) => [mins(s.from), mins(s.to)]),
+    ...c.appointments.map((a) => [a.startMin, a.endMin]),
+  ]).sort((x, y) => x[0] - y[0]);
+  const folds = [];
+  // Nothing bookable at all (closed, everyone away): no folding, the shading says so.
+  if (busy.length) {
+    const fold = (a, b) => {
+      const s = Math.ceil(a / 30) * 30;
+      const e = Math.floor(b / 30) * 30;
+      if (e - s >= 90) folds.push([s, e]);
+    };
+    let at = from;
+    for (const [a, b] of busy) {
+      if (a > at) fold(at, a);
+      at = Math.max(at, b);
+    }
+    if (at < to) fold(at, to);
+  }
+  const y = (m) => {
+    let px = 0;
+    let at = from;
+    for (const [a, b] of folds) {
+      if (m <= a) break;
+      px += (a - at) * PX;
+      if (m < b) return px + ((m - a) / (b - a)) * FOLD;
+      px += FOLD;
+      at = b;
+    }
+    return px + (m - at) * PX;
+  };
+  // Pixels → minutes; a point inside a fold is its end.
+  const toMin = (px) => {
+    let top = 0;
+    let at = from;
+    for (const [a, b] of folds) {
+      const foldTop = top + (a - at) * PX;
+      if (px < foldTop) break;
+      if (px < foldTop + FOLD) return b;
+      top = foldTop + FOLD;
+      at = b;
+    }
+    return at + (px - top) / PX;
+  };
+  const marks = [];
+  for (let m = from; m < to; m += 30) if (!folds.some(([a, b]) => m >= a && m < b)) marks.push(m);
+  const folded = (a, b) => folds.some(([fa, fb]) => a < fb && b > fa);
+  return { y, toMin, marks, folded, height: y(to) };
+}
+
+/** A column's free stretches of 15 minutes or more: its sessions less what is booked or held, from `startAt` on. */
+function freeGaps(column, startAt) {
+  const taken = column.appointments.map((a) => [a.startMin, a.endMin]).sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const s of column.sessions) {
+    let at = Math.max(mins(s.from), startAt);
+    const end = mins(s.to);
+    for (const [a, b] of taken) {
+      if (b <= at || a >= end) continue;
+      if (a - at >= 15) out.push([at, a]);
+      at = Math.max(at, b);
+    }
+    if (end - at >= 15) out.push([at, end]);
+  }
+  return out;
+}
+
+/** A free stretch: on hover it shows the 15-minute start under the pointer; a click books from there. */
+function FreeSlot({ gap: [a, b], scale, who, onBook }) {
+  const [t, setT] = useState(null);
+  const top = scale.y(a);
+  const at = t ?? a;
+  const move = (e) => {
+    const m = scale.toMin(top + e.clientY - e.currentTarget.getBoundingClientRect().top);
+    const next = Math.max(a, Math.min(b - 15, a + Math.floor((m - a) / 15) * 15));
+    if (next !== t) setT(next);
+  };
+  return (
+    <button
+      type="button" className="cal-free" style={{ top: top + 1, height: scale.y(b) - top - 2 }}
+      onMouseMove={move} onMouseLeave={() => setT(null)} onClick={() => onBook(at)} aria-label={`Book ${who} at ${hhmm(a)}`}
+    >
+      <span style={{ top: scale.y(at) - top }}>+ {hhmm(at)} Book</span>
+    </button>
+  );
+}
+
+function Legend({ free }) {
+  return (
+    <div className="cal-legend">
+      {KEYS.map(([k, l]) => <span key={k} className="cal-key"><i className={`cal-sw st-${k}`} aria-hidden="true" />{l}</span>)}
+      {free && <span className="cal-key"><i className="cal-sw free" aria-hidden="true" />Free: click to book</span>}
+    </div>
+  );
+}
+
+/** The red line across the columns and its time in the left-hand column. */
+const NowAt = ({ scale, nowMin }) => <span className="cal-now-at" style={{ top: scale.y(nowMin) }}>{hhmm(nowMin)}</span>;
 
 /** Side-by-side lanes for appointments that overlap in one column: id → { lane, of }. */
 function lanesOf(appts) {
@@ -118,9 +226,9 @@ function Panel({ id, onChanged, onClose, reasons }) {
 
 /** Monday to Sunday: a column per day; overlapping appointments share the column side by side. */
 function WeekGrid({ data, by, selected, onSelect, onDay }) {
-  const height = (data.to - data.from) * PX;
-  const hours = [];
-  for (let m = data.from; m < data.to; m += 30) hours.push(m);
+  const scale = makeScale(data.from, data.to, data.days);
+  const { height } = scale;
+  const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
   const showWho = !data.who;
   return (
     <div className="card cal-card">
@@ -134,23 +242,24 @@ function WeekGrid({ data, by, selected, onSelect, onDay }) {
             </button>
           ))}
           <div className="cal-times" style={{ height }}>
-            {hours.map((m) => <span key={m} style={{ top: (m - data.from) * PX }}>{hhmm(m)}</span>)}
+            {scale.marks.map((m) => <span key={m} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
+            {showNow && <NowAt scale={scale} nowMin={data.nowMin} />}
           </div>
           {data.days.map((d) => {
             const lanes = lanesOf(d.appointments);
             return (
               <div key={d.date} className={`cal-col${d.date === data.today ? ' today' : ''}`} style={{ height }}>
-                {hours.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: (m - data.from) * PX }} />)}
+                {scale.marks.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: scale.y(m) }} />)}
                 {closedBands(d.sessions, data.from, data.to).map(([a, b]) => (
-                  <div key={a} className="cal-closed" style={{ top: (a - data.from) * PX, height: (b - a) * PX }}>
-                    {b - a >= 30 && <span>{d.leave ? 'On leave' : d.holiday?.closed ? 'Closed' : 'Not bookable'}</span>}
+                  <div key={a} className="cal-closed" style={{ top: scale.y(a), height: scale.y(b) - scale.y(a) }}>
+                    {b - a >= 30 && <span>{d.leave ? 'On leave' : d.holiday?.closed ? 'Closed' : 'Not bookable'}{scale.folded(a, b) ? ` · ${hhmm(a)} to ${hhmm(b)}` : ''}</span>}
                   </div>
                 ))}
                 {d.appointments.map((a) => {
                   const { lane, of } = lanes.get(a.id);
                   const style = {
-                    top: (a.startMin - data.from) * PX,
-                    height: Math.max(24, (a.endMin - a.startMin) * PX - 2),
+                    top: scale.y(a.startMin),
+                    height: Math.max(24, scale.y(a.endMin) - scale.y(a.startMin) - 2),
                     left: `calc(${(lane / of) * 100}% + 3px)`,
                     width: `calc(${100 / of}% - 6px)`,
                     right: 'auto',
@@ -171,17 +280,13 @@ function WeekGrid({ data, by, selected, onSelect, onDay }) {
                     </button>
                   );
                 })}
-                {d.date === data.today && data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to && <div className="cal-now" style={{ top: (data.nowMin - data.from) * PX }} />}
+                {d.date === data.today && showNow && <div className="cal-now" style={{ top: scale.y(data.nowMin) }} />}
               </div>
             );
           })}
         </div>
       </div>
-      <div className="cal-legend">
-        {[['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['held', 'Held at checkout']].map(([k, l]) => (
-          <span key={k} className={`cal-key st-${k}`}>{l}</span>
-        ))}
-      </div>
+      <Legend />
     </div>
   );
 }
@@ -203,7 +308,7 @@ export default function Calendar() {
     e.preventDefault();
     if (!drag) return;
     const top = e.clientY - e.currentTarget.getBoundingClientRect().top - drag.offset;
-    const m = Math.max(data.from, data.from + Math.round(top / PX / 5) * 5);
+    const m = Math.max(data.from, Math.round(makeScale(data.from, data.to, data.columns).toMin(top) / 5) * 5);
     setDrag(null);
     navigate(to(`appointments/new?reschedule=${drag.id}&date=${data.date}&practitioner=${column.id}&time=${hhmm(m)}&back=calendar`));
   };
@@ -220,9 +325,13 @@ export default function Calendar() {
   });
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data || (data.view === 'week') !== week) return <Loading />;
-  const height = (data.to - data.from) * PX;
-  const hours = [];
-  for (let m = data.from; m < data.to; m += 30) hours.push(m);
+  const scale = week ? null : makeScale(data.from, data.to, data.columns);
+  const height = scale?.height;
+  const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
+  // Click a free stretch to book it: practitioner columns, today (from now on) or later.
+  const bookFree = !week && data.canBook && by === 'practitioner' && data.date >= data.today;
+  const freeFrom = data.date === data.today && data.nowMin != null ? Math.ceil(data.nowMin / 5) * 5 : 0;
+  const book = (c, m) => navigate(to(`appointments/new?date=${data.date}&practitioner=${c.id}&time=${hhmm(m)}&back=calendar`));
   const dayLabel = new Date(`${data.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   return (
@@ -269,47 +378,48 @@ export default function Calendar() {
                   <div key={c.id} className="cal-col-head"><b>{c.name}</b><span>{c.sub}</span></div>
                 ))}
                 <div className="cal-times" style={{ height }}>
-                  {hours.map((m) => <span key={m} style={{ top: (m - data.from) * PX }}>{hhmm(m)}</span>)}
+                  {scale.marks.map((m) => <span key={m} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
+                  {showNow && <NowAt scale={scale} nowMin={data.nowMin} />}
                 </div>
                 {data.columns.map((c) => (
                   <div key={c.id} className="cal-col" style={{ height }} onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => drop(e, c)}>
-                    {hours.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: (m - data.from) * PX }} />)}
+                    {scale.marks.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: scale.y(m) }} />)}
                     {closedBands(c.sessions, data.from, data.to).map(([a, b]) => (
-                      <div key={a} className="cal-closed" style={{ top: (a - data.from) * PX, height: (b - a) * PX }}>
-                        {b - a >= 30 && <span>{c.leave ? 'On leave' : 'Not bookable'}</span>}
+                      <div key={a} className="cal-closed" style={{ top: scale.y(a), height: scale.y(b) - scale.y(a) }}>
+                        {b - a >= 30 && <span>{c.leave ? 'On leave' : 'Not bookable'}{scale.folded(a, b) ? ` · ${hhmm(a)} to ${hhmm(b)}` : ''}</span>}
                       </div>
                     ))}
+                    {bookFree && freeGaps(c, freeFrom).map((g) => <FreeSlot key={g[0]} gap={g} scale={scale} who={c.name} onBook={(m) => book(c, m)} />)}
                     {c.appointments.map((a) => {
-                      const top = (a.startMin - data.from) * PX;
-                      const h = Math.max(24, (a.endMin - a.startMin) * PX - 2);
+                      const top = scale.y(a.startMin);
+                      const h = Math.max(24, scale.y(a.endMin) - top - 2);
+                      const tall = h >= 40;
                       const label = a.status === 'held' ? 'Held online' : a.patient.name;
                       return a.status === 'held' ? (
                         <div key={a.id} className="cal-appt held" style={{ top, height: h }}><span className="cal-appt-in"><b>Held online</b> · {a.holdMinutes} min checkout hold</span></div>
                       ) : (
                         <button
-                          key={a.id} type="button" className={`cal-appt st-${a.status}${selected === a.id ? ' on' : ''}`} style={{ top, height: h }}
+                          key={a.id} type="button" className={`cal-appt st-${a.status}${tall ? '' : ' short'}${selected === a.id ? ' on' : ''}`} style={{ top, height: h }}
                           onClick={() => setSelected(a.id)} aria-label={`${label}, ${a.time}, ${a.service}, ${a.statusLabel}`}
                           draggable={canDrag(a)} title={canDrag(a) ? 'Drag to move' : undefined}
                           onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ id: a.id, offset: e.clientY - e.currentTarget.getBoundingClientRect().top }); }}
                           onDragEnd={() => setDrag(null)}
                         >
                           <span className="cal-appt-in">
+                            {tall && initials(label) && <i className="cal-ini" aria-hidden="true">{initials(label)}</i>}
                             <b>{label}{a.walkIn ? ' (walk-in)' : ''}</b>
-                            <span> · {a.service}{a.rooms.length && by === 'practitioner' ? ` · ${a.rooms.join(', ')}` : by === 'room' ? ` · ${a.practitioner}` : ''} · {a.statusLabel}</span>
+                            <span> · {hhmm(a.startMin)}–{hhmm(a.endMin)}</span>
+                            <span className="cal-appt-sub">{tall ? '' : ' · '}{a.service}{a.rooms.length && by === 'practitioner' ? ` · ${a.rooms.join(', ')}` : by === 'room' ? ` · ${a.practitioner}` : ''} · {a.statusLabel}</span>
                           </span>
                         </button>
                       );
                     })}
-                    {data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to && <div className="cal-now" style={{ top: (data.nowMin - data.from) * PX }} />}
+                    {showNow && <div className="cal-now" style={{ top: scale.y(data.nowMin) }} />}
                   </div>
                 ))}
               </div>
             </div>
-            <div className="cal-legend">
-              {[['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['held', 'Held at checkout']].map(([k, l]) => (
-                <span key={k} className={`cal-key st-${k}`}>{l}</span>
-              ))}
-            </div>
+            <Legend free={bookFree} />
           </div>
         )}
         {selected && <Panel key={selected} id={selected} reasons={data.cancelReasons} onChanged={reload} onClose={() => setSelected(null)} />}
