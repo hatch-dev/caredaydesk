@@ -1,6 +1,6 @@
 // The clinic app's landing, Dashboard and Today. Owners, managers and practitioners (whoever sets the clinic up or
 // may see reports) land on the Dashboard: a greeting, the setup banner (progress and the next step) while the setup
-// isn't finished, and the overview charts (HomeCharts.jsx). The full list of steps is in Clinic setup. Everyone else lands on Today (R01): the day's queue.
+// isn't finished, and the overview charts (HomeCharts.jsx). The full list of steps is in Clinic setup. Everyone else lands on a Dashboard for their own job (MyDashboard.jsx).
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import Icon from '../components/Icon.jsx';
@@ -10,6 +10,7 @@ import { useClinic, useClinicData } from './session.jsx';
 import { granted, seesDashboard } from './ClinicLayout.jsx';
 import { TodayBoard } from './desk/Today.jsx';
 import HomeCharts from './HomeCharts.jsx';
+import MyDashboard from './MyDashboard.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 
@@ -48,7 +49,7 @@ const setupDone = (checklist) => checklist.items.filter((i) => !i.soon).every((i
 /** The clinic's root address: each person's home screen. */
 export function ClinicLanding() {
   const { user } = useClinic();
-  return <Navigate to={seesDashboard(user) ? 'dashboard' : 'today'} replace />;
+  return <Navigate to={user ? 'dashboard' : 'today'} replace />;
 }
 
 /** Today (R01): the day's queue. Someone who can't see the calendar sees how far the setup is instead. */
@@ -138,10 +139,18 @@ function EmergencyCard() {
 
 /** Dashboard: the setup banner while the setup isn't finished, then the overview charts. */
 export function Dashboard() {
-  const { user, to, notice, setNotice } = useClinic();
+  const { user, to, notice, setNotice, info } = useClinic();
   const allowed = seesDashboard(user);
   const { data, error, reload } = useClinicData(allowed ? '/home' : null);
-  if (!allowed) return <Navigate to={to('today')} replace />;
+  // Everyone else: figures for their own job (MyDashboard.jsx).
+  if (!allowed) {
+    return (
+      <div className="page dashboard-page">
+        <Greeting user={user} clinic={info?.clinic ?? { name: '' }} />
+        <MyDashboard emergency={<EmergencyCard />} />
+      </div>
+    );
+  }
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { checklist, clinic } = data;

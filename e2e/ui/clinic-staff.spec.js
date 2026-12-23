@@ -386,9 +386,12 @@ test('2-step sign-in: "Not now" when the role allows it, set up at the next sign
     await page.getByLabel('Work email').fill('qa-ui-anita@example.test');
     await page.getByLabel('Password', { exact: true }).fill('Front-Desk-2026!');
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/today$`));
-    // Reception doesn't set the clinic up, so their home is the day's queue.
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today');
+    await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/dashboard$`));
+    // Reception doesn't set the clinic up: their Dashboard has the desk's own figures, not the clinic-wide charts.
+    await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
+    await expect(page.getByRole('link', { name: /^Walk-ins today:/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Bookings, last 14 days' })).toBeVisible();
+    await expect(page.locator('.home-hero')).toHaveCount(0);
     await expect(page.locator('.sidebar-who')).toContainText('Reception');
   });
 
@@ -410,8 +413,8 @@ test('2-step sign-in: "Not now" when the role allows it, set up at the next sign
     await page.getByRole('button', { name: 'Turn on and sign in' }).click();
     await page.getByRole('checkbox', { name: "I've stored my backup codes safely" }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
-    // Reception doesn't set the clinic up, so their home is the day's queue.
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today');
+    // Reception doesn't set the clinic up: their home is their own Dashboard.
+    await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
     await expect(page.locator('.sidebar-who')).toContainText('Reception');
   });
 });
@@ -421,7 +424,7 @@ test('staff without the staff permission don’t see Staff & roles', async ({ pa
   try {
     await page.goto(`/clinic/${C.slug}`);
     await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Tasks', 'Clinical', 'Billing']);
-    await expect(page.locator('.clinic-nav a')).toHaveText([/My hours and leave/, /Patients/, /Calendar/, 'Today', /Messages/, /Leave/, /Tasks/, /Task calendar/, /Visit steps map/, /My visits/, /Invoices/, /Collections/, /Refund approvals/]);
+    await expect(page.locator('.clinic-nav a')).toHaveText(['Dashboard', /My hours and leave/, /Patients/, /Calendar/, 'Today', /Messages/, /Leave/, /Tasks/, /Task calendar/, /Visit steps map/, /My visits/, /Invoices/, /Collections/, /Refund approvals/]);
     await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page.getByText('Your role doesn’t include Staff & roles. Ask the owner or a manager.')).toBeVisible();
     await page.getByRole('link', { name: /Calendar/ }).click();

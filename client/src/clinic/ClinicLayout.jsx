@@ -15,7 +15,7 @@ const IDLE_MS = 30 * 60_000;
 
 /**
  * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
- * who see patients; `dashboard`: for whoever sets the clinic up or may see reports. `match`: the path prefix that marks it
+ * who see patients; `dashboard`: everyone (each role sees its own figures). `match`: the path prefix that marks it
  * active. `icon`: its name in components/Icon.jsx. A group without a `section` has no heading.
  */
 export const NAV = [
@@ -84,7 +84,7 @@ export const NAV = [
 export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
 /** The Dashboard (setup steps and overview charts) is for whoever sets the clinic up or may see reports. */
 export const seesDashboard = (user) => !!user?.canManageSetup || granted(user?.permissions?.['reports.view']);
-export const canSee = (user, item) => (item.dashboard ? seesDashboard(user)
+export const canSee = (user, item) => (item.dashboard ? !!user
   : item.practitioner ? user.isPractitioner
     : item.when ? !!item.when(user)
       : !item.perm || granted(user.permissions?.[item.perm]));

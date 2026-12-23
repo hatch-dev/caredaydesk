@@ -86,6 +86,17 @@ export default function Dashboard() {
               <Stat icon="lock" tone="danger" label="Suspended" value={data.stats.suspended} hint={data.stats.suspended ? 'signed out, booking closed' : 'none'} />
             </Link>
             <Stat icon="file" tone="violet" label="Setups in draft" value={data.stats.drafts.count} hint={data.stats.drafts.oldest ? `oldest ${fmtShortDate(data.stats.drafts.oldest)}` : 'none'} />
+            <Link to="/clinics?status=trial" className="stat-link">
+              <Stat icon="clock" tone="primary" label="On trial" value={data.stats.onTrial}
+                hint={data.stats.trialEndingSoon.count ? `${data.stats.trialEndingSoon.count} ending within 3 days` : 'none ending soon'} />
+            </Link>
+            <Link to="/clinics?status=past_due" className="stat-link">
+              <Stat icon="card" tone="danger" label="Past due" value={data.stats.pastDue} hint={data.stats.pastDue ? data.stats.pastDueNames.join(', ') : 'all paid up'} />
+            </Link>
+            <Stat icon="users" tone="success" label="Patients, all clinics" value={data.stats.patients.count.toLocaleString('en-GB')}
+              hint={data.stats.patients.newThisMonth ? `+${data.stats.patients.newThisMonth.toLocaleString('en-GB')} this month` : 'none new this month'} />
+            <Stat icon="calendar" tone="violet" label="Bookings this month" value={data.stats.bookingsThisMonth.count.toLocaleString('en-GB')}
+              hint={data.stats.bookingsThisMonth.count ? `${Math.round((data.stats.bookingsThisMonth.online / data.stats.bookingsThisMonth.count) * 100)}% booked online` : 'none yet this month'} />
           </div>
 
           {data.charts && <AdminCharts charts={data.charts} />}

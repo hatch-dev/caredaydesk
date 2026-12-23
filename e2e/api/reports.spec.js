@@ -197,3 +197,47 @@ test('the clinic home charts: bookings and revenue by day, today by status, top 
   const desk2 = await staff(newClient, desk, { role: 'reception', email: 'qa-reports-desk2@example.test', mobile: '+91 98450 82012' });
   expect((await desk2.get(at('/home/stats'))).status).toBe(403);
 });
+
+test('everyone gets a Dashboard for their own job: practitioner, nurse and reception', async ({ newClient }) => {
+  const owner1 = await owner(newClient);
+  const ok = async (res, status = 200) => {
+    expect(res.status, JSON.stringify(res.json)).toBe(status);
+    return res.json;
+  };
+  const p = (await ok(await owner1.post(at('/patients'), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-01', gender: 'Female', mobile: '98450 82101' }), 201)).patient;
+  const walkIn = (await ok(await owner1.post(at('/appointments'), { patientId: p.id, serviceId: svc.plain.id, mode: 'walk_in' }), 201)).appointments[0].id;
+  await ok(await owner1.post(at(`/visits/${walkIn}/check-in`), { identityConfirmed: true }));
+
+  // The owner is a practitioner, but has the clinic-wide Dashboard; their own figures still come back as a practitioner's.
+  const mine = await ok(await owner1.get(at('/home/mine')));
+  expect(mine.kind).toBe('practitioner');
+  expect(mine.counts).toMatchObject({ today: 1, toSee: 1, waiting: 1, done: 0, walkIns: 1, plans: 0 });
+  expect(mine.visits.days).toHaveLength(14);
+  expect(mine.visits.days.at(-1)).toMatchObject({ date: mine.today, total: 1 });
+  expect(mine.topServices.services[0]).toMatchObject({ name: svc.plain.name, count: 1 });
+
+  // A nurse with no one ticked assists every practitioner: today's patients, and the tasks given to them.
+  const nurse = await staff(newClient, owner1, { role: 'nurse', email: 'qa-reports-nurse@example.test', mobile: '+91 98450 82102' });
+  const nurseId = (await one('SELECT id FROM clinic_users WHERE email = $1', ['qa-reports-nurse@example.test'])).id;
+  await q(`INSERT INTO clinic_tasks (clinic_id, batch_id, title, assigned_to, created_by, due_at, status) VALUES
+            ($1, gen_random_uuid(), 'Sterilise tray', $2, $3, now() - interval '2 hours', 'open'),
+            ($1, gen_random_uuid(), 'Restock gloves', $2, $3, now() - interval '1 day', 'done')`, [c.clinicId, nurseId, c.ownerId]);
+  const n = await ok(await nurse.get(at('/home/mine')));
+  expect(n.kind).toBe('nurse');
+  expect(n.counts).toMatchObject({ today: 1, waiting: 1, tasksOverdue: 1 });
+  expect(n.tasks.days).toHaveLength(14);
+  expect(n.tasks.done).toBe(1);
+  expect(n.visits, 'no practitioner figures for a nurse').toBeUndefined();
+
+  // Reception: everyone's day, walk-ins, bookings by source and follow-ups to book.
+  // The Free plan includes one staff login besides practitioners: give this clinic a second one for the receptionist.
+  await q('UPDATE clinic_subscriptions SET staff_logins_included = 2 WHERE clinic_id = $1', [c.clinicId]);
+  const desk = await staff(newClient, owner1, { role: 'reception', email: 'qa-reports-desk3@example.test', mobile: '+91 98450 82103' });
+  const d = await ok(await desk.get(at('/home/mine')));
+  expect(d.kind).toBe('desk');
+  expect(d.counts).toMatchObject({ today: 1, waiting: 1, walkIns: 1, recalls: 0 });
+  expect(d.bookings.days).toHaveLength(14);
+  expect(d.bookings.sources.find((s) => s.key === 'walk_in').count).toBe(1);
+  expect(d.todayByStatus.statuses.find((s) => s.key === 'arrived').count).toBe(1);
+  expect(d.tasks, 'no task figures for reception').toBeUndefined();
+});

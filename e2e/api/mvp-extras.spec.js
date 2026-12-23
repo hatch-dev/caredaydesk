@@ -89,6 +89,14 @@ test('the dashboard counts clinics waiting on the owner’s invite and suspended
     const stats = async () => (await admin.get('/api/dashboard')).json.stats;
     const before = await stats();
     expect(before).toEqual(expect.objectContaining({ invitePending: expect.any(Number), suspended: expect.any(Number) }));
+    // Platform tiles: patients on every clinic's list and bookings made this month, across all clinics.
+    expect(before).toEqual(expect.objectContaining({
+      onTrial: expect.any(Number), pastDue: expect.any(Number),
+      patients: { count: expect.any(Number), newThisMonth: expect.any(Number) },
+      bookingsThisMonth: { count: expect.any(Number), online: expect.any(Number) },
+    }));
+    const patients = (await one('SELECT count(*)::int AS n FROM clinic_patients')).n;
+    expect(before.patients.count).toBe(patients);
     expect((await one(`SELECT status FROM clinic_users WHERE id = $1`, [c.ownerId])).status).toBe('active');
     await q(`UPDATE clinic_users SET status = 'invited' WHERE id = $1`, [c.ownerId]);
     expect((await stats()).invitePending).toBe(before.invitePending + 1);

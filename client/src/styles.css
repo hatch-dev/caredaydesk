@@ -4705,3 +4705,25 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt-head-nav a.on .pt-tab-ic { color: var(--pt-teal); }
   .pt-head-nav a.book { padding: 0 18px 0 14px; }
 }
+
+/* Patient portal Home (portal/Home.jsx): four tiles that open their page, then visits over 12 months. */
+.ph-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.ph-tile { display: flex; align-items: flex-start; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 16px;
+  background: var(--surface); color: var(--text); text-decoration: none; box-shadow: var(--shadow-sm); transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.ph-tile:hover { border-color: #c9d0dc; box-shadow: 0 10px 24px -16px rgba(16, 24, 40, 0.4); transform: translateY(-1px); }
+.ph-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ph-ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
+.ph-ic.teal { background: #e3f6f3; color: #0f766e; }
+.ph-ic.amber { background: #fff1de; color: #b45309; }
+.ph-ic.violet { background: #f1ecff; color: #6941c6; }
+.ph-ic.blue { background: #e9efff; color: #2f5be7; }
+.ph-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ph-label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.ph-value { font-size: 19px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ph-hint { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.ph-chart .hc-card { border-radius: 16px; }
+@media (min-width: 1100px) { .ph-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 559px) { .ph-tiles { grid-template-columns: 1fr; } }
+
+/* A role's own Dashboard (MyDashboard.jsx): up to five tiles on one row. */
+.md .stats.kpis { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }

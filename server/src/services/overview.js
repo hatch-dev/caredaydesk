@@ -81,6 +81,12 @@ export async function platformStats() {
   const drafts = (
     await query(`SELECT count(*)::int AS n, min(created_at) AS oldest FROM clinic_drafts WHERE status IN ('draft', 'failed')`)
   ).rows[0];
+  // Across every clinic: patients on their lists, and bookings made this month (holds that never became one left out).
+  const [patients, bookings] = await Promise.all([
+    query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE created_at >= date_trunc('month', now()))::int AS fresh FROM clinic_patients`),
+    query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE source = 'online')::int AS online FROM appointments
+            WHERE created_at >= date_trunc('month', now()) AND status NOT IN ('held', 'released')`),
+  ]);
   return {
     live: counts.live,
     addedThisMonth: counts.added_this_month,
@@ -91,6 +97,8 @@ export async function platformStats() {
     suspended: counts.suspended,
     invitePending: counts.invite_pending,
     drafts: { count: drafts.n, oldest: drafts.oldest },
+    patients: { count: patients.rows[0].n, newThisMonth: patients.rows[0].fresh },
+    bookingsThisMonth: { count: bookings.rows[0].n, online: bookings.rows[0].online },
   };
 }
 

@@ -243,6 +243,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
 function PortalTabs({ head = false }) {
   const here = window.location.pathname.slice(BASE.length);
   const tabs = [
+    { to: '/my/home', label: 'Home', short: 'Home', icon: 'grid', on: here === '/my/home' },
     { to: '/my', label: 'Bookings', short: 'Bookings', icon: 'calendar', on: here === '/my' },
     { to: '/my/bills', label: 'Bills & records', short: 'Bills', icon: 'receipt', on: here.startsWith('/my/bills') },
     { to: '/my/profile', label: 'Profile & family', short: 'Profile', icon: 'users', on: here.startsWith('/my/profile') },

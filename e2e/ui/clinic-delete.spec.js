@@ -120,8 +120,10 @@ test('the dashboard has no platform-alerts card, no Needs attention list and no 
   await page.goto('/');
   await expect(page.locator('.hero')).toContainText('Set up a clinic workspace in 5 steps.');
   const cards = page.locator('.stats.kpis > *');
-  await expect(cards).toHaveCount(4);
-  for (const [i, label] of ['Active clinics', 'Invite pending', 'Suspended', 'Setups in draft'].entries()) await expect(cards.nth(i)).toContainText(label);
+  // Clinic counts, then platform totals: patients on every clinic's list and bookings made this month (counts only).
+  const labels = ['Active clinics', 'Invite pending', 'Suspended', 'Setups in draft', 'On trial', 'Past due', 'Patients, all clinics', 'Bookings this month'];
+  await expect(cards).toHaveCount(labels.length);
+  for (const [i, label] of labels.entries()) await expect(cards.nth(i)).toContainText(label);
   await expect(page.getByText('Platform alerts')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Continue a setup' })).toBeVisible();

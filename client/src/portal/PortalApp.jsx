@@ -1,10 +1,11 @@
-// The patient portal: /book (booking steps), /my (bookings, bills & records, profile & family), /pay/test (development checkout).
+// The patient portal: /book (booking steps), /my (home, bookings, bills & records, profile & family), /pay/test (development checkout).
 import { Outlet, Route } from 'react-router';
 import { PatientProvider } from './kit.jsx';
 import { ChoosePractitioner, ChooseService, FindClinic, PickTime } from './Browse.jsx';
 import { Done, HoldPage, TestGateway } from './Checkout.jsx';
 import { MyBookings, MyProfile, MySignIn } from './My.jsx';
 import { FillForm } from './FillForm.jsx';
+import { MyHome } from './Home.jsx';
 import { SelfRegister } from './Register.jsx';
 import { MyBills, MyDepositReceipt, MyFormRecord, MyPlan, MyReceipt, MyVisitRecord } from './Bills.jsx';
 
@@ -26,6 +27,7 @@ export const portalRoutes = (
     <Route path="/book/:slug/:serviceId" element={<ChoosePractitioner />} />
     <Route path="/book/:slug/:serviceId/time" element={<PickTime />} />
     <Route path="/my" element={<MyBookings />} />
+    <Route path="/my/home" element={<MyHome />} />
     <Route path="/my/profile" element={<MyProfile />} />
     <Route path="/my/bills" element={<MyBills />} />
     <Route path="/my/plans/:id" element={<MyPlan />} />

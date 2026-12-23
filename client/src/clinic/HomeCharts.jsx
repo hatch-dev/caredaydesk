@@ -10,17 +10,17 @@ import { granted, useClinicMeta } from './ClinicLayout.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
 
 // Categorical slots 1–3 of the validated chart palette, in fixed order: one per booking source.
-const SERIES = [
+export const SERIES = [
   { key: 'online', color: '#257de0' },
   { key: 'desk', color: '#f47230' },
   { key: 'walk_in', color: '#00b894' },
 ];
 
 const dayNum = (iso) => String(Number(iso.slice(8, 10)));
-const rangeLabel = (days) => (days.length ? `${days[0].label.replace(/^\w+ /, '')} – ${days[days.length - 1].label.replace(/^\w+ /, '')}` : '');
+export const rangeLabel = (days) => (days.length ? `${days[0].label.replace(/^\w+ /, '')} – ${days[days.length - 1].label.replace(/^\w+ /, '')}` : '');
 
 /** Appointments per day, stacked by source. */
-function BookingsChart({ data }) {
+export function BookingsChart({ data }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
   const H = 190;
