@@ -4473,3 +4473,9 @@ tr.busy td { background: var(--warn-soft); }
   .pt-type-list > .pt-choice .pt-choice-body { gap: 6px; padding-right: 48px; }
   .pt-type-list > .pt-choice .pt-go { position: absolute; top: 24px; right: 24px; }
 }
+
+/* A little more room above and below the steps in the full band (tablet and up). */
+@media (min-width: 760px) {
+  .pt-top:not(.compact) .pt-hero-in:not(.no-steps) { padding-top: 36px; }
+  .pt-top:not(.compact) .pt-hero .pt-steps { margin-bottom: 38px; }
+}
