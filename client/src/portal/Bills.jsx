@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
-import { FieldErr, PortalPage, dateLabel, money, portal, usePortal } from './kit.jsx';
+import { ErrorBox } from '../components/ui.jsx';
+import { dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
 import { SignedIn } from './My.jsx';
 
 const shortDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short' }) : '');
@@ -49,7 +49,7 @@ function Bills() {
   return (
     <PortalPage title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs wide>
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="list" />}
       {data && (
         <div className="pt-stack">
           {data.people.length > 0 && (
@@ -223,7 +223,7 @@ function Plan() {
   return (
     <PortalPage title="Treatment plan" back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {p && (
         <div className="pt-stack">
           <section className="pt-card">
@@ -352,7 +352,7 @@ function DepositReceipt() {
   return (
     <PortalPage title="Receipt" subtitle="Your booking deposit" back="/my">
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {data && (
         <ReceiptSlip
           clinic={clinic}
@@ -388,7 +388,7 @@ function Receipt() {
   return (
     <PortalPage title="Receipt" subtitle={r ? `For invoice ${r.invoice}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {r && (
         <ReceiptSlip
           clinic={r.clinic.name}
@@ -428,7 +428,7 @@ function FormRecord() {
   return (
     <PortalPage title={f?.title ?? 'Signed form'} subtitle={f ? `${f.clinic} · ${f.patient}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {f && (
         <section className="pt-card pt-stack pt-record">
           {f.body && <p className="pt-consent">{f.body}</p>}
@@ -465,7 +465,7 @@ function VisitRecord() {
   return (
     <PortalPage title={v ? `Visit summary: ${v.service}` : 'Visit summary'} subtitle={v ? `${v.clinic} · ${v.patient}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {v && (
         <section className="pt-card pt-stack">
           <dl className="pt-facts">

@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
-import { ChoiceCard, PortalPage, StepHead, Summary, dateLabel, holdTokenOf, lastClinicSlug, money, portal, rememberClinic, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { ErrorBox } from '../components/ui.jsx';
+import { ChoiceCard, dateLabel, holdTokenOf, lastClinicSlug, money, portal, PortalPage, rememberClinic, rememberCountry, rememberHold, Skeleton, StepHead, Summary, toneOf, usePatient, usePortal } from './kit.jsx';
 
 /**
  * The specialty tabs. On wide screens they wrap onto more rows, so every specialty shows. On phones they stay on one
@@ -148,7 +148,7 @@ export function ChooseService() {
       aside={clinic && <Summary rows={[{ label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') }]} />}
     >
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="cards" />}
       {clinic && !type && (
         <>
           <StepHead title="Choose your appointment type" text="Select the type of booking that best fits your need. You can add more details in the next steps." />
@@ -334,7 +334,7 @@ export function ChoosePractitioner() {
       )}
     >
       <ErrorBox error={err} onRetry={reload} />
-      {(!data || !clinic) && !err && <Loading />}
+      {(!data || !clinic) && !err && <Skeleton kind="cards" />}
       {data && clinic && (
         <>
           <StepHead title="Choose your practitioner" text="Pick who you’d like to see, or Any available for the soonest time." />
@@ -481,7 +481,7 @@ export function PickTime() {
       )}
     >
       <ErrorBox error={err} onRetry={() => { clinicData.reload(); who.reload(); days.reload(); }} />
-      {(!clinic || !service) && !err && <Loading />}
+      {(!clinic || !service) && !err && <Skeleton kind="picker" />}
       {clinic && service && (
         <>
           {!reschedule && <StepHead title="Pick a date and time" text="Choose a day, then a free time. Your time is held for you while you finish booking." />}
@@ -526,7 +526,7 @@ export function PickTime() {
               </div>
             </>
           )}
-          {date && !times.data && !times.error && <Loading />}
+          {date && !times.data && !times.error && <Skeleton kind="times" />}
           <ErrorBox error={times.error} onRetry={times.reload} />
           {times.data && day && (
             parts.length ? (

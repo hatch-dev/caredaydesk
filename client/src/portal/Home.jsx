@@ -2,10 +2,10 @@
 // to fill, each with its button), and visits over the last 12 months. Built from the same data as My bookings and Bills & records.
 import { Link } from 'react-router';
 import Icon from '../components/Icon.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ErrorBox } from '../components/ui.jsx';
 import { ChartCard, ColumnChart, SrTable } from '../components/charts.jsx';
 import { SignedIn } from './My.jsx';
-import { PortalPage, dateLabel, money, usePortal } from './kit.jsx';
+import { dateLabel, money, PortalPage, Skeleton, usePortal } from './kit.jsx';
 
 const MONTH = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
 const MONTH_LONG = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -37,7 +37,7 @@ function HomeBody() {
   const bills = usePortal('/bills');
   const error = bookings.error || bills.error;
   if (error) return <ErrorBox error={error} onRetry={() => { bookings.reload(); bills.reload(); }} />;
-  if (!bookings.data || !bills.data) return <Loading />;
+  if (!bookings.data || !bills.data) return <Skeleton kind="list" />;
   const b = bookings.data;
   const next = b.upcoming[0];
   const owed = bills.data.balances;

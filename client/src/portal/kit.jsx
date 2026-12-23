@@ -223,7 +223,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
               <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
               {aside || (
                 <dl className="pt-summary pt-summary-wait" aria-busy="true">
-                  <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd><span className="pt-skel" /></dd><span /></div>
+                  <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd><span className="pt-sk pt-sk-l1" /></dd><span /></div>
                 </dl>
               )}
               <ul className="pt-aside-notes">
@@ -294,6 +294,79 @@ export function Summary({ rows }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * Loading placeholders shaped like what is coming (grey shimmer blocks), in place of a spinner, so the page already
+ * looks like itself and the content fades in where the shapes were. kind: cards | picker | times | form | list | detail | lines.
+ */
+export function Skeleton({ kind = 'list' }) {
+  const head = (
+    <div className="pt-sk-head">
+      <span className="pt-sk pt-sk-eyebrow" />
+      <span className="pt-sk pt-sk-title" />
+      <span className="pt-sk pt-sk-line" />
+    </div>
+  );
+  const rows = (n, cls) => Array.from({ length: n }, (_, i) => <span key={i} className={`pt-sk ${cls}`} />);
+  const body = {
+    cards: (
+      <>
+        {head}
+        <div className="pt-sk-cards">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="pt-sk-card">
+              <span className="pt-sk pt-sk-ic" />
+              <span className="pt-sk-text"><span className="pt-sk pt-sk-l1" /><span className="pt-sk pt-sk-l2" /></span>
+            </div>
+          ))}
+        </div>
+      </>
+    ),
+    picker: (
+      <>
+        {head}
+        <div className="pt-card pt-sk-box">
+          <span className="pt-sk pt-sk-l1" />
+          <div className="pt-sk-days">{rows(14, 'pt-sk-day')}</div>
+          <div className="pt-sk-times">{rows(6, 'pt-sk-time')}</div>
+        </div>
+      </>
+    ),
+    times: <div className="pt-sk-times">{rows(6, 'pt-sk-time')}</div>,
+    form: (
+      <>
+        {head}
+        <div className="pt-card pt-sk-box">
+          {Array.from({ length: 4 }, (_, i) => <div key={i} className="pt-sk-field"><span className="pt-sk pt-sk-label" /><span className="pt-sk pt-sk-input" /></div>)}
+          <span className="pt-sk pt-sk-button" />
+        </div>
+      </>
+    ),
+    list: (
+      <div className="pt-sk-list">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="pt-card pt-sk-item">
+            <span className="pt-sk pt-sk-date" />
+            <span className="pt-sk-text"><span className="pt-sk pt-sk-l1" /><span className="pt-sk pt-sk-l2" /><span className="pt-sk pt-sk-l3" /></span>
+          </div>
+        ))}
+      </div>
+    ),
+    detail: (
+      <div className="pt-card pt-sk-box">
+        <span className="pt-sk pt-sk-title" />
+        {rows(5, 'pt-sk-row')}
+      </div>
+    ),
+    lines: <div className="pt-sk-box plain">{rows(3, 'pt-sk-row')}</div>,
+  }[kind];
+  return (
+    <div className={`pt-skeleton ${kind}`} role="status" aria-live="polite">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden="true">{body}</div>
+    </div>
   );
 }
 

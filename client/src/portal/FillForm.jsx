@@ -2,9 +2,9 @@
 // your typed name. Reached from My bookings; goes back there when done.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ErrorBox } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
-import { FieldErr, PortalPage, portal, usePortal } from './kit.jsx';
+import { FieldErr, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
 import { SignedIn } from './My.jsx';
 
 const Opt = () => <span className="pt-opt">Optional</span>;
@@ -140,7 +140,7 @@ function FillPage() {
   return (
     <PortalPage title={data?.form.title ?? 'Clinic form'} back="/my">
       {error && <ErrorBox error={error} />}
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="form" />}
       {data && (data.done
         ? <section className="pt-card pt-empty-card"><span className="pt-done-mini" aria-hidden="true"><Icon name="check" size={22} /></span><p>This form is already filled in.</p><Link className="btn mt-12" to="/my">Back to my bookings</Link></section>
         : <Fill data={data} bookingId={bookingId} formId={formId} />)}

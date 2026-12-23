@@ -2,8 +2,8 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import TagInput from '../components/TagInput.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
-import { FieldErr, MobileField, PortalPage, portal, usePortal } from './kit.jsx';
+import { ErrorBox } from '../components/ui.jsx';
+import { FieldErr, MobileField, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
 
 const EMPTY = { firstName: '', lastName: '', dateOfBirth: '', gender: '', mobile: '', email: '', address: '', emergencyContact: '', allergies: '', conditions: '' };
 
@@ -19,7 +19,7 @@ export function SelfRegister() {
     );
   }
   if (error) return <PortalPage title="Your details"><ErrorBox error={error} /></PortalPage>;
-  if (!data) return <PortalPage title="Your details"><Loading /></PortalPage>;
+  if (!data) return <PortalPage title="Your details"><Skeleton kind="form" /></PortalPage>;
   return (
     <PortalPage title="Your details" subtitle={`${data.clinic.name} asks you to fill these in before your visit.`}>
       <RegisterForm token={token} data={data} onDone={setDone} />

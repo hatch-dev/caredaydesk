@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ErrorBox } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
-import { FieldErr, MobileField, PortalPage, SignInCard, StepHead, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
+import { clock, dateLabel, FieldErr, instantLabel, MobileField, money, portal, PortalPage, SignInCard, Skeleton, StepHead, Summary, toneOf, useCountdown, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -31,7 +31,7 @@ export function HoldPage() {
     );
   }
   // Loading: the same band as the details step, so it doesn't change size when the hold arrives.
-  if (!hold || hold.status === 'confirmed') return <PortalPage title="Your details" back="/book" step={4}><Loading /></PortalPage>;
+  if (!hold || hold.status === 'confirmed') return <PortalPage title="Your details" back="/book" step={4}><Skeleton kind="form" /></PortalPage>;
   if (hold.status !== 'held') return <HoldEnded hold={hold} />;
   if (hold.rescheduleOf) return <ConfirmMove hold={hold} reload={reload} />;
   if (hold.payment && hold.payment.status !== 'paid') return <Deposit hold={hold} reload={reload} />;
@@ -154,7 +154,7 @@ function Details({ hold, reload }) {
     >
       {me && <StepHead title="Your details" text={me.signedIn ? 'Tell us who the appointment is for. Fields marked * are needed to book.' : 'Fill in your details to book. Fields marked * are needed.'} />}
       {!me ? (
-        <Loading />
+        <Skeleton kind="form" />
       ) : guest && signingIn ? (
         <div className="pt-stack">
           <SignInCard onSignedIn={reloadMe} title="Sign in to finish booking" email={signingIn.email} note={signingIn.note} />
@@ -483,7 +483,7 @@ export function Done() {
   const h = data?.hold;
   const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
-  if (!h) return <PortalPage title="You're booked" step={6}><Loading /></PortalPage>;
+  if (!h) return <PortalPage title="You're booked" step={6}><Skeleton kind="detail" /></PortalPage>;
   if (h.status !== 'confirmed') return <PortalPage title="Booking"><p>This booking isn't confirmed. <Link to={`/book/hold/${id}`}>Continue booking</Link></p></PortalPage>;
   const cur = h.clinic.currency;
   const tel = h.clinic.phone;
@@ -591,7 +591,7 @@ export function TestGateway() {
   return (
     <PortalPage title="Test payment" subtitle="Development only · no money moves">
       <ErrorBox error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="detail" />}
       {data && (
         <section className="pt-card">
           <p className="muted small">Paying</p>

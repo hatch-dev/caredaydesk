@@ -4,8 +4,8 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
-import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
-import { FieldErr, MobileField, NewPasswordCard, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { ErrorBox, Modal } from '../components/ui.jsx';
+import { dateLabel, FieldErr, MobileField, money, NewPasswordCard, portal, PortalPage, rememberHold, SignInCard, Skeleton, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -15,7 +15,7 @@ const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', 
 /** `subtitle`, `back`, `tabs` and `wide` are the page's own band, so the band doesn't change size once the account loads. */
 export function SignedIn({ title, subtitle, back, tabs, wide, children }) {
   const { me, reload } = usePatient();
-  if (!me) return <PortalPage title={title} subtitle={subtitle} back={back} tabs={tabs} wide={wide}><Loading /></PortalPage>;
+  if (!me) return <PortalPage title={title} subtitle={subtitle} back={back} tabs={tabs} wide={wide}><Skeleton kind="list" /></PortalPage>;
   if (!me.signedIn) {
     return (
       <PortalPage title={title} back="/book" wide>
@@ -179,7 +179,7 @@ function Bookings() {
   return (
     <PortalPage title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs wide>
       <ErrorBox error={error} onRetry={reload} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Skeleton kind="list" />}
       {data && (
         <>
           <div className="pt-my-bar">
@@ -400,7 +400,7 @@ function Consents() {
     <details className="pt-consents" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary><span className="pt-row-ic violet" aria-hidden="true"><Icon name="check" size={16} /></span><span className="pt-link-text">Consents I’ve given</span><Icon name="chevron" size={16} /></summary>
       <ErrorBox error={error} />
-      {open && !data && !error && <Loading />}
+      {open && !data && !error && <Skeleton kind="lines" />}
       {data && !byClinic.size && <p className="muted small mt-4">None yet. You agree to a clinic’s terms when you book.</p>}
       {[...byClinic].map(([clinic, items]) => (
         <div key={clinic} className="mt-8">
