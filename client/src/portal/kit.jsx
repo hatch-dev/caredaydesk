@@ -456,7 +456,7 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
 
   return (
     <section className={`pt-card pt-signin ${page ? 'page' : ''}`} aria-labelledby="signin-title">
-      {page && <span className="pt-signin-badge" aria-hidden="true"><Icon name={mode === 'login' ? 'lock' : 'mail'} size={26} /></span>}
+      {page && <span className="pt-signin-badge" aria-hidden="true"><Icon name={mode === 'login' ? 'shieldLock' : 'mail'} size={26} /></span>}
       <h2 id="signin-title" className="pt-card-h">{!page && <span className="pt-ic blue"><Icon name="lock" size={16} /></span>}{heading}</h2>
       <p className="muted small pt-card-sub">{sub}</p>
       {note && mode === 'login' && <p className="alert info pt-signin-note">{note}</p>}

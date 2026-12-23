@@ -122,6 +122,19 @@ const ICONS = {
       <path d="M12 4.5a3.2 3.2 0 110 6.4 3.2 3.2 0 010-6.4z M5 21c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5 M6.8 9V8a5.2 5.2 0 0110.4 0v1 M5.8 7.5h1.6v3H5.8z M16.6 7.5h1.6v3h-1.6z M17.4 10.5v.6a2.4 2.4 0 01-2.4 2.4h-1.5" />
     </>
   ),
+  // A bill with a rupee sign, and a family of three: two-tone, for the sign-in page.
+  billDuo: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" />
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z M9.5 7.5h5 M9.5 10h5 M12.5 10c0 1.7-1.3 2.6-3 2.6l3.5 3.4" />
+    </>
+  ),
+  familyDuo: (
+    <>
+      <path fill="currentColor" fillOpacity="0.2" stroke="none" d="M2.5 20c.8-3 3-4.8 5.5-4.8s4.7 1.8 5.5 4.8z M14.5 20c.5-2.2 2-3.4 3.6-3.4s3.1 1.2 3.4 3.4z" />
+      <path d="M8 11.5a3 3 0 100-6 3 3 0 000 6z M2.5 20c.8-3 3-4.8 5.5-4.8s4.7 1.8 5.5 4.8 M18 14a2.3 2.3 0 100-4.6 2.3 2.3 0 000 4.6z M14.5 20c.5-2.2 2-3.4 3.6-3.4s3.1 1.2 3.4 3.4" />
+    </>
+  ),
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
 };
 

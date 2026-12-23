@@ -17,7 +17,7 @@ export function SignedIn({ title, children }) {
   if (!me) return <PortalPage title={title} tabs><Loading /></PortalPage>;
   if (!me.signedIn) {
     return (
-      <PortalPage title={title} back="/book">
+      <PortalPage title={title} back="/book" wide>
         <SignInPanel onSignedIn={reload} />
       </PortalPage>
     );
@@ -61,16 +61,16 @@ export function MySignIn() {
   if (me?.signedIn && !me.account?.mustChangePassword) return <Navigate to={next} replace />;
   if (me?.signedIn) return <FirstPassword />;
   return (
-    <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next}>
+    <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next} wide>
       <SignInPanel onSignedIn={reload} />
     </PortalPage>
   );
 }
 
 const ACCOUNT_PARTS = [
-  ['calendarCheck', 'Your bookings', 'See, move or cancel your visits'],
-  ['receipt', 'Bills & receipts', 'Pay online and download receipts'],
-  ['users', 'Your family', 'Book for children, parents and others'],
+  ['calendarCheck', 'blue', 'Your bookings', 'See, move or cancel your visits'],
+  ['billDuo', 'amber', 'Bills & receipts', 'Pay online and download receipts'],
+  ['familyDuo', 'rose', 'Your family', 'Book for children, parents and others'],
 ];
 
 /** The sign-in page: the form, beside what the account is for and a way in for new patients. */
@@ -82,17 +82,19 @@ function SignInPanel({ onSignedIn }) {
         <span className="pt-signin-side-kicker">Your patient account</span>
         <h2 id="signin-side-title">Everything about your visits, in one place</h2>
         <ul>
-          {ACCOUNT_PARTS.map(([icon, title, text]) => (
+          {ACCOUNT_PARTS.map(([icon, tone, title, text]) => (
             <li key={title}>
-              <span className="pt-signin-side-ic" aria-hidden="true"><Icon name={icon} size={20} /></span>
+              <span className={`pt-signin-side-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={24} /></span>
               <span><b>{title}</b><small>{text}</small></span>
             </li>
           ))}
         </ul>
         <div className="pt-signin-side-new">
+          <span className="pt-signin-side-ic teal" aria-hidden="true"><Icon name="sparkle" size={22} /></span>
           <span><b>New here?</b><small>Book your first visit. We’ll email you your sign-in details.</small></span>
-          <Link to="/book" className="btn pt-icon-btn pt-signin-book">Book an appointment<Icon name="arrow" size={16} /></Link>
+          <Link to="/book" className="btn primary pt-icon-btn pt-signin-book">Book an appointment<Icon name="arrow" size={16} /></Link>
         </div>
+        <p className="pt-signin-side-safe"><Icon name="shieldLock" size={18} /><span>Your details are private: only you and your clinic can see them.</span></p>
       </aside>
     </div>
   );
