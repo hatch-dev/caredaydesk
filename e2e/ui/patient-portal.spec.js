@@ -208,4 +208,21 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await page.getByText('Consents I’ve given').click();
   await expect(page.locator('details')).toContainText('Privacy notice');
   await shot(page, 'p10-profile.png');
+  // Change password opens inside the Privacy card: Cancel closes it; a wrong current password is refused; then it saves.
+  const privacy = page.getByRole('region', { name: 'Privacy' });
+  await privacy.getByRole('button', { name: 'Change password' }).click();
+  const change = privacy.getByRole('group', { name: 'Change password' });
+  await expect(change.getByLabel('Current password')).toBeFocused();
+  await change.getByRole('button', { name: 'Cancel' }).click();
+  await expect(change).toHaveCount(0);
+  await privacy.getByRole('button', { name: 'Change password' }).click();
+  await change.getByLabel('Current password').fill('not-my-password');
+  await change.getByLabel('New password', { exact: true }).fill('Priya#Fresh2026');
+  await change.getByLabel('Type it again').fill('Priya#Fresh2026');
+  await change.getByRole('button', { name: 'Save password' }).click();
+  await expect(change.getByText('That isn’t your current password')).toBeVisible();
+  await shot(page, 'p10-change-password.png');
+  await change.getByLabel('Current password').fill(PATIENT_PASSWORD);
+  await change.getByRole('button', { name: 'Save password' }).click();
+  await expect(privacy.getByRole('status')).toHaveText('Password saved');
 });

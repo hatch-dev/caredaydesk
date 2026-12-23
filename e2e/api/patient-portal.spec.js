@@ -154,6 +154,10 @@ test('a held time is not offered to anyone else; a first booking makes the accou
   const signedIn = await fresh.post(P('/auth/login'), { email: 'QA-Priya@example.test', password: 'Priya#Own2026' });
   expect(signedIn.json).toEqual({ ok: true, mustChangePassword: false });
   expect((await fresh.get(P('/me'))).json.signedIn).toBe(true);
+  // Once the password is her own, changing it (Profile) needs the current one, sent as current.
+  expect((await fresh.put(P('/me/password'), { password: 'Priya#Next2026' })).error.fields.current).toBe('Enter your current password');
+  expect((await fresh.put(P('/me/password'), { current: 'not-it-at-all', password: 'Priya#Next2026' })).error.fields.current).toBe('That isn’t your current password');
+  expect((await fresh.put(P('/me/password'), { current: 'Priya#Own2026', password: 'Priya#Next2026' })).status).toBe(200);
   // Forgot password: a link by email; it works once and signs her in.
   const resetBox = watchOutbox();
   const forgot = await other.post(P('/auth/forgot'), { email: 'qa-priya@example.test' });

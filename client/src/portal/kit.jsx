@@ -498,8 +498,8 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
   );
 }
 
-/** Choose a new password: after a reset link (token) or, signed in, the first time with a temporary password. */
-export function NewPasswordCard({ token = null, current = false, title = 'Choose your own password', sub, email = null, onDone, onCancel }) {
+/** Choose a new password: after a reset link (token), signed in the first time with a temporary password, or (inline) to change it on the Profile page. */
+export function NewPasswordCard({ token = null, current = false, inline = false, title = 'Choose your own password', sub, email = null, onDone, onCancel }) {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [old, setOld] = useState('');
@@ -510,7 +510,7 @@ export function NewPasswordCard({ token = null, current = false, title = 'Choose
   const save = async (e) => {
     e.preventDefault();
     const missing = {};
-    if (current && !old) missing.currentPassword = 'Enter your current password';
+    if (current && !old) missing.current = 'Enter your current password';
     if (password.length < 8) missing.password = 'Use at least 8 characters';
     else if (again !== password) missing.again = 'The two passwords don’t match';
     if (Object.keys(missing).length) return setErrors(missing);
@@ -518,7 +518,7 @@ export function NewPasswordCard({ token = null, current = false, title = 'Choose
     setErrors({});
     try {
       if (token) await portal('/auth/reset', { method: 'POST', body: { token, password } });
-      else await portal('/me/password', { method: 'PUT', body: { password, ...(current ? { currentPassword: old } : {}) } });
+      else await portal('/me/password', { method: 'PUT', body: { password, ...(current ? { current: old } : {}) } });
       await onDone?.();
     } catch (err) {
       setErrors(errorsOf(err));
@@ -526,6 +526,48 @@ export function NewPasswordCard({ token = null, current = false, title = 'Choose
       setBusy(false);
     }
   };
+  // New password and Type it again: side by side in the Profile card.
+  const pair = (
+    <>
+      <PasswordField id="pt-new" label="New password" value={password} onChange={edited(setPassword, 'password')} error={errors.password}
+        autoComplete="new-password" placeholder="At least 8 characters" autoFocus={!current} />
+      <PasswordField id="pt-again" label="Type it again" value={again} onChange={edited(setAgain, 'again')} error={errors.again} autoComplete="new-password" placeholder="The same password" />
+    </>
+  );
+  const fields = (
+    <>
+      {current && <PasswordField id="pt-old" label="Current password" value={old} onChange={edited(setOld, 'current')} error={errors.current} autoFocus />}
+      {inline ? <div className="pt-pass-pair">{pair}</div> : pair}
+      {/* Ticked as they type, so they know before saving. */}
+      <ul className="pt-pass-checks" aria-label="Password checks">
+        {[[password.length >= 8, 'At least 8 characters'], [!!again && again === password, 'Both passwords match']].map(([ok, text]) => (
+          <li key={text} className={ok ? 'ok' : ''}>
+            <span className="pt-pass-check" aria-hidden="true">{ok && <Icon name="check" size={12} />}</span>
+            {text}<span className="sr-only">{ok ? ': done' : ': not yet'}</span>
+          </li>
+        ))}
+      </ul>
+      {errors.form && <p className="alert error">{errors.form}</p>}
+    </>
+  );
+  // In a card on the Profile page: a heading row, the fields, then Cancel and Save side by side.
+  if (inline) {
+    return (
+      <div className="pt-pass-inline" role="group" aria-labelledby="newpass-title">
+        <div className="pt-pass-inline-head">
+          <span className="pt-row-ic blue" aria-hidden="true"><Icon name="key" size={16} /></span>
+          <span><b id="newpass-title">{title}</b>{sub && <small>{sub}</small>}</span>
+        </div>
+        <form onSubmit={save} className="pt-form" noValidate>
+          {fields}
+          <div className="pt-pass-actions">
+            {onCancel && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}
+            <button className="btn primary pt-icon-btn" disabled={busy}>{busy ? 'Saving…' : <><Icon name="check" size={16} />Save password</>}</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
   return (
     <section className="pt-card pt-signin page" aria-labelledby="newpass-title">
       <span className="pt-signin-badge" aria-hidden="true"><Icon name="key" size={26} /></span>
@@ -533,20 +575,7 @@ export function NewPasswordCard({ token = null, current = false, title = 'Choose
       <p className="muted small pt-card-sub">{sub ?? 'You’ll sign in with it from now on.'}</p>
       {email && <p className="pt-pass-for"><Icon name="mail" size={14} /><span>For <b>{email}</b></span></p>}
       <form onSubmit={save} className="pt-form" noValidate>
-        {current && <PasswordField id="pt-old" label="Current password" value={old} onChange={edited(setOld, 'currentPassword')} error={errors.currentPassword} />}
-        <PasswordField id="pt-new" label="New password" value={password} onChange={edited(setPassword, 'password')} error={errors.password}
-          autoComplete="new-password" placeholder="At least 8 characters" autoFocus={!current} />
-        <PasswordField id="pt-again" label="Type it again" value={again} onChange={edited(setAgain, 'again')} error={errors.again} autoComplete="new-password" placeholder="The same password" />
-        {/* Ticked as they type, so they know before saving. */}
-        <ul className="pt-pass-checks" aria-label="Password checks">
-          {[[password.length >= 8, 'At least 8 characters'], [!!again && again === password, 'Both passwords match']].map(([ok, text]) => (
-            <li key={text} className={ok ? 'ok' : ''}>
-              <span className="pt-pass-check" aria-hidden="true">{ok && <Icon name="check" size={12} />}</span>
-              {text}<span className="sr-only">{ok ? ': done' : ': not yet'}</span>
-            </li>
-          ))}
-        </ul>
-        {errors.form && <p className="alert error">{errors.form}</p>}
+        {fields}
         <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy}>{busy ? 'Saving…' : <>Save password<Icon name="arrow" size={16} /></>}</button>
         {onCancel && <p className="muted small pt-center"><button type="button" className="linklike" onClick={onCancel}>Cancel</button></p>}
       </form>

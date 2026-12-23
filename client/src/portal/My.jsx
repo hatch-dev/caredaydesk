@@ -518,18 +518,22 @@ function Profile() {
         </div>
       </section>
 
-      {changingPw && (
-        <NewPasswordCard current title="Change password" sub="Enter the one you use now, then the new one."
-          onCancel={() => setChangingPw(false)} onDone={() => { setChangingPw(false); setPwSaved(true); }} />
-      )}
-      {pwSaved && !changingPw && <p className="alert success" role="status">Your new password is saved.</p>}
       <section className="pt-card" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Privacy</h2>
         <ul className="pt-links pt-link-rows mt-12">
           <li>
-            <button type="button" className="pt-link-row" onClick={() => { setChangingPw(true); setPwSaved(false); }}>
-              <span className="pt-row-ic blue" aria-hidden="true"><Icon name="key" size={16} /></span><span className="pt-link-text">Change password</span><Icon name="chevron" size={16} />
-            </button>
+            {/* The row opens the form in its place, inside this card. */}
+            {changingPw ? (
+              <NewPasswordCard inline current title="Change password" sub="Enter the one you use now, then the new one."
+                onCancel={() => setChangingPw(false)} onDone={() => { setChangingPw(false); setPwSaved(true); }} />
+            ) : (
+              <button type="button" className="pt-link-row" onClick={() => { setChangingPw(true); setPwSaved(false); }}>
+                <span className="pt-row-ic blue" aria-hidden="true"><Icon name="key" size={16} /></span>
+                <span className="pt-link-text">Change password</span>
+                {pwSaved && <span className="badge ok" role="status">Password saved</span>}
+                <Icon name="chevron" size={16} />
+              </button>
+            )}
           </li>
           <li><Consents /></li>
           <li>

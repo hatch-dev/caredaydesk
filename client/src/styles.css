@@ -4963,6 +4963,18 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt-pass-check { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #c5ccd6; display: grid; place-items: center; transition: background 0.15s, border-color 0.15s; }
 .pt .pt-pass-checks li.ok { color: #0f766e; font-weight: 500; }
 .pt-pass-checks li.ok .pt-pass-check { background: var(--pt-teal); border-color: var(--pt-teal); color: #fff; }
+/* Change password on the Profile page: opens in place of its row in the Privacy card. */
+.pt .pt-pass-inline { padding: 16px; background: linear-gradient(180deg, #f2faf8, #fff 140px); }
+.pt-pass-inline-head { display: flex; align-items: flex-start; gap: 12px; }
+.pt-pass-inline-head > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pt .pt-pass-inline-head b { font-size: 15px; font-weight: 600; }
+.pt-pass-inline-head small { font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+.pt .pt-pass-inline .pt-form { margin-top: 14px; }
+.pt .pt-pass-inline .field { margin: 0; }
+.pt-pass-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 14px; align-items: start; }
+.pt-pass-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border); }
+.pt-pass-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 480px) { .pt-pass-actions .btn { flex: 1; justify-content: center; } }
 
 /* Service step: a tick card; Continue stays in view at the bottom while services are ticked */
 .pt .pt-cta.pt-svc-continue { position: sticky; bottom: 12px; z-index: 5; margin-top: 16px; padding: 14px 16px; background: rgba(255, 255, 255, 0.96); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 16px 32px -18px rgba(15, 35, 70, 0.45); backdrop-filter: blur(6px); }
