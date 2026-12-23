@@ -471,7 +471,7 @@ export function PickTime() {
                       type="button"
                       role="radio"
                       aria-checked={d.date === date}
-                      className={`pt-day ${d.date === date ? 'on' : ''} ${off ? 'off' : ''} ${d.date === days.data.today ? 'today' : ''}`}
+                      className={`pt-day ${d.date === date ? 'on' : ''} ${off ? 'off' : ''} ${d.status === 'holiday' ? 'holiday' : ''} ${d.date === days.data.today ? 'today' : ''}`}
                       onClick={() => setDate(d.date)}
                       aria-label={`${dateLabel(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${off ? `, ${d.status === 'holiday' ? d.holiday || 'holiday' : d.status}` : ''}`}
                     >
@@ -513,7 +513,8 @@ export function PickTime() {
                 {anyTaken && <p className="muted small pt-taken-note"><span className="pt-taken-dot" aria-hidden="true" />Times in red are already booked or held by someone else.</p>}
               </div>
             ) : (
-              <p className="muted pt-empty">
+              <p className={`muted pt-empty ${times.data.closed || day.status === 'closed' ? 'pt-day-closed' : ''}`}>
+                {(times.data.closed || day.status === 'closed') && <Icon name="calendar" size={18} />}
                 {times.data.closed === 'holiday' ? `Closed for ${times.data.holiday || 'a holiday'}.` : day.status === 'closed' ? 'No one works this day.' : 'No free times this day. Try another day.'}
               </p>
             )

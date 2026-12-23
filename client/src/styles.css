@@ -4984,3 +4984,15 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-book-start { max-width: 560px; margin: 12px auto 0; padding: 32px 28px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .pt .pt-book-start h2 { margin: 6px 0 0; font-size: 22px; font-weight: 700; color: var(--pt-ink); }
 .pt .pt-book-start p { margin: 0 0 8px; }
+
+/* Day tiles: a closed, holiday or full day that is picked stays readable. It keeps the
+   muted "not bookable" look and gets a teal ring, instead of a teal fill with grey text. */
+.pt .pt-day.off small { color: var(--text-soft); }
+.pt .pt-day.off.holiday small { color: #b45309; }
+.pt .pt-day.on.off { background: var(--surface-muted); border: 2px solid var(--pt-teal); color: var(--text); box-shadow: 0 0 0 3px rgba(15, 123, 111, 0.14); }
+.pt .pt-day.on.off span { color: var(--text-muted); }
+.pt .pt-day.on.off b { color: var(--pt-ink, var(--text)); }
+.pt .pt-day.on.off small { color: var(--text-muted); }
+.pt .pt-day.on.off.holiday small { color: #b45309; }
+.pt .pt-empty.pt-day-closed { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 12px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; }
+.pt .pt-empty.pt-day-closed svg { flex: none; }
