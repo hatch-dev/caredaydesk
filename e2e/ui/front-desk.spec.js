@@ -96,7 +96,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('a possible duplicate is flagged; "Not the same, continue" saves', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '98450 41001' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     const banner = page.locator('.dup-banner');
     await expect(banner).toContainText('Possible duplicate. Priya Sharma, CDD-P-');
@@ -108,7 +108,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('"Add as family" links the match as guardian and saves without the warning', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { name: 'Riya Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await fillPatient(page, { name: 'Riya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     await page.locator('.dup-banner').getByRole('button', { name: 'Add as family' }).click();
     await expect(page.locator('.dup-banner')).toHaveCount(0);

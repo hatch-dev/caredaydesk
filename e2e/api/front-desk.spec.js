@@ -83,6 +83,11 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   const noMobile = await desk.post(at('/patients'), { ...ADULT, mobile: '' });
   expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter the mobile number' });
   expect((await desk.post(at('/patients'), { ...ADULT, dateOfBirth: '2999-01-01' })).json.error.fields.dateOfBirth).toBe('Enter a real date of birth');
+  // The form sends the number with the country code picked in front of it, checked against that country.
+  expect((await desk.post(at('/patients'), { ...ADULT, mobile: '+91 12345' })).json.error.fields.mobile).toEqual(expect.any(String));
+  const abroad = await register(desk, { ...ADULT, name: 'Olivia Brown', dateOfBirth: '1988-02-03', mobile: '+44 7911 123456', email: '' });
+  expect(abroad.mobile).toBe('+44 7911 123456');
+  await one('DELETE FROM patients WHERE id = $1 RETURNING id', [abroad.id]); // not part of the lists checked below
 
   const form = await desk.get(at('/patients/form'));
   expect(form.json.privacy).toMatchObject({ title: expect.any(String), version: expect.any(String) });

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
+import { checkPhone } from '../lib/phone.js';
 import { clinicToday } from './staff.js';
 import { checkAnswers, ensureStarterForms } from './clinicForms.js';
 import { patientBalance } from './billing.js';
@@ -215,7 +216,12 @@ async function checkPatient(clinic, user, body, id = null) {
   const today = clinicToday(clinic);
   if (v.dateOfBirth > today || v.dateOfBirth < '1900-01-01') fields.dateOfBirth = 'Enter a real date of birth';
   const age = ageOn(v.dateOfBirth, today);
-  if (v.mobile) {
+  if (v.mobile?.startsWith('+')) {
+    // From the box with the country code in front: checked against that country's rules.
+    const checked = checkPhone(v.mobile, { mobile: true });
+    if (checked.error) fields.mobile = checked.error;
+    else v.mobile = checked.phone;
+  } else if (v.mobile) {
     const n = digits(v.mobile);
     if (n.length < 8 || n.length > 15) fields.mobile = 'Enter a valid mobile number';
     // Stored like the portal stores them: '+91 98450 31001'.

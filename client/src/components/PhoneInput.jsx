@@ -25,14 +25,14 @@ export function countryOfNumber(phone, countries, preferred) {
 }
 
 /** A phone box with a flag and dialling code in front; the code can be changed for a number from another country. */
-export default function PhoneInput({ id, countries, country, onCountryChange, value, onChange, placeholder = 'Phone number', mobile = false }) {
+export default function PhoneInput({ id, countries, country, onCountryChange, value, onChange, placeholder = 'Phone number', mobile = false, invalid = false }) {
   // A sample number of the chosen country shows how many digits it takes, e.g. "81234 56789" for India; no more can be typed.
   const chosen = countries.find((c) => c.code === country);
   const example = chosen?.phoneExample;
   return (
     <div className="input-prefix phone-input">
       <CountrySelect id={`${id}-country`} compact ariaLabel="Country code" countries={countries} value={country} onChange={onCountryChange} />
-      <input id={id} type="tel" value={value} onChange={(e) => onChange(limitPhoneDigits(e.target.value, chosen, { mobile }))} placeholder={example ? `e.g. ${example}` : placeholder} autoComplete="off" />
+      <input id={id} type="tel" value={value} onChange={(e) => onChange(limitPhoneDigits(e.target.value, chosen, { mobile }))} placeholder={example ? `e.g. ${example}` : placeholder} autoComplete="off" aria-invalid={invalid || undefined} />
     </div>
   );
 }

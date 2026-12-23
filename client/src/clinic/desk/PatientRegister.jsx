@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
 import Icon from '../../components/Icon.jsx';
+import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../../components/PhoneInput.jsx';
 import TagInput from '../../components/TagInput.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
 import { SaveMessage, useSaver } from '../SetupKit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { patientLine, usePatientSearch } from './deskKit.jsx';
@@ -17,10 +19,11 @@ const own = (alerts) => (alerts ?? []).filter((a) => !a.reported);
 const joinText = (alerts) => alerts.map((a) => a.text).join(', ');
 const splitText = (text, kind) => text.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean).map((t) => ({ kind, text: t }));
 
-function initialOf(p) {
+// The mobile box holds the number without its country code; the code is picked in front of it.
+function initialOf(p, country) {
   const alerts = own(p?.alerts);
   return {
-    name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', mobile: p?.mobile ?? '', email: p?.email ?? '',
+    name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', mobile: localNumber(p?.mobile, country), email: p?.email ?? '',
     allergies: joinText(alerts.filter(isAllergy)), conditions: joinText(alerts.filter((a) => !isAllergy(a))),
     prefs: p?.prefs ?? { whatsapp: true, sms: false, email: true, marketing: false },
     guardian: p?.guardian ?? null, relation: p?.guardian?.relation && p.guardian.relation !== 'self' ? p.guardian.relation : 'child', privacyAccepted: false,
@@ -81,7 +84,12 @@ function PatientForm({ form, record }) {
   const [params] = useSearchParams();
   const editing = !!record;
   const p = record?.patient;
-  const start = useRef(initialOf(p));
+  const meta = useClinicMeta();
+  // A saved number keeps its own country; a new one starts on the clinic's.
+  const [mobileCountry, setMobileCountry] = useState(() => countryOfNumber(p?.mobile, meta.worldCountries, meta.country));
+  const country = meta.worldCountries.find((c) => c.code === mobileCountry);
+  const start = useRef(null);
+  start.current ??= initialOf(p, country);
   const { values, set, bind, errors, setErrors } = useForm(start.current);
   const saver = useSaver();
   const [familyOk, setFamilyOk] = useState(false);
@@ -102,7 +110,7 @@ function PatientForm({ form, record }) {
   };
   // Fields the form doesn't show are sent as they were, so an edit keeps them.
   const body = (notDuplicate) => ({
-    name: values.name, dateOfBirth: values.dateOfBirth, gender: values.gender, mobile: values.mobile, email: values.email, prefs: values.prefs,
+    name: values.name, dateOfBirth: values.dateOfBirth, gender: values.gender, mobile: fullNumber(values.mobile, country), email: values.email, prefs: values.prefs,
     govId: p?.govId ?? '', language: p?.language ?? '', address: p?.address ?? '', emergencyContact: p?.emergencyContact ?? '',
     guardianId: values.guardian?.id ?? null, relation: values.guardian ? values.relation : 'self',
     alerts: alertsOf(), privacyAccepted: values.privacyAccepted, notDuplicate,
@@ -207,7 +215,15 @@ function PatientForm({ form, record }) {
             <div className="pt-two">
               <div className="field">
                 <label htmlFor="mobile">Mobile {values.guardian ? <Opt /> : <Req />}</label>
-                <input className="input" type="tel" inputMode="tel" maxLength={20} autoComplete="off" placeholder="e.g. 98450 12345" disabled={p?.hasAccount} {...bind('mobile')} {...invalid('mobile')} />
+                {/* A portal patient's number is their account's: shown as it is, not changed here. */}
+                {p?.hasAccount
+                  ? <input id="mobile" className="input" type="tel" disabled value={p.mobile ?? ''} />
+                  : (
+                    <div className={errors.mobile ? 'invalid' : ''}>
+                      <PhoneInput id="mobile" mobile countries={meta.worldCountries} country={mobileCountry} onCountryChange={(c) => setMobileCountry(c || meta.country)}
+                        value={values.mobile} onChange={(v) => set('mobile', v)} invalid={!!errors.mobile} />
+                    </div>
+                  )}
                 {p?.hasAccount ? <span className="hint">From their portal account</span>
                   : <span className="hint">{values.guardian ? 'Leave empty to send messages to the family member' : 'For booking messages and reminders'}</span>}
                 <FieldErr msg={errors.mobile} />
