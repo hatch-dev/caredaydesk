@@ -1,4 +1,5 @@
-// FD-23 in the browser: the desk sends a self-registration link, the patient fills it in on their phone.
+// FD-23 in the browser: the desk sends a self-registration link (through the API: the Register patient page, laid out
+// like the portal's form, has no Send link box), the patient fills it in on their phone.
 import { test, expect } from '../support/fixtures.js';
 import { one, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
@@ -26,13 +27,11 @@ test.afterAll(() => removeClinics([C.slug]));
 test('the desk sends a link and the patient registers on their phone (FD-23)', async ({ page, browser }) => {
   let token;
   await test.step('the desk sends the link', async () => {
-    await page.goto(`/clinic/${C.slug}/patients/new`);
-    await expect(page.getByRole('heading', { name: 'Or send a link' })).toBeVisible();
-    await page.getByLabel('Patient’s mobile or email').fill('ravi.self@example.test');
-    const sent = page.waitForResponse((r) => r.url().endsWith('/self-registrations'));
-    await page.getByRole('button', { name: 'Send link' }).click();
-    token = (await (await sent).json()).link.split('/register/')[1];
-    await expect(page.getByRole('status')).toHaveText('Link sent to ravi.self@example.test.');
+    const sent = await page.request.post(`/api/clinic/${C.slug}/self-registrations`, { headers: HEADERS, data: { to: 'ravi.self@example.test' } });
+    expect(sent.ok(), await sent.text()).toBe(true);
+    const body = await sent.json();
+    expect(body.sentTo).toBe('ravi.self@example.test');
+    token = body.link.split('/register/')[1];
   });
 
   await test.step('the patient fills it in', async () => {

@@ -31,17 +31,17 @@ const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name
 const todayIn = (tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-async function fillPatient(page, { first, last, dob, mobile }) {
-  await page.getByLabel(/^First name/).fill(first);
-  await page.getByLabel(/^Last name/).fill(last);
+async function fillPatient(page, { name, dob, gender = 'Female', mobile }) {
+  await page.getByLabel(/^Full name/).fill(name);
   await page.getByLabel(/^Date of birth/).fill(dob);
+  await page.getByLabel(/^Gender/).selectOption(gender);
   await page.getByLabel(/^Mobile/).fill(mobile);
 }
 
 test('register, find, book, a walk-in through the queue, and the calendar', async ({ page }) => {
   const day = addDays(todayIn(), 3);
 
-  await test.step('register a patient with an alert and the privacy notice', async () => {
+  await test.step('register a patient with an allergy and the privacy notice, on the portal-style form', async () => {
     await page.goto(`/clinic/${C.slug}`);
     await page.getByRole('link', { name: 'Patients', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patients');
@@ -49,25 +49,34 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.getByRole('link', { name: 'Register patient' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Register patient');
     await page.getByRole('button', { name: 'Save patient' }).click();
-    await expect(page.getByText('Enter the first name')).toBeVisible();
-    await fillPatient(page, { first: 'Priya', last: 'Sharma', dob: '1990-04-12', mobile: '98450 41001' });
-    await page.getByLabel('Sex / gender').selectOption('Female');
-    await page.getByRole('button', { name: '+ Add alert' }).click();
-    await page.getByLabel('Alert', { exact: true }).fill('Penicillin');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(page.locator('.alert-chips')).toContainText('Allergy: Penicillin');
+    await expect(page.getByText('Enter the full name')).toBeVisible();
+    await expect(page.getByText('Choose the gender')).toBeVisible();
+    for (const h of ['Patient details', 'Health questions', 'Reminders']) await expect(page.getByRole('heading', { name: h })).toBeVisible();
+    await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await page.getByLabel(/^Allergies/).fill('Penicillin');
+    await page.getByLabel(/^Current medicines or conditions/).fill('Thyroid, takes thyroxine');
     await page.getByLabel(/accepted by the patient/).check();
     await shot(page, 'desk-register.png');
     await page.getByRole('button', { name: 'Save patient' }).click();
     await expect(page.getByRole('status')).toContainText(/Registered Priya Sharma · CDD-P-\d{5}\./);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
     await expect(page.locator('.record-head')).toContainText('Allergy: Penicillin');
+    await expect(page.locator('.record-head')).toContainText('Condition: Thyroid');
     await expect(page.locator('.kv')).toContainText(/Consent.*signed/);
+    // Editing fills the same form back in; saving it untouched changes nothing (the alerts keep their kinds).
+    await page.goto(`${page.url()}/edit`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit Priya Sharma');
+    await expect(page.getByLabel(/^Full name/)).toHaveValue('Priya Sharma');
+    await expect(page.getByLabel(/^Gender/)).toHaveValue('Female');
+    await expect(page.getByLabel(/^Allergies/)).toHaveValue('Penicillin');
+    await expect(page.getByLabel(/^Current medicines or conditions/)).toHaveValue('Thyroid, takes thyroxine');
+    await page.getByRole('button', { name: 'Save patient' }).click();
+    await expect(page.getByRole('status')).toContainText('No changes to save.');
   });
 
   await test.step('a possible duplicate is flagged; "Not the same, continue" saves', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { first: 'P', last: 'Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     const banner = page.locator('.dup-banner');
     await expect(banner).toContainText('Possible duplicate. Priya Sharma, CDD-P-');
@@ -79,7 +88,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('"Add as family" links the match as guardian and saves without the warning', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { first: 'Riya', last: 'Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
+    await fillPatient(page, { name: 'Riya Sharma', dob: '1990-04-12', mobile: '+91 98450 41001' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     await page.locator('.dup-banner').getByRole('button', { name: 'Add as family' }).click();
     await expect(page.locator('.dup-banner')).toHaveCount(0);

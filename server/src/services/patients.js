@@ -145,9 +145,11 @@ export async function listPatients(clinic, user, q) {
 
 // ---------------------------------------------------------------- register and edit
 const text = (max, msg = `Use at most ${max} characters`) => z.string().trim().max(max, msg).default('');
+// The desk form asks for the full name, as the patient portal does; first and last name still work for API callers.
 const schema = z.object({
-  firstName: z.string({ error: 'Enter the first name' }).trim().min(1, 'Enter the first name').max(60, 'Use at most 60 characters'),
-  lastName: z.string({ error: 'Enter the last name' }).trim().min(1, 'Enter the last name').max(60, 'Use at most 60 characters'),
+  name: z.string().trim().max(120, 'Use at most 120 characters').optional(),
+  firstName: text(60),
+  lastName: text(60),
   dateOfBirth: z.string({ error: 'Enter the date of birth' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date of birth'),
   gender: text(30),
   govId: text(60),
@@ -168,9 +170,29 @@ const schema = z.object({
   notDuplicate: z.boolean().default(false),
 });
 
-async function checkPatient(clinic, user, body, id = null) {
-  const v = parse(schema, body);
+/** The name and gender messages, given with any others the schema finds. Gender is required, as in the portal. */
+function nameAndGender(b) {
   const fields = {};
+  if (b.name !== undefined) {
+    if (!String(b.name ?? '').trim()) fields.name = 'Enter the full name';
+  } else {
+    if (!String(b.firstName ?? '').trim()) fields.firstName = 'Enter the first name';
+    if (!String(b.lastName ?? '').trim()) fields.lastName = 'Enter the last name';
+  }
+  if (!GENDERS.includes(b.gender)) fields.gender = 'Choose the gender';
+  return fields;
+}
+
+async function checkPatient(clinic, user, body, id = null) {
+  const first = nameAndGender(body ?? {});
+  let v;
+  try {
+    v = parse(schema, body);
+  } catch (err) {
+    if (err.code === 'VALIDATION') err.extra.fields = { ...first, ...err.extra.fields };
+    throw err;
+  }
+  const fields = { ...first };
   const today = clinicToday(clinic);
   if (v.dateOfBirth > today || v.dateOfBirth < '1900-01-01') fields.dateOfBirth = 'Enter a real date of birth';
   const age = ageOn(v.dateOfBirth, today);
@@ -195,7 +217,7 @@ async function checkPatient(clinic, user, body, id = null) {
   }
   if (!v.mobile && !v.guardianId && !id) fields.mobile = 'Enter the mobile number';
   if (Object.keys(fields).length) throw validationError(fields);
-  v.name = `${v.firstName} ${v.lastName}`.replace(/\s+/g, ' ');
+  v.name = (v.name ?? `${v.firstName} ${v.lastName}`).replace(/\s+/g, ' ').trim();
   v.prefs = { whatsapp: !!v.prefs.whatsapp, sms: !!v.prefs.sms, email: !!v.prefs.email, marketing: !!v.prefs.marketing };
   v.alerts = v.alerts.map((a) => ({ id: a.id && a.id !== 'reported' ? a.id : crypto.randomBytes(4).toString('hex'), kind: a.kind, text: a.text }));
   return v;

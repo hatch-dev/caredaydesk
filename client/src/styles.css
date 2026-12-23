@@ -2390,10 +2390,10 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .pt-part-count { margin-left: auto; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-soft); }
 
 /* Primary action. */
-.pt .btn.primary.lg { height: 52px; border-radius: 12px; font-size: 16px; font-weight: 650; background: linear-gradient(160deg, #4a76ff, #2643c9); border-color: transparent; }
-.pt .btn.primary.lg:not(:disabled) { box-shadow: 0 12px 24px -12px rgba(47, 91, 231, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.2); }
-.pt .btn.primary.lg:hover:not(:disabled) { filter: brightness(1.06); }
-.pt .btn.primary.lg:disabled { background: #b7c6f6; box-shadow: none; }
+.pt .btn.primary.lg, .desk-pt .btn.primary.lg { height: 52px; border-radius: 12px; font-size: 16px; font-weight: 650; background: linear-gradient(160deg, #4a76ff, #2643c9); border-color: transparent; }
+.pt .btn.primary.lg:not(:disabled), .desk-pt .btn.primary.lg:not(:disabled) { box-shadow: 0 12px 24px -12px rgba(47, 91, 231, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+.pt .btn.primary.lg:hover:not(:disabled), .desk-pt .btn.primary.lg:hover:not(:disabled) { filter: brightness(1.06); }
+.pt .btn.primary.lg:disabled, .desk-pt .btn.primary.lg:disabled { background: #b7c6f6; box-shadow: none; }
 .pt-icon { width: 56px; height: 56px; }
 .pt-icon.ok { box-shadow: 0 0 0 8px rgba(30, 107, 58, 0.07); }
 
@@ -3760,3 +3760,14 @@ tr.busy td { background: var(--warn-soft); }
   .task-list td.task-menu-cell { grid-column: 3; grid-row: 1; }
   .task-list .task-due-cell { white-space: normal; }
 }
+
+/* Register patient: one column of the portal's cards (its variables, without its page background). */
+.desk-pt {
+  max-width: 720px;
+  --pt-radius: 16px;
+  --pt-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --pt-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 28px -14px rgba(16, 24, 40, 0.14);
+  --pt-ring: #c9d6fb;
+}
+.desk-pt .pt-two { align-items: start; }
+.desk-pt .btn.primary.lg.block { width: 100%; }

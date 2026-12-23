@@ -1,29 +1,28 @@
-// R04 Register patient (and edit): identity, contact and reminders, family / guardian, medical alerts and the privacy
-// notice. Warns about a possible duplicate before saving; "Not the same, continue" saves anyway.
-import { useState } from 'react';
+// R04 Register patient (and edit), laid out like the patient portal's "Your details" step: patient details, health
+// questions and reminders with the privacy notice, plus the family link a patient under 18 needs. Allergies and
+// medicines or conditions are saved as the patient's medical alerts. Warns about a possible duplicate before saving;
+// "Not the same, continue" saves anyway.
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ErrorBox, Field, Loading, useForm } from '../../components/ui.jsx';
+import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
 import Icon from '../../components/Icon.jsx';
 import { SaveMessage, useSaver } from '../SetupKit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { patientLine, usePatientSearch } from './deskKit.jsx';
 
-const splitName = (name = '') => {
-  const parts = name.trim().split(/\s+/);
-  return parts.length < 2 ? { firstName: name, lastName: '' } : { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
-};
+// Allergies are the "allergy" alerts; medicines or conditions are the rest. Each comma-separated item is one alert.
+const isAllergy = (a) => a.kind === 'allergy';
+const own = (alerts) => (alerts ?? []).filter((a) => !a.reported);
+const joinText = (alerts) => alerts.map((a) => a.text).join(', ');
+const splitText = (text, kind) => text.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean).map((t) => ({ kind, text: t }));
 
 function initialOf(p) {
-  if (!p) {
-    return {
-      firstName: '', lastName: '', dateOfBirth: '', gender: '', govId: '', language: '', mobile: '', email: '', address: '', emergencyContact: '',
-      prefs: { whatsapp: true, sms: false, email: true, marketing: false }, guardian: null, relation: 'child', alerts: [], privacyAccepted: false,
-    };
-  }
+  const alerts = own(p?.alerts);
   return {
-    ...splitName(p.name), dateOfBirth: p.dateOfBirth ?? '', gender: p.gender, govId: p.govId, language: p.language, mobile: p.mobile, email: p.email,
-    address: p.address, emergencyContact: p.emergencyContact, prefs: p.prefs, guardian: p.guardian,
-    relation: p.guardian?.relation && p.guardian.relation !== 'self' ? p.guardian.relation : 'child', alerts: p.alerts, privacyAccepted: false,
+    name: p?.name ?? '', dateOfBirth: p?.dateOfBirth ?? '', gender: p?.gender ?? '', mobile: p?.mobile ?? '', email: p?.email ?? '',
+    allergies: joinText(alerts.filter(isAllergy)), conditions: joinText(alerts.filter((a) => !isAllergy(a))),
+    prefs: p?.prefs ?? { whatsapp: true, sms: false, email: true, marketing: false },
+    guardian: p?.guardian ?? null, relation: p?.guardian?.relation && p.guardian.relation !== 'self' ? p.guardian.relation : 'child', privacyAccepted: false,
   };
 }
 
@@ -53,76 +52,9 @@ function GuardianPicker({ value, onPick, exclude }) {
   );
 }
 
-function AlertsCard({ alerts, kinds, onChange, error }) {
-  const [adding, setAdding] = useState(null);
-  const add = () => {
-    if (!adding.text.trim()) return;
-    onChange([...alerts, { kind: adding.kind, text: adding.text.trim() }]);
-    setAdding(null);
-  };
-  return (
-    <section className="card desk-card" aria-labelledby="alerts-title">
-      <h2 id="alerts-title">Medical alerts</h2>
-      <div className="alert-chips mt-8">
-        {alerts.map((a, i) => (
-          <span key={a.id ?? `n${i}`} className={`badge ${a.kind === 'allergy' ? 'danger' : 'warn'} chip`}>
-            {a.label ?? `${kinds.find((k) => k.key === a.kind)?.label ?? 'Alert'}: ${a.text}`}
-            {!a.reported && (
-              <button type="button" aria-label={`Remove ${a.text}`} onClick={() => onChange(alerts.filter((_, j) => j !== i))}>×</button>
-            )}
-          </span>
-        ))}
-        {!adding && <button type="button" className="btn sm" onClick={() => setAdding({ kind: 'allergy', text: '' })}>+ Add alert</button>}
-      </div>
-      {adding && (
-        <div className="alert-add mt-8">
-          <select className="input" aria-label="Alert type" value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value })}>
-            {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
-          </select>
-          <input
-            className="input" aria-label="Alert" maxLength={80} value={adding.text} autoFocus placeholder="e.g. Penicillin"
-            onChange={(e) => setAdding({ ...adding, text: e.target.value.replace(/^\s+/, '') })}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
-          />
-          <button type="button" className="btn sm" onClick={add}>Add</button>
-          <button type="button" className="linklike" onClick={() => setAdding(null)}>Cancel</button>
-        </div>
-      )}
-      {error && <p className="error-text mt-8">{error}</p>}
-      <p className="muted small mt-8">Alerts show on the queue, the calendar and the patient record.</p>
-    </section>
-  );
-}
-
-// FD-23: or the patient fills in their details on their own phone.
-function SendLink() {
-  const { api } = useClinic();
-  const [to, setTo] = useState('');
-  const [state, setState] = useState({ busy: false, sent: null, error: null });
-  const send = async () => {
-    setState({ busy: true, sent: null, error: null });
-    try {
-      const r = await api('/self-registrations', { method: 'POST', body: { to } });
-      setState({ busy: false, sent: r.sentTo, error: null });
-      setTo('');
-    } catch (err) {
-      setState({ busy: false, sent: null, error: err.fields?.to ?? err.message });
-    }
-  };
-  return (
-    <section className="card desk-card" aria-labelledby="link-title">
-      <h2 id="link-title">Or send a link</h2>
-      <p className="muted small mt-8">The patient fills in their own details. The link works once, for 7 days.</p>
-      <div className="row mt-8">
-        <input className="input" aria-label="Patient’s mobile or email" placeholder="Mobile or email" value={to} onChange={(e) => setTo(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }} />
-        <button type="button" className="btn" onClick={send} disabled={state.busy || !to.trim()}>{state.busy ? 'Sending…' : 'Send link'}</button>
-      </div>
-      {state.sent && <p className="alert success mt-8" role="status">Link sent to {state.sent}.</p>}
-      {state.error && <p className="error mt-8" role="alert">{state.error}</p>}
-    </section>
-  );
-}
+const Req = () => <span className="req" aria-hidden="true">*</span>;
+const Opt = () => <span className="opt">Optional</span>;
+const FieldErr = ({ msg }) => (msg ? <span className="error">{msg}</span> : null);
 
 function PatientForm({ form, record }) {
   const { api, to } = useClinic();
@@ -130,21 +62,43 @@ function PatientForm({ form, record }) {
   const [params] = useSearchParams();
   const editing = !!record;
   const p = record?.patient;
-  const { values, set, bind, errors, setErrors } = useForm(initialOf(p));
+  const start = useRef(initialOf(p));
+  const { values, set, bind, errors, setErrors } = useForm(start.current);
   const saver = useSaver();
   const [familyOk, setFamilyOk] = useState(false);
+  const allergyCount = useRef(0);
   const privacySigned = !!record?.forms.signed.some((s) => form.privacy && s.title === form.privacy.title && s.version === form.privacy.version);
+  const reported = (p?.alerts ?? []).filter((a) => a.reported);
 
+  // Unchanged text keeps the alerts as they were (their kinds and order); changed text is saved item by item.
+  const alertsOf = () => {
+    const was = own(p?.alerts);
+    const allergies = values.allergies === start.current.allergies ? was.filter(isAllergy) : splitText(values.allergies, 'allergy');
+    const others = values.conditions === start.current.conditions ? was.filter((a) => !isAllergy(a)) : splitText(values.conditions, 'condition');
+    allergyCount.current = allergies.length;
+    return [...allergies, ...others].map(({ id, kind, text }) => ({ id, kind, text }));
+  };
+  // Fields the form doesn't show are sent as they were, so an edit keeps them.
   const body = (notDuplicate) => ({
-    firstName: values.firstName, lastName: values.lastName, dateOfBirth: values.dateOfBirth, gender: values.gender, govId: values.govId, language: values.language,
-    mobile: values.mobile, email: values.email, address: values.address, emergencyContact: values.emergencyContact, prefs: values.prefs,
+    name: values.name, dateOfBirth: values.dateOfBirth, gender: values.gender, mobile: values.mobile, email: values.email, prefs: values.prefs,
+    govId: p?.govId ?? '', language: p?.language ?? '', address: p?.address ?? '', emergencyContact: p?.emergencyContact ?? '',
     guardianId: values.guardian?.id ?? null, relation: values.guardian ? values.relation : 'self',
-    alerts: values.alerts.filter((a) => !a.reported).map(({ id, kind, text }) => ({ id, kind, text })), privacyAccepted: values.privacyAccepted, notDuplicate,
+    alerts: alertsOf(), privacyAccepted: values.privacyAccepted, notDuplicate,
   });
+  // An alert the server rejects ("alerts.2.text") shows under the field it came from.
+  const showErrors = (fields) => {
+    const out = { ...fields };
+    for (const k of Object.keys(fields).filter((x) => x.startsWith('alerts'))) {
+      const n = Number(k.split('.')[1]);
+      out[Number.isInteger(n) && n < allergyCount.current ? 'allergies' : 'conditions'] = fields[k];
+      delete out[k];
+    }
+    setErrors(out);
+  };
   const save = async (notDuplicate = false) => {
     const r = await saver.run(
       () => (editing ? api(`/patients/${p.id}`, { method: 'PUT', body: body(notDuplicate) }) : api('/patients', { method: 'POST', body: body(notDuplicate) })),
-      setErrors,
+      showErrors,
     );
     if (r) {
       const id = r.patient.id;
@@ -167,17 +121,18 @@ function PatientForm({ form, record }) {
   };
   const prefs = values.prefs;
   const setPref = (k, v) => set('prefs', { ...prefs, [k]: v });
+  const invalid = (k) => ({ 'aria-invalid': !!errors[k] });
+  const cancelTo = editing ? to(`patients/${p.id}`) : to('patients');
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate className="desk-pt">
       <div className="page-head">
         <div>
           <h1>{editing ? `Edit ${p.name}` : 'Register patient'}</h1>
           <p className="sub">{editing ? p.patientNo : 'The patient ID is given when you save.'}</p>
         </div>
         <div className="head-actions">
-          <Link to={editing ? to(`patients/${p.id}`) : to('patients')} className="btn">Cancel</Link>
-          <button type="submit" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
+          <Link to={cancelTo} className="btn">Cancel</Link>
         </div>
       </div>
 
@@ -195,90 +150,110 @@ function PatientForm({ form, record }) {
           </div>
         </div>
       )}
-      {familyOk && values.guardian && <p className="alert info mb-16" role="status">Linked to {values.guardian.name} under Family / guardian. Choose the relationship, then save.</p>}
-      {saver.error && !dupError && <p className="mb-16" aria-live="polite"><SaveMessage saver={saver} /></p>}
+      {familyOk && values.guardian && <p className="alert info mb-16" role="status">Linked to {values.guardian.name} as family. Choose the relation, then save.</p>}
 
-      <div className="two-col even desk-form">
-        <div className="desk-col">
-          <section className="card desk-card" aria-labelledby="identity-title">
-            <h2 id="identity-title">Identity</h2>
-            <div className="form-grid mt-12">
-              <Field label="First name *" error={errors.firstName} htmlFor="firstName"><input className="input" maxLength={60} autoComplete="off" {...bind('firstName')} /></Field>
-              <Field label="Last name *" error={errors.lastName} htmlFor="lastName"><input className="input" maxLength={60} autoComplete="off" {...bind('lastName')} /></Field>
-              <Field label="Date of birth *" error={errors.dateOfBirth} htmlFor="dateOfBirth"><input type="date" className="input" {...bind('dateOfBirth')} /></Field>
-              <Field label="Sex / gender" htmlFor="gender">
-                <select className="input" {...bind('gender')}>
+      <div className="pt-stack">
+        <section className="pt-card">
+          <h2 className="pt-card-h"><span className="pt-ic teal"><Icon name="user" size={16} /></span>Patient details</h2>
+          <div className="pt-form mt-12">
+            <div className="field">
+              <label htmlFor="name">Full name <Req /></label>
+              <input className="input" maxLength={120} autoComplete="off" required aria-required="true" {...bind('name')} {...invalid('name')} />
+              <FieldErr msg={errors.name} />
+            </div>
+            <div className="pt-two">
+              <div className="field">
+                <label htmlFor="dateOfBirth">Date of birth <Req /></label>
+                <input type="date" className="input" required aria-required="true" max={new Date().toISOString().slice(0, 10)} {...bind('dateOfBirth')} {...invalid('dateOfBirth')} />
+                <FieldErr msg={errors.dateOfBirth} />
+              </div>
+              <div className="field">
+                <label htmlFor="gender">Gender <Req /></label>
+                <select className="select" required aria-required="true" {...bind('gender')} {...invalid('gender')}>
                   <option value="">Choose</option>
                   {form.genders.map((g) => <option key={g}>{g}</option>)}
                 </select>
-              </Field>
-              <Field label="Government ID (optional)" error={errors.govId} htmlFor="govId"><input className="input" maxLength={60} placeholder="Type and number" {...bind('govId')} /></Field>
-              <Field label="Preferred language" htmlFor="language">
-                <select className="input" {...bind('language')}>
-                  <option value="">Choose</option>
-                  {form.languages.map((l) => <option key={l}>{l}</option>)}
-                </select>
-              </Field>
+                <FieldErr msg={errors.gender} />
+              </div>
             </div>
-          </section>
-
-          <section className="card desk-card" aria-labelledby="contact-title">
-            <h2 id="contact-title">Contact and reminders</h2>
-            <div className="form-grid mt-12">
-              <Field label={values.guardian ? 'Mobile' : 'Mobile *'} error={errors.mobile} htmlFor="mobile" hint={p?.hasAccount ? 'From their portal account' : values.guardian ? 'Messages go to the guardian when empty' : null}>
-                <input className="input" type="tel" maxLength={20} placeholder="+91" disabled={p?.hasAccount} {...bind('mobile')} />
-              </Field>
-              <Field label="Email" error={errors.email} htmlFor="email" hint={p?.hasAccount ? 'From their portal account' : null}>
-                <input className="input" type="email" maxLength={120} disabled={p?.hasAccount} {...bind('email')} />
-              </Field>
-              <Field label="Address" className="full" error={errors.address} htmlFor="address"><input className="input" maxLength={200} {...bind('address')} /></Field>
-              <fieldset className="full plain-fieldset">
-                <legend className="field-legend">Send reminders by</legend>
-                <div className="inline-checks">
-                  {[['whatsapp', 'WhatsApp'], ['sms', 'SMS'], ['email', 'Email']].map(([k, label]) => (
-                    <label key={k}><input type="checkbox" checked={!!prefs[k]} onChange={(e) => setPref(k, e.target.checked)} /> {label}</label>
-                  ))}
-                </div>
-              </fieldset>
-              <Field label="Emergency contact" className="full" error={errors.emergencyContact} htmlFor="emergencyContact">
-                <input className="input" maxLength={120} placeholder="Name, relation, phone" {...bind('emergencyContact')} />
-              </Field>
+            <div className="pt-two">
+              <div className="field">
+                <label htmlFor="mobile">Mobile {values.guardian ? <Opt /> : <Req />}</label>
+                <input className="input" type="tel" maxLength={20} placeholder="+91" disabled={p?.hasAccount} {...bind('mobile')} {...invalid('mobile')} />
+                {p?.hasAccount ? <span className="hint">From their portal account</span> : values.guardian && <span className="hint">Messages go to the family member when empty</span>}
+                <FieldErr msg={errors.mobile} />
+              </div>
+              <div className="field">
+                <label htmlFor="email">Email <Opt /></label>
+                <input className="input" type="email" maxLength={120} disabled={p?.hasAccount} {...bind('email')} {...invalid('email')} />
+                {p?.hasAccount && <span className="hint">From their portal account</span>}
+                <FieldErr msg={errors.email} />
+              </div>
             </div>
-          </section>
-
-          <section className="card desk-card" aria-labelledby="family-title">
-            <h2 id="family-title">Family / guardian</h2>
-            <p className="muted small mt-4">Link a guardian from the clinic’s patients. A patient under 18 needs one.</p>
-            <div className="form-grid mt-12">
-              <Field label="Guardian" error={errors.guardianId} htmlFor="guardian">
+            <div className={values.guardian ? 'pt-two' : undefined}>
+              <div className="field">
+                <label htmlFor="guardian">Family member of {values.guardian ? null : <Opt />}</label>
                 <GuardianPicker value={values.guardian} onPick={(g) => set('guardian', g)} exclude={p?.id} />
-              </Field>
-              <Field label="This patient is the guardian’s" htmlFor="relation">
-                <select className="input" {...bind('relation')} disabled={!values.guardian}>
-                  {form.relations.map((r) => <option key={r.key} value={r.key}>{r.key === 'other' ? 'Other family' : r.key[0].toUpperCase() + r.key.slice(1)}</option>)}
-                </select>
-              </Field>
+                {!values.guardian && <span className="hint">A patient under 18 needs one: a parent or guardian already registered here.</span>}
+                <FieldErr msg={errors.guardianId} />
+              </div>
+              {values.guardian && (
+                <div className="field">
+                  <label htmlFor="relation">Relation</label>
+                  <select className="select" {...bind('relation')}>
+                    {form.relations.map((r) => <option key={r.key} value={r.key}>{r.label} {values.guardian.name}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
 
-        <div className="desk-col">
-          <AlertsCard alerts={values.alerts} kinds={form.alertKinds} onChange={(a) => set('alerts', a)} error={errors.alerts} />
-          <section className="card desk-card" aria-labelledby="consent-title">
-            <h2 id="consent-title">Consent</h2>
-            {form.privacy ? (
-              <label className="inline-check mt-8">
-                <input type="checkbox" checked={privacySigned || values.privacyAccepted} disabled={privacySigned} onChange={(e) => set('privacyAccepted', e.target.checked)} />
-                {' '}{form.privacy.title} ({form.privacy.version}) {privacySigned ? 'accepted' : 'accepted by the patient'}
-              </label>
-            ) : <p className="muted small mt-8">The clinic has no privacy notice yet (Clinic setup › Forms & consent).</p>}
-            <label className="inline-check mt-8">
-              <input type="checkbox" checked={!!prefs.marketing} onChange={(e) => setPref('marketing', e.target.checked)} /> Marketing and recall messages
+        <section className="pt-card">
+          <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
+          <p className="muted small pt-card-sub">Helps the practitioner prepare. These show as alerts on the queue, the calendar and the patient record.</p>
+          <div className="pt-form mt-12">
+            <div className="field">
+              <label htmlFor="allergies">Allergies <Opt /></label>
+              <input className="input" placeholder="None" maxLength={300} {...bind('allergies')} {...invalid('allergies')} />
+              {reported.length > 0 && <span className="hint">From their portal account: {reported.map((a) => a.text).join(', ')}</span>}
+              <FieldErr msg={errors.allergies} />
+            </div>
+            <div className="field">
+              <label htmlFor="conditions">Current medicines or conditions <Opt /></label>
+              <input className="input" maxLength={500} {...bind('conditions')} {...invalid('conditions')} />
+              <FieldErr msg={errors.conditions} />
+            </div>
+          </div>
+        </section>
+
+        <section className="pt-card">
+          <h2 className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Reminders</h2>
+          <div className="pt-remind mt-12">
+            <label className={`pt-radio ${prefs.whatsapp ? 'on' : ''}`}>
+              <input type="checkbox" checked={!!prefs.whatsapp} onChange={(e) => setPref('whatsapp', e.target.checked)} />
+              <Icon name="message" size={17} />
+              <span>Send reminders by WhatsApp</span>
             </label>
-            <p className="muted small mt-8">Consent records keep the version, the time and who captured it.</p>
-          </section>
-          {!editing && <SendLink />}
-        </div>
+            <label className={`pt-radio ${prefs.sms ? 'on' : ''}`}>
+              <input type="checkbox" checked={!!prefs.sms} onChange={(e) => setPref('sms', e.target.checked)} />
+              <Icon name="phone" size={17} />
+              <span>Send reminders by SMS</span>
+            </label>
+          </div>
+          <div className="pt-checks mt-16">
+            {form.privacy ? (
+              <label className="pt-check">
+                <input type="checkbox" checked={privacySigned || values.privacyAccepted} disabled={privacySigned} onChange={(e) => set('privacyAccepted', e.target.checked)} />
+                <span>{form.privacy.title} ({form.privacy.version}) {privacySigned ? 'accepted' : 'accepted by the patient'}</span>
+              </label>
+            ) : <p className="muted small">The clinic has no privacy notice yet (Clinic setup › Forms & consent).</p>}
+          </div>
+        </section>
+
+        {/* Once every marked field is fixed, the "fields need attention" line goes too. */}
+        {saver.error && !dupError && (!saver.error.fields || Object.values(errors).some(Boolean)) && <p aria-live="polite"><SaveMessage saver={saver} /></p>}
+        <button type="submit" className="btn primary lg block" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
       </div>
     </form>
   );

@@ -501,8 +501,8 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Click **Patients** | "No patients yet." |
-| 2 | Click **Register patient**, then **Save patient** with nothing filled in | "Enter the first name" (plus the other required fields) |
-| 3 | Fill in Priya Sharma's details, choose Female, and click **+ Add alert** → Penicillin → **Add** | A chip shows "Allergy: Penicillin" |
+| 2 | Click **Register patient**, then **Save patient** with nothing filled in | The form looks like the portal's "Your details" step (Patient details, Health questions, Reminders). "Enter the full name", "Choose the gender" and the other required fields are marked |
+| 3 | Fill in Priya Sharma (full name), her DOB and mobile, choose Female, and type `Penicillin` in **Allergies** | The red marks go as each field is filled |
 | 4 | Tick the privacy notice "accepted by the patient" and click **Save patient** | "Registered Priya Sharma · CDD-P-xxxxx." The record opens with the allergy in the header and the consent marked signed |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
@@ -520,7 +520,7 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 ### TC-E03 Self-registration link
 | # | Step | Expected result |
 |---|---|---|
-| 1 | On **Register patient**, under "Or send a link", enter `ravi.sunrise@yopmail.com` and click **Send link** | "Link sent to ravi.sunrise@yopmail.com." |
+| 1 | *Not testable by hand for now:* Register patient no longer has the "Or send a link" box (removed 2026-12-23, when the form was made like the portal's). Mark this case **Blocked** | |
 | 2 | Private window: open the link from Ravi's email | "Your details" |
 | 3 | Submit it empty | "Enter your first name" and similar errors |
 | 4 | Enter Ravi Kumar with a DOB under 18 years | It's refused (an adult must register) |

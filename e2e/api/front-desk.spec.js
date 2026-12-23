@@ -76,7 +76,10 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
 
   const empty = await desk.post(at('/patients'), {});
   expect(empty.status).toBe(422);
-  expect(empty.json.error.fields).toMatchObject({ firstName: 'Enter the first name', lastName: 'Enter the last name', dateOfBirth: 'Enter the date of birth' });
+  expect(empty.json.error.fields).toMatchObject({ firstName: 'Enter the first name', lastName: 'Enter the last name', dateOfBirth: 'Enter the date of birth', gender: 'Choose the gender' });
+  // The desk form sends the full name, as the portal does.
+  expect((await desk.post(at('/patients'), { name: ' ', dateOfBirth: '1990-04-12', gender: 'Other', mobile: '98450 31001' })).json.error.fields).toEqual({ name: 'Enter the full name' });
+  expect((await desk.post(at('/patients'), { ...ADULT, gender: 'F' })).json.error.fields).toEqual({ gender: 'Choose the gender' });
   const noMobile = await desk.post(at('/patients'), { ...ADULT, mobile: '' });
   expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter the mobile number' });
   expect((await desk.post(at('/patients'), { ...ADULT, dateOfBirth: '2999-01-01' })).json.error.fields.dateOfBirth).toBe('Enter a real date of birth');
@@ -94,7 +97,7 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect(audit.meta.patientNo).toBe(priya.patientNo);
 
   // A minor needs a guardian; with one, no mobile is needed.
-  const child = { firstName: 'Aarav', lastName: 'Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), mobile: '' };
+  const child = { name: 'Aarav  Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), gender: 'Male', mobile: '' };
   expect((await desk.post(at('/patients'), child)).json.error.fields.guardianId).toMatch(/under 18 needs a guardian/);
   const aarav = await register(desk, { ...child, guardianId: priya.id, relation: 'child' });
   expect(aarav.guardian).toMatchObject({ id: priya.id, name: 'Priya Sharma', relation: 'child' });
@@ -205,7 +208,7 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
 test('the visit day: check in, send in, complete, no-show and cancel; Today, the desk note, the waiting list and the calendar', async ({ newClient }) => {
   const desk = await owner(newClient);
   const priya = await register(desk);
-  const ravi = await register(desk, { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', mobile: '98450 31003' });
+  const ravi = await register(desk, { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31003' });
   const s = svc.plain;
   const today = todayIn();
   const book = async (p, date, time) => (await desk.post(at('/appointments'), { patientId: p.id, serviceId: s.id, date, time, notify: false })).json.appointments[0];
@@ -319,7 +322,7 @@ test('forms filled at the desk, portal patients join the clinic, and what each r
   const mine = (await patient.get(P('/bookings'))).json;
   expect(mine.upcoming.map((b) => b.ref)).toContain(viaDesk.json.appointments[0].ref);
   // A portal patient's mobile and email stay the account's.
-  const edit = await desk.put(at(`/patients/${meena[0].id}`), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1985-02-02', mobile: '98450 99999' });
+  const edit = await desk.put(at(`/patients/${meena[0].id}`), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1985-02-02', gender: 'Female', mobile: '98450 99999' });
   expect(edit.json.patient.mobile).toBe('+91 98450 20001');
 
   // Reception books and registers; without the calendar or patients in their role, they get a plain 403.
