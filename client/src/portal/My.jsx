@@ -339,7 +339,9 @@ function Profile() {
   const prefs = me.account.prefs;
 
   return (
-    <PortalPage title="Profile & family" tabs>
+    <PortalPage title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs wide>
+      <div className="pt-profile-grid">
+      <div className="pt-stack">
       <section className="pt-card pt-me">
         <div className="pt-me-head">
           <span className={`pt-avatar xl tone-${toneOf(self?.name || 'Me')}`} aria-hidden="true">{initialsOf(self?.name) || <Icon name="user" size={24} />}</span>
@@ -374,13 +376,18 @@ function Profile() {
         )}
       </section>
 
-      <section className="pt-card mt-12" aria-labelledby="family-title">
+      <section className="pt-card" aria-labelledby="family-title">
         <div className="pt-card-top">
           <h2 id="family-title" className="pt-card-h"><span className="pt-ic teal"><Icon name="users" size={16} /></span>Family members</h2>
-          {editing !== 'new' && <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing('new')}><Icon name="plus" size={14} />Add family member</button>}
+          {editing !== 'new' && me.family.length > 0 && <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing('new')}><Icon name="plus" size={14} />Add family member</button>}
         </div>
         {editing === 'new' && <PersonForm relations={me.relations} genders={me.genders} onCancel={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />}
-        {!me.family.length && editing !== 'new' && <p className="muted small pt-card-sub">Add your children, parents or others you book for.</p>}
+        {!me.family.length && editing !== 'new' && (
+          <button type="button" className="pt-add-tile" onClick={() => setEditing('new')}>
+            <span className="pt-ic teal" aria-hidden="true"><Icon name="plus" size={18} /></span>
+            <span><b>Add someone you book for</b><small>Children, parents or anyone else. You can then book visits for them.</small></span>
+          </button>
+        )}
         <ul className="pt-people pt-family">
           {me.family.map((f) => (
             <li key={f.id} className={editing === f.id ? 'editing' : ''}>
@@ -393,7 +400,7 @@ function Profile() {
                     <b>{f.name}</b>
                     <small>{f.relationLabel}{f.age != null && `, ${f.age} yrs`}</small>
                   </span>
-                  <button type="button" className="btn sm" onClick={() => setEditing(f.id)}>Manage</button>
+                  <button type="button" className="btn sm pt-icon-btn" onClick={() => setEditing(f.id)} aria-label={`Edit ${f.name}`}><Icon name="edit" size={14} />Edit</button>
                 </div>
               )}
             </li>
@@ -401,7 +408,9 @@ function Profile() {
         </ul>
       </section>
 
-      <section className="pt-card mt-12" aria-labelledby="prefs-title">
+      </div>
+      <div className="pt-stack">
+      <section className="pt-card" aria-labelledby="prefs-title">
         <h2 id="prefs-title" className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Contact preferences</h2>
         <p className="muted small pt-card-sub">Booking confirmations are always sent, even with these off.</p>
         <div className="pt-switches mt-12">
@@ -415,7 +424,7 @@ function Profile() {
         </div>
       </section>
 
-      <section className="pt-card mt-12" aria-labelledby="privacy-title">
+      <section className="pt-card" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Privacy</h2>
         <ul className="pt-links pt-link-rows mt-12">
           <li><Consents /></li>
@@ -436,7 +445,9 @@ function Profile() {
         </ul>
       </section>
 
-      <button type="button" className="btn block mt-16 pt-icon-btn pt-signout" onClick={signOut}><Icon name="logout" size={16} />Sign out</button>
+      <button type="button" className="btn block pt-icon-btn pt-signout" onClick={signOut}><Icon name="logout" size={16} />Sign out</button>
+      </div>
+      </div>
 
       {closing && (
         <Modal

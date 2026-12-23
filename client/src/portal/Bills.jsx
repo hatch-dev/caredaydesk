@@ -53,10 +53,10 @@ function Bills() {
       {data && (
         <div className="pt-stack">
           {data.people.length > 0 && (
-            <div className="pt-people" role="group" aria-label="Showing for">
-              <span className="pt-people-label"><Icon name="users" size={15} />Showing for</span>
+            <div className="pt-bill-people" role="group" aria-label="Showing for">
+              <span className="pt-bill-people-label"><Icon name="users" size={15} />Showing for</span>
               {[{ id: '', name: 'Everyone' }, ...data.people].map((p) => (
-                <button key={p.id || 'all'} type="button" className={`pt-people-chip ${patient === p.id ? 'on' : ''}`} aria-pressed={patient === p.id} onClick={() => setPatient(p.id)}>
+                <button key={p.id || 'all'} type="button" className={`pt-bill-people-chip ${patient === p.id ? 'on' : ''}`} aria-pressed={patient === p.id} onClick={() => setPatient(p.id)}>
                   {p.self ? `${p.name} (me)` : p.name}
                 </button>
               ))}

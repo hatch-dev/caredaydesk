@@ -4763,13 +4763,13 @@ a.pk-person-name:hover { text-decoration: underline; }
 .md .stats.kpis { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
 
 /* Bills & records: person chips, bills and balance on the left, plans and shared records on the right (wide screens). */
-.pt-people { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pt-people-label { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 13.5px; font-weight: 600; color: var(--text-muted); }
-.pt-people-label svg { color: var(--pt-teal); }
-.pt .pt-people-chip { height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--pt-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; }
-.pt .pt-people-chip:hover { border-color: var(--pt-ring); background: var(--primary-soft); }
-.pt .pt-people-chip.on { background: var(--pt-teal); border-color: var(--pt-teal); color: #fff; box-shadow: 0 6px 14px -8px rgba(15, 123, 111, 0.8); }
-.pt .pt-people-chip:focus-visible { outline: 2px solid var(--pt-teal); outline-offset: 2px; }
+.pt-bill-people { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pt-bill-people-label { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 13.5px; font-weight: 600; color: var(--text-muted); }
+.pt-bill-people-label svg { color: var(--pt-teal); }
+.pt .pt-bill-people-chip { height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--pt-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.pt .pt-bill-people-chip:hover { border-color: var(--pt-ring); background: var(--primary-soft); }
+.pt .pt-bill-people-chip.on { background: var(--pt-teal); border-color: var(--pt-teal); color: #fff; box-shadow: 0 6px 14px -8px rgba(15, 123, 111, 0.8); }
+.pt .pt-bill-people-chip:focus-visible { outline: 2px solid var(--pt-teal); outline-offset: 2px; }
 .pt-bills-grid { display: grid; gap: 18px; align-items: start; }
 .pt-bills-grid > .pt-stack { gap: 18px; min-width: 0; }
 .pt-bills-grid .pt-section-h { margin-top: 0; }
@@ -4786,3 +4786,23 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt .pt-bill-side { flex: 1 0 100%; justify-content: flex-start; padding-left: 44px; }
   .pt-bill-amt { flex-direction: row; gap: 6px; align-items: baseline; }
 }
+
+/* Profile & family: you and your family on the left, contact preferences, privacy and sign out on the right. */
+.pt-profile-grid { display: grid; gap: 16px; align-items: start; }
+.pt-profile-grid > .pt-stack { gap: 16px; min-width: 0; }
+@media (min-width: 1100px) { .pt-profile-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; } }
+.pt .pt-add-tile { display: flex; align-items: center; gap: 14px; width: 100%; margin-top: 14px; padding: 16px; border: 1.5px dashed rgba(15, 123, 111, 0.35); border-radius: 14px; background: var(--primary-soft); color: var(--pt-ink); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.pt .pt-add-tile:hover { border-color: var(--pt-teal); background: #e3f4f1; }
+.pt .pt-add-tile:focus-visible { outline: 2px solid var(--pt-teal); outline-offset: 2px; }
+.pt-add-tile b { display: block; font-size: 15px; }
+.pt-add-tile small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
+.pt .pt-switch:checked { background: var(--pt-teal); }
+.pt .pt-switch:focus-visible { outline: 2px solid var(--pt-teal); outline-offset: 2px; }
+.pt .pt-me-facts > div { min-width: 0; }
+.pt .pt-me-facts dd { overflow-wrap: anywhere; }
+.pt .pt-signout { height: 48px; }
+.pt .pt-family { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.pt .pt-family > li { padding: 0; border-top: 0; }
+.pt .pt-member .pt-person { min-width: 0; }
+.pt .pt-member .pt-person b, .pt .pt-member .pt-person small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt .pt-link-row:not(.danger) .pt-link-text { color: var(--pt-ink); }
