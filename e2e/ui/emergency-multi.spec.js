@@ -60,7 +60,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await expect(phone.getByRole('button', { name: /Emergency booking/ })).toContainText('Every day 13:00–14:00');
     await shot(phone, 'p02-kind.png');
     await phone.getByRole('button', { name: /Emergency booking/ }).click();
-    await expect(phone.getByText('₹800 fee')).toBeVisible();
+    await expect(phone.locator('.pt-emer-facts')).toContainText('Fee₹800');
     await phone.getByRole('button', { name: 'Find the soonest emergency time' }).click();
     await expect(phone.getByRole('heading', { name: 'Available times' })).toBeVisible();
     await phone.getByRole('radiogroup', { name: 'Day' }).getByRole('radio').nth(2).click();
