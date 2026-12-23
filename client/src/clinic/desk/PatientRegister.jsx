@@ -150,7 +150,7 @@ function PatientForm({ form, record }) {
       <div className="page-head">
         <div>
           <h1>{editing ? `Edit ${p.name}` : 'Register patient'}</h1>
-          <p className="sub">{editing ? p.patientNo : 'The patient ID is given when you save.'} Fields marked <span className="req">*</span> are required.</p>
+          <p className="sub">{editing ? p.patientNo : 'The patient ID is given when you save.'}</p>
         </div>
       </div>
 
@@ -170,7 +170,7 @@ function PatientForm({ form, record }) {
       )}
       {familyOk && values.guardian && <p className="alert info mb-16" role="status">Linked to {values.guardian.name} as family. Choose the relation, then save.</p>}
 
-      <div className="pt-stack">
+      <div className="desk-pt-grid">
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic teal"><Icon name="user" size={16} /></span>Patient details</h2>
           <div className="pt-form mt-12">
@@ -238,6 +238,7 @@ function PatientForm({ form, record }) {
           </div>
         </section>
 
+        <div className="pt-stack">
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
           <p className="muted small pt-card-sub">Shown to the care team as alerts. Separate several with commas.</p>
@@ -258,16 +259,17 @@ function PatientForm({ form, record }) {
 
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Reminders</h2>
+          <p className="muted small pt-card-sub">How the patient gets booking reminders.</p>
           <div className="pt-remind mt-12">
             <label className={`pt-radio ${prefs.whatsapp ? 'on' : ''}`}>
               <input type="checkbox" checked={!!prefs.whatsapp} onChange={(e) => setPref('whatsapp', e.target.checked)} />
               <Icon name="message" size={17} />
-              <span>Send reminders by WhatsApp</span>
+              <span>WhatsApp</span>
             </label>
             <label className={`pt-radio ${prefs.sms ? 'on' : ''}`}>
               <input type="checkbox" checked={!!prefs.sms} onChange={(e) => setPref('sms', e.target.checked)} />
               <Icon name="phone" size={17} />
-              <span>Send reminders by SMS</span>
+              <span>SMS</span>
             </label>
           </div>
           <div className="pt-checks mt-16">
@@ -280,12 +282,19 @@ function PatientForm({ form, record }) {
           </div>
         </section>
 
-        {/* Once every marked field is fixed, the "fields need attention" line goes too. */}
-        {saver.error && !dupError && (!saver.error.fields || Object.values(errors).some(Boolean)) && <p aria-live="polite"><SaveMessage saver={saver} /></p>}
-        <div className="desk-pt-actions">
-          <Link to={cancelTo} className="btn lg">Cancel</Link>
-          <button type="submit" className="btn primary lg" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
         </div>
+      </div>
+
+      {/* Always in view at the bottom: what's still needed, Cancel and Save. Once every marked field is fixed, the
+          "fields need attention" line goes too. */}
+      <div className="card staff-bar sticky desk-pt-bar">
+        <p aria-live="polite">
+          {saver.error && !dupError && (!saver.error.fields || Object.values(errors).some(Boolean))
+            ? <SaveMessage saver={saver} />
+            : <>Fields marked <span className="req">*</span> are required.</>}
+        </p>
+        <Link to={cancelTo} className="btn">Cancel</Link>
+        <button type="submit" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
       </div>
     </form>
   );

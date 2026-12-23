@@ -62,6 +62,14 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.getByLabel(/^Current medicines or conditions/).fill('Thyroid, takes thyroxine');
     await page.getByLabel(/accepted by the patient/).check();
     await shot(page, 'desk-register.png');
+    // On a wide screen the cards sit in two columns, and Save stays in view at the bottom while the page scrolls.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('button', { name: 'Save patient' })).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath('desk-register-wide.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('button', { name: 'Save patient' })).toBeInViewport();
     await page.getByRole('button', { name: 'Save patient' }).click();
     await expect(page.getByRole('status')).toContainText(/Registered Priya Sharma · CDD-P-\d{5}\./);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
