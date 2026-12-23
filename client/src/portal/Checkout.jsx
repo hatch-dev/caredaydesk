@@ -456,9 +456,9 @@ export function Done() {
           <section className="pt-card pt-ticket" aria-label="Booking details">
             <div className="pt-ticket-top">
               <div className="pt-date-tile" aria-hidden="true">
-                <small>{dateLabel(h.date, { weekday: 'short' })}</small>
-                <b>{Number(h.date.slice(8))}</b>
-                <small>{dateLabel(h.date, { month: 'short' })}</small>
+                <span className="pt-date-month">{dateLabel(h.date, { month: 'short' })}</span>
+                <b className="pt-date-day">{Number(h.date.slice(8))}</b>
+                <span className="pt-date-wday">{dateLabel(h.date, { weekday: 'short' })}</span>
               </div>
               <div className="pt-ticket-main">
                 <b>{h.time} – {h.endTime}</b>

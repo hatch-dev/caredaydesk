@@ -2664,11 +2664,14 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .pt-booking { padding: 16px; gap: 12px; border-radius: var(--pt-radius); border-color: rgba(16, 24, 40, 0.08); box-shadow: var(--pt-shadow); position: relative; overflow: hidden; }
 .pt-booking.upcoming::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #5d86ff, #2643c9); }
 .pt-booking-top { display: flex; gap: 14px; align-items: flex-start; }
-.pt-date-tile.sm { width: 56px; padding: 6px 0; border-radius: 12px; }
-.pt-date-tile.sm b { font-size: 22px; }
-.pt-date-tile.sm small { font-size: 10.5px; }
-.pt-booking.past .pt-date-tile { background: #eef0f5; color: var(--text-muted); box-shadow: none; }
-.pt-booking.past.completed .pt-date-tile { background: #e6f6eb; color: #15803d; }
+.pt-date-tile.sm { width: 56px; border-radius: 12px; }
+.pt .pt-date-tile.sm .pt-date-day { font-size: 22px; }
+.pt-date-tile.sm .pt-date-month, .pt-date-tile.sm .pt-date-wday { font-size: 10.5px; }
+/* Past visits: a grey page; a completed one keeps a green band. */
+.pt-booking.past .pt-date-tile { border-color: var(--border); box-shadow: none; }
+.pt-booking.past .pt-date-month { background: #98a2b3; }
+.pt .pt-booking.past .pt-date-day { color: var(--text-muted); }
+.pt-booking.past.completed .pt-date-month { background: linear-gradient(160deg, #22c55e, #15803d); }
 .pt-booking-main { min-width: 0; flex: 1; gap: 4px; }
 .pt-booking-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .pt-booking-time { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
@@ -2697,9 +2700,11 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .pt-ref b { color: var(--text); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
 .pt-ticket { padding: 0; overflow: hidden; }
 .pt-ticket-top { display: flex; align-items: center; gap: 16px; padding: 18px; background: linear-gradient(135deg, #eef3ff, #f6f0ff); border-bottom: 2px dashed rgba(47, 91, 231, 0.18); }
-.pt-date-tile { flex: 0 0 auto; width: 64px; padding: 8px 0; border-radius: 14px; display: flex; flex-direction: column; align-items: center; background: linear-gradient(160deg, #4a76ff, #2643c9); color: #fff; box-shadow: 0 10px 22px -12px rgba(47, 91, 231, 0.9); }
-.pt-date-tile small { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
-.pt-date-tile b { font-size: 26px; line-height: 1.1; font-weight: 800; }
+.pt-date-tile { flex: 0 0 auto; width: 64px; display: flex; flex-direction: column; align-items: center; overflow: hidden; border-radius: 14px; background: #fff; border: 1px solid rgba(38, 67, 201, 0.2); box-shadow: 0 8px 18px -12px rgba(38, 67, 201, 0.6); }
+/* A calendar page: the month on a coloured band, the day large on white, the weekday under it. */
+.pt-date-month { align-self: stretch; padding: 4px 0 3px; background: linear-gradient(160deg, #4a76ff, #2643c9); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
+.pt .pt-date-tile .pt-date-day { margin-top: 5px; color: var(--pt-ink); font-size: 26px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pt-date-wday { margin: 3px 0 7px; color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .pt-ticket-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pt-ticket-main b { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .pt-ticket-main span { color: var(--text-muted); font-size: 14.5px; }

@@ -180,9 +180,9 @@ function BookingCard({ b, onCancel, onBookAgain }) {
     <article className={`pt-booking ${b.upcoming ? 'upcoming' : `past ${b.status}`}`} aria-label={`${b.service}, ${b.when}`}>
       <div className="pt-booking-top">
         <div className="pt-date-tile sm" aria-hidden="true">
-          <small>{dateLabel(b.date, { weekday: 'short' })}</small>
-          <b>{Number(b.date.slice(8))}</b>
-          <small>{dateLabel(b.date, { month: 'short' })}</small>
+          <span className="pt-date-month">{dateLabel(b.date, { month: 'short' })}</span>
+          <b className="pt-date-day">{Number(b.date.slice(8))}</b>
+          <span className="pt-date-wday">{dateLabel(b.date, { weekday: 'short' })}</span>
         </div>
         <div className="pt-booking-main">
           <div className="pt-booking-head">
