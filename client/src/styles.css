@@ -5008,3 +5008,27 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-day.on.off.holiday small { color: #b45309; }
 .pt .pt-empty.pt-day-closed { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 12px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; }
 .pt .pt-empty.pt-day-closed svg { flex: none; }
+
+/* Cancel booking (red) kept its colour on hover; the portal's light hover made it white on white. */
+.pt .btn.danger-solid:hover:not(:disabled) { background: #9a1d14; border-color: #9a1d14; color: #fff; }
+.pt .btn.danger-solid:disabled { background: #f3b4ae; border-color: #f3b4ae; color: #fff; opacity: 1; }
+.pt .btn.danger:hover:not(:disabled) { background: #fdecea; border-color: #f3b4ae; color: var(--danger); }
+
+/* Moving a booking: current time -> new time. */
+.pt-summary-icon.tone-current-time { background: #eef1f6; color: var(--text-muted); }
+.pt-summary-icon.tone-new-time { background: #e1f5f2; color: var(--pt-teal); }
+.pt .pt-move-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: stretch; }
+.pt .pt-move-row > div { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border); }
+.pt .pt-move-from { background: var(--surface-muted); }
+.pt .pt-move-from b { color: var(--text-muted); text-decoration: line-through; text-decoration-color: rgba(100, 116, 139, 0.5); }
+.pt .pt-move-to { background: #effaf7; border-color: #bfe6dd !important; }
+.pt .pt-move-to b { color: var(--pt-ink, var(--text)); font-size: 17px; }
+.pt .pt-move-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-soft); }
+.pt .pt-move-to .pt-move-label { color: var(--pt-teal); }
+.pt .pt-move-change { font-size: 13.5px; font-weight: 600; margin-top: 2px; }
+.pt .pt-move-arrow { align-self: center; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #e1f5f2; color: var(--pt-teal); }
+.pt .pt-move-row:not(:has(.pt-move-from)) { grid-template-columns: 1fr; }
+@media (max-width: 640px) {
+  .pt .pt-move-row { grid-template-columns: 1fr; }
+  .pt .pt-move-arrow { transform: rotate(90deg); justify-self: center; }
+}

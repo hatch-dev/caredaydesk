@@ -267,7 +267,7 @@ function PortalTabs({ head = false }) {
   );
 }
 
-const SUMMARY_ICONS = { Clinic: 'hospital', Service: 'stethoscope', Practitioner: 'user', Time: 'clock', Patient: 'users' };
+const SUMMARY_ICONS = { Clinic: 'hospital', Service: 'stethoscope', Practitioner: 'user', Time: 'clock', Patient: 'users', 'Current time': 'calendar', 'New time': 'clock' };
 
 /** Avatar colour picked from the name, so each clinic or practitioner keeps one. */
 export const toneOf = (name = '') => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 6;
@@ -278,7 +278,7 @@ export function Summary({ rows }) {
     <dl className="pt-summary">
       {rows.filter(Boolean).map((r) => (
         <div key={r.label}>
-          <span className={`pt-summary-icon tone-${r.label.toLowerCase()}`} aria-hidden="true"><Icon name={SUMMARY_ICONS[r.label] ?? 'info'} size={16} /></span>
+          <span className={`pt-summary-icon tone-${r.label.toLowerCase().replace(/\s+/g, '-')}`} aria-hidden="true"><Icon name={SUMMARY_ICONS[r.label] ?? 'info'} size={16} /></span>
           <dt>{r.label}</dt>
           <dd>{r.value}</dd>
           {r.to ? (

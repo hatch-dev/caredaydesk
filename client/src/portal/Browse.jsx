@@ -393,6 +393,8 @@ export function PickTime() {
   const navigate = useNavigate();
   const clinicData = useClinic(slug);
   const who = usePortal(`/c/${slug}/services/${serviceId}/practitioners`);
+  const mine = usePortal(reschedule ? '/bookings' : null);
+  const moving = mine.data?.upcoming?.find((b) => b.id === reschedule);
   const [from, setFrom] = useState('');
   const extra = `${holdId ? `&hold=${holdId}` : ''}${reschedule ? `&reschedule=${reschedule}` : ''}`;
   const days = usePortal(`/c/${slug}/services/${serviceId}/days?practitioner=${withId}&from=${from}${extra}`, { hold: holdId });
@@ -466,13 +468,14 @@ export function PickTime() {
       subtitle={service && `${service.name} · ${service.durationMin} min`}
       back={back}
       step={reschedule ? null : 3}
-      aside={clinic && service && !reschedule && (
+      aside={clinic && service && (
         <Summary
           rows={[
+            reschedule && moving && { label: 'Current time', value: moving.when },
             { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') },
-            { label: 'Service', value: `${service.name} · ${service.durationMin} min`, to: `/book/${slug}` },
-            { label: 'Practitioner', value: practitioner?.name ?? 'Any available', to: emergency ? null : `/book/${slug}/${serviceId}` },
-            time && { label: 'Time', value: `${dateLabel(date)}, ${time}` },
+            { label: 'Service', value: `${service.name} · ${service.durationMin} min`, to: reschedule ? null : `/book/${slug}` },
+            { label: 'Practitioner', value: reschedule ? moving?.practitioner ?? practitioner?.name ?? 'Any available' : practitioner?.name ?? 'Any available', to: emergency || reschedule ? null : `/book/${slug}/${serviceId}` },
+            time && { label: reschedule ? 'New time' : 'Time', value: `${dateLabel(date)}, ${time}` },
           ]}
         />
       )}
@@ -482,7 +485,7 @@ export function PickTime() {
       {clinic && service && (
         <>
           {!reschedule && <StepHead title="Pick a date and time" text="Choose a day, then a free time. Your time is held for you while you finish booking." />}
-          {reschedule && <p className="alert info">Moving your booking. Your current time stays booked until you confirm the new one.</p>}
+          {reschedule && <StepHead eyebrow="Move your booking" title="Pick a new date and time" text="Choose a day, then a free time. Your current time stays booked until you confirm the new one." />}
           <section className="pt-card pt-picker">
           <div className="pt-picker-head">
             <h2 className="pt-h2 first">Available times</h2>

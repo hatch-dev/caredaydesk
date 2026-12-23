@@ -170,6 +170,10 @@ async function holdJson(a, clinic) {
     deposit: Number(a.deposit),
     payment: pay ? { id: pay.id, status: pay.status, amount: Number(pay.amount) } : null,
     rescheduleOf: a.rescheduled_from,
+    // Moving a booking: the time it is moving from, for the confirm page.
+    movingFrom: a.rescheduled_from
+      ? await query('SELECT starts_at FROM appointments WHERE id = $1', [a.rescheduled_from]).then((r) => (r.rows[0] ? fmtWhen(clinic, r.rows[0].starts_at) : null))
+      : null,
   };
 }
 

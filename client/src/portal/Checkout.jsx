@@ -330,18 +330,42 @@ function ConfirmMove({ hold, reload }) {
     }
   };
   return (
-    <PortalPage title="Confirm new time" subtitle={hold.service} back={timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`)}>
-      <HoldTimer hold={hold} reload={reload} />
-      <Summary
-        rows={[
-          { label: 'Service', value: hold.service },
-          { label: 'Patient', value: hold.patient },
-          { label: 'New time', value: `${hold.when} to ${hold.endTime}`, to: timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`) },
-        ]}
-      />
-      <ErrorBox error={error} />
-      <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={confirm}>{busy ? 'Moving…' : 'Move my booking'}</button>
-      <p className="muted small pt-center mt-8">Your old time is freed once the new one is confirmed.</p>
+    <PortalPage
+      title="Confirm new time"
+      subtitle={hold.service}
+      back={timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`)}
+      banner={<HoldTimer hold={hold} reload={reload} />}
+      aside={
+        <Summary
+          rows={[
+            { label: 'Clinic', value: hold.clinic.name },
+            { label: 'Service', value: hold.service },
+            hold.practitioner && { label: 'Practitioner', value: hold.practitioner },
+            { label: 'Patient', value: hold.patient },
+          ]}
+        />
+      }
+    >
+      <StepHead eyebrow="Move your booking" title="Confirm your new time" text="Your answers, notes and any deposit move with the booking." />
+      <section className="pt-card pt-move">
+        <div className="pt-move-row">
+          {hold.movingFrom && (
+            <div className="pt-move-from">
+              <span className="pt-move-label">Current time</span>
+              <b>{hold.movingFrom}</b>
+              <span className="muted small">Freed once you confirm</span>
+            </div>
+          )}
+          {hold.movingFrom && <span className="pt-move-arrow" aria-hidden="true"><Icon name="chevron" size={20} /></span>}
+          <div className="pt-move-to">
+            <span className="pt-move-label">New time</span>
+            <b>{hold.when} to {hold.endTime}</b>
+            <Link className="pt-move-change" to={timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`)}>Pick another time</Link>
+          </div>
+        </div>
+        <ErrorBox error={error} />
+        <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={confirm}>{busy ? 'Moving…' : 'Move my booking'}</button>
+      </section>
     </PortalPage>
   );
 }
