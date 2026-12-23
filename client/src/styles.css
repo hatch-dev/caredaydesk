@@ -4912,3 +4912,38 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt .pt-returning { flex-wrap: wrap; }
   .pt .pt-returning .btn { width: 100%; }
 }
+
+/* Sign-in page: the form beside a teal panel (what the account is for, and a way in for new patients) */
+.pt .pt-signin-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 960px; margin: 12px auto 0; border-radius: var(--pt-radius); overflow: hidden; background: #fff; border: 1px solid var(--border); box-shadow: 0 24px 48px -28px rgba(15, 35, 70, 0.35); }
+.pt .pt-signin-split .pt-signin.page { max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; padding: 44px 48px 40px; display: flex; flex-direction: column; justify-content: center; }
+.pt .pt-signin-split .pt-signin.page::before { display: none; }
+.pt .pt-signin-side { position: relative; color: #fff; padding: 44px 44px 36px; display: flex; flex-direction: column; gap: 22px; background: radial-gradient(120% 80% at 100% 0%, rgba(45, 212, 191, 0.35), transparent 60%), linear-gradient(160deg, #0f7b6f 0%, #0b5e57 55%, #0a3f4a 100%); }
+.pt .pt-signin-side-kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
+.pt .pt-signin-side h2 { margin: -10px 0 0; font-size: 24px; line-height: 1.3; font-weight: 700; color: #fff; }
+.pt .pt-signin-side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.pt .pt-signin-side li { display: flex; align-items: center; gap: 14px; }
+.pt .pt-signin-side li > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pt .pt-signin-side li b { font-size: 15px; font-weight: 600; }
+.pt .pt-signin-side li small, .pt .pt-signin-side-new small { font-size: 13px; color: rgba(255, 255, 255, 0.78); line-height: 1.45; }
+.pt .pt-signin-side-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; }
+.pt .pt-signin-side-new { margin-top: auto; padding: 18px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); display: flex; flex-direction: column; gap: 12px; }
+.pt .pt-signin-side-new > span { display: flex; flex-direction: column; gap: 2px; }
+.pt .pt-signin-side-new b { font-size: 15px; font-weight: 600; }
+.pt .btn.pt-signin-book { justify-content: center; height: 44px; background: #fff; color: #0b5e57; border-color: #fff; font-weight: 600; }
+.pt .btn.pt-signin-book:hover { background: #eafaf6; color: #0b5e57; border-color: #eafaf6; }
+@media (max-width: 859px) {
+  .pt .pt-signin-split { grid-template-columns: 1fr; max-width: 480px; }
+  .pt .pt-signin-split .pt-signin.page { padding: 30px 24px 26px; }
+  .pt .pt-signin-side { padding: 26px 24px 24px; gap: 18px; }
+  .pt .pt-signin-side h2 { font-size: 19px; }
+}
+.pt .pt-signin-split .pt-signin.page { text-align: left; align-items: stretch; }
+.pt .pt-signin-split .pt-signin.page .pt-signin-badge { align-self: flex-start; width: 52px; height: 52px; border-radius: 15px; }
+.pt .pt-signin-split .pt-signin.page .pt-card-h { justify-content: flex-start; font-size: 24px; margin-top: 18px; }
+.pt .pt-signin-split .pt-signin.page .pt-card-sub { font-size: 14px; }
+.pt .pt-signin-side b, .pt .pt-signin-side strong { color: #fff; }
+.pt .pt-signin-side-new .btn.pt-signin-book { align-self: flex-start; padding: 0 20px; }
+@media (max-width: 859px) {
+  .pt .pt-signin-split .pt-signin.page .pt-card-h { font-size: 21px; }
+  .pt .pt-signin-side-new .btn.pt-signin-book { align-self: stretch; }
+}

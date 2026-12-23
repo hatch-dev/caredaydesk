@@ -451,7 +451,7 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
 
   const heading = mode === 'login' ? title : mode === 'forgot' ? 'Reset your password' : 'Check your email';
   const sub = mode === 'login'
-    ? 'Use the email and password from your booking email.'
+    ? 'Sign in with the email and password from your booking email.'
     : mode === 'forgot' ? 'We’ll email you a link to choose a new password.' : `If ${email} has an account, a reset link is on its way. It works for 1 hour.`;
 
   return (
@@ -486,7 +486,6 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
             {mode === 'login' ? (busy ? 'Signing in…' : <>Sign in<Icon name="arrow" size={16} /></>) : (busy ? 'Sending…' : <>Send reset link<Icon name="arrow" size={16} /></>)}
           </button>
           {mode === 'forgot' && <p className="muted small pt-center"><button type="button" className="linklike" onClick={() => go('login')}>Back to sign in</button></p>}
-          {page && mode === 'login' && <p className="pt-signin-new"><Icon name="info" size={14} /><span>New here? Book an appointment first. We’ll email you your sign-in details.</span></p>}
         </form>
       )}
     </section>

@@ -18,7 +18,7 @@ export function SignedIn({ title, children }) {
   if (!me.signedIn) {
     return (
       <PortalPage title={title} back="/book">
-        <SignInCard onSignedIn={reload} title="Sign in to see your bookings" page />
+        <SignInPanel onSignedIn={reload} />
       </PortalPage>
     );
   }
@@ -62,8 +62,39 @@ export function MySignIn() {
   if (me?.signedIn) return <FirstPassword />;
   return (
     <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next}>
-      <SignInCard onSignedIn={reload} page />
+      <SignInPanel onSignedIn={reload} />
     </PortalPage>
+  );
+}
+
+const ACCOUNT_PARTS = [
+  ['calendarCheck', 'Your bookings', 'See, move or cancel your visits'],
+  ['receipt', 'Bills & receipts', 'Pay online and download receipts'],
+  ['users', 'Your family', 'Book for children, parents and others'],
+];
+
+/** The sign-in page: the form, beside what the account is for and a way in for new patients. */
+function SignInPanel({ onSignedIn }) {
+  return (
+    <div className="pt-signin-split">
+      <SignInCard onSignedIn={onSignedIn} title="Welcome back" page />
+      <aside className="pt-signin-side" aria-labelledby="signin-side-title">
+        <span className="pt-signin-side-kicker">Your patient account</span>
+        <h2 id="signin-side-title">Everything about your visits, in one place</h2>
+        <ul>
+          {ACCOUNT_PARTS.map(([icon, title, text]) => (
+            <li key={title}>
+              <span className="pt-signin-side-ic" aria-hidden="true"><Icon name={icon} size={20} /></span>
+              <span><b>{title}</b><small>{text}</small></span>
+            </li>
+          ))}
+        </ul>
+        <div className="pt-signin-side-new">
+          <span><b>New here?</b><small>Book your first visit. We’ll email you your sign-in details.</small></span>
+          <Link to="/book" className="btn pt-icon-btn pt-signin-book">Book an appointment<Icon name="arrow" size={16} /></Link>
+        </div>
+      </aside>
+    </div>
   );
 }
 
