@@ -116,9 +116,10 @@ export const lastClinicSlug = () => { try { return localStorage.getItem(CLINIC_K
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
   const onMyPages = useLocation().pathname.startsWith('/my');
-  // Steps 2 to 6 show the booking so far beside the content: wide from the first paint, so the step bar doesn't
-  // stretch when the summary arrives after loading.
-  const isWide = Boolean(aside || wide || (step >= 2 && step <= 6));
+  // Every booking step is wide from the first paint, and steps 1 to 5 keep the "Your booking" column while they load
+  // (a placeholder until the summary arrives), so nothing narrows and then stretches once the data is in.
+  const bookingStep = step >= 1 && step <= 5;
+  const isWide = Boolean(aside || wide || (step >= 1 && step <= 6));
   // The bar and the band are fixed at the top. Once the page scrolls they shrink to the logo bar and a slim step
   // line, and grow back near the top (two thresholds, so it doesn't flicker). A spacer keeps their full height in
   // the page, so shrinking never moves the content. Their current height keeps the booking summary and jumps to a
@@ -216,11 +217,15 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
       </div>
       <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${isWide ? 'wide' : ''}`}>
         {banner}
-        {aside ? (
+        {aside || bookingStep ? (
           <div className="pt-layout">
             <aside className="pt-aside" aria-label="Your booking">
               <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
-              {aside}
+              {aside || (
+                <dl className="pt-summary pt-summary-wait" aria-busy="true">
+                  <div><span className="pt-summary-icon tone-clinic" aria-hidden="true"><Icon name="hospital" size={16} /></span><dt>Clinic</dt><dd><span className="pt-skel" /></dd><span /></div>
+                </dl>
+              )}
               <ul className="pt-aside-notes">
                 <li><span className="pt-note-ic" aria-hidden="true"><Icon name="padlock" size={17} /></span>Your information is encrypted and secure</li>
                 <li><span className="pt-note-ic" aria-hidden="true"><Icon name="listChecks" size={17} /></span>A simple, clear {STEPS.length}-step booking process</li>

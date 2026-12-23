@@ -5036,3 +5036,9 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt .pt-move-row { grid-template-columns: 1fr; }
   .pt .pt-move-arrow { transform: rotate(90deg); justify-self: center; }
 }
+
+/* While a booking step loads: a grey bar where the clinic name will be, and the step keeps its height. */
+.pt .pt-skel { display: block; width: 70%; height: 14px; margin-top: 4px; border-radius: 6px; background: linear-gradient(90deg, #e8edf4 0%, #f3f6fa 50%, #e8edf4 100%); background-size: 200% 100%; animation: pt-skel 1.2s ease-in-out infinite; }
+@keyframes pt-skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .pt .pt-skel { animation: none; } }
+@media (min-width: 960px) { .pt .pt-layout > .pt-content { min-height: 420px; } }
