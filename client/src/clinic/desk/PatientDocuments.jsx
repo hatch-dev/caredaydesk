@@ -3,13 +3,15 @@
 // added there belongs to the visit and is on the patient's record too.
 import { useRef, useState } from 'react';
 import { BASE } from '../../api.js';
+import Icon from '../../components/Icon.jsx';
 import { useClinic } from '../session.jsx';
 
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const titleOf = (name) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ').trim().slice(0, 120);
 
-export default function PatientDocuments({ patientId, docs, visitId = null, heading = 'Documents' }) {
+// With `icon`, the heading carries an icon like the other cards of the patient record.
+export default function PatientDocuments({ patientId, docs, visitId = null, heading = 'Documents', icon = false }) {
   const { api, slug } = useClinic();
   const [items, setItems] = useState(docs.items);
   const [file, setFile] = useState(null);
@@ -71,10 +73,13 @@ export default function PatientDocuments({ patientId, docs, visitId = null, head
   return (
     <section className="card desk-card" aria-labelledby={`docs-title${visitId ? '-visit' : ''}`}>
       <div className="card-title-row">
-        <h2 id={`docs-title${visitId ? '-visit' : ''}`}>{heading}</h2>
+        <span className="rec-title-ic">
+          {icon && <span className="pt-ic blue" aria-hidden="true"><Icon name="file" size={16} /></span>}
+          <h2 id={`docs-title${visitId ? '-visit' : ''}`}>{heading}</h2>
+        </span>
         {docs.canUpload && !file && (
           <label className="btn sm">
-            Add
+            {icon && <Icon name="plus" size={14} />} Add
             <input ref={input} type="file" className="sr-only" aria-label={visitId ? 'Add an attachment' : 'Add a document'} accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
           </label>
         )}

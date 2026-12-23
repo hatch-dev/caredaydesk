@@ -3762,8 +3762,9 @@ tr.busy td { background: var(--warn-soft); }
 }
 
 /* Register patient: the portal's cards (its variables, without its page background): patient details beside the
-   health questions and reminders on wide screens, one column below; Cancel and Save in a bar fixed to the bottom. */
-.desk-pt {
+   health questions and reminders on wide screens, one column below; Cancel and Save in a bar fixed to the bottom.
+   The patient record (.rec-page) uses the same cards. */
+.desk-pt, .rec-page {
   --pt-radius: 16px;
   --pt-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
   --pt-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 28px -14px rgba(16, 24, 40, 0.14);
@@ -3786,3 +3787,81 @@ tr.busy td { background: var(--warn-soft); }
 .desk-pt .hint-warn { color: #92400e; font-weight: 600; }
 .desk-pt small.d-block { display: block; margin-top: 2px; font-size: 12.5px; }
 .desk-pt .plain-fieldset .error { display: block; margin-top: 5px; }
+
+/* Patient record: a header with the person's facts and alerts, tabs with counts, and every tab as a card with its
+   heading, actions and an empty state that says what to do next. */
+.rec-page .card { border-radius: var(--pt-radius); border-color: rgba(16, 24, 40, 0.08); box-shadow: var(--pt-shadow); }
+.rec-head { gap: 16px 20px; padding: 20px 22px; }
+.rec-head .record-who h1 { font-size: 24px; margin-bottom: 4px; }
+.rec-facts { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 8px; padding: 0; font-size: 14px; color: var(--text-muted); }
+.rec-facts li { display: inline-flex; align-items: center; gap: 6px; }
+.rec-facts svg { color: #9aa1ad; }
+.rec-facts a { color: inherit; }
+.rec-facts a:hover { color: var(--primary); }
+.rec-head .alert-chips .badge { gap: 4px; }
+.rec-head .alert-chips a.badge { text-decoration: none; }
+.rec-head .head-actions .btn { gap: 6px; }
+.record-tabs { margin: 18px 0 16px; }
+.record-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.tab-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #eceef1; color: #4c525c; font-size: 12px; font-weight: 600; display: inline-grid; place-items: center; }
+.record-tabs button.on .tab-n { background: var(--primary-soft); color: var(--primary); }
+
+.rec-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+.rec-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+@media (max-width: 1100px) { .rec-grid { grid-template-columns: minmax(0, 1fr); } }
+.rec-card, .rec-page .desk-card { padding: 18px 20px; }
+.rec-card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.rec-card-title { flex: 1; min-width: 0; }
+.rec-card-title h2 { font-size: 16.5px; font-weight: 700; margin: 0; }
+.rec-card-title p { margin: 2px 0 0; }
+.rec-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rec-card-actions .btn, .rec-empty-actions .btn { gap: 5px; }
+.rec-page .card-title-row { margin-bottom: 10px; }
+.rec-page .card-title-row h2 { font-size: 16.5px; font-weight: 700; }
+
+.rec-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px 20px; margin: 0; font-size: 14.5px; }
+.rec-kv > div { min-width: 0; }
+.rec-kv dt { font-size: 12.5px; font-weight: 600; color: var(--text-muted); margin-bottom: 3px; }
+.rec-kv dd { margin: 0; text-align: left; color: var(--text); overflow-wrap: anywhere; }
+.rec-health { display: grid; gap: 12px; }
+.rec-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+
+.rec-empty { display: grid; justify-items: center; gap: 6px; padding: 18px 12px 10px; text-align: center; }
+.rec-empty-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-muted); color: #9aa1ad; }
+.rec-empty-text { margin: 4px 0 0; font-weight: 600; color: var(--text); }
+.rec-empty .muted { margin: 0; max-width: 46ch; }
+.rec-empty-actions { margin-top: 6px; }
+
+.rec-rows { list-style: none; margin: 0; padding: 0; }
+.rec-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.rec-rows li:first-child { border-top: 0; padding-top: 2px; }
+.rec-row-main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14.5px; }
+.rec-plan-meta { display: grid; gap: 6px; flex: 1 1 260px; max-width: 420px; }
+.rec-bar { display: block; height: 6px; border-radius: 6px; background: #eceef1; overflow: hidden; }
+.rec-bar > span { display: block; height: 100%; border-radius: 6px; background: var(--primary); }
+.rec-person { display: inline-flex; align-items: center; gap: 12px; }
+.rec-person b { display: block; }
+
+.rec-appts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rec-appts li { display: flex; align-items: center; gap: 12px; }
+.rec-date { flex: 0 0 auto; width: 46px; padding: 5px 0; border-radius: 10px; background: var(--primary-soft); color: var(--primary); text-align: center; font-size: 11.5px; font-weight: 600; text-transform: uppercase; line-height: 1.1; }
+.rec-date b { display: block; font-size: 18px; }
+.rec-appt-main { display: grid; min-width: 0; font-size: 14.5px; }
+.rec-more { margin-top: 12px; font-size: 14px; }
+
+.rec-tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.rec-tile { flex: 1 1 140px; padding: 12px 14px; border-radius: 12px; background: var(--surface-muted); border: 1px solid var(--border); }
+.rec-tile span { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.rec-tile b { font-size: 20px; }
+.rec-tile.due { background: #fff5f6; border-color: rgba(190, 18, 60, 0.2); }
+.rec-tile.due b { color: #be123c; }
+.rec-page .table-wrap { margin: 0 -4px; }
+.rec-page .record-list li.muted { padding: 14px 0 4px; justify-content: center; }
+@media (max-width: 640px) {
+  .rec-head .head-actions { width: 100%; }
+  .rec-head .head-actions .btn { flex: 1; justify-content: center; }
+}
+.rec-title-ic { display: inline-flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.rec-page .card-title-row label.btn { gap: 5px; }
+.rec-tile { max-width: 260px; }
+.rec-facts a { text-decoration: none; }

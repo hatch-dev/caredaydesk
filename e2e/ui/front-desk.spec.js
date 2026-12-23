@@ -131,6 +131,16 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.getByRole('tab', { name: 'Visits and notes' }).click();
     await expect(page.getByRole('region', { name: 'Visits and appointments' }).locator('.table')).toContainText('Scheduled');
     await shot(page, 'desk-record.png');
+    // Every tab of the record, on a wide screen: each is a card with its heading.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    const tabs = page.getByRole('tablist', { name: 'Patient record' }).getByRole('tab');
+    for (let i = 0; i < await tabs.count(); i += 1) {
+      const t = (await tabs.nth(i).textContent()).replace(/\d+$/, '');
+      await tabs.nth(i).click();
+      await expect(page.locator('#record-panel h2').first()).toBeVisible();
+      await shot(page, `desk-record-${t.replace(/\W+/g, '-').toLowerCase()}.png`);
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
   });
 
   await test.step('a walk-in joins the queue, is sent in and completed', async () => {
