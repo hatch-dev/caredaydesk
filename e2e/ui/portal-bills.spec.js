@@ -91,10 +91,10 @@ test('see the family’s bills, pay the balance online, open the receipt, accept
   await shot(page, 'p09-bills.png');
 
   // One person only.
-  await page.getByLabel('Showing for').selectOption({ label: 'Aarav Sharma' });
+  await page.getByRole('group', { name: 'Showing for' }).getByRole('button', { name: 'Aarav Sharma' }).click();
   await expect(balance).toContainText('₹1,800');
   await expect(page.getByText('INV-1057 ·')).toHaveCount(0);
-  await page.getByLabel('Showing for').selectOption({ label: 'Everyone in my family' });
+  await page.getByRole('group', { name: 'Showing for' }).getByRole('button', { name: 'Everyone' }).click();
   await expect(balance).toContainText('₹2,700');
 
   // Pay through the test checkout and come back to the bills.

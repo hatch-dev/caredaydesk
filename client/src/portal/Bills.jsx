@@ -47,22 +47,31 @@ function Bills() {
   };
 
   return (
-    <PortalPage title="Bills & records" tabs>
+    <PortalPage title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs wide>
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {data && (
         <div className="pt-stack">
           {data.people.length > 0 && (
-            <div className="field pt-filter">
-              <label htmlFor="bills-for"><Icon name="users" size={15} />Showing for</label>
-              <select id="bills-for" className="select" value={patient} onChange={(e) => setPatient(e.target.value)}>
-                <option value="">Everyone in my family</option>
-                {data.people.map((p) => <option key={p.id} value={p.id}>{p.self ? `${p.name} (me)` : p.name}</option>)}
-              </select>
+            <div className="pt-people" role="group" aria-label="Showing for">
+              <span className="pt-people-label"><Icon name="users" size={15} />Showing for</span>
+              {[{ id: '', name: 'Everyone' }, ...data.people].map((p) => (
+                <button key={p.id || 'all'} type="button" className={`pt-people-chip ${patient === p.id ? 'on' : ''}`} aria-pressed={patient === p.id} onClick={() => setPatient(p.id)}>
+                  {p.self ? `${p.name} (me)` : p.name}
+                </button>
+              ))}
             </div>
           )}
           {notice && <p className="alert success" role="status">{notice}</p>}
           <ErrorBox error={payError} />
+          <div className="pt-bills-grid">
+          <div className="pt-stack">
+          {data.balances.length === 0 && data.bills.length > 0 && (
+            <section className="pt-card pt-paid-up" aria-label="Balance">
+              <span className="pt-ic green" aria-hidden="true"><Icon name="check" size={18} /></span>
+              <div><b>You’re all paid up</b><p className="muted small">Nothing is due{patient ? ' for this person' : ''}.</p></div>
+            </section>
+          )}
 
           {data.balances.map((b) => (
             <section key={b.slug} className="pt-card pt-balance" aria-label={`Balance due at ${b.clinic}`}>
@@ -99,10 +108,13 @@ function Bills() {
                         <b>{b.number} · {shortDate(b.date)}</b>
                         <span className="muted small">{[b.items, b.patient].filter(Boolean).join(' · ')}</span>
                       </div>
-                      <div className="pt-row-side">
-                        {b.due > 0 ? <b className="pt-due-text">{money(b.due, b.currency)} due</b> : <b>{money(b.total, b.currency)}</b>}
+                      <div className="pt-row-side pt-bill-side">
+                        <span className="pt-bill-amt">
+                          {b.due > 0 ? <b className="pt-due-text">{money(b.due, b.currency)} due</b> : <b>{money(b.total, b.currency)}</b>}
+                          {b.due > 0 && b.due < b.total && <span className="muted small">of {money(b.total, b.currency)}</span>}
+                        </span>
                         <span className={`badge ${BADGE[b.state] ?? 'muted'}`}>{b.paying ? 'Confirming' : b.stateLabel}</span>
-                        {last && <Link className="small pt-row-link" to={`/my/receipts/${last.id}`}><Icon name="download" size={13} />Receipt</Link>}
+                        {last && <Link className="pt-pill-link" to={`/my/receipts/${last.id}`} aria-label={`Receipt for ${b.number}`}><Icon name="download" size={14} />Receipt</Link>}
                       </div>
                     </div>
                   );
@@ -113,6 +125,8 @@ function Bills() {
             )}
           </section>
 
+          </div>
+          <div className="pt-stack">
           {data.plans.length > 0 && (
             <section>
               <h2 className="pt-card-h pt-section-h"><span className="pt-ic violet"><Icon name="clipboard" size={16} /></span>Waiting for you</h2>
@@ -139,7 +153,7 @@ function Bills() {
           )}
 
           <section>
-            <h2 className="pt-card-h pt-section-h"><span className="pt-ic teal"><Icon name="file" size={16} /></span>Shared by the clinic</h2>
+            <h2 className="pt-card-h pt-section-h"><span className="pt-ic teal"><Icon name="file" size={16} /></span>Shared by the clinic{data.records.length > 0 && <span className="pt-tab-count">{data.records.length}</span>}</h2>
             {data.records.length ? (
               <div className="pt-rows pt-rows-ic">
                 {data.records.map((r) => (
@@ -162,6 +176,8 @@ function Bills() {
             )}
             <p className="muted small mt-12 pt-note-line"><Icon name="shield" size={14} />You see only what your clinic chooses to share. Ask the clinic for anything else in your record.</p>
           </section>
+          </div>
+          </div>
         </div>
       )}
     </PortalPage>
