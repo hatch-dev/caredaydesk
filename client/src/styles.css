@@ -4227,3 +4227,15 @@ tr.busy td { background: var(--warn-soft); }
   .pt .pt-trust-ic { width: 52px; height: 52px; border-radius: 15px; }
   .pt .pt-trust-ic svg { width: 28px; height: 28px; }
 }
+
+/* Big screens: the booking pages use more of the width, so less empty space shows on either side. */
+@media (min-width: 1280px) {
+  .pt-head-in, .pt-main.wide, .pt-hero-in.wide { max-width: 1240px; }
+  .pt-main:not(.wide) { max-width: 720px; }
+  .pt-hero-in:not(.wide) { max-width: 720px; }
+  .pt-layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 40px; }
+}
+@media (min-width: 1600px) {
+  .pt-head-in, .pt-main.wide, .pt-hero-in.wide { max-width: 1400px; }
+  .pt-layout { grid-template-columns: minmax(0, 1fr) 400px; gap: 48px; }
+}
