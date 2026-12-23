@@ -48,20 +48,20 @@ function RegisterForm({ token, data, onDone }) {
       setBusy(false);
     }
   };
-  const field = (k, label, { type = 'text', optional = false, auto, tags = false } = {}) => (
+  const field = (k, label, { type = 'text', optional = false, auto, tags = false, placeholder } = {}) => (
     <div className="field">
       <label htmlFor={`reg-${k}`}>{label} {optional && <span className="opt">Optional</span>}</label>
       {tags
         ? <TagInput id={`reg-${k}`} maxLength={k === 'allergies' ? 300 : 500} value={v[k]} onChange={(t) => set(k)({ target: { value: t } })} invalid={!!errors[k]} />
-        : <input id={`reg-${k}`} className="input" type={type} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />}
+        : <input id={`reg-${k}`} className="input" type={type} placeholder={placeholder} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />}
       <FieldErr msg={errors[k]} />
     </div>
   );
   return (
     <form className="pt-form" onSubmit={submit} noValidate>
       <div className="pt-two">
-        {field('firstName', 'First name', { auto: 'given-name' })}
-        {field('lastName', 'Last name', { auto: 'family-name' })}
+        {field('firstName', 'First name', { auto: 'given-name', placeholder: 'e.g. Priya' })}
+        {field('lastName', 'Last name', { auto: 'family-name', placeholder: 'e.g. Sharma' })}
       </div>
       <div className="pt-two">
         {field('dateOfBirth', 'Date of birth', { type: 'date', auto: 'bday' })}
@@ -75,11 +75,11 @@ function RegisterForm({ token, data, onDone }) {
         </div>
       </div>
       <div className="pt-two">
-        {field('mobile', 'Mobile number', { type: 'tel', auto: 'tel' })}
-        {field('email', 'Email', { type: 'email', optional: true, auto: 'email' })}
+        {field('mobile', 'Mobile number', { type: 'tel', auto: 'tel', placeholder: 'e.g. 98450 12345' })}
+        {field('email', 'Email', { type: 'email', optional: true, auto: 'email', placeholder: 'e.g. priya@gmail.com' })}
       </div>
-      {field('address', 'Address', { optional: true, auto: 'street-address' })}
-      {field('emergencyContact', 'Emergency contact', { optional: true })}
+      {field('address', 'Address', { optional: true, auto: 'street-address', placeholder: 'e.g. 14, 2nd Cross, Indiranagar, Bengaluru' })}
+      {field('emergencyContact', 'Emergency contact', { optional: true, placeholder: 'e.g. Arun Sharma, +91 98450 12346' })}
       {field('allergies', 'Allergies', { optional: true, tags: true })}
       {field('conditions', 'Medical conditions', { optional: true, tags: true })}
       {data.privacy && (

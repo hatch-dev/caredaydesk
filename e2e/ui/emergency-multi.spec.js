@@ -56,7 +56,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await test.step('a patient books an emergency', async () => {
     await phone.goto(`/book/${C.slug}`);
-    await expect(phone.getByRole('heading', { name: 'What kind of booking?' })).toBeVisible();
+    await expect(phone.getByRole('heading', { name: 'Choose your appointment type' })).toBeVisible();
     await expect(phone.getByRole('button', { name: /Emergency booking/ })).toContainText('Every day 13:00–14:00');
     await shot(phone, 'p02-kind.png');
     await phone.getByRole('button', { name: /Emergency booking/ }).click();

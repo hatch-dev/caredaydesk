@@ -213,7 +213,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         {aside ? (
           <div className="pt-layout">
             <aside className="pt-aside" aria-label="Your booking">
-              <h2 className="pt-aside-title"><Icon name="file" size={15} />Your booking</h2>
+              <h2 className="pt-aside-title"><Icon name="calendar" size={15} />Your booking</h2>
               {aside}
             </aside>
             <div className="pt-content">{children}</div>
@@ -272,12 +272,23 @@ export function Summary({ rows }) {
   );
 }
 
+/** A booking step's opening: "Book an appointment", the step's question as a large title, and one line of help. */
+export function StepHead({ title, text, eyebrow = 'Book an appointment', id }) {
+  return (
+    <div className="pt-intro">
+      <p className="pt-eyebrow">{eyebrow}</p>
+      <h2 id={id}>{title}</h2>
+      {text && <p>{text}</p>}
+    </div>
+  );
+}
+
 /** A choice card (clinic, service, practitioner). */
 export function ChoiceCard({ onClick, disabled, children, selected, label }) {
   return (
     <button type="button" className={`pt-choice ${selected ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
       {children}
-      {!disabled && <Icon name="chevron" size={16} />}
+      {!disabled && <span className="pt-go" aria-hidden="true"><Icon name="arrow" size={18} /></span>}
     </button>
   );
 }

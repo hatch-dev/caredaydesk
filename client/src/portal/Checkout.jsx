@@ -6,7 +6,7 @@ import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
-import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
+import { FieldErr, PortalPage, SignInCard, StepHead, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -143,6 +143,7 @@ function Details({ hold, reload }) {
       banner={<HoldTimer hold={hold} reload={reload} />}
       aside={<HoldSummary hold={hold} />}
     >
+      {me && <StepHead title="Your details" text={me.signedIn ? 'Tell us who the appointment is for. Fields marked * are needed to book.' : 'Sign in with a one-time code to finish booking. No password needed.'} />}
       {!me ? (
         <Loading />
       ) : !me.signedIn ? (
@@ -189,7 +190,7 @@ function Details({ hold, reload }) {
               )}
               <div className="field">
                 <label htmlFor="d-name">Full name <span className="req" aria-hidden="true">*</span></label>
-                <input id="d-name" className="input" required aria-required="true" autoComplete={forId === 'self' ? 'name' : 'off'} value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+                <input id="d-name" className="input" placeholder="e.g. Priya Sharma" required aria-required="true" autoComplete={forId === 'self' ? 'name' : 'off'} value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
                 <FieldErr msg={errors.name} />
               </div>
               <div className="pt-two">
@@ -210,7 +211,7 @@ function Details({ hold, reload }) {
               {forId === 'self' && (
                 <div className="field">
                   <label htmlFor="d-email">Email (for receipts) <span className="opt">Optional</span></label>
-                  <input id="d-email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
+                  <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
                   <FieldErr msg={errors.email} />
                 </div>
               )}
@@ -359,6 +360,7 @@ function Deposit({ hold, reload }) {
         />
       )}
     >
+      <StepHead title="Pay the deposit" text="This visit needs a deposit before it’s booked. Your time stays held while you pay." />
       {status === 'failed' && <p className="alert error" role="alert">The payment was declined or cancelled. Nothing was charged and your time is still held.</p>}
       {status === 'pending' && (
         <p className="alert warn" role="status">

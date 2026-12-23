@@ -244,7 +244,7 @@ function Plan() {
               <section className="pt-card pt-form">
                 <div className="field">
                   <label htmlFor="decline-reason">Why are you declining?</label>
-                  <textarea id="decline-reason" className="input" rows={3} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} aria-invalid={!!errors.reason} aria-describedby="reason-err" />
+                  <textarea id="decline-reason" className="input" rows={3} placeholder="e.g. I'd like to discuss the cost first" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} aria-invalid={!!errors.reason} aria-describedby="reason-err" />
                   <FieldErr id="reason-err" msg={errors.reason} />
                 </div>
                 <div className="pt-actions">

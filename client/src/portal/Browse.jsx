@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { ChoiceCard, PortalPage, Summary, dateLabel, holdTokenOf, money, portal, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { ChoiceCard, PortalPage, StepHead, Summary, dateLabel, holdTokenOf, money, portal, rememberCountry, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
@@ -69,6 +69,7 @@ export function FindClinic() {
 
   return (
     <PortalPage title="Book an appointment" subtitle={nearMe.near ? 'Clinics near you, nearest first' : 'Find your clinic'} step={1} wide>
+      <StepHead title="Choose your clinic" text="Search by area, clinic or doctor, or turn on Near me to see the closest first." />
       <div className="pt-finder">
         <div className="pt-search">
           <Icon name="search" size={18} />
@@ -201,7 +202,7 @@ export function ChooseService() {
       {!data && !error && <Loading />}
       {clinic && !type && (
         <>
-          <h2 className="pt-h2 first">What kind of booking?</h2>
+          <StepHead title="Choose your appointment type" text="Select the type of booking that best fits your need. You can add more details in the next steps." />
           <div className="pt-list">
             <ChoiceCard onClick={() => choose('regular')}>
               <span className="pt-tile blue" aria-hidden="true"><Icon name="calendar" size={20} /></span>
@@ -234,8 +235,10 @@ export function ChooseService() {
       )}
       {clinic && type === 'regular' && (
         <>
-          <h2 className="pt-h2 first">Choose a service</h2>
-          {regular.length > 1 && <p className="muted small pt-hint">Need more than one? Tick them to book them in one visit.</p>}
+          <StepHead
+            title="Choose a service"
+            text={regular.length > 1 ? 'Pick what you’d like to book. Need more than one? Tick them to book them in one visit.' : 'Pick what you’d like to book.'}
+          />
           {regular.length > 6 && (
             <div className="pt-search">
               <Icon name="search" size={17} />
@@ -351,6 +354,7 @@ export function ChoosePractitioner() {
       {(!data || !clinic) && !err && <Loading />}
       {data && clinic && (
         <>
+          <StepHead title="Choose your practitioner" text="Pick who you’d like to see, or Any available for the soonest time." />
           <div className="pt-list">
             <ChoiceCard onClick={() => pick('any')}>
               <span className="pt-avatar any" aria-hidden="true"><Icon name="users" size={18} /></span>
@@ -490,6 +494,7 @@ export function PickTime() {
       {(!clinic || !service) && !err && <Loading />}
       {clinic && service && (
         <>
+          {!reschedule && <StepHead title="Pick a date and time" text="Choose a day, then a free time. Your time is held for you while you finish booking." />}
           {reschedule && <p className="alert info">Moving your booking. Your current time stays booked until you confirm the new one.</p>}
           <section className="pt-card pt-picker">
           <div className="pt-picker-head">

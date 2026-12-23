@@ -492,7 +492,7 @@ function PersonForm({ person, self = false, email: emailNow = '', relations, gen
       )}
       <div className="field">
         <label htmlFor={`${idp}-name`}>Full name <span className="req" aria-hidden="true">*</span></label>
-        <input id={`${idp}-name`} className="input" required aria-required="true" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
+        <input id={`${idp}-name`} className="input" placeholder="e.g. Priya Sharma" required aria-required="true" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} />
         <FieldErr msg={errors.name} />
       </div>
       <div className="pt-two">
@@ -514,12 +514,12 @@ function PersonForm({ person, self = false, email: emailNow = '', relations, gen
         <>
           <div className="field">
             <label htmlFor="self-email">Email <span className="opt">Optional</span></label>
-            <input id="self-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+            <input id="self-email" className="input" type="email" placeholder="e.g. priya@gmail.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
             <FieldErr msg={errors.email} />
           </div>
           <div className="field">
             <label htmlFor="self-address">Address <span className="opt">Optional</span></label>
-            <input id="self-address" className="input" value={v.address} onChange={set('address')} />
+            <input id="self-address" className="input" placeholder="e.g. 14, 2nd Cross, Indiranagar, Bengaluru" value={v.address} onChange={set('address')} />
           </div>
         </>
       )}
