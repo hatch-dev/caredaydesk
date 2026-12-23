@@ -136,6 +136,32 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect((await desk.get(at('/patients/00000000-0000-0000-0000-000000000000'))).status).toBe(404);
 });
 
+test('the Patients list comes in pages of 20, newest first or by search, and a page past the end gives the last', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const name = (i) => `Paging Patient ${String(i).padStart(2, '0')}`;
+  for (let i = 1; i <= 23; i += 1) {
+    const res = await desk.post(at('/patients'), { name: name(i), dateOfBirth: '1985-01-15', gender: 'Other', mobile: `98450 5${String(i).padStart(4, '0')}` });
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+  }
+  const list = async (qs) => (await desk.get(at(`/patients${qs}`))).json;
+  const first = await list('');
+  expect(first).toMatchObject({ total: 23, page: 1, pages: 2, pageSize: 20, q: '' });
+  expect(first.patients).toHaveLength(20);
+  expect(first.patients[0].name).toBe(name(23));
+  const second = await list('?page=2');
+  expect(second.patients.map((p) => p.name)).toEqual([name(3), name(2), name(1)]);
+  expect(new Set([...first.patients, ...second.patients].map((p) => p.id)).size).toBe(23);
+  expect(await list('?page=9')).toMatchObject({ page: 2, pages: 2 });
+  expect(await list('?page=abc')).toMatchObject({ page: 1 });
+  const found = await list('?q=paging%20patient%201&page=1');
+  expect(found).toMatchObject({ total: 10, pages: 1, q: 'paging patient 1' });
+  expect(found.patients[0].name).toBe(name(10));
+  expect(await list('?q=paging&page=2')).toMatchObject({ total: 23, page: 2, pages: 2 });
+  expect((await list('?q=p')).total).toBe(23);
+  // The pickers' search still gives twenty at most.
+  expect((await desk.get(at('/patients/search?q=paging'))).json.patients).toHaveLength(20);
+});
+
 test('book at the desk: free times, a taken time, a repeat series around a holiday, a walk-in and moving a booking', async ({ newClient }) => {
   const desk = await owner(newClient);
   const priya = await register(desk);

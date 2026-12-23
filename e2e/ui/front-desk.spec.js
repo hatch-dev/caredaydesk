@@ -132,6 +132,32 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('P Sharma');
   });
 
+  await test.step('the Patients list in pages of 20: Next, the page in the address, and Back from a record returns to it', async () => {
+    for (let i = 1; i <= 20; i += 1) {
+      const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { name: `Paging Patient ${String(i).padStart(2, '0')}`, dateOfBirth: '1985-01-15', gender: 'Other', mobile: `98450 5${String(i).padStart(4, '0')}` } });
+      expect(res.status()).toBe(201);
+    }
+    await page.goto(`/clinic/${C.slug}/patients`);
+    const pager = page.getByRole('navigation', { name: 'Pages' });
+    await expect(pager).toContainText('Showing 1–20 of 23');
+    await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(pager.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    await shot(page, 'desk-patients-pages.png');
+    await pager.getByRole('button', { name: 'Next' }).click();
+    await expect(pager).toContainText('Showing 21–23 of 23');
+    await expect(page).toHaveURL(/[?&]page=2/);
+    await expect(page.getByRole('link', { name: 'Priya Sharma', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Priya Sharma', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
+    await page.goBack();
+    await expect(pager).toContainText('Showing 21–23 of 23');
+    // A search starts again at page 1 and only pages when it has more than 20.
+    await page.getByLabel('Find a patient').fill('paging');
+    await expect(page.getByText('20 matches for “paging”')).toBeVisible();
+    await expect(page).not.toHaveURL(/page=/);
+    await expect(pager).toHaveCount(0);
+  });
+
   await test.step('the top-bar search opens the record; Book from there', async () => {
     const search = page.getByRole('searchbox', { name: 'Search patients' });
     await search.fill('priya');

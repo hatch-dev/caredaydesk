@@ -94,26 +94,43 @@ export async function loadPatient(clinic, user, id, db = { query }) {
 }
 
 // ---------------------------------------------------------------- search
-/** By name, mobile (any part of the digits) or patient ID. Twenty at most, best matches first. */
-export async function searchPatients(clinic, user, q) {
+/**
+ * The patients the user can see, newest first, or those matching q by name, mobile (any part of the digits)
+ * or patient ID, best matches first. One page of them, and how many there are in all.
+ */
+async function findPatients(clinic, user, { q = '', limit = 20, page = 1 } = {}) {
   const scope = patientScope(user);
   const text = String(q ?? '').trim().slice(0, 60);
-  if (text.length < 2) return [];
+  const search = text.length >= 2;
   const num = digits(text);
-  const params = [clinic.id, `%${text.toLowerCase()}%`, num.length >= 3 ? `%${num}%` : null, text.toUpperCase()];
-  if (scope === 'own') params.push(await ownOf(user));
-  const { rows } = await query(
-    `${LIST_SELECT}
-      WHERE cp.clinic_id = $1 AND p.removed_at IS NULL
-        AND (lower(p.name) LIKE $2 OR upper(p.patient_no) LIKE '%' || $4 || '%'
-             OR ($3::text IS NOT NULL AND regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g') LIKE $3))
-        ${scope === 'own' ? `AND ${OWN(5)}` : ''}
-      ORDER BY upper(p.patient_no) = $4 DESC, lower(p.name) LIKE substr($2, 2) DESC, lower(p.name)
-      LIMIT 20`,
+  const params = [clinic.id];
+  let where = 'cp.clinic_id = $1 AND p.removed_at IS NULL';
+  let order = 'cp.created_at DESC';
+  if (search) {
+    params.push(`%${text.toLowerCase()}%`, num.length >= 3 ? `%${num}%` : null, text.toUpperCase());
+    where += ` AND (lower(p.name) LIKE $2::text OR upper(p.patient_no) LIKE '%' || $4::text || '%'
+             OR ($3::text IS NOT NULL AND regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g') LIKE $3::text))`;
+    order = 'upper(p.patient_no) = $4::text DESC, lower(p.name) LIKE substr($2::text, 2) DESC, lower(p.name)';
+  }
+  if (scope === 'own') {
+    params.push(await ownOf(user));
+    where += ` AND ${OWN(params.length)}`;
+  }
+  const total = Number((await query(
+    `SELECT count(*) AS n FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id LEFT JOIN patient_accounts acc ON acc.id = p.account_id WHERE ${where}`,
     params,
-  );
+  )).rows[0].n);
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const at = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
+  const { rows } = await query(`${LIST_SELECT} WHERE ${where} ORDER BY ${order}, p.id LIMIT ${limit} OFFSET ${(at - 1) * limit}`, params);
   const today = clinicToday(clinic);
-  return rows.map((r) => listItem(r, today));
+  return { patients: rows.map((r) => listItem(r, today)), total, page: at, pages, pageSize: limit, q: search ? text : '' };
+}
+
+/** By name, mobile or patient ID, for the pickers. Twenty at most, best matches first. */
+export async function searchPatients(clinic, user, q) {
+  if (String(q ?? '').trim().length < 2) return [];
+  return (await findPatients(clinic, user, { q, limit: 20 })).patients;
 }
 
 /** A line about a patient, as search results and the booking panel show them. */
@@ -139,20 +156,10 @@ export async function patientBrief(clinic, user, id) {
   return brief(patientJson(await loadPatient(clinic, user, id), clinicToday(clinic)));
 }
 
-/** The patients list (Patients page): newest first, or a search. */
-/** The newest 50 patients (or a search), and how many patients the user can see in all. */
-export async function listPatients(clinic, user, q) {
-  if (String(q ?? '').trim().length >= 2) {
-    const patients = await searchPatients(clinic, user, q);
-    return { patients, total: patients.length };
-  }
-  const scope = patientScope(user);
-  const { rows } = await query(
-    `SELECT *, count(*) OVER () AS total FROM (${LIST_SELECT} WHERE cp.clinic_id = $1 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(2)}` : ''}) x ORDER BY since DESC LIMIT 50`,
-    scope === 'own' ? [clinic.id, await ownOf(user)] : [clinic.id],
-  );
-  const today = clinicToday(clinic);
-  return { patients: rows.map((r) => listItem(r, today)), total: Number(rows[0]?.total ?? 0) };
+export const PATIENTS_PER_PAGE = 20;
+/** The patients list (Patients page): one page of 20, newest first or matching q; a page past the last gives the last. */
+export async function listPatients(clinic, user, { q, page } = {}) {
+  return findPatients(clinic, user, { q, page, limit: PATIENTS_PER_PAGE });
 }
 
 // ---------------------------------------------------------------- register and edit
