@@ -2926,6 +2926,13 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .cal-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .cal-nav h1 { margin-right: 6px; }
 .cal-date { font-size: 16px; min-width: 104px; text-align: center; }
+/* The calendar's date: a button that opens the date picker (the input under it, out of sight). */
+.cal-pick { position: relative; display: inline-flex; }
+.cal-pick .cal-date { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; font-size: 16px; font-weight: 700; color: inherit; cursor: pointer; }
+.cal-pick .cal-date:hover { border-color: var(--border); background: var(--surface-muted); }
+.cal-pick .cal-date:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.cal-pick .cal-date svg { color: var(--text-muted); }
+.cal-pick input { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .cal-cols { grid-template-columns: minmax(0, 1fr) 320px; }
 /* isolation: the cards' z-index stays inside the calendar, under the side panel's dialogs. */
 .cal-card { padding: 0; overflow: hidden; isolation: isolate; }
@@ -2982,6 +2989,11 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .cal-sw.st-held { border: 1.5px dashed var(--border-strong); background: var(--surface); }
 .cal-sw.free { border: 1.5px dashed #9db4f5; background: #f5f8ff; }
 .cal-panel { position: sticky; top: 12px; }
+/* Long alerts wrap inside the panel instead of pushing its values past the edge. */
+.cal-panel .kv { grid-template-columns: auto minmax(0, 1fr); }
+.cal-panel .kv dd { overflow-wrap: anywhere; }
+.cal-panel .alert-chips { justify-content: flex-end; }
+.cal-panel .alert-chips .badge { height: auto; min-height: 20px; white-space: normal; text-align: left; }
 /* R02 week view. */
 .cal-date.week { min-width: 150px; }
 .cal-who { width: auto; min-width: 180px; height: 34px; }

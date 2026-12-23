@@ -122,7 +122,8 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByText('3 patients · newest first')).toBeVisible();
     const box = page.getByLabel('Find a patient');
     await expect(box).toBeFocused();
-    const row = page.getByRole('row').filter({ hasText: 'Priya Sharma' });
+    // By the name link: Riya Sharma's row names Priya too (same mobile / family).
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Priya Sharma', exact: true }) });
     await expect(row).toContainText('98450 41001');
     await expect(row).toContainText('None booked');
     await expect(row.getByRole('link', { name: 'Book' })).toBeVisible();
@@ -267,6 +268,12 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     const label = (await head.locator('b').textContent()).trim();
     await head.click();
     await expect(page.locator('.cal-date')).toHaveText(label);
+    // The date is a button that opens a date picker; a date picked opens that day.
+    await expect(page.getByRole('button', { name: /^Choose a date/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'By room & equipment' })).toHaveCount(0);
+    await page.locator('.cal-pick input').fill('2027-01-04');
+    await expect(page).toHaveURL(/date=2027-01-04/);
+    await expect(page.locator('.cal-date')).toHaveText('Mon 4 Jan');
     await expect(page.locator('.cal-day-head')).toHaveCount(0);
   });
 });

@@ -1,8 +1,9 @@
-// R02 Calendar: one day, a column per practitioner (their hours; leave and closed time shaded) or per room, with the
-// appointments and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one
-// practitioner or room. Choosing an appointment opens it in the side panel with its actions.
-import { useState } from 'react';
+// R02 Calendar: one day, a column per practitioner (their hours; leave and closed time shaded), with the appointments
+// and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one practitioner. The
+// date opens a date picker. Choosing an appointment opens it in the side panel with its actions.
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { CancelDialog } from './Today.jsx';
@@ -225,7 +226,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
 }
 
 /** Monday to Sunday: a column per day; overlapping appointments share the column side by side. */
-function WeekGrid({ data, by, selected, onSelect, onDay }) {
+function WeekGrid({ data, selected, onSelect, onDay }) {
   const scale = makeScale(data.from, data.to, data.days);
   const { height } = scale;
   const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
@@ -267,7 +268,7 @@ function WeekGrid({ data, by, selected, onSelect, onDay }) {
                   if (a.status === 'held') {
                     return <div key={a.id} className="cal-appt held" style={style} title="Held at online checkout"><span className="cal-appt-in"><b>{a.time}</b> Held online</span></div>;
                   }
-                  const extra = by === 'room' ? a.practitioner : showWho ? a.practitioner : a.service;
+                  const extra = showWho ? a.practitioner : a.service;
                   return (
                     <button
                       key={a.id} type="button" className={`cal-appt st-${a.status}${selected === a.id ? ' on' : ''}`} style={style}
@@ -295,15 +296,15 @@ export default function Calendar() {
   const { to } = useClinic();
   const [params, setParams] = useSearchParams();
   const date = params.get('date') ?? '';
-  const by = params.get('by') === 'room' ? 'room' : 'practitioner';
   const week = params.get('view') === 'week';
   const who = params.get('who') ?? '';
-  const { data, error, reload } = useClinicData(week ? `/calendar?view=week&date=${date}&by=${by}&who=${who}` : `/calendar?date=${date}&by=${by}`);
+  const { data, error, reload } = useClinicData(week ? `/calendar?view=week&date=${date}&who=${who}` : `/calendar?date=${date}`);
   const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
+  const picker = useRef(null);
   // FD-08: drag a scheduled booking to another time or practitioner; the reschedule panel opens with the same checks.
   const [drag, setDrag] = useState(null); // { id, offset }
-  const canDrag = (a) => data?.canBook && a.status === 'confirmed' && by === 'practitioner';
+  const canDrag = (a) => data?.canBook && a.status === 'confirmed';
   const drop = (e, column) => {
     e.preventDefault();
     if (!drag) return;
@@ -328,8 +329,8 @@ export default function Calendar() {
   const scale = week ? null : makeScale(data.from, data.to, data.columns);
   const height = scale?.height;
   const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
-  // Click a free stretch to book it: practitioner columns, today (from now on) or later.
-  const bookFree = !week && data.canBook && by === 'practitioner' && data.date >= data.today;
+  // Click a free stretch to book it: today (from now on) or later.
+  const bookFree = !week && data.canBook && data.date >= data.today;
   const freeFrom = data.date === data.today && data.nowMin != null ? Math.ceil(data.nowMin / 5) * 5 : 0;
   const book = (c, m) => navigate(to(`appointments/new?date=${data.date}&practitioner=${c.id}&time=${hhmm(m)}&back=calendar`));
   const dayLabel = new Date(`${data.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -340,7 +341,17 @@ export default function Calendar() {
         <div className="cal-nav">
           <h1>Calendar</h1>
           <button type="button" className="btn sm" aria-label={week ? 'Previous week' : 'Previous day'} onClick={() => step(-1)}>‹</button>
-          <b className={`cal-date${week ? ' week' : ''}`}>{week ? weekLabel(data.start, data.end) : dayLabel}</b>
+          {/* The date opens a date picker; in the week view a day picked opens its week. */}
+          <span className="cal-pick">
+            <button
+              type="button" className={`cal-date${week ? ' week' : ''}`} aria-label={`Choose a date (${week ? weekLabel(data.start, data.end) : dayLabel})`}
+              onClick={() => { try { picker.current.showPicker(); } catch { picker.current.focus(); } }}
+            >
+              {week ? weekLabel(data.start, data.end) : dayLabel}
+              <Icon name="calendar" size={15} />
+            </button>
+            <input ref={picker} type="date" tabIndex={-1} aria-hidden="true" value={data.date} onChange={(e) => e.target.value && go({ date: e.target.value })} />
+          </span>
           <button type="button" className="btn sm" aria-label={week ? 'Next week' : 'Next day'} onClick={() => step(1)}>›</button>
           {(week ? data.today < data.start || data.today > data.end : data.date !== data.today) && <button type="button" className="btn sm" onClick={() => go({ date: null })}>Today</button>}
         </div>
@@ -349,13 +360,9 @@ export default function Calendar() {
             <button type="button" className={week ? '' : 'on'} aria-pressed={!week} onClick={() => go({ view: null, who: null })}>Day</button>
             <button type="button" className={week ? 'on' : ''} aria-pressed={week} onClick={() => go({ view: 'week' })}>Week</button>
           </div>
-          <div className="seg" role="group" aria-label="Columns">
-            <button type="button" className={by === 'practitioner' ? 'on' : ''} aria-pressed={by === 'practitioner'} onClick={() => go({ by: null, who: null })}>By practitioner</button>
-            <button type="button" className={by === 'room' ? 'on' : ''} aria-pressed={by === 'room'} onClick={() => go({ by: 'room', who: null })}>By room & equipment</button>
-          </div>
           {week && (
-            <select className="input cal-who" aria-label={by === 'room' ? 'Room or equipment' : 'Practitioner'} value={data.who} onChange={(e) => go({ who: e.target.value || null })}>
-              <option value="">{by === 'room' ? 'All rooms & equipment' : 'All practitioners'}</option>
+            <select className="input cal-who" aria-label="Practitioner" value={data.who} onChange={(e) => go({ who: e.target.value || null })}>
+              <option value="">All practitioners</option>
               {data.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           )}
@@ -366,9 +373,9 @@ export default function Calendar() {
 
       <div className={selected ? 'two-col cal-cols' : ''}>
         {week ? (
-          <WeekGrid data={data} by={by} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
+          <WeekGrid data={data} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
         ) : data.columns.length === 0 ? (
-          <div className="card desk-card"><p className="muted">{by === 'room' ? 'No rooms or equipment yet (Clinic setup › Rooms & equipment).' : 'No practitioners with working hours yet.'}</p></div>
+          <div className="card desk-card"><p className="muted">No practitioners with working hours yet.</p></div>
         ) : (
           <div className="card cal-card">
             <div className="cal-scroll">
@@ -409,7 +416,7 @@ export default function Calendar() {
                             {tall && initials(label) && <i className="cal-ini" aria-hidden="true">{initials(label)}</i>}
                             <b>{label}{a.walkIn ? ' (walk-in)' : ''}</b>
                             <span> · {hhmm(a.startMin)}–{hhmm(a.endMin)}</span>
-                            <span className="cal-appt-sub">{tall ? '' : ' · '}{a.service}{a.rooms.length && by === 'practitioner' ? ` · ${a.rooms.join(', ')}` : by === 'room' ? ` · ${a.practitioner}` : ''} · {a.statusLabel}</span>
+                            <span className="cal-appt-sub">{tall ? '' : ' · '}{a.service}{a.rooms.length ? ` · ${a.rooms.join(', ')}` : ''} · {a.statusLabel}</span>
                           </span>
                         </button>
                       );
