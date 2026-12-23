@@ -1,11 +1,11 @@
-// The patient's Home (/my/home): the next visit, what is owed, plans to review and forms to fill, each opening its
-// page, and visits over the last 12 months. Built from the same data as My bookings and Bills & records.
+// The patient's Home (/my/home): the next visit with its actions, a to-do list (bills to pay, plans to review, forms
+// to fill, each with its button), and visits over the last 12 months. Built from the same data as My bookings and Bills & records.
 import { Link } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ChartCard, ColumnChart, SrTable } from '../components/charts.jsx';
 import { SignedIn } from './My.jsx';
-import { PortalPage, money, usePortal } from './kit.jsx';
+import { PortalPage, dateLabel, money, usePortal } from './kit.jsx';
 
 const MONTH = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
 const MONTH_LONG = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -21,16 +21,14 @@ function lastMonths(n = 12) {
   return out;
 }
 
-function Tile({ to, icon, tone, label, value, hint }) {
+/** One thing waiting for the patient, with the button that does it. */
+function Todo({ icon, tone, title, detail, to, action, primary = false }) {
   return (
-    <Link to={to} className="ph-tile" aria-label={`${label}: ${value}. ${hint}`}>
-      <span className={`ph-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={20} /></span>
-      <span className="ph-text">
-        <span className="ph-label">{label}</span>
-        <strong className="ph-value">{value}</strong>
-        <span className="ph-hint">{hint}</span>
-      </span>
-    </Link>
+    <li className="ph-todo-row">
+      <span className={`ph-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={18} /></span>
+      <span className="ph-todo-text"><b>{title}</b><small>{detail}</small></span>
+      <Link className={`btn sm ${primary ? 'primary' : ''}`} to={to}>{action}</Link>
+    </li>
   );
 }
 
@@ -42,36 +40,79 @@ function HomeBody() {
   if (!bookings.data || !bills.data) return <Loading />;
   const b = bookings.data;
   const next = b.upcoming[0];
-  const forms = b.upcoming.reduce((n, x) => n + (x.forms?.length ?? 0), 0);
-  const formsFor = b.upcoming.find((x) => x.forms?.length);
   const owed = bills.data.balances;
   const plans = bills.data.plans;
+  const forms = b.upcoming.flatMap((x) => (x.forms ?? []).map((form) => ({ form, booking: x })));
+  const lastClinic = (next ?? b.past[0])?.clinic?.slug;
   const months = lastMonths();
   const visits = months.map((m) => ({ key: m, short: MONTH(m), label: MONTH_LONG(m), count: b.past.filter((x) => x.status === 'completed' && x.date.startsWith(m)).length }));
   const total = visits.reduce((s, v) => s + v.count, 0);
+  const todo = owed.length + plans.length + forms.length;
 
   return (
-    <>
-      <div className="ph-tiles">
-        <Tile
-          to="/my" icon="calendarCheck" tone="teal" label="Next visit"
-          value={next ? next.when : 'None booked'}
-          hint={next ? `${next.service} · ${next.clinic.name}` : 'Book your next visit any time'}
-        />
-        <Tile
-          to="/my/bills" icon="receipt" tone="amber" label="Bills due"
-          value={owed.length ? owed.map((x) => money(x.due, x.currency)).join(' + ') : 'Nothing due'}
-          hint={owed.length ? `${owed.reduce((n, x) => n + x.count, 0)} ${owed.reduce((n, x) => n + x.count, 0) === 1 ? 'bill' : 'bills'} to pay` : 'You’re all paid up'}
-        />
-        <Tile
-          to={plans.length === 1 ? `/my/plans/${plans[0].id}` : '/my/bills'} icon="clipboard" tone="violet" label="Plans to review"
-          value={plans.length || 'None'} hint={plans.length ? `${plans[0].title} · ${plans[0].clinic}` : 'No treatment plans waiting for you'}
-        />
-        <Tile
-          to={formsFor ? `/my/bookings/${formsFor.id}/forms/${formsFor.forms[0].id}` : '/my'} icon="file" tone="blue" label="Forms to fill"
-          value={forms || 'None'} hint={forms ? `Before your ${formsFor.service} visit` : 'Nothing to fill in'}
-        />
+    <div className="ph-stack">
+      <div className="ph-grid">
+        <section className="pt-card ph-next" aria-labelledby="ph-next-h">
+          <div className="ph-card-top">
+            <h2 id="ph-next-h" className="pt-card-h"><span className="pt-ic teal"><Icon name="calendarCheck" size={16} /></span>Your next visit</h2>
+            {b.upcoming.length > 1 && <Link to="/my" className="ph-more">{b.upcoming.length} upcoming · See all</Link>}
+          </div>
+          {next ? (
+            <>
+              <div className="ph-next-body">
+                <div className="pt-date-tile" aria-hidden="true">
+                  <span className="pt-date-month">{dateLabel(next.date, { month: 'short' })}</span>
+                  <b className="pt-date-day">{Number(next.date.slice(8))}</b>
+                  <span className="pt-date-wday">{dateLabel(next.date, { weekday: 'short' })}</span>
+                </div>
+                <div className="ph-next-main">
+                  <span className="ph-next-when">{dateLabel(next.date, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+                  <b className="ph-next-time">{next.time} – {next.endTime}</b>
+                  <b className="ph-next-svc">{next.service}</b>
+                  <span className="ph-meta"><Icon name="user" size={14} />{next.practitioner} · for {next.forSelf ? 'you' : next.patient}</span>
+                  <span className="ph-meta"><Icon name="hospital" size={14} />{next.clinic.name}</span>
+                </div>
+              </div>
+              <div className="ph-next-actions">
+                <Link className="btn primary" to="/my">View booking</Link>
+                {next.canReschedule && <Link className="btn" to={`/book/${next.clinic.slug}/${next.serviceId}/time?with=${next.practitionerId}&reschedule=${next.id}`}><Icon name="calendar" size={15} />Reschedule</Link>}
+              </div>
+            </>
+          ) : (
+            <div className="ph-next-empty">
+              <span className="pt-ic teal lg" aria-hidden="true"><Icon name="calendar" size={22} /></span>
+              <p><b>No visit booked</b><span className="muted">Book a check-up or treatment and it shows here.</span></p>
+              <Link className="btn primary" to={lastClinic ? `/book/${lastClinic}` : '/book'}><Icon name="plus" size={15} />Book an appointment</Link>
+            </div>
+          )}
+        </section>
+
+        <section className="pt-card ph-todo" aria-labelledby="ph-todo-h">
+          <div className="ph-card-top">
+            <h2 id="ph-todo-h" className="pt-card-h"><span className="pt-ic amber"><Icon name="listChecks" size={16} /></span>To do</h2>
+            {todo > 0 && <span className="pt-tab-count">{todo}</span>}
+          </div>
+          {todo ? (
+            <ul className="ph-todo-list">
+              {owed.map((x) => (
+                <Todo key={x.slug} icon="receipt" tone="rose" title={`Pay ${money(x.due, x.currency)}`} detail={`${x.count} ${x.count === 1 ? 'bill' : 'bills'} · ${x.clinic}`} to="/my/bills" action="Pay" primary />
+              ))}
+              {plans.map((p) => (
+                <Todo key={p.id} icon="clipboard" tone="violet" title="Review a treatment plan" detail={`${p.title} · ${p.clinic}`} to={`/my/plans/${p.id}`} action="Review" />
+              ))}
+              {forms.map(({ form, booking }) => (
+                <Todo key={`${booking.id}-${form.id}`} icon="file" tone="blue" title={`Fill in ${form.title}`} detail={`Before your ${booking.service} visit on ${dateLabel(booking.date)}`} to={`/my/bookings/${booking.id}/forms/${form.id}`} action="Fill in" />
+              ))}
+            </ul>
+          ) : (
+            <div className="ph-all-set">
+              <span className="ph-ic green" aria-hidden="true"><Icon name="check" size={18} /></span>
+              <p><b>You’re all set</b><span className="muted">No bills to pay, plans to review or forms to fill in.</span></p>
+            </div>
+          )}
+        </section>
       </div>
+
       <div className="ph-chart">
         <ChartCard
           id="ph-visits" icon="activity" tone="primary" title="Your visits, last 12 months"
@@ -81,14 +122,14 @@ function HomeBody() {
           <ColumnChart rows={visits} unit="Visits" empty="No visits in the last 12 months." />
         </ChartCard>
       </div>
-    </>
+    </div>
   );
 }
 
 export function MyHome() {
   return (
     <SignedIn title="Home">
-      <PortalPage title="Home" subtitle="Your next visit, bills and forms at a glance" tabs>
+      <PortalPage title="Home" subtitle="Your next visit and anything waiting for you" tabs wide>
         <HomeBody />
       </PortalPage>
     </SignedIn>

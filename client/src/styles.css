@@ -4806,3 +4806,42 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-member .pt-person { min-width: 0; }
 .pt .pt-member .pt-person b, .pt .pt-member .pt-person small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pt .pt-link-row:not(.danger) .pt-link-text { color: var(--pt-ink); }
+
+/* Patient portal Home: the next visit and a to-do list side by side on wide screens, the visits chart under them. */
+.ph-stack { display: grid; gap: 18px; }
+.ph-grid { display: grid; gap: 18px; align-items: start; }
+@media (min-width: 1100px) { .ph-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; } }
+.ph-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ph-card-top .pt-card-h { margin: 0; }
+.ph-more { font-size: 13.5px; font-weight: 600; color: var(--pt-teal); text-decoration: none; white-space: nowrap; }
+.ph-more:hover { text-decoration: underline; }
+.ph-next, .ph-todo { display: flex; flex-direction: column; gap: 16px; }
+.ph-next-body { display: flex; align-items: center; gap: 18px; padding: 16px; border-radius: 14px; background: linear-gradient(135deg, #effaf7, #f3f6ff); }
+.ph-next-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ph-next-when { font-size: 13.5px; font-weight: 600; color: var(--pt-teal); }
+.ph-next-time { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--pt-ink); }
+.ph-next-svc { font-size: 15.5px; color: var(--pt-ink); }
+.ph-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-muted); min-width: 0; }
+.ph-meta svg { flex: none; color: var(--text-soft); }
+.ph-next-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+.pt .ph-next-actions .btn { height: 44px; padding: 0 18px; gap: 8px; }
+.pt .ph-next-actions .btn.primary { flex: 1 1 160px; }
+.ph-next-empty, .ph-all-set { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px; border-radius: 14px; background: var(--surface-muted); }
+.ph-next-empty p, .ph-all-set p { flex: 1 1 200px; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.ph-all-set { background: #f0fbf4; }
+.ph-todo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ph-todo-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.ph-todo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ph-todo-text b { font-size: 14.5px; }
+.ph-todo-text small { font-size: 13px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt .ph-todo-row .btn { flex: none; min-width: 80px; }
+.ph-ic.rose { background: #ffe9ec; color: #be123c; }
+.ph-ic.green { background: #e6f6eb; color: #15803d; }
+.ph-ic { width: 40px; height: 40px; }
+.ph-stack > *, .ph-grid > * { min-width: 0; }
+.pt .ph-more { color: var(--pt-teal); }
+@media (max-width: 559px) {
+  .ph-next-body { gap: 14px; padding: 14px; }
+  .ph-next-time { font-size: 19px; }
+  .ph-todo-text small { white-space: normal; }
+}
