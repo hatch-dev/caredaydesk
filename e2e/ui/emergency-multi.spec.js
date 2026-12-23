@@ -82,7 +82,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await phone.getByLabel('What’s the emergency?').fill('Broken tooth, bleeding');
     await phone.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(phone.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
-    await expect(phone.locator('.pt-facts')).toContainText('13:00');
+    await expect(phone.locator('.pt-ticket-main')).toContainText('13:00');
   });
 
   await test.step('two services in one visit', async () => {

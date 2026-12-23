@@ -121,7 +121,7 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await page.getByRole('button', { name: 'Confirm booking' }).click();
 
   await expect(page.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
-  await expect(page.locator('.pt-facts')).toContainText(time);
+  await expect(page.locator('.pt-ticket-main')).toContainText(time);
   await expect(page.locator('.pt-facts')).toContainText('Dr. QA Owner');
   await shot(page, 'p07-booked.png');
   await page.getByRole('link', { name: 'View my bookings' }).click();
