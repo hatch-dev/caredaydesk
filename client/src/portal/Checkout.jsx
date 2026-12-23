@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
+import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
 import { FieldErr, PortalPage, SignInCard, Summary, clock, dateLabel, instantLabel, money, portal, toneOf, usePatient, usePortal, useCountdown } from './kit.jsx';
@@ -230,15 +231,15 @@ function Details({ hold, reload }) {
 
           <section className="pt-card">
             <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
-            <p className="muted small pt-card-sub">Helps the practitioner prepare. Only the clinic sees this.</p>
+            <p className="muted small pt-card-sub">Helps the practitioner prepare. Only the clinic sees this. Type each one and press Enter.</p>
             <div className="pt-form mt-12">
               <div className="field">
                 <label htmlFor="d-allergies">Allergies <span className="opt">Optional</span></label>
-                <input id="d-allergies" className="input" placeholder="None" maxLength={300} value={v.allergies} onChange={set('allergies')} />
+                <TagInput id="d-allergies" placeholder="e.g. Penicillin (leave empty if none)" maxLength={300} value={v.allergies} onChange={(t) => set('allergies')({ target: { value: t } })} />
               </div>
               <div className="field">
                 <label htmlFor="d-conditions">Current medicines or conditions <span className="opt">Optional</span></label>
-                <input id="d-conditions" className="input" maxLength={500} value={v.conditions} onChange={set('conditions')} />
+                <TagInput id="d-conditions" placeholder="e.g. Diabetes or Metformin daily" maxLength={500} value={v.conditions} onChange={(t) => set('conditions')({ target: { value: t } })} />
               </div>
             </div>
           </section>

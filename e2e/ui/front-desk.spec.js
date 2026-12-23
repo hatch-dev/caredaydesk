@@ -58,9 +58,17 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByText('Under 18: link a parent or guardian')).toBeVisible();
     await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
     await expect(page.getByText(/^\d+ years old$/)).toBeVisible();
-    await page.getByLabel(/^Allergies/).fill('Penicillin');
+    // Health answers are chips: Enter adds one, a pasted list splits at its commas, × takes one away.
+    const allergies = page.getByLabel(/^Allergies/);
+    await allergies.fill('Penicillin');
+    await allergies.press('Enter');
+    await allergies.fill('Latex');
+    await allergies.press('Enter');
+    await expect(page.locator('.multipick-chip')).toHaveText(['Penicillin×', 'Latex×']);
+    await page.getByRole('button', { name: 'Remove Latex' }).click();
     await page.getByLabel(/^Current medicines or conditions/).fill('Thyroid, takes thyroxine');
     await page.getByLabel(/accepted by the patient/).check();
+    await expect(page.locator('.multipick-chip')).toHaveText(['Penicillin×', 'Thyroid×', 'takes thyroxine×']);
     await shot(page, 'desk-register.png');
     // On a wide screen the cards sit in two columns, and Save stays in view at the bottom while the page scrolls.
     await page.setViewportSize({ width: 1920, height: 1000 });
@@ -81,8 +89,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit Priya Sharma');
     await expect(page.getByLabel(/^Full name/)).toHaveValue('Priya Sharma');
     await expect(page.getByRole('radio', { name: 'Female' })).toBeChecked();
-    await expect(page.getByLabel(/^Allergies/)).toHaveValue('Penicillin');
-    await expect(page.getByLabel(/^Current medicines or conditions/)).toHaveValue('Thyroid, takes thyroxine');
+    await expect(page.locator('.multipick-chip')).toHaveText(['Penicillin×', 'Thyroid×', 'takes thyroxine×']);
     await page.getByRole('button', { name: 'Save patient' }).click();
     await expect(page.getByRole('status')).toContainText('No changes to save.');
   });

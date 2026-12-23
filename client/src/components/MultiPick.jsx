@@ -1,8 +1,9 @@
 // Pick several from a list, as chips: type to filter, click or Enter to add, × or Backspace to remove. Something not
-// in the list can be added too ("Add “…”"). The list is grouped: [{ label, options: [string] }].
+// in the list can be added too ("Add “…”"); pasted text with commas becomes one chip per item. The list is grouped:
+// [{ label, options: [string] }]. addOnBlur: typed text left in the box becomes a chip when the box loses focus.
 import { useId, useRef, useState } from 'react';
 
-export default function MultiPick({ id, values, onChange, groups, placeholder = 'Search or type', max = Infinity, invalid = false, describedBy, allowCustom = true }) {
+export default function MultiPick({ id, values, onChange, groups, placeholder = 'Search or type', max = Infinity, invalid = false, describedBy, allowCustom = true, addOnBlur = false, maxLength }) {
   const input = useRef(null);
   const listId = `${useId()}-list`;
   const [query, setQuery] = useState('');
@@ -23,6 +24,30 @@ export default function MultiPick({ id, values, onChange, groups, placeholder = 
     if (!v || full) return;
     onChange([...values, v]);
     setQuery('');
+    setActive(0);
+  };
+  // Several at once (pasted "Penicillin, latex"): each new one a chip, repeats skipped.
+  const addAll = (list) => {
+    const seen = new Set(taken);
+    const next = [...values];
+    for (const t of list) {
+      const v = t.trim();
+      if (v && !seen.has(v.toLowerCase()) && next.length < max) {
+        next.push(v);
+        seen.add(v.toLowerCase());
+      }
+    }
+    if (next.length !== values.length) onChange(next);
+  };
+  const type = (text) => {
+    if (allowCustom && /[,;\n]/.test(text)) {
+      const parts = text.split(/[,;\n]/);
+      addAll(parts.slice(0, -1));
+      setQuery(parts[parts.length - 1].trimStart());
+    } else {
+      setQuery(text);
+    }
+    setOpen(true);
     setActive(0);
   };
   const remove = (v) => onChange(values.filter((x) => x !== v));
@@ -68,13 +93,18 @@ export default function MultiPick({ id, values, onChange, groups, placeholder = 
         aria-autocomplete="list"
         aria-activedescendant={open && items.length ? `${listId}-${Math.min(active, items.length - 1)}` : undefined}
         aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         value={query}
+        maxLength={maxLength}
         placeholder={full ? '' : values.length ? 'Add more' : placeholder}
         disabled={full && !values.length}
-        onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
+        onChange={(e) => type(e.target.value)}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setOpen(false);
+          if (addOnBlur && custom) add(custom);
+        }}
         onKeyDown={onKeyDown}
         autoComplete="off"
       />

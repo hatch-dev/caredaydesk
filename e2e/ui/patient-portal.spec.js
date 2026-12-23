@@ -112,6 +112,8 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(page.getByText('Enter the date of birth')).toBeVisible();
   await expect(page.getByText('Choose the gender')).toBeVisible();
   await expect(page.getByText('Agree to the clinic’s terms to book')).toBeVisible();
+  // Typed but not entered: it became a chip when the box lost focus.
+  await expect(page.locator('.multipick-chip')).toHaveText(['Penicillin×']);
   await page.getByLabel(/^Date of birth/).fill('1990-05-14');
   await page.getByLabel(/^Gender/).selectOption('Female');
   await page.getByLabel(/I agree to the clinic's terms/).check();

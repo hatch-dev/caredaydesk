@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
 import Icon from '../../components/Icon.jsx';
+import TagInput from '../../components/TagInput.jsx';
 import { SaveMessage, useSaver } from '../SetupKit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { patientLine, usePatientSearch } from './deskKit.jsx';
@@ -244,17 +245,17 @@ function PatientForm({ form, record }) {
         <div className="pt-stack">
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
-          <p className="muted small pt-card-sub">Shown to the care team as alerts. Separate several with commas.</p>
+          <p className="muted small pt-card-sub">Shown to the care team as alerts. Type each one and press Enter.</p>
           <div className="pt-form mt-12">
             <div className="field">
               <label htmlFor="allergies">Allergies <Opt /></label>
-              <input className="input" placeholder="e.g. Penicillin, latex (leave empty if none)" maxLength={300} {...bind('allergies')} {...invalid('allergies')} />
+              <TagInput id="allergies" placeholder="e.g. Penicillin (leave empty if none)" maxLength={300} value={values.allergies} onChange={(t) => set('allergies', t)} invalid={!!errors.allergies} />
               {reported.length > 0 && <span className="hint">From their portal account: {reported.map((a) => a.text).join(', ')}</span>}
               <FieldErr msg={errors.allergies} />
             </div>
             <div className="field">
               <label htmlFor="conditions">Current medicines or conditions <Opt /></label>
-              <input className="input" placeholder="e.g. Diabetes, takes metformin daily" maxLength={500} {...bind('conditions')} {...invalid('conditions')} />
+              <TagInput id="conditions" placeholder="e.g. Diabetes or Metformin daily" maxLength={500} value={values.conditions} onChange={(t) => set('conditions', t)} invalid={!!errors.conditions} />
               <FieldErr msg={errors.conditions} />
             </div>
           </div>

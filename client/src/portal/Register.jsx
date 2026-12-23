@@ -1,6 +1,7 @@
 // FD-23: the patient fills in the self-registration link the clinic sent them. No sign-in: the link is the key.
 import { useState } from 'react';
 import { useParams } from 'react-router';
+import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { FieldErr, PortalPage, portal, usePortal } from './kit.jsx';
 
@@ -47,10 +48,12 @@ function RegisterForm({ token, data, onDone }) {
       setBusy(false);
     }
   };
-  const field = (k, label, { type = 'text', optional = false, auto } = {}) => (
+  const field = (k, label, { type = 'text', optional = false, auto, tags = false } = {}) => (
     <div className="field">
       <label htmlFor={`reg-${k}`}>{label} {optional && <span className="opt">Optional</span>}</label>
-      <input id={`reg-${k}`} className="input" type={type} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />
+      {tags
+        ? <TagInput id={`reg-${k}`} maxLength={k === 'allergies' ? 300 : 500} value={v[k]} onChange={(t) => set(k)({ target: { value: t } })} invalid={!!errors[k]} />
+        : <input id={`reg-${k}`} className="input" type={type} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />}
       <FieldErr msg={errors[k]} />
     </div>
   );
@@ -77,8 +80,8 @@ function RegisterForm({ token, data, onDone }) {
       </div>
       {field('address', 'Address', { optional: true, auto: 'street-address' })}
       {field('emergencyContact', 'Emergency contact', { optional: true })}
-      {field('allergies', 'Allergies', { optional: true })}
-      {field('conditions', 'Medical conditions', { optional: true })}
+      {field('allergies', 'Allergies', { optional: true, tags: true })}
+      {field('conditions', 'Medical conditions', { optional: true, tags: true })}
       {data.privacy && (
         <details>
           <summary>{data.privacy.title} ({data.privacy.version})</summary>

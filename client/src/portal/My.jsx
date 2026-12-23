@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
+import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { FieldErr, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
@@ -524,7 +525,7 @@ function PersonForm({ person, self = false, email: emailNow = '', relations, gen
       )}
       <div className="field">
         <label htmlFor={`${idp}-allergies`}>Allergies <span className="opt">Optional</span></label>
-        <input id={`${idp}-allergies`} className="input" value={v.allergies} onChange={set('allergies')} />
+        <TagInput id={`${idp}-allergies`} placeholder="Type one and press Enter" maxLength={300} value={v.allergies} onChange={(t) => set('allergies')({ target: { value: t } })} />
       </div>
       {errors.form && <p className="alert error">{errors.form}</p>}
       {removeError && <p className="alert error">{removeError.message}</p>}
