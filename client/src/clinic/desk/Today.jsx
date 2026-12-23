@@ -16,7 +16,28 @@ const waitedFor = (since) => {
 };
 
 const ACTION_LABEL = { check_in: 'Check in', send_in: 'Send in', complete: 'Complete', no_show: 'No-show' };
-const STATUSES = [['confirmed', 'Scheduled'], ['arrived', 'Arrived'], ['in_treatment', 'In treatment'], ['completed', 'Completed'], ['no_show', 'No-show'], ['cancelled', 'Cancelled']];
+// Each count is also the queue's filter: click one to see only those, click it again for everyone.
+const STATUSES = [
+  ['confirmed', 'Scheduled', 'calendar'], ['arrived', 'Arrived', 'users'], ['in_treatment', 'In treatment', 'stethoscope'],
+  ['completed', 'Completed', 'check'], ['no_show', 'No-show', 'alert'], ['cancelled', 'Cancelled', 'close'],
+];
+
+/** The clinic's time now as "HH:MM", for the "Now" line in the queue. */
+const clockIn = (timeZone) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: timeZone || undefined }).format(new Date());
+
+/** A card in the side column: an icon tile, the title and a count. */
+function SideCard({ id, icon, tone, title, count, countTone = 'muted', children }) {
+  return (
+    <section className="card desk-card side-card" aria-labelledby={id}>
+      <div className="side-card-head">
+        <span className={`side-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={16} /></span>
+        <h2 id={id}>{title}</h2>
+        {count != null && <span className={`badge ${countTone}`}>{count}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 /** Cancel with a reason. */
 export function CancelDialog({ appt, reasons, onClose, onDone }) {
@@ -99,10 +120,13 @@ function DeskNote({ initial }) {
     }
   };
   return (
-    <section className="card desk-card">
-      <label htmlFor="desk-note" className="field-legend">Quick note for the desk</label>
+    <section className="card desk-card side-card">
+      <div className="side-card-head">
+        <span className="side-ic violet" aria-hidden="true"><Icon name="edit" size={16} /></span>
+        <label htmlFor="desk-note" className="side-card-title">Quick note for the desk</label>
+      </div>
       <textarea id="desk-note" className="input" rows={2} maxLength={300} value={text} placeholder="e.g. Dr. Rao running 10 min late" onChange={(e) => { setText(e.target.value.replace(/^\s+/, '')); setMsg(null); }} onBlur={save} />
-      {msg && <p className="muted small mt-4" role="status">{msg}</p>}
+      <p className="muted small mt-4" role="status">{msg ?? 'Everyone at the desk sees it. Saved when you click away.'}</p>
     </section>
   );
 }
@@ -115,7 +139,6 @@ export function TodayBoard({ embedded = false }) {
   const { data, error, reload } = useClinicData('/today');
   const [who, setWho] = useState('');
   const [status, setStatus] = useState('');
-  const [showCancelled, setShowCancelled] = useState(false);
   const [cancelling, setCancelling] = useState(null);
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState(location.state?.notice ?? null);
@@ -165,7 +188,18 @@ export function TodayBoard({ embedded = false }) {
   };
 
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
-  const rows = data.queue.filter((a) => (showCancelled || status === 'cancelled' || a.status !== 'cancelled') && (!who || a.practitionerId === who) && (!status || a.status === status));
+  // Cancelled ones only show when their count is picked.
+  const rows = data.queue.filter((a) => (status ? a.status === status : a.status !== 'cancelled') && (!who || a.practitionerId === who));
+  const statusLabel = STATUSES.find(([k]) => k === status)?.[1];
+  const withRooms = rows.some((a) => a.rooms.length);
+  // The "Now" line goes before the first appointment still to come.
+  const now = clockIn(meta.timezone);
+  const nowAt = rows.findIndex((a) => a.time > now);
+  const nowRow = (
+    <tr key="now" className="queue-now" aria-hidden="true">
+      <td colSpan={4}><span className="queue-now-line"><b>Now · {now}</b></span></td>
+    </tr>
+  );
   const Head = embedded ? 'h2' : 'h1';
   return (
     <div className={`page today-page${embedded ? ' embedded' : ''}`}>
@@ -188,61 +222,79 @@ export function TodayBoard({ embedded = false }) {
       )}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
 
-      <div className="today-stats">
-        {STATUSES.map(([k, label]) => (
-          <div key={k} className="stat"><div className="label">{label}</div><div className="value">{data.counts[k]}</div></div>
+      <div className="today-stats" role="group" aria-label="Show in the queue">
+        {STATUSES.map(([k, label, icon]) => (
+          <button key={k} type="button" className={`today-stat tone-${k}${status === k ? ' on' : ''}`} aria-pressed={status === k} onClick={() => setStatus(status === k ? '' : k)}>
+            <span className="today-stat-top"><span className="label">{label}</span><span className="today-stat-ic" aria-hidden="true"><Icon name={icon} size={15} /></span></span>
+            <span className="value">{data.counts[k]}</span>
+          </button>
         ))}
       </div>
 
       <div className="two-col today-cols mt-16">
         <section className="card" aria-labelledby="queue-title">
           <div className="card-title-row queue-head">
-            <h2 id="queue-title">Queue</h2>
+            <h2 id="queue-title">Queue <span className="queue-count">{rows.length}</span></h2>
             <div className="queue-filters">
+              {status && (
+                <button type="button" className="queue-chip" onClick={() => setStatus('')} aria-label={`Showing ${statusLabel} only. Show everyone`}>
+                  {statusLabel} only <Icon name="close" size={13} />
+                </button>
+              )}
               {data.practitioners.length > 1 && (
                 <select className="input sm" aria-label="Practitioner" value={who} onChange={(e) => setWho(e.target.value)}>
                   <option value="">All practitioners</option>
                   {data.practitioners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               )}
-              <select className="input sm" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="">All statuses</option>
-                {STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-              <label className="inline-check small"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Show cancelled</label>
             </div>
           </div>
           {rows.length === 0 ? (
-            <p className="rooms-empty muted">{data.queue.length ? 'No appointments match.' : 'No appointments today yet.'}</p>
+            <div className="queue-empty">
+              <span className="queue-empty-ic" aria-hidden="true"><Icon name="calendar" size={22} /></span>
+              <p>{data.queue.length ? `No ${statusLabel ? statusLabel.toLowerCase() : ''} appointments${who ? ' for this practitioner' : ''}.`.replace('  ', ' ') : 'No appointments today yet.'}</p>
+              {!data.queue.length && data.canBook && <Link to={to('appointments/new')} className="btn primary sm">+ Book appointment</Link>}
+            </div>
           ) : (
             <div className="table-wrap">
               <table className="table queue-table">
-                <thead><tr><th scope="col">Time</th><th scope="col">Patient</th><th scope="col">Service</th><th scope="col">With</th><th scope="col">Room</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                <thead><tr><th scope="col">Time</th><th scope="col">Patient</th><th scope="col">Service</th><th scope="col">Status</th></tr></thead>
                 <tbody>
-                  {rows.map((a) => (
-                    <tr key={a.id}>
-                      <td>{a.time}</td>
-                      <td>
-                        <Link to={to(`patients/${a.patient.id}`)} className="name">{a.patient.name}</Link>
-                        {a.walkIn && <span className="badge muted"> Walk-in</span>}
-                        <AlertChips alerts={a.patient.alerts} />
-                        <div className="muted small">{[a.patient.patientNo, a.patient.minor ? 'minor' : null, a.deposit?.status === 'paid' ? `deposit ${money(a.deposit.amount)}` : null].filter(Boolean).join(' · ')}</div>
-                        {a.due > 0 && <div className="small due-line">Due {money(a.due)}</div>}
-                        {a.note && <div className="muted small">Note: {a.note}</div>}
-                      </td>
-                      <td>{a.service}{a.series && <div className="muted small">{a.series}</div>}</td>
-                      <td>{a.practitioner}</td>
-                      <td>{a.rooms.join(', ') || '—'}</td>
-                      <td>
-                        <StatusBadge status={a.status} label={a.statusLabel} />
-                        {a.waitingMin != null && <div className="muted small">waiting {a.waitingMin} min</div>}
-                        {a.inTreatmentMin != null && <div className="muted small">{a.inTreatmentMin} min</div>}
-                        {a.status === 'cancelled' && a.cancelReason && <div className="muted small">{a.cancelReason}</div>}
+                  {rows.flatMap((a, i) => [
+                    ...(i === nowAt && !status ? [nowRow] : []),
+                    <tr key={a.id} className={`queue-row is-${a.status}`}>
+                      <td className="queue-time">
+                        <b>{a.time}</b>
+                        {a.walkIn && <span className="badge muted">Walk-in</span>}
                       </td>
                       <td>
-                        <div className="row-actions">
-                          {a.actions.filter((x) => ACTION_LABEL[x]).map((x, i) => (
-                            <button key={x} type="button" className={`btn sm${i === 0 && x !== 'no_show' ? ' primary' : ''}`} disabled={!!busy} onClick={() => act(a, x)}
+                        <div className="queue-patient">
+                          <span className={`queue-avatar tone-${a.status}`} aria-hidden="true">{initialsOf(a.patient.name)}</span>
+                          <div className="queue-patient-main">
+                            <Link to={to(`patients/${a.patient.id}`)} className="name">{a.patient.name}</Link>
+                            <div className="muted small">{[a.patient.patientNo, a.patient.minor ? 'minor' : null, a.deposit?.status === 'paid' ? `deposit ${money(a.deposit.amount)}` : null].filter(Boolean).join(' · ')}</div>
+                            <AlertChips alerts={a.patient.alerts} />
+                            {a.due > 0 && <div className="small due-line">Due {money(a.due)}</div>}
+                            {a.note && <div className="muted small">Note: {a.note}</div>}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="queue-service">{a.service}</div>
+                        <div className="muted small">with {a.practitioner}{withRooms && a.rooms.length ? ` · ${a.rooms.join(', ')}` : ''}</div>
+                        {a.series && <div className="muted small">{a.series}</div>}
+                      </td>
+                      <td className="queue-status">
+                        {/* Where they are, then what to do next. */}
+                        <div className="queue-status-line">
+                          <StatusBadge status={a.status} label={a.statusLabel} />
+                          {a.waitingMin != null && <span className="muted small">waiting {a.waitingMin} min</span>}
+                          {a.inTreatmentMin != null && <span className="muted small">{a.inTreatmentMin} min</span>}
+                        </div>
+                        {a.status === 'cancelled' && a.cancelReason && <div className="muted small mt-4">{a.cancelReason}</div>}
+                        <div className="row-actions queue-actions">
+                          {a.actions.filter((x) => ACTION_LABEL[x]).map((x, j) => (
+                            <button key={x} type="button" className={`btn sm${j === 0 && x !== 'no_show' ? ' primary' : ''}`} disabled={!!busy} onClick={() => act(a, x)}
                               aria-label={`${ACTION_LABEL[x]} ${a.patient.name}`}>
                               {busy === `${a.id}:${x}` ? '…' : ACTION_LABEL[x]}
                             </button>
@@ -254,8 +306,9 @@ export function TodayBoard({ embedded = false }) {
                           <RowMenu a={a} onCancel={setCancelling} />
                         </div>
                       </td>
-                    </tr>
-                  ))}
+                    </tr>,
+                  ])}
+                  {nowAt === -1 && !status && nowRow}
                 </tbody>
               </table>
             </div>
@@ -264,28 +317,27 @@ export function TodayBoard({ embedded = false }) {
 
         <div className="desk-col">
           {data.newOnline?.length > 0 && (
-            <section className="card desk-card" aria-labelledby="online-title">
-              <div className="card-title-row"><h2 id="online-title">New online bookings</h2><span className="badge muted">{data.newOnline.length}</span></div>
-              <ul className="record-list mt-8">
+            <SideCard id="online-title" icon="globe" tone="blue" title="New online bookings" count={data.newOnline.length} countTone="info">
+              <ul className="side-list">
                 {data.newOnline.map((b) => (
-                  <li key={b.id}><span><Link to={to(`patients/${b.patientId}`)}>{b.patient}</Link> · {b.service}<span className="muted small"><br />{b.when}</span></span></li>
+                  <li key={b.id}>
+                    <span className="side-avatar" aria-hidden="true">{initialsOf(b.patient)}</span>
+                    <span className="side-main">
+                      <Link to={to(`patients/${b.patientId}`)}>{b.patient}</Link>
+                      <span className="side-meta">{b.service} · {b.when}</span>
+                    </span>
+                  </li>
                 ))}
               </ul>
-            </section>
+            </SideCard>
           )}
           {data.attention.length > 0 && (
-            <section className="card desk-card" aria-labelledby="attention-title">
-              <h2 id="attention-title">Needs attention</h2>
+            <SideCard id="attention-title" icon="alert" tone="red" title="Needs attention" count={data.attention.length} countTone="error">
               {data.attention.map((x) => <p key={x.key} className="alert warn mt-8">{x.text}</p>)}
-            </section>
+            </SideCard>
           )}
           {data.waitlist && (
-            <section className="card desk-card wl-card" aria-labelledby="waitlist-title">
-              <div className="card-title-row">
-                <span className="wl-head-ic" aria-hidden="true"><Icon name="clock" size={16} /></span>
-                <h2 id="waitlist-title">Waiting list</h2>
-                <span className={`badge ${data.waitlist.length ? 'warn' : 'muted'}`}>{data.waitlist.length}</span>
-              </div>
+            <SideCard id="waitlist-title" icon="clock" tone="amber" title="Waiting list" count={data.waitlist.length} countTone={data.waitlist.length ? 'warn' : 'muted'}>
               {data.waitlist.length ? (
                 <ul className="wl-list">
                   {data.waitlist.map((w) => (
@@ -314,15 +366,18 @@ export function TodayBoard({ embedded = false }) {
               ) : (
                 <div className="wl-empty"><Icon name="check" size={16} /><span>No one is waiting.</span></div>
               )}
-            </section>
+            </SideCard>
           )}
           {data.followUps?.length > 0 && (
-            <section className="card desk-card" aria-labelledby="fu-title">
-              <div className="card-title-row"><h2 id="fu-title">Follow-ups to book</h2><span className="badge muted">{data.followUps.length}</span></div>
-              <ul className="record-list mt-8">
+            <SideCard id="fu-title" icon="calendarCheck" tone="teal" title="Follow-ups to book" count={data.followUps.length}>
+              <ul className="side-list">
                 {data.followUps.map((f) => (
                   <li key={f.id}>
-                    <span><Link to={to(`patients/${f.patientId}`)}>{f.patient}</Link> · {f.label}</span>
+                    <span className="side-avatar" aria-hidden="true">{initialsOf(f.patient)}</span>
+                    <span className="side-main">
+                      <Link to={to(`patients/${f.patientId}`)}>{f.patient}</Link>
+                      <span className="side-meta">{f.label}</span>
+                    </span>
                     {data.canBook && (
                       <span className="row-actions">
                         <Link className="btn sm" to={to(`appointments/new?patient=${f.patientId}${f.serviceId ? `&service=${f.serviceId}` : ''}`)}>Book</Link>
@@ -332,7 +387,7 @@ export function TodayBoard({ embedded = false }) {
                   </li>
                 ))}
               </ul>
-            </section>
+            </SideCard>
           )}
           {data.canBook && <DeskNote initial={data.deskNote} />}
         </div>

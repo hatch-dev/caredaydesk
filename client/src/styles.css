@@ -10,7 +10,7 @@
 @font-face { font-family: 'Poppins'; font-style: normal; font-weight: 600; font-display: swap; src: url('./assets/fonts/poppins-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Poppins'; font-style: normal; font-weight: 700 900; font-display: swap; src: url('./assets/fonts/poppins-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
-/* A fallback for any currency sign Poppins lacks. On Windows, Chrome draws newer currency signs such as ₹ as an empty box
+/* A fallback for any currency sign Poppins lacks. On Windows, Chrome draws newer currency signs such as â‚¹ as an empty box
    in Segoe UI and Arial, so those (and only those) come from Nirmala UI (Windows 10 and 11) or another system font. */
 @font-face {
   font-family: 'CDD Currency';
@@ -1796,7 +1796,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
   .clinic-shell .mobile-bar .clinic-brand .brand-text small { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
 }
 
-/* ---------------------------------------------------------------- Roles & permissions (A03.8–A03.10) */
+/* ---------------------------------------------------------------- Roles & permissions (A03.8â€“A03.10) */
 .role-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .role-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { .role-layout { grid-template-columns: 1fr; } }
@@ -2020,7 +2020,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .svc-more { padding: 0; }
 .svc-more > summary { display: flex; align-items: baseline; gap: 0; padding: 14px 18px; cursor: pointer; list-style: none; font-size: 14px; }
 .svc-more > summary::-webkit-details-marker { display: none; }
-.svc-more > summary::before { content: '▸'; flex: none; width: 16px; color: var(--text); transition: transform 0.15s; }
+.svc-more > summary::before { content: 'â–¸'; flex: none; width: 16px; color: var(--text); transition: transform 0.15s; }
 .svc-more[open] > summary::before { transform: rotate(90deg); }
 .svc-more > summary b { flex: none; font-weight: 600; }
 .svc-more-summary { min-width: 0; color: var(--text-muted); white-space: pre-wrap; }
@@ -2086,7 +2086,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .multipick-list [role='option'].on { background: var(--primary-soft); color: #1d3fa8; }
 .multipick-custom { margin-top: 4px; border-top: 1px solid #eef0f3; font-weight: 600; }
 
-/* ---------------------------------------------------------------- patient portal (P01–P10): one narrow column */
+/* ---------------------------------------------------------------- patient portal (P01â€“P10): one narrow column */
 .pt { min-height: 100vh; background: var(--bg); }
 .pt-head { background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
 .pt-head-in { max-width: 1040px; margin: 0 auto; padding: 0 16px; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -2790,7 +2790,7 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .pt-forms a { font-weight: 600; }
 .pt-consent { white-space: pre-wrap; line-height: 1.55; max-height: 50vh; overflow-y: auto; }
 
-/* ---------------------------------------------------------------- front desk (R01–R05) */
+/* ---------------------------------------------------------------- front desk (R01â€“R05) */
 .desk-page .page-head { margin-bottom: 16px; }
 .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .desk-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
@@ -2901,13 +2901,109 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .today-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
 .today-head h2 { font-size: 22px; }
 .today-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-.today-cols { grid-template-columns: minmax(0, 1fr) 300px; }
-.queue-head { padding: 14px 16px 0; flex-wrap: wrap; }
+.today-cols { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+/* The counts double as the queue's filter. Each status has its colour: the tile's icon, its ring when picked, the
+   patient's initials in the queue. */
+.today-page { --t-confirmed: #5b6472; --t-confirmed-bg: #eef0f3; --t-arrived: #b45309; --t-arrived-bg: #fff1de; --t-in_treatment: #2f5be7; --t-in_treatment-bg: #e9efff;
+  --t-completed: #15803d; --t-completed-bg: #e6f6eb; --t-no_show: #2b2f36; --t-no_show-bg: #e4e6ea; --t-cancelled: #c0352b; --t-cancelled-bg: #fdecea; }
+.today-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px; text-align: left; font: inherit; color: var(--text); cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.today-stat:hover { border-color: #c9d0dc; box-shadow: 0 10px 24px -16px rgba(16, 24, 40, 0.4); transform: translateY(-1px); }
+.today-stat:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.today-stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.today-stat .label { font-size: 13px; font-weight: 500; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.today-stat .value { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+.today-stat-ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0; }
+.today-stat.on { border-color: currentColor; box-shadow: 0 0 0 3px var(--ring); }
+.today-stat.on .label { color: inherit; }
+.today-stat.on .value { color: var(--text); }
+.today-stat.tone-confirmed { --ring: var(--t-confirmed-bg); } .today-stat.tone-confirmed .today-stat-ic { background: var(--t-confirmed-bg); color: var(--t-confirmed); } .today-stat.tone-confirmed.on { color: var(--t-confirmed); }
+.today-stat.tone-arrived { --ring: var(--t-arrived-bg); } .today-stat.tone-arrived .today-stat-ic { background: var(--t-arrived-bg); color: var(--t-arrived); } .today-stat.tone-arrived.on { color: var(--t-arrived); }
+.today-stat.tone-in_treatment { --ring: var(--t-in_treatment-bg); } .today-stat.tone-in_treatment .today-stat-ic { background: var(--t-in_treatment-bg); color: var(--t-in_treatment); } .today-stat.tone-in_treatment.on { color: var(--t-in_treatment); }
+.today-stat.tone-completed { --ring: var(--t-completed-bg); } .today-stat.tone-completed .today-stat-ic { background: var(--t-completed-bg); color: var(--t-completed); } .today-stat.tone-completed.on { color: var(--t-completed); }
+.today-stat.tone-no_show { --ring: var(--t-no_show-bg); } .today-stat.tone-no_show .today-stat-ic { background: var(--t-no_show-bg); color: var(--t-no_show); } .today-stat.tone-no_show.on { color: var(--t-no_show); }
+.today-stat.tone-cancelled { --ring: var(--t-cancelled-bg); } .today-stat.tone-cancelled .today-stat-ic { background: var(--t-cancelled-bg); color: var(--t-cancelled); } .today-stat.tone-cancelled.on { color: var(--t-cancelled); }
+
+.queue-head { padding: 16px 18px 12px; flex-wrap: wrap; gap: 10px; }
+.queue-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.queue-count { min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--surface-muted); color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
 .queue-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.queue-filters .inline-check { margin-top: 0; }
-.queue-table td { vertical-align: top; }
-.queue-table .name { font-weight: 600; color: var(--text); text-decoration: none; margin-right: 6px; }
+.queue-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 12px; border: 1px solid #c9d4f5; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.queue-chip:hover { background: #dfe7ff; }
+.queue-table th { padding: 9px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.queue-table td { vertical-align: top; padding: 14px; }
+.queue-table th:first-child, .queue-table td:first-child { padding-left: 18px; }
+.queue-table th:last-child, .queue-table td:last-child { padding-right: 18px; }
+.queue-time { width: 1%; white-space: nowrap; }
+.queue-time b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.queue-time .badge { margin-top: 6px; }
+.queue-patient { display: flex; align-items: flex-start; gap: 10px; min-width: 170px; }
+.queue-patient-main { min-width: 0; display: grid; gap: 3px; justify-items: start; }
+.queue-avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--t-confirmed-bg); color: var(--t-confirmed); }
+.queue-avatar.tone-arrived { background: var(--t-arrived-bg); color: var(--t-arrived); }
+.queue-avatar.tone-in_treatment { background: var(--t-in_treatment-bg); color: var(--t-in_treatment); }
+.queue-avatar.tone-completed { background: var(--t-completed-bg); color: var(--t-completed); }
+.queue-avatar.tone-no_show { background: var(--t-no_show-bg); color: var(--t-no_show); }
+.queue-avatar.tone-cancelled { background: var(--t-cancelled-bg); color: var(--t-cancelled); }
+.queue-table .name { font-weight: 600; font-size: 14.5px; color: var(--text); text-decoration: none; }
 .queue-table .name:hover { text-decoration: underline; }
+.queue-table .alert-chips .badge { height: auto; min-height: 20px; white-space: normal; text-align: left; }
+.queue-table td:nth-child(3) { min-width: 130px; }
+.queue-service { font-weight: 500; }
+.queue-status { width: 1%; }
+.queue-status-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; white-space: nowrap; }
+.queue-status .queue-actions { margin-top: 10px; }
+.row-actions.queue-actions { flex-wrap: nowrap; }
+.queue-row.is-completed td, .queue-row.is-no_show td, .queue-row.is-cancelled td { background: #fbfbfc; }
+.queue-row.is-completed .queue-time b, .queue-row.is-no_show .queue-time b, .queue-row.is-cancelled .queue-time b { color: var(--text-muted); }
+.queue-row.is-arrived td:first-child { box-shadow: inset 3px 0 0 var(--t-arrived); }
+.queue-row.is-in_treatment td:first-child { box-shadow: inset 3px 0 0 var(--t-in_treatment); }
+/* Where the time is now, between what is done and what is still to come. */
+.queue-table tr.queue-now td { padding: 0 18px; border-bottom: 0; background: none; }
+.queue-table tbody tr.queue-now:hover { background: none; }
+.queue-now-line { position: relative; display: flex; align-items: center; height: 22px; }
+.queue-now-line::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid #e5484d; }
+.queue-now-line b { position: relative; padding: 1px 8px; border-radius: 999px; background: #e5484d; color: #fff; font-size: 11.5px; font-weight: 600; }
+.queue-empty { display: grid; justify-items: center; gap: 10px; padding: 36px 18px 40px; text-align: center; color: var(--text-muted); border-top: 1px solid var(--border); }
+.queue-empty p { margin: 0; }
+.queue-empty-ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--surface-muted); color: var(--text-muted); }
+
+/* The side column: one look for every card. */
+.side-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.side-card-head h2, .side-card-title { margin: 0; flex: 1; font-size: 15.5px; font-weight: 600; color: var(--text); }
+.side-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; }
+.side-ic.blue { background: #e9efff; color: #2f5be7; }
+.side-ic.amber { background: #fff1de; color: #b45309; }
+.side-ic.red { background: #fdecea; color: #c0352b; }
+.side-ic.teal { background: #e3f6f3; color: #0f766e; }
+.side-ic.violet { background: #f1ecff; color: #6941c6; }
+.side-card .alert.warn:first-of-type { margin-top: 0; }
+.side-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.side-list li { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; }
+.side-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: #e9efff; color: #2f5be7; }
+.side-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.side-main a { font-weight: 600; font-size: 14px; color: var(--text); }
+.side-meta { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* Up to 1400px the queue takes the full width and the side cards sit side by side under it. */
+@media (max-width: 1400px) {
+  .today-cols { grid-template-columns: minmax(0, 1fr); }
+  .today-cols .desk-col { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+}
+/* Phones: each appointment is a card (time beside the patient, the service and status under, the buttons last). */
+@media (max-width: 700px) {
+  .queue-table thead { display: none; }
+  .queue-table, .queue-table tbody { display: block; }
+  .queue-table tr.queue-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .queue-table tr.queue-row td { display: block; padding: 0; border: 0; background: none; }
+  .queue-table tr.queue-row td:first-child { grid-row: span 2; padding-left: 0; box-shadow: none; }
+  .queue-table tr.queue-row td:last-child { grid-column: 1 / -1; padding-right: 0; }
+  .queue-patient { min-width: 0; }
+  .row-actions.queue-actions { flex-wrap: wrap; justify-content: flex-start; }
+  .queue-status { width: auto; }
+  .queue-table tr.queue-now, .queue-table tr.queue-now td { display: block; padding: 6px 16px; }
+  .queue-row.is-arrived, .queue-row.is-in_treatment { box-shadow: inset 3px 0 0 var(--t-arrived); }
+  .queue-row.is-in_treatment { box-shadow: inset 3px 0 0 var(--t-in_treatment); }
+}
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .row-menu { position: relative; }
 .row-menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 150px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 10px 24px rgba(20, 23, 28, 0.12); display: grid; }
@@ -3013,7 +3109,7 @@ html.pt-root::-webkit-scrollbar { display: none; }
   .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
 }
 
-/* ---------------------------------------------------------------- in-clinic visit (V00–V08) */
+/* ---------------------------------------------------------------- in-clinic visit (V00â€“V08) */
 .visit-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; }
 .visit-who h1 { font-size: 20px; }
 .visit-who h1 a { color: inherit; text-decoration: none; }
@@ -3580,7 +3676,7 @@ fieldset.pt-q > legend { margin-bottom: 8px; }
 .leave-req-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
 .leave-checks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
 .leave-checks li { padding-left: 18px; position: relative; color: var(--text-muted); }
-.leave-checks li::before { content: '✓'; position: absolute; left: 0; color: var(--success); }
+.leave-checks li::before { content: 'âœ“'; position: absolute; left: 0; color: var(--success); }
 .leave-checks li.warn { color: var(--text); }
 .leave-checks li.warn::before { content: '!'; color: var(--warn); font-weight: 700; left: 4px; }
 .leave-balances { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }

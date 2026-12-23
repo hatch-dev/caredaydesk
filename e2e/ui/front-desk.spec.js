@@ -236,6 +236,16 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await row.getByRole('button', { name: 'Complete P Sharma' }).click();
     await expect(row).toContainText('Completed');
     await expect(page.locator('.today-stats')).toContainText('Completed1');
+    // The counts filter the queue: Arrived has no one now, Completed has P Sharma; clicking again shows everyone.
+    const tile = (name) => page.locator('.today-stats').getByRole('button', { name: new RegExp(`^${name}`) });
+    await tile('Arrived').click();
+    await expect(tile('Arrived')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('No arrived appointments.')).toBeVisible();
+    await tile('Completed').click();
+    await expect(row).toBeVisible();
+    await page.getByRole('button', { name: 'Showing Completed only. Show everyone' }).click();
+    await expect(tile('Completed')).toHaveAttribute('aria-pressed', 'false');
+    await expect(row).toBeVisible();
   });
 
   await test.step('the calendar: the booking in its column, the side panel, cancel with a reason', async () => {
