@@ -227,15 +227,33 @@ export function ChooseService() {
         </>
       )}
       {clinic && type === 'emergency' && (
-        <section className="pt-card">
-          <h2 className="pt-h2 first">Emergency booking</h2>
-          <p className="pt-meta"><Icon name="clock" size={14} />{[`${emergency.durationMin} min`, emergency.price != null && `${money(emergency.price, clinic.currency)} fee`].filter(Boolean).join(' · ')}</p>
-          <p className="mt-8">Emergency visits are seen in the clinic’s emergency times: {emergency.times}.</p>
-          <p className="muted small mt-8">You’ll tell the clinic what’s wrong before you confirm. If it’s life-threatening, call your local emergency number now.</p>
-          <div className="pt-cta">
-            <button type="button" className="btn primary lg block" onClick={() => navigate(`/book/${slug}/${emergency.id}/time?with=any`)}>Find the soonest emergency time</button>
-          </div>
-        </section>
+        <>
+          <StepHead eyebrow="Emergency booking" title="Book an emergency visit" text="For pain, swelling, bleeding or an injury that can’t wait. We’ll find the soonest emergency time." />
+          <section className="pt-card pt-emer">
+            <div className="pt-emer-head">
+              <span className="pt-tile red" aria-hidden="true"><Icon name="siren" size={24} /></span>
+              <div>
+                <h2 className="pt-emer-title">Emergency visit</h2>
+                <p className="muted small">Seen in the clinic’s emergency times, by the first free practitioner</p>
+              </div>
+            </div>
+            <dl className="pt-emer-facts">
+              <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="calendarCheck" size={18} /></span><dt>Emergency times</dt><dd>{emergency.times}</dd></div>
+              <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="clock" size={18} /></span><dt>Visit length</dt><dd>{emergency.durationMin} min</dd></div>
+              {emergency.price != null && <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="card" size={18} /></span><dt>Fee</dt><dd>{money(emergency.price, clinic.currency)}</dd></div>}
+            </dl>
+            <ol className="pt-emer-steps">
+              <li><span>1</span>Pick the soonest time</li>
+              <li><span>2</span>Tell the clinic what’s wrong</li>
+              <li><span>3</span>Confirm your visit</li>
+            </ol>
+            <p className="pt-emer-warn"><Icon name="alert" size={18} /><span><b>Life-threatening?</b> Don’t book: call your local emergency number now.</span></p>
+            <div className="pt-cta">
+              <button type="button" className="btn lg block pt-emergency-btn" onClick={() => navigate(`/book/${slug}/${emergency.id}/time?with=any`)}>Find the soonest emergency time<Icon name="arrow" size={18} /></button>
+            </div>
+          </section>
+          <p className="pt-foot-link"><button type="button" className="linklike" onClick={() => choose('regular')}>Not an emergency? Book a regular visit</button></p>
+        </>
       )}
       {clinic && type === 'regular' && (
         <>

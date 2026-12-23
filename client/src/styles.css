@@ -4626,3 +4626,20 @@ a.pk-person-name:hover { text-decoration: underline; }
 @media print {
   .pk-tile { box-shadow: none; }
 }
+/* Emergency step: what to expect, then one clear red button. */
+.pt-emer { display: grid; gap: 18px; }
+.pt-emer-head { display: flex; align-items: center; gap: 14px; }
+.pt-emer-title { margin: 0 0 2px; font-size: 18px; font-weight: 600; color: var(--pt-ink); }
+.pt-emer-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.pt-emer-facts > div { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--pt-page); }
+.pt-emer-fact-ic { grid-row: 1 / span 2; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #ffe4e8; color: #e11d48; }
+.pt-emer-facts dt { font-size: 12px; color: var(--text-muted); }
+.pt-emer-facts dd { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--pt-ink); }
+.pt-emer-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; color: var(--text-muted); }
+.pt-emer-steps li { display: inline-flex; align-items: center; gap: 8px; }
+.pt-emer-steps li span { width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; background: var(--primary-soft); color: var(--pt-teal); font-size: 12px; font-weight: 700; }
+.pt-emer-warn { margin: 0; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; font-size: 13.5px; }
+.pt-emer-warn svg { flex: 0 0 auto; margin-top: 1px; color: #e11d48; }
+.pt-emer-warn b { font-weight: 600; }
+.pt .pt-emer .btn.pt-emergency-btn { justify-content: center; min-height: 54px; font-size: 15.5px; }
+.pt-emer .pt-cta { margin-top: 0; }
