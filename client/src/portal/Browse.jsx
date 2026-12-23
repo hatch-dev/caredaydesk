@@ -407,7 +407,11 @@ export function ChoosePractitioner() {
               return away ? <div key={p.id} className="pt-choice off">{body}</div> : <ChoiceCard key={p.id} onClick={() => pick(p.id)}>{body}</ChoiceCard>;
             })}
           </div>
-          <p className="pt-foot-link"><button type="button" className="linklike" onClick={() => pick('any')}>Skip: any available</button></p>
+          <div className="pt-skip-cta">
+            <span className="pt-skip-ic" aria-hidden="true"><Icon name="clock" size={22} /></span>
+            <span className="pt-skip-text"><b>Not sure who to see?</b><span>Skip this step and get the soonest free time with any practitioner.</span></span>
+            <button type="button" className="btn pt-skip-btn" onClick={() => pick('any')}>Skip to the soonest time<Icon name="arrow" size={16} /></button>
+          </div>
         </>
       )}
     </PortalPage>
