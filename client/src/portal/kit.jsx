@@ -213,7 +213,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         {aside ? (
           <div className="pt-layout">
             <aside className="pt-aside" aria-label="Your booking">
-              <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking</h2>
+              <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
               {aside}
               <ul className="pt-aside-notes">
                 <li><Icon name="lock" size={16} />Your information is encrypted and secure</li>
