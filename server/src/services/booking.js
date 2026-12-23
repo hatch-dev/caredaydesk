@@ -20,6 +20,7 @@ import { sendForAppointment, sendIntakeRequest } from './messages.js';
 import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
+import { OFFERED } from '../lib/offered.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const PENDING_EXTRA_MINUTES = 15;
@@ -492,7 +493,7 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
 async function stillFree(t, a) {
   const clinic = (await t.query('SELECT * FROM clinics WHERE id = $1', [a.clinic_id])).rows[0];
   const ids = [a.service_id, ...(a.extra_service_ids ?? [])];
-  const rows = (await t.query('SELECT * FROM clinic_services WHERE id = ANY($1) AND is_active', [ids])).rows;
+  const rows = (await t.query(`SELECT * FROM clinic_services WHERE id = ANY($1) AND is_active AND ${OFFERED()}`, [ids])).rows;
   const list = ids.map((id) => rows.find((r) => r.id === id));
   if (!clinic || list.some((s) => !s)) return false;
   const service = combineServices(list);

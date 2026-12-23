@@ -88,6 +88,20 @@ test('the clinic turns its booking page on; patients find it and see services, p
   expect((await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.id === svc.plain.id)).toBeUndefined();
   expect((await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`))).error.code).toBe('NOT_ONLINE');
   await q('UPDATE clinic_services SET online_booking = true WHERE id = $1', [svc.plain.id]);
+  // A service of a specialty the clinic no longer offers (removed in Clinic profile) isn't listed or bookable; it stays saved,
+  // and offering the specialty again brings it back.
+  const listed = async () => (await patient.get(P(`/c/${C.slug}/services`))).json.services.map((s) => s.id);
+  const [{ specialties }] = await q('SELECT specialties FROM clinics WHERE id = $1', [c.clinicId]);
+  const spot = await freeTime(patient, C.slug, svc.plain.id);
+  await q("UPDATE clinic_services SET specialty = 'dermatology' WHERE id = $1", [svc.plain.id]);
+  expect(await listed()).not.toContain(svc.plain.id);
+  const refused = await patient.post(P(`/c/${C.slug}/holds`), { serviceId: svc.plain.id, practitionerId: 'any', ...spot });
+  expect(refused.status, JSON.stringify(refused.json)).toBeGreaterThanOrEqual(400);
+  await q("UPDATE clinics SET specialties = specialties || '{dermatology}' WHERE id = $1", [c.clinicId]);
+  expect(await listed()).toContain(svc.plain.id);
+  expect((await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.id === svc.plain.id).specialty).toBe('Dermatology');
+  await q('UPDATE clinics SET specialties = $2 WHERE id = $1', [c.clinicId, specialties]);
+  await q("UPDATE clinic_services SET specialty = 'dental' WHERE id = $1", [svc.plain.id]);
 
   const who = await patient.get(P(`/c/${C.slug}/services/${svc.plain.id}/practitioners`));
   expect(who.json.practitioners).toEqual([expect.objectContaining({ id: c.ownerId, name: 'Dr. QA Owner', initials: 'QO', next: expect.any(String) })]);

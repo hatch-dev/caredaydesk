@@ -8,6 +8,7 @@ import { isUuid } from './overview.js';
 import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, paymentStateOf } from './billing.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { METHODS, invoiceJson, recompute, taxRates } from './visits.js';
+import { OFFERED } from '../lib/offered.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const level = (user) => user.permissions?.['billing.invoices'] ?? 'none';
@@ -28,7 +29,7 @@ export async function invoiceForm(clinic, user, patientId) {
   requireFull(user);
   const patient = await patientOf({ query }, clinic, patientId);
   const services = (await query(
-    `SELECT id, name, price FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY name`,
+    `SELECT id, name, price FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY name`,
     [clinic.id],
   )).rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? null : Number(s.price) }));
   return { patient: { id: patient.id, name: patient.name, patientNo: patient.patient_no }, services, discountLimit: Number(user.permissions?.['billing.discount'] ?? 0) };

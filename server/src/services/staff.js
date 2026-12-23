@@ -20,6 +20,7 @@ import { sendClinicPasswordReset } from './clinicPasswordReset.js';
 import { DAYS, DAY_LABEL, TIME, minutes } from './clinicWorkspace.js';
 import { UPLOADS_DIR } from '../routes/drafts.js';
 import { assertNoUpcoming } from './affected.js';
+import { OFFERED } from '../lib/offered.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -241,7 +242,7 @@ async function checkAssists(clinic, body) {
 
 /** What step 2 of the invite needs: the clinic's specialties with their services, and its practitioners. */
 export async function inviteForm(clinic, viewer) {
-  const services = (await query(`SELECT id, specialty, name, duration_min FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' ORDER BY created_at, name`, [clinic.id])).rows;
+  const services = (await query(`SELECT id, specialty, name, duration_min FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND ${OFFERED()} ORDER BY created_at, name`, [clinic.id])).rows;
   const practitioners = (
     await query(`SELECT id, name, specialty, specialties, practitioner_type, status FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled' ORDER BY role = 'owner' DESC, lower(name)`, [clinic.id])
   ).rows;

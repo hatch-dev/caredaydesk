@@ -19,6 +19,7 @@ const toBody = (s, price) => ({ id: s.id, name: s.name, durationMin: s.durationM
 const SEARCH_FROM = 10; // services before a search box helps
 
 function Booking({ s }) {
+  if (s.offered === false) return <span className="svc-tag">Can’t be booked</span>;
   if (!s.isActive) return <span className="svc-tag">Not offered</span>;
   return s.onlineBooking ? <span className="svc-tag ok">Online</span> : <span className="svc-tag">Staff only</span>;
 }
@@ -45,18 +46,26 @@ export default function SetupServices() {
   if (!data) return <Loading />;
   const canManage = user.canManageSetup;
   const services = data.services;
-  const unpriced = services.filter((s) => s.isActive && s.price == null);
+  const unpriced = services.filter((s) => s.isActive && s.offered !== false && s.price == null);
   const dirty = prices ? services.filter((s) => (prices[s.id] ?? priceText(s.price)) !== priceText(s.price)) : [];
   const term = search.trim().toLowerCase();
   const shown = term ? services.filter((s) => s.name.toLowerCase().includes(term)) : services;
   // More than one specialty: a heading row before each one's services.
   const bySpecialty = meta.specialties.length > 1;
   const known = meta.specialties.map((s) => s.key);
-  const groups = bySpecialty
-    ? meta.specialties.map((s) => ({ key: s.key, label: s.label, rows: shown.filter((r) => r.specialty === s.key) }))
-      .concat([{ key: '_other', label: 'Other', rows: shown.filter((r) => !known.includes(r.specialty)) }])
+  // Services of a specialty the clinic no longer offers stay saved but can't be booked: listed last, under a note.
+  const live = shown.filter((r) => r.offered !== false);
+  const gone = shown.filter((r) => r.offered === false);
+  const groups = (bySpecialty
+    ? meta.specialties.map((s) => ({ key: s.key, label: s.label, rows: live.filter((r) => r.specialty === s.key) }))
+      .concat([{ key: '_other', label: 'Other', rows: live.filter((r) => !known.includes(r.specialty)) }])
       .filter((g) => g.rows.length)
-    : [{ key: 'all', rows: shown }];
+    : [{ key: 'all', rows: live }])
+    .concat(gone.length ? [{
+      key: '_gone', label: 'No longer offered',
+      note: 'Their specialty was removed in Clinic profile, so patients and the desk can’t book them. Add the specialty back to offer them again.',
+      rows: gone,
+    }] : []);
 
   const startPrices = () => {
     saver.clear();
@@ -149,9 +158,13 @@ export default function SetupServices() {
               </thead>
               {groups.map((g) => (
                 <tbody key={g.key}>
-                  {bySpecialty && <tr className="svc-group"><th scope="rowgroup" colSpan={prices ? 4 : 5}>{g.label}</th></tr>}
+                  {(bySpecialty || g.note) && (
+                    <tr className={`svc-group${g.note ? ' gone' : ''}`}>
+                      <th scope="rowgroup" colSpan={prices ? 4 : 5}>{g.label}{g.note && <span className="svc-group-note">{g.note}</span>}</th>
+                    </tr>
+                  )}
                   {g.rows.map((s) => (
-                    <tr key={s.id} className={s.isActive ? '' : 'inactive'}>
+                    <tr key={s.id} className={s.isActive && s.offered !== false ? '' : 'inactive'}>
                       <td className="name">{prices ? s.name : <Link to={to(`setup/services/${s.id}`)}>{s.name}</Link>}</td>
                       <td>{fmtLength(s.durationMin)}</td>
                       <td>{priceCell(s)}</td>

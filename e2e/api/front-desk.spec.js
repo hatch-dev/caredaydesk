@@ -183,6 +183,11 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
 
   const form = (await desk.get(at(`/desk/book?patientId=${priya.id}`))).json;
   expect(form.patient).toMatchObject({ id: priya.id, name: 'Priya Sharma' });
+  // A service of a specialty the clinic no longer offers isn't offered at the desk either, nor can it be booked.
+  await q("UPDATE clinic_services SET specialty = 'dermatology' WHERE id = $1", [s.id]);
+  expect((await desk.get(at(`/desk/book?patientId=${priya.id}`))).json.services.map((x) => x.id)).not.toContain(s.id);
+  expect((await desk.get(at(`/desk/times?serviceId=${s.id}&practitionerId=any&date=${day}`))).error.fields.serviceId).toBe('Choose a service');
+  await q("UPDATE clinic_services SET specialty = 'dental' WHERE id = $1", [s.id]);
   expect(form.practitioners).toEqual([{ id: c.ownerId, name: 'Dr. QA Owner', serviceIds: expect.arrayContaining([s.id]) }]);
   // Services not bookable online are still booked at the desk.
   await q('UPDATE clinic_services SET online_booking = false WHERE id = $1', [s.id]);

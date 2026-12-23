@@ -8,6 +8,7 @@ import { addDays, dayKeyOf, localParts, mins } from '../lib/zonedTime.js';
 import { clinicNow, combineServices, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { emergencyTimesText } from './specialBookings.js';
+import { OFFERED } from '../lib/offered.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 /** How far ahead patients can book (A02.6). */
@@ -73,7 +74,7 @@ export function requirePublished(c) {
 
 // The clinic's own services; the emergency visit and "Others" (kind) are listed apart.
 const activeServices = (clinicId, kinds = ['regular']) =>
-  query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = ANY($2) ORDER BY specialty, lower(name)', [clinicId, kinds]).then((r) => r.rows);
+  query(`SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = ANY($2) AND ${OFFERED()} ORDER BY specialty, lower(name)`, [clinicId, kinds]).then((r) => r.rows);
 
 /** A location from the patient's browser: { latitude, longitude }, or null when missing or not a real place. */
 export function nearOf(lat, lng) {
@@ -166,7 +167,7 @@ export async function clinicServices(c) {
 export async function serviceFor(c, id) {
   const ids = String(id ?? '').split(',');
   const ok = ids.length <= 5 && new Set(ids).size === ids.length && ids.every((x) => /^[0-9a-f-]{36}$/i.test(x));
-  const rows = ok ? (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active', [ids, c.id])).rows : [];
+  const rows = ok ? (await query(`SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active AND ${OFFERED()}`, [ids, c.id])).rows : [];
   const list = ids.map((x) => rows.find((r) => r.id === x));
   if (!list.length || list.some((s) => !s)) throw new HttpError(404, 'SERVICE_NOT_FOUND', 'That service isn’t offered any more. Choose another.');
   const off = list.find((s) => !s.online_booking);

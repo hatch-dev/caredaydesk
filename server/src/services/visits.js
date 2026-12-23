@@ -16,6 +16,7 @@ import { checkOwnCode, clinicToday } from './staff.js';
 import { listDocuments } from './documents.js';
 import { effectiveSettings, roleKeyOf } from '../lib/clinicRoles.js';
 import { ensureStarterForms } from './clinicForms.js';
+import { OFFERED } from '../lib/offered.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -306,7 +307,7 @@ export async function getVisit(clinic, user, id, ip) {
       const n = notesJson(p, can, user);
       return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: p.diagnoses, notes: n.notes };
     });
-    out.catalog = (await query('SELECT id, name, price, specialty FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinic.id]))
+    out.catalog = (await query(`SELECT id, name, price, specialty FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY specialty, lower(name)`, [clinic.id]))
       .rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? 0 : Number(s.price), specialty: s.specialty }));
     out.practitioners = data.practitioners.map((p) => ({ id: p.id, name: p.display_name || p.name }));
     // Who can be named as having done a procedure: the practitioners, and the person signed in (a nurse or assistant).

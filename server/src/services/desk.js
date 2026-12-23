@@ -19,6 +19,7 @@ import { ownIds } from './ownScope.js';
 import { offerFreedTime, offerOf, offerTime, settleWaitlist } from './waitlist.js';
 import { refundDeposit } from './billing.js';
 import { chargeMissed } from './invoices.js';
+import { OFFERED } from '../lib/offered.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -55,7 +56,7 @@ const money = (n) => (n == null ? null : Number(n));
 
 // ---------------------------------------------------------------- the booking form (R03)
 async function deskServices(clinic) {
-  return (await query('SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active ORDER BY specialty, lower(name)', [clinic.id])).rows;
+  return (await query(`SELECT * FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY specialty, lower(name)`, [clinic.id])).rows;
 }
 /**
  * The service booked: one id, or several in one visit ("id,id", up to 5, as in the portal: see combineServices).
@@ -65,7 +66,7 @@ async function deskService(clinic, id, extraIds = []) {
   const ids = String(id ?? '').split(',').filter(Boolean);
   if (!ids.length || !ids.every(isUuid)) throw validationError({ serviceId: 'Choose a service' });
   if (ids.length > 5 || new Set(ids).size !== ids.length) throw validationError({ serviceId: 'Choose up to 5 different services' });
-  const rows = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active', [ids, clinic.id])).rows;
+  const rows = (await query(`SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active AND ${OFFERED()}`, [ids, clinic.id])).rows;
   const list = ids.map((x) => rows.find((r) => r.id === x));
   if (list.some((x) => !x)) throw validationError({ serviceId: 'Choose a service' });
   if (list.length > 1 && list.some((x) => (x.kind ?? 'regular') !== 'regular')) throw validationError({ serviceId: 'Book an emergency or “Others” visit on its own' });

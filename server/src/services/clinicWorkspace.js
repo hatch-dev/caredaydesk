@@ -5,6 +5,7 @@ import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { defaultTaxRateId, listTaxRates } from './taxInvoices.js';
+import { OFFERED } from '../lib/offered.js';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 export const DAY_LABEL = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
@@ -270,6 +271,7 @@ const serviceJson = (s) => ({
   durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), isActive: s.is_active,
   description: s.description ?? '', taxRateId: s.tax_rate_id ?? null, deposit: money(s.deposit), onlineBooking: s.online_booking ?? true,
   resourceIds: s.resource_ids ?? [], resources: s.resources ?? [], offeredBy: s.offered_by ?? [],
+  offered: s.offered !== false, // false: its specialty was removed from the clinic, so nobody can book it
 });
 
 const amount = (what) => z.union([z.number(), z.null()], { error: `Enter ${what}` })
@@ -299,7 +301,7 @@ const serviceSchema = z.object({
 /** Services with the practitioners who offer each one and the rooms or equipment it needs. */
 export async function listServices(clinicId, id = null) {
   const { rows } = await query(
-    `SELECT s.*,
+    `SELECT s.*, ${OFFERED('s')} AS offered,
        COALESCE((SELECT array_agg(COALESCE(NULLIF(u.display_name, ''), u.name) ORDER BY u.name) FROM clinic_users u
                   WHERE u.clinic_id = s.clinic_id AND u.is_practitioner AND u.status <> 'disabled' AND s.id = ANY(u.service_ids)), '{}') AS offered_by,
        COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'category', r.category, 'isActive', r.is_active)
@@ -507,8 +509,8 @@ export async function setupChecklist(clinic) {
     `SELECT
        (SELECT status FROM clinic_users WHERE clinic_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1) AS owner_status,
        (SELECT count(*)::int FROM clinic_rooms WHERE clinic_id = $1 AND is_active) AS rooms,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular') AS services,
-       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND price IS NULL) AS unpriced,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND ${OFFERED()}) AS services,
+       (SELECT count(*)::int FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind = 'regular' AND price IS NULL AND ${OFFERED()}) AS unpriced,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND is_practitioner AND status <> 'disabled') AS practitioners,
        (SELECT count(*)::int FROM clinic_users WHERE clinic_id = $1 AND role <> 'owner' AND status <> 'disabled') AS staff`,
     [clinic.id],
