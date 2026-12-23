@@ -12,9 +12,10 @@ const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.te
 const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Shows the sign-in card until the patient is signed in. */
-export function SignedIn({ title, children }) {
+/** `subtitle`, `back`, `tabs` and `wide` are the page's own band, so the band doesn't change size once the account loads. */
+export function SignedIn({ title, subtitle, back, tabs, wide, children }) {
   const { me, reload } = usePatient();
-  if (!me) return <PortalPage title={title} tabs><Loading /></PortalPage>;
+  if (!me) return <PortalPage title={title} subtitle={subtitle} back={back} tabs={tabs} wide={wide}><Loading /></PortalPage>;
   if (!me.signedIn) {
     return (
       <PortalPage title={title} back="/book" wide>
@@ -133,7 +134,7 @@ function SignInPanel({ onSignedIn }) {
 // ---------------------------------------------------------------- P08 my bookings
 export function MyBookings() {
   return (
-    <SignedIn title="My bookings">
+    <SignedIn title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs wide>
       <Bookings />
     </SignedIn>
   );
@@ -374,7 +375,7 @@ function CancelDialog({ b, reasons, onClose, onDone }) {
 // ---------------------------------------------------------------- P10 profile & family
 export function MyProfile() {
   return (
-    <SignedIn title="Profile & family">
+    <SignedIn title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs wide>
       <Profile />
     </SignedIn>
   );

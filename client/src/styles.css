@@ -10,6 +10,8 @@
 @font-face { font-family: 'Poppins'; font-style: normal; font-weight: 600; font-display: swap; src: url('./assets/fonts/poppins-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Poppins'; font-style: normal; font-weight: 700 900; font-display: swap; src: url('./assets/fonts/poppins-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
+/* Until Poppins has loaded, Arial is drawn at Poppins' size, so lines wrap the same and nothing grows when it arrives. */
+@font-face { font-family: 'Poppins fallback'; src: local('Arial'); size-adjust: 112.1%; ascent-override: 93.75%; descent-override: 31.25%; line-gap-override: 8.92%; }
 /* A fallback for any currency sign Poppins lacks. On Windows, Chrome draws newer currency signs such as â‚¹ as an empty box
    in Segoe UI and Arial, so those (and only those) come from Nirmala UI (Windows 10 and 11) or another system font. */
 @font-face {
@@ -46,7 +48,7 @@
   --danger-soft: #fdecea;
   --radius: 10px;
   --radius-sm: 7px;
-  font-family: 'Poppins', 'CDD Currency', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Poppins', 'Poppins fallback', 'CDD Currency', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
   line-height: 1.45;
   color: var(--text);
@@ -4202,7 +4204,7 @@ tr.busy td { background: var(--warn-soft); }
    an eyebrow, a large title and one line of help, soft tinted icon tiles, teal actions and selections, blue links. */
 
 .pt {
-  --pt-font: 'Poppins', 'CDD Currency', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pt-font: 'Poppins', 'Poppins fallback', 'CDD Currency', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --pt-ink: #0f1b3d;
   --pt-navy: #0b1f45;
   --pt-teal: #0f7b6f;

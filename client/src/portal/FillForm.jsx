@@ -150,7 +150,7 @@ function FillPage() {
 
 export function FillForm() {
   return (
-    <SignedIn title="Clinic form">
+    <SignedIn title="Clinic form" back="/my">
       <FillPage />
     </SignedIn>
   );

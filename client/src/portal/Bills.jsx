@@ -15,7 +15,7 @@ const RECORD_ICON = { visit: ['stethoscope', 'teal'], form: ['clipboard', 'viole
 
 export function MyBills() {
   return (
-    <SignedIn title="Bills & records">
+    <SignedIn title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs wide>
       <Bills />
     </SignedIn>
   );
@@ -187,7 +187,7 @@ function Bills() {
 // ---------------------------------------------------------------- treatment plan
 export function MyPlan() {
   return (
-    <SignedIn title="Treatment plan">
+    <SignedIn title="Treatment plan" back="/my/bills">
       <Plan />
     </SignedIn>
   );
@@ -327,7 +327,7 @@ function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount,
 
 export function MyDepositReceipt() {
   return (
-    <SignedIn title="Receipt">
+    <SignedIn title="Receipt" subtitle="Your booking deposit" back="/my">
       <DepositReceipt />
     </SignedIn>
   );
@@ -374,7 +374,7 @@ function DepositReceipt() {
 
 export function MyReceipt() {
   return (
-    <SignedIn title="Receipt">
+    <SignedIn title="Receipt" subtitle={'\u00a0'} back="/my/bills">
       <Receipt />
     </SignedIn>
   );
@@ -386,7 +386,7 @@ function Receipt() {
   const r = data?.receipt;
   const METHOD = { cash: 'Cash', card: 'Card', upi: 'UPI', bank: 'Bank transfer', online: 'Online', deposit: 'Deposit (online)', credit: 'Advance' };
   return (
-    <PortalPage title="Receipt" subtitle={r ? `For invoice ${r.invoice}` : undefined} back="/my/bills">
+    <PortalPage title="Receipt" subtitle={r ? `For invoice ${r.invoice}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {r && (
@@ -415,7 +415,7 @@ function Receipt() {
 // ---------------------------------------------------------------- signed form
 export function MyFormRecord() {
   return (
-    <SignedIn title="Signed form">
+    <SignedIn title="Signed form" subtitle={'\u00a0'} back="/my/bills">
       <FormRecord />
     </SignedIn>
   );
@@ -426,7 +426,7 @@ function FormRecord() {
   const { data, error, reload } = usePortal(`/records/forms/${id}`);
   const f = data?.form;
   return (
-    <PortalPage title={f?.title ?? 'Signed form'} subtitle={f ? `${f.clinic} · ${f.patient}` : undefined} back="/my/bills">
+    <PortalPage title={f?.title ?? 'Signed form'} subtitle={f ? `${f.clinic} · ${f.patient}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {f && (
@@ -452,7 +452,7 @@ function FormRecord() {
 // ---------------------------------------------------------------- visit summary
 export function MyVisitRecord() {
   return (
-    <SignedIn title="Visit summary">
+    <SignedIn title="Visit summary" subtitle={'\u00a0'} back="/my/bills">
       <VisitRecord />
     </SignedIn>
   );
@@ -463,7 +463,7 @@ function VisitRecord() {
   const { data, error, reload } = usePortal(`/records/visits/${id}`);
   const v = data?.summary;
   return (
-    <PortalPage title={v ? `Visit summary: ${v.service}` : 'Visit summary'} subtitle={v ? `${v.clinic} · ${v.patient}` : undefined} back="/my/bills">
+    <PortalPage title={v ? `Visit summary: ${v.service}` : 'Visit summary'} subtitle={v ? `${v.clinic} · ${v.patient}` : '\u00a0'} back="/my/bills">
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Loading />}
       {v && (
