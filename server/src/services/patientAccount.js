@@ -26,7 +26,7 @@ export const RELATIONS = [
   { key: 'other', label: 'Other' },
 ];
 const RELATION_LABEL = Object.fromEntries(RELATIONS.map((r) => [r.key, r.label]));
-export const GENDERS = ['Female', 'Male', 'Other', 'Prefer not to say'];
+export const GENDERS = ['Female', 'Male'];
 
 /** Where a code goes: { channel, destination } from { mobile } or { email }. */
 function destinationOf(body) {

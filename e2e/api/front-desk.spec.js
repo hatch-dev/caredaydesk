@@ -78,7 +78,7 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect(empty.status).toBe(422);
   expect(empty.json.error.fields).toMatchObject({ firstName: 'Enter the first name', lastName: 'Enter the last name', dateOfBirth: 'Enter the date of birth', gender: 'Choose the gender' });
   // The desk form sends the full name, as the portal does.
-  expect((await desk.post(at('/patients'), { name: ' ', dateOfBirth: '1990-04-12', gender: 'Other', mobile: '98450 31001' })).json.error.fields).toEqual({ name: 'Enter the full name' });
+  expect((await desk.post(at('/patients'), { name: ' ', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001' })).json.error.fields).toEqual({ name: 'Enter the full name' });
   expect((await desk.post(at('/patients'), { ...ADULT, gender: 'F' })).json.error.fields).toEqual({ gender: 'Choose the gender' });
   const noMobile = await desk.post(at('/patients'), { ...ADULT, mobile: '' });
   expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter the mobile number' });
@@ -140,7 +140,7 @@ test('the Patients list comes in pages of 20, newest first or by search, and a p
   const desk = await owner(newClient);
   const name = (i) => `Paging Patient ${String(i).padStart(2, '0')}`;
   for (let i = 1; i <= 23; i += 1) {
-    const res = await desk.post(at('/patients'), { name: name(i), dateOfBirth: '1985-01-15', gender: 'Other', mobile: `98450 5${String(i).padStart(4, '0')}` });
+    const res = await desk.post(at('/patients'), { name: name(i), dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}` });
     expect(res.status, JSON.stringify(res.json)).toBe(201);
   }
   const list = async (qs) => (await desk.get(at(`/patients${qs}`))).json;

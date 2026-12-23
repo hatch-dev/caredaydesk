@@ -142,7 +142,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('the Patients list in pages of 20: Next, the page in the address, and Back from a record returns to it', async () => {
     for (let i = 1; i <= 20; i += 1) {
-      const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { name: `Paging Patient ${String(i).padStart(2, '0')}`, dateOfBirth: '1985-01-15', gender: 'Other', mobile: `98450 5${String(i).padStart(4, '0')}` } });
+      const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { name: `Paging Patient ${String(i).padStart(2, '0')}`, dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}` } });
       expect(res.status()).toBe(201);
     }
     await page.goto(`/clinic/${C.slug}/patients`);

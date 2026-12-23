@@ -26,7 +26,7 @@ export const ALERT_KINDS = [
   { key: 'condition', label: 'Condition' },
   { key: 'other', label: 'Alert' },
 ];
-export const GENDERS = ['Female', 'Male', 'Other', 'Prefer not to say'];
+export const GENDERS = ['Female', 'Male'];
 export const LANGUAGES = ['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Arabic', 'Other'];
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const digits = (s) => String(s ?? '').replace(/\D/g, '');
