@@ -332,7 +332,13 @@ export function ChooseService() {
               <p className="muted small pt-center mt-8">{chosen.map((s) => s.name).join(' + ')}</p>
             </div>
           )}
-          {emergency && <p className="pt-foot-link"><button type="button" className="linklike" onClick={() => choose('emergency')}>It’s an emergency</button></p>}
+          {emergency && (
+            <div className="pt-emergency-cta">
+              <span className="pt-emergency-ic" aria-hidden="true"><Icon name="siren" size={22} /></span>
+              <span className="pt-emergency-text"><b>Is it an emergency?</b><span>Pain, swelling, bleeding or an injury that can’t wait</span></span>
+              <button type="button" className="btn pt-emergency-btn" onClick={() => choose('emergency')}>Book an emergency visit<Icon name="arrow" size={16} /></button>
+            </div>
+          )}
         </>
       )}
     </PortalPage>
