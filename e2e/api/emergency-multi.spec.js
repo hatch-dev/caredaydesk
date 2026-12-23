@@ -12,7 +12,7 @@ import { q } from '../support/db.js';
 freshApiServerPerFile();
 
 const C = { name: 'QA Emergency Dental', slug: 'qa-e2e-emergency', ownerEmail: 'qa-emergency-owner@example.test' };
-const MOBILES = ['+91 98450 70001', '+91 98450 70002'];
+const MOBILES = ['+91 98450 70001', '+91 98450 70002', '+91 98450 70003'];
 const at = (path) => `/api/clinic/${C.slug}${path}`;
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const ALL = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -150,6 +150,45 @@ test('several services in one visit, and "Others"', async ({ newClient }) => {
   r = await patient.post(P(`/holds/${h2.hold.id}/details`), details({ reason: 'Braces consultation' }), { headers: h2.headers });
   expect(r.json.next).toBe('confirmed');
   expect((await desk.get(at(`/appointments/${h2.hold.id}`))).json.appointment).toMatchObject({ service: 'Others', reason: 'Braces consultation' });
+});
+
+test('emergency times count as working time on days the practitioner works, even in a lunch break', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  // Mornings and evenings with a break from 13:00 to 17:00, and Sundays off.
+  const week = Object.fromEntries(ALL.map((d) => [d, d === 'sun' ? [] : [{ from: '09:00', to: '13:00' }, { from: '17:00', to: '20:00' }]]));
+  const regularIds = (await q(`SELECT id FROM clinic_services WHERE clinic_id = $1 AND kind = 'regular'`, [c.clinicId])).map((r) => r.id);
+  const [ravi] = await q(
+    `INSERT INTO clinic_users (clinic_id, name, display_name, email, role, is_practitioner, status, show_online, weekly_schedule, service_ids, specialty, specialties)
+     VALUES ($1, 'Ravi Lunch', 'Dr. Ravi Lunch', 'qa-emergency-ravi@example.test', 'practitioner', true, 'active', true, $2, $3, 'dental', '{dental}') RETURNING id`,
+    [c.clinicId, JSON.stringify(week), regularIds],
+  );
+  try {
+    const res = await desk.put(at('/special-bookings'), {
+      emergency: { enabled: true, durationMin: 30, windows: [{ days: ALL, from: '13:00', to: '14:00' }], practitionerIds: [ravi.id] },
+      other: { enabled: false },
+    });
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    const patient = await newClient();
+    const emergency = (await patient.get(P(`/c/${C.slug}/services`))).json.services.find((s) => s.kind === 'emergency');
+    // The soonest emergency time is in his break; both half-hours of the window are offered on a day he works.
+    const { date } = await freeTime(patient, C.slug, emergency.id);
+    const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+    expect(day).not.toBe(0);
+    expect((await timesOf(patient, emergency.id, date)).map((t) => [t.time, t.free])).toEqual([['13:00', true], ['13:30', true]]);
+    // Not on his day off.
+    const sunday = new Date(`${date}T12:00:00Z`);
+    sunday.setUTCDate(sunday.getUTCDate() + ((7 - day) % 7));
+    expect(await timesOf(patient, emergency.id, sunday.toISOString().slice(0, 10))).toEqual([]);
+    // And it can be held.
+    await signInPatient(patient, '98450 70003');
+    const h = await hold(patient, C.slug, { serviceId: emergency.id, practitionerId: 'any', date, time: '13:30' });
+    expect(h.hold).toMatchObject({ kind: 'emergency' });
+    expect((await one('SELECT practitioner_id FROM appointments WHERE id = $1', [h.hold.id])).practitioner_id).toBe(ravi.id);
+    await q('DELETE FROM appointments WHERE id = $1', [h.hold.id]);
+  } finally {
+    await q('DELETE FROM appointments WHERE practitioner_id = $1', [ravi.id]);
+    await q('DELETE FROM clinic_users WHERE id = $1', [ravi.id]);
+  }
 });
 
 test('the owner chooses who takes emergency visits; with everyone ticked, new practitioners join in', async ({ newClient }) => {

@@ -247,7 +247,7 @@ function SpecialBookings({ can }) {
             {can && wins.length < 6 && (
               <button type="button" className="btn sm mt-8" onClick={() => set('emergency', 'windows')([...wins, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '18:00', to: '19:00' }])}>+ Add a time</button>
             )}
-            <p className="muted small mt-8">Inside each practitioner’s working hours. No minimum notice and no deposit; the patient says what’s wrong when they book.</p>
+            <p className="muted small mt-8">Bookable on any day the practitioner works, even when these times fall in a break in their hours (not on leave or clinic holidays). No minimum notice and no deposit; the patient says what’s wrong when they book.</p>
             {data.practitioners.length > 1 && (
               <>
                 <h3 className="mt-16">Who takes emergency visits</h3>

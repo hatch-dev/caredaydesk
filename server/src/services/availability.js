@@ -134,6 +134,17 @@ export function sessionsOn(data, p, date) {
   return clip(sessions, data.holidays.get(date));
 }
 
+/**
+ * When a practitioner can see emergency visits on a date: the clinic's emergency times, on any day they work (not on
+ * leave, not a clinic holiday; inside a shorter holiday day), even where those times fall in a break in their hours.
+ */
+export function emergencySessionsOn(data, p, date) {
+  const working = sessionsOn(data, p, date);
+  if (!working.length) return [];
+  const wins = (data.emergency?.[dayKeyOf(date)] ?? []).map((w) => ({ from: w.from, to: w.to, roomId: working[0].roomId ?? null }));
+  return clip(wins, data.holidays.get(date));
+}
+
 /** The practitioner's leave covering a date, if any ("On leave until 4 Jan"). */
 export const leaveOn = (data, p, date) => (data.leaveBy.get(p.id) ?? []).find((l) => l.kind === 'leave' && l.start_date <= date && l.end_date >= date) ?? null;
 
@@ -203,8 +214,9 @@ export function timesOn(data, service, date, { practitionerId = null, skip = [],
   const byTime = new Map();
   let works = false;
   for (const p of who) {
-    for (const s of sessionsOn(data, p, date)) {
-      works = true;
+    const working = sessionsOn(data, p, date);
+    if (working.length) works = true;
+    for (const s of service.kind === 'emergency' ? emergencySessionsOn(data, p, date) : working) {
       const resources = service.resource_ids?.length ? service.resource_ids : s.roomId ? [s.roomId] : [];
       const usable = resources.every((r) => roomUsable(data.rooms.get(r), date));
       for (const [pa, pb] of piecesOf(data, s, date, service)) for (let t = pa; t + service.duration_min <= pb; t += service.duration_min + service.buffer_min) {
