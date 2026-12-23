@@ -34,7 +34,7 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400
 async function fillPatient(page, { name, dob, gender = 'Female', mobile }) {
   await page.getByLabel(/^Full name/).fill(name);
   await page.getByLabel(/^Date of birth/).fill(dob);
-  await page.getByLabel(/^Gender/).selectOption(gender);
+  await page.getByRole('radio', { name: gender }).check();
   await page.getByLabel(/^Mobile/).fill(mobile);
 }
 
@@ -52,7 +52,12 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByText('Enter the full name')).toBeVisible();
     await expect(page.getByText('Choose the gender')).toBeVisible();
     for (const h of ['Patient details', 'Health questions', 'Reminders']) await expect(page.getByRole('heading', { name: h })).toBeVisible();
+    // The cursor starts in Full name; a date of birth under 18 makes "Family member of" required.
+    await expect(page.getByLabel(/^Full name/)).toBeFocused();
+    await page.getByLabel(/^Date of birth/).fill(addDays(todayIn(), -9 * 365));
+    await expect(page.getByText('Under 18: link a parent or guardian')).toBeVisible();
     await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await expect(page.getByText(/^\d+ years old$/)).toBeVisible();
     await page.getByLabel(/^Allergies/).fill('Penicillin');
     await page.getByLabel(/^Current medicines or conditions/).fill('Thyroid, takes thyroxine');
     await page.getByLabel(/accepted by the patient/).check();
@@ -67,7 +72,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.goto(`${page.url()}/edit`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit Priya Sharma');
     await expect(page.getByLabel(/^Full name/)).toHaveValue('Priya Sharma');
-    await expect(page.getByLabel(/^Gender/)).toHaveValue('Female');
+    await expect(page.getByRole('radio', { name: 'Female' })).toBeChecked();
     await expect(page.getByLabel(/^Allergies/)).toHaveValue('Penicillin');
     await expect(page.getByLabel(/^Current medicines or conditions/)).toHaveValue('Thyroid, takes thyroxine');
     await page.getByRole('button', { name: 'Save patient' }).click();

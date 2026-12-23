@@ -3771,3 +3771,15 @@ tr.busy td { background: var(--warn-soft); }
 }
 .desk-pt .pt-two { align-items: start; }
 .desk-pt .btn.primary.lg.block { width: 100%; }
+.desk-pt .pt-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 640px) { .desk-pt .pt-choices { grid-template-columns: 1fr 1fr; } }
+.desk-pt .pt-choices .pt-radio { padding: 10px 12px; font-size: 14px; min-height: 44px; }
+.desk-pt .pt-choices .pt-radio.on { background: #f7f9ff; }
+.desk-pt .pt-radio:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.desk-pt .input::placeholder { color: #9aa1ad; }
+.desk-pt .hint-warn { color: #92400e; font-weight: 600; }
+.desk-pt small.d-block { display: block; margin-top: 2px; font-size: 12.5px; }
+.desk-pt .plain-fieldset .error { display: block; margin-top: 5px; }
+.desk-pt-actions { display: flex; gap: 10px; }
+.desk-pt-actions .btn { height: 52px; border-radius: 12px; }
+.desk-pt-actions .btn.primary { flex: 1; }

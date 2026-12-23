@@ -40,7 +40,7 @@ function GuardianPicker({ value, onPick, exclude }) {
   const list = found.patients.filter((p) => p.id !== exclude);
   return (
     <div className="patient-picker">
-      <input id="guardian" type="search" className="input" value={q} onChange={(e) => setQ(e.target.value.replace(/^\s+/, ''))} placeholder="Search patient" autoComplete="off" />
+      <input id="guardian" type="search" className="input" value={q} onChange={(e) => setQ(e.target.value.replace(/^\s+/, ''))} placeholder="Search by name, mobile or patient ID" autoComplete="off" />
       {q.trim().length >= 2 && (
         <ul className="picker-results" aria-label="Matching patients">
           {list.length ? list.map((p) => (
@@ -54,7 +54,25 @@ function GuardianPicker({ value, onPick, exclude }) {
 
 const Req = () => <span className="req" aria-hidden="true">*</span>;
 const Opt = () => <span className="opt">Optional</span>;
-const FieldErr = ({ msg }) => (msg ? <span className="error">{msg}</span> : null);
+const FieldErr = ({ msg }) => (msg ? <span className="error" role="alert">{msg}</span> : null);
+
+/** Whole years on today's date, or null while the date isn't complete. */
+function ageFrom(dob) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob ?? '')) return null;
+  const [y, m, d] = dob.split('-').map(Number);
+  const now = new Date();
+  const age = now.getFullYear() - y - (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
+  return age >= 0 && age < 130 ? age : null;
+}
+const ageText = (age) => (age === 0 ? 'Under 1 year old' : `${age} year${age === 1 ? '' : 's'} old`);
+
+/** Moves to the first field the save marked, so it's the next thing typed in. */
+const focusFirstError = () => requestAnimationFrame(() => {
+  const el = document.querySelector('.desk-pt [aria-invalid="true"]');
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.focus({ preventScroll: true });
+});
 
 function PatientForm({ form, record }) {
   const { api, to } = useClinic();
@@ -94,6 +112,7 @@ function PatientForm({ form, record }) {
       delete out[k];
     }
     setErrors(out);
+    focusFirstError();
   };
   const save = async (notDuplicate = false) => {
     const r = await saver.run(
@@ -123,16 +142,15 @@ function PatientForm({ form, record }) {
   const setPref = (k, v) => set('prefs', { ...prefs, [k]: v });
   const invalid = (k) => ({ 'aria-invalid': !!errors[k] });
   const cancelTo = editing ? to(`patients/${p.id}`) : to('patients');
+  const age = ageFrom(values.dateOfBirth);
+  const minor = age != null && age < 18;
 
   return (
     <form onSubmit={submit} noValidate className="desk-pt">
       <div className="page-head">
         <div>
           <h1>{editing ? `Edit ${p.name}` : 'Register patient'}</h1>
-          <p className="sub">{editing ? p.patientNo : 'The patient ID is given when you save.'}</p>
-        </div>
-        <div className="head-actions">
-          <Link to={cancelTo} className="btn">Cancel</Link>
+          <p className="sub">{editing ? p.patientNo : 'The patient ID is given when you save.'} Fields marked <span className="req">*</span> are required.</p>
         </div>
       </div>
 
@@ -156,50 +174,61 @@ function PatientForm({ form, record }) {
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic teal"><Icon name="user" size={16} /></span>Patient details</h2>
           <div className="pt-form mt-12">
-            <div className="field">
-              <label htmlFor="name">Full name <Req /></label>
-              <input className="input" maxLength={120} autoComplete="off" required aria-required="true" {...bind('name')} {...invalid('name')} />
-              <FieldErr msg={errors.name} />
-            </div>
             <div className="pt-two">
+              <div className="field">
+                <label htmlFor="name">Full name <Req /></label>
+                <input className="input" maxLength={120} autoComplete="off" autoFocus={!editing} placeholder="e.g. Priya Sharma" required aria-required="true" {...bind('name')} {...invalid('name')} />
+                <FieldErr msg={errors.name} />
+              </div>
               <div className="field">
                 <label htmlFor="dateOfBirth">Date of birth <Req /></label>
                 <input type="date" className="input" required aria-required="true" max={new Date().toISOString().slice(0, 10)} {...bind('dateOfBirth')} {...invalid('dateOfBirth')} />
+                {age != null && !errors.dateOfBirth && <span className="hint">{ageText(age)}</span>}
                 <FieldErr msg={errors.dateOfBirth} />
               </div>
-              <div className="field">
-                <label htmlFor="gender">Gender <Req /></label>
-                <select className="select" required aria-required="true" {...bind('gender')} {...invalid('gender')}>
-                  <option value="">Choose</option>
-                  {form.genders.map((g) => <option key={g}>{g}</option>)}
-                </select>
-                <FieldErr msg={errors.gender} />
-              </div>
             </div>
+            <fieldset className="plain-fieldset">
+              <legend className="field-legend">Gender <Req /></legend>
+              <div className="pt-choices">
+                {form.genders.map((g, i) => (
+                  <label key={g} className={`pt-radio ${values.gender === g ? 'on' : ''}`}>
+                    <input type="radio" name="gender" value={g} checked={values.gender === g} onChange={() => set('gender', g)}
+                      aria-invalid={i === 0 && !!errors.gender} />
+                    <span>{g}</span>
+                  </label>
+                ))}
+              </div>
+              <FieldErr msg={errors.gender} />
+            </fieldset>
             <div className="pt-two">
               <div className="field">
                 <label htmlFor="mobile">Mobile {values.guardian ? <Opt /> : <Req />}</label>
-                <input className="input" type="tel" maxLength={20} placeholder="+91" disabled={p?.hasAccount} {...bind('mobile')} {...invalid('mobile')} />
-                {p?.hasAccount ? <span className="hint">From their portal account</span> : values.guardian && <span className="hint">Messages go to the family member when empty</span>}
+                <input className="input" type="tel" inputMode="tel" maxLength={20} autoComplete="off" placeholder="e.g. 98450 12345" disabled={p?.hasAccount} {...bind('mobile')} {...invalid('mobile')} />
+                {p?.hasAccount ? <span className="hint">From their portal account</span>
+                  : <span className="hint">{values.guardian ? 'Leave empty to send messages to the family member' : 'For booking messages and reminders'}</span>}
                 <FieldErr msg={errors.mobile} />
               </div>
               <div className="field">
                 <label htmlFor="email">Email <Opt /></label>
-                <input className="input" type="email" maxLength={120} disabled={p?.hasAccount} {...bind('email')} {...invalid('email')} />
-                {p?.hasAccount && <span className="hint">From their portal account</span>}
+                <input className="input" type="email" inputMode="email" maxLength={120} autoComplete="off" placeholder="e.g. priya@gmail.com" disabled={p?.hasAccount} {...bind('email')} {...invalid('email')} />
+                {p?.hasAccount ? <span className="hint">From their portal account</span> : <span className="hint">For receipts and forms</span>}
                 <FieldErr msg={errors.email} />
               </div>
             </div>
             <div className={values.guardian ? 'pt-two' : undefined}>
               <div className="field">
-                <label htmlFor="guardian">Family member of {values.guardian ? null : <Opt />}</label>
-                <GuardianPicker value={values.guardian} onPick={(g) => set('guardian', g)} exclude={p?.id} />
-                {!values.guardian && <span className="hint">A patient under 18 needs one: a parent or guardian already registered here.</span>}
+                <label htmlFor="guardian">Family member of {values.guardian ? null : minor ? <Req /> : <Opt />}</label>
+                <GuardianPicker value={values.guardian} onPick={(g) => { set('guardian', g); setErrors((e) => ({ ...e, guardianId: undefined })); }} exclude={p?.id} />
+                {!values.guardian && (
+                  <span className={`hint ${minor ? 'hint-warn' : ''}`}>
+                    {minor ? 'Under 18: link a parent or guardian who is already registered here.' : 'Only for a child or relative of a patient already registered here.'}
+                  </span>
+                )}
                 <FieldErr msg={errors.guardianId} />
               </div>
               {values.guardian && (
                 <div className="field">
-                  <label htmlFor="relation">Relation</label>
+                  <label htmlFor="relation">This patient is the</label>
                   <select className="select" {...bind('relation')}>
                     {form.relations.map((r) => <option key={r.key} value={r.key}>{r.label} {values.guardian.name}</option>)}
                   </select>
@@ -211,17 +240,17 @@ function PatientForm({ form, record }) {
 
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic rose"><Icon name="activity" size={16} /></span>Health questions</h2>
-          <p className="muted small pt-card-sub">Helps the practitioner prepare. These show as alerts on the queue, the calendar and the patient record.</p>
+          <p className="muted small pt-card-sub">Shown to the care team as alerts. Separate several with commas.</p>
           <div className="pt-form mt-12">
             <div className="field">
               <label htmlFor="allergies">Allergies <Opt /></label>
-              <input className="input" placeholder="None" maxLength={300} {...bind('allergies')} {...invalid('allergies')} />
+              <input className="input" placeholder="e.g. Penicillin, latex (leave empty if none)" maxLength={300} {...bind('allergies')} {...invalid('allergies')} />
               {reported.length > 0 && <span className="hint">From their portal account: {reported.map((a) => a.text).join(', ')}</span>}
               <FieldErr msg={errors.allergies} />
             </div>
             <div className="field">
               <label htmlFor="conditions">Current medicines or conditions <Opt /></label>
-              <input className="input" maxLength={500} {...bind('conditions')} {...invalid('conditions')} />
+              <input className="input" placeholder="e.g. Diabetes, takes metformin daily" maxLength={500} {...bind('conditions')} {...invalid('conditions')} />
               <FieldErr msg={errors.conditions} />
             </div>
           </div>
@@ -245,7 +274,7 @@ function PatientForm({ form, record }) {
             {form.privacy ? (
               <label className="pt-check">
                 <input type="checkbox" checked={privacySigned || values.privacyAccepted} disabled={privacySigned} onChange={(e) => set('privacyAccepted', e.target.checked)} />
-                <span>{form.privacy.title} ({form.privacy.version}) {privacySigned ? 'accepted' : 'accepted by the patient'}</span>
+                <span>{form.privacy.title} ({form.privacy.version}) {privacySigned ? 'accepted' : 'accepted by the patient'}{!privacySigned && <small className="muted d-block">Tick once the patient has read or been told about it.</small>}</span>
               </label>
             ) : <p className="muted small">The clinic has no privacy notice yet (Clinic setup › Forms & consent).</p>}
           </div>
@@ -253,7 +282,10 @@ function PatientForm({ form, record }) {
 
         {/* Once every marked field is fixed, the "fields need attention" line goes too. */}
         {saver.error && !dupError && (!saver.error.fields || Object.values(errors).some(Boolean)) && <p aria-live="polite"><SaveMessage saver={saver} /></p>}
-        <button type="submit" className="btn primary lg block" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
+        <div className="desk-pt-actions">
+          <Link to={cancelTo} className="btn lg">Cancel</Link>
+          <button type="submit" className="btn primary lg" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save patient'}</button>
+        </div>
       </div>
     </form>
   );
