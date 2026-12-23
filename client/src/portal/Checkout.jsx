@@ -83,6 +83,9 @@ function Details({ hold, reload }) {
   const [reminders, setReminders] = useState({ whatsapp: true, sms: false });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  // Signed out: a first booking needs no account (it's made from the email). Booked before? Sign in instead.
+  const [signingIn, setSigningIn] = useState(null); // null, or { email, note }
+  const guest = me && !me.signedIn;
 
   // Fill the form from the chosen person once the account is known.
   useEffect(() => {
@@ -129,6 +132,10 @@ function Details({ hold, reload }) {
       else reload();
     } catch (err) {
       if (err.code === 'HOLD_EXPIRED') return reload();
+      if (err.code === 'ACCOUNT_EXISTS') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return setSigningIn({ email, note: 'You already have an account with this email. Sign in to finish booking.' });
+      }
       setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
     } finally {
       setBusy(false);
@@ -145,17 +152,28 @@ function Details({ hold, reload }) {
       banner={<HoldTimer hold={hold} reload={reload} />}
       aside={<HoldSummary hold={hold} />}
     >
-      {me && <StepHead title="Your details" text={me.signedIn ? 'Tell us who the appointment is for. Fields marked * are needed to book.' : 'Sign in with a one-time code to finish booking. No password needed.'} />}
+      {me && <StepHead title="Your details" text={me.signedIn ? 'Tell us who the appointment is for. Fields marked * are needed to book.' : 'Fill in your details to book. Fields marked * are needed.'} />}
       {!me ? (
         <Loading />
-      ) : !me.signedIn ? (
-        <SignInCard onSignedIn={reloadMe} country={hold.clinic.country} />
+      ) : guest && signingIn ? (
+        <div className="pt-stack">
+          <SignInCard onSignedIn={reloadMe} title="Sign in to finish booking" email={signingIn.email} note={signingIn.note} />
+          <p className="muted small pt-center"><button type="button" className="linklike" onClick={() => setSigningIn(null)}>Back to the form: I’m new here</button></p>
+        </div>
       ) : (
         <form onSubmit={submit} noValidate className="pt-stack">
+          {guest && (
+            <section className="pt-card pt-returning">
+              <span className="pt-ic blue" aria-hidden="true"><Icon name="lock" size={16} /></span>
+              <span><b>Booked with us before?</b><small>Sign in to use your saved details and book for your family.</small></span>
+              <button type="button" className="btn sm pt-icon-btn" onClick={() => setSigningIn({ email: '', note: null })}>Sign in</button>
+            </section>
+          )}
+          {!guest && (
           <section className="pt-card">
             <fieldset className="pt-who">
               <legend className="pt-card-h"><span className="pt-ic blue"><Icon name="users" size={16} /></span>Who is this appointment for?</legend>
-              <p className="muted small pt-card-sub">Signed in as <b>{me.account.mobile ?? me.account.email}</b></p>
+              <p className="muted small pt-card-sub">Signed in as <b>{me.account.email ?? me.account.mobile}</b></p>
               <div className="pt-people">
                 <label className={`pt-radio ${forId === 'self' ? 'on' : ''}`}>
                   <input type="radio" name="who" checked={forId === 'self'} onChange={() => setForId('self')} />
@@ -177,6 +195,7 @@ function Details({ hold, reload }) {
               </div>
             </fieldset>
           </section>
+          )}
 
           <section className="pt-card">
             <h2 className="pt-card-h"><span className="pt-ic teal"><Icon name="user" size={16} /></span>Patient details</h2>
@@ -215,8 +234,10 @@ function Details({ hold, reload }) {
                   <MobileField id="d-mobile" required country={hold.clinic.country} value={v.mobile} error={errors.mobile}
                     onChange={(m) => { setV((x) => ({ ...x, mobile: m })); clearError('mobile'); }} />
                   <div className="field">
-                    <label htmlFor="d-email">Email (for receipts) <span className="opt">Optional</span></label>
-                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} />
+                    <label htmlFor="d-email">Email <span className="req" aria-hidden="true">*</span></label>
+                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true"
+                      value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} aria-invalid={!!errors.email} aria-describedby="d-email-hint" />
+                    {!errors.email && <p id="d-email-hint" className="hint">{guest ? 'Your booking and sign-in details are sent here.' : 'You sign in with this email.'}</p>}
                     <FieldErr msg={errors.email} />
                   </div>
                 </div>
@@ -432,6 +453,9 @@ export function Done() {
   const { data, error, reload } = usePortal(`/holds/${id}`, { hold: id });
   // Forms the service asks for before the visit (P07): the same list as on My bookings.
   const mine = usePortal('/bookings');
+  const { me } = usePatient();
+  // A first booking just made the account: its sign-in details went by email.
+  const newAccount = me?.signedIn && me.account?.mustChangePassword ? me.account.email : null;
   const h = data?.hold;
   const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
@@ -453,6 +477,12 @@ export function Done() {
             </div>
             <span className="pt-ref">Booking ref <b>{h.ref}</b></span>
           </section>
+          {newAccount && (
+            <section className="pt-card pt-welcome" role="status">
+              <span className="pt-ic teal" aria-hidden="true"><Icon name="mail" size={16} /></span>
+              <span><b>Your patient account is ready</b><small>We’ve emailed <b>{newAccount}</b> a sign-in link and a temporary password. Use them to see, change or cancel this booking.</small></span>
+            </section>
+          )}
           <section className="pt-card pt-ticket" aria-label="Booking details">
             <div className="pt-ticket-top">
               <div className="pt-date-tile" aria-hidden="true">

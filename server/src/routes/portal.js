@@ -12,7 +12,8 @@ import {
   receipt, releaseHold, saveDetails, startCheckout, testCheckout,
 } from '../services/booking.js';
 import {
-  addFamily, consents, exportData, me, removeFamily, requestClose, saveSelf, savePrefs, sendCode, signOut, updateFamily, verifyCode,
+  addFamily, changePassword, consents, exportData, forgotPassword, login, me, removeFamily, requestClose, resetPassword, saveSelf, savePrefs, signOut,
+  updateFamily, GENDERS,
 } from '../services/patientAccount.js';
 import { bills, decidePlan, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
 import { sendDocument } from '../lib/documentStore.js';
@@ -82,18 +83,27 @@ router.delete('/holds/:id', async (req, res) => {
   await releaseHold(req.params.id, holdToken(req), req.patient);
   res.json({ ok: true });
 });
-router.post('/holds/:id/details', requirePatient, async (req, res) => {
-  res.json(await saveDetails(req.params.id, holdToken(req), req.patient, req.body));
+// Signed in, or a first booking: then the account is made from the email on the form, and the patient is signed in.
+router.post('/holds/:id/details', async (req, res) => {
+  const { session, ...out } = await saveDetails(req.params.id, holdToken(req), req.patient, req.body, { ip: clientIp(req), userAgent: req.get('user-agent') });
+  if (session) res.cookie(PATIENT_COOKIE, session, patientCookieOptions());
+  res.json(out);
 });
 
-// ---------------------------------------------------------------- sign-in with a code
-router.post('/auth/code', async (req, res) => {
-  res.json(await sendCode(req.body, clientIp(req)));
-});
-router.post('/auth/verify', async (req, res) => {
-  const { token, isNew } = await verifyCode(req.body, { ip: clientIp(req), userAgent: req.get('user-agent') });
+// ---------------------------------------------------------------- sign-in with email and password
+const ctxOf = (req) => ({ ip: clientIp(req), userAgent: req.get('user-agent') });
+router.post('/auth/login', async (req, res) => {
+  const { token, mustChangePassword } = await login(req.body, ctxOf(req));
   res.cookie(PATIENT_COOKIE, token, patientCookieOptions());
-  res.json({ ok: true, isNew });
+  res.json({ ok: true, mustChangePassword });
+});
+router.post('/auth/forgot', async (req, res) => {
+  res.json(await forgotPassword(req.body, clientIp(req)));
+});
+router.post('/auth/reset', async (req, res) => {
+  const { token } = await resetPassword(req.body, ctxOf(req));
+  res.cookie(PATIENT_COOKIE, token, patientCookieOptions());
+  res.json({ ok: true });
 });
 router.post('/auth/sign-out', async (req, res) => {
   const token = req.cookies?.[PATIENT_COOKIE];
@@ -104,11 +114,15 @@ router.post('/auth/sign-out', async (req, res) => {
 
 // ---------------------------------------------------------------- profile & family (P10)
 router.get('/me', async (req, res) => {
-  res.json(req.patient ? { signedIn: true, ...(await me(req.patient)) } : { signedIn: false });
+  // Signed out: the genders still, for the booking form of a first booking.
+  res.json(req.patient ? { signedIn: true, ...(await me(req.patient)) } : { signedIn: false, genders: GENDERS });
 });
 router.put('/me', requirePatient, async (req, res) => {
   await saveSelf(req.patient, req.body, undefined, clientIp(req));
   res.json({ signedIn: true, ...(await me({ ...req.patient, email: req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() || null : req.patient.email })) });
+});
+router.put('/me/password', requirePatient, async (req, res) => {
+  res.json(await changePassword(req.patient, req.body, clientIp(req)));
 });
 router.put('/me/prefs', requirePatient, async (req, res) => {
   res.json({ prefs: await savePrefs(req.patient, req.body, clientIp(req)) });

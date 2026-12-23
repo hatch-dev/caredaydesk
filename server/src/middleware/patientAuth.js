@@ -32,6 +32,6 @@ export async function loadPatient(req, _res, next) {
 }
 
 export function requirePatient(req, _res, next) {
-  if (!req.patient) throw new HttpError(401, 'SIGNED_OUT', 'Sign in with your mobile number to continue.');
+  if (!req.patient) throw new HttpError(401, 'SIGNED_OUT', 'Sign in with your email and password to continue.');
   next();
 }

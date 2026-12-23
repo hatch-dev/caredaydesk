@@ -5,7 +5,7 @@ import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
-import { FieldErr, MobileField, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
+import { FieldErr, MobileField, NewPasswordCard, PortalPage, SignInCard, dateLabel, money, portal, rememberHold, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -22,7 +22,35 @@ export function SignedIn({ title, children }) {
       </PortalPage>
     );
   }
+  if (me.account?.mustChangePassword) return <FirstPassword />;
   return children;
+}
+
+/** Signed in with the temporary password from the booking email: they choose their own before anything else. */
+function FirstPassword() {
+  const { reload } = usePatient();
+  return (
+    <PortalPage title="Welcome" subtitle="One last step to finish your account">
+      <NewPasswordCard sub="Your account was made with a temporary password. Choose your own to keep using it." onDone={reload} />
+    </PortalPage>
+  );
+}
+
+/** /my/reset-password?token=…: the link from the "Forgot password?" email. */
+export function MyResetPassword() {
+  const { reload } = usePatient();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const token = params.get('token');
+  return (
+    <PortalPage title="New password" subtitle="Choose the password you’ll sign in with" back="/my/sign-in">
+      {token ? (
+        <NewPasswordCard title="Choose a new password" token={token} onDone={async () => { await reload(); navigate('/my', { replace: true }); }} />
+      ) : (
+        <p className="alert error">This link is missing its code. Open the link from the email again, or ask for a new one on <Link to="/my/sign-in">Sign in</Link>.</p>
+      )}
+    </PortalPage>
+  );
 }
 
 /** /my/sign-in?next=…: sign in, then go back where you were. */
@@ -30,7 +58,8 @@ export function MySignIn() {
   const { me, reload } = usePatient();
   const [params] = useSearchParams();
   const next = params.get('next')?.startsWith('/') ? params.get('next') : '/my';
-  if (me?.signedIn) return <Navigate to={next} replace />;
+  if (me?.signedIn && !me.account?.mustChangePassword) return <Navigate to={next} replace />;
+  if (me?.signedIn) return <FirstPassword />;
   return (
     <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next}>
       <SignInCard onSignedIn={reload} page />
@@ -326,6 +355,8 @@ function Profile() {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(null); // 'self' | family id | 'new'
   const [closing, setClosing] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
+  const [pwSaved, setPwSaved] = useState(false);
   const signOut = async () => {
     await portal('/auth/sign-out', { method: 'POST' }).catch(() => {});
     setMe({ signedIn: false });
@@ -424,9 +455,19 @@ function Profile() {
         </div>
       </section>
 
+      {changingPw && (
+        <NewPasswordCard current title="Change password" sub="Enter the one you use now, then the new one."
+          onCancel={() => setChangingPw(false)} onDone={() => { setChangingPw(false); setPwSaved(true); }} />
+      )}
+      {pwSaved && !changingPw && <p className="alert success" role="status">Your new password is saved.</p>}
       <section className="pt-card" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Privacy</h2>
         <ul className="pt-links pt-link-rows mt-12">
+          <li>
+            <button type="button" className="pt-link-row" onClick={() => { setChangingPw(true); setPwSaved(false); }}>
+              <span className="pt-row-ic blue" aria-hidden="true"><Icon name="key" size={16} /></span><span className="pt-link-text">Change password</span><Icon name="chevron" size={16} />
+            </button>
+          </li>
           <li><Consents /></li>
           <li>
             <a className="pt-link-row" href={`${BASE}/api/portal/me/export`} download>

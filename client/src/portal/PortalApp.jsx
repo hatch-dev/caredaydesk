@@ -3,7 +3,7 @@ import { Outlet, Route } from 'react-router';
 import { PatientProvider } from './kit.jsx';
 import { ChoosePractitioner, ChooseService, FindClinic, PickTime } from './Browse.jsx';
 import { Done, HoldPage, TestGateway } from './Checkout.jsx';
-import { MyBookings, MyProfile, MySignIn } from './My.jsx';
+import { MyBookings, MyProfile, MyResetPassword, MySignIn } from './My.jsx';
 import { FillForm } from './FillForm.jsx';
 import { MyHome } from './Home.jsx';
 import { SelfRegister } from './Register.jsx';
@@ -37,6 +37,7 @@ export const portalRoutes = (
     <Route path="/my/records/visits/:id" element={<MyVisitRecord />} />
     <Route path="/my/bookings/:bookingId/forms/:formId" element={<FillForm />} />
     <Route path="/my/sign-in" element={<MySignIn />} />
+    <Route path="/my/reset-password" element={<MyResetPassword />} />
     <Route path="/register/:token" element={<SelfRegister />} />
     <Route path="/pay/test/:id" element={<TestGateway />} />
   </Route>

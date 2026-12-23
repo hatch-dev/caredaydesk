@@ -17,7 +17,7 @@ import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { sendForAppointment, sendIntakeRequest } from './messages.js';
-import { addFamily, parsePerson, saveSelf } from './patientAccount.js';
+import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
 
@@ -219,11 +219,20 @@ async function patientFor(t, account, body) {
 
 /**
  * Saves who the appointment is for and their answers, then confirms it (no deposit) or starts the deposit payment.
- * Returns { hold, next: 'confirmed' | 'deposit' }.
+ * Signed out (a first booking): the details are the patient's own, the email is required, and an account is made from
+ * it; its sign-in details are emailed and the patient is signed in (the route sets the cookie from `session`).
+ * Returns { hold, next: 'confirmed' | 'deposit', session? }.
  */
-export async function saveDetails(id, token, account, body) {
+export async function saveDetails(id, token, account, body, ctx = {}) {
   const peek = await loadAppointment(id);
-  if (peek?.rescheduled_from) return confirmReschedule(peek, token, account, id);
+  if (peek?.rescheduled_from) {
+    if (!account) throw new HttpError(401, 'SIGN_IN', 'Sign in with your email and password to continue.');
+    return confirmReschedule(peek, token, account, id);
+  }
+  const guest = !account;
+  if (guest && (body?.newMember || (body?.patientId && body.patientId !== 'self'))) {
+    throw new HttpError(401, 'SIGN_IN', 'Sign in to book for a family member.');
+  }
   // Everything missing is reported at once. The clinic needs the patient's name, date of birth and gender.
   const fields = {};
   const person = body?.newMember ?? body?.details ?? {};
@@ -231,13 +240,17 @@ export async function saveDetails(id, token, account, body) {
   if (!String(person.dateOfBirth ?? '').trim()) fields.dateOfBirth = 'Enter the date of birth';
   if (!String(person.gender ?? '').trim()) fields.gender = 'Choose the gender';
   const forSelf = !body?.newMember && (!body?.patientId || body.patientId === 'self');
-  if (forSelf && typeof person.mobile === 'string' && !person.mobile.trim()) fields.mobile = 'Enter your mobile number';
+  if (forSelf && (guest || typeof person.mobile === 'string') && !String(person.mobile ?? '').trim()) fields.mobile = 'Enter your mobile number';
+  const email = String(body?.email ?? '').trim().toLowerCase();
+  if (guest && !email) fields.email = 'Enter your email: your booking and sign-in details go there';
+  else if (guest && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fields.email = 'Enter a valid email address';
   const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
   if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
     fields.reason = kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need';
   }
   if (!body?.agree) fields.agree = 'Agree to the clinic’s terms to book';
   if (Object.keys(fields).length) throw validationError(fields);
+  let made = null;
   const result = await tx(async (t) => {
     const a = await loadAppointment(id, t);
     if (!a || !mayUse(a, token, account)) throw new HttpError(404, 'HOLD_NOT_FOUND', 'That booking couldn’t be found. Start again.');
@@ -246,6 +259,11 @@ export async function saveDetails(id, token, account, body) {
     const fresh = (await t.query('SELECT * FROM appointments WHERE id = $1', [a.id])).rows[0];
     if (fresh.status === 'confirmed') return { a: fresh, clinic, already: true };
     if (!liveHold(fresh)) throw new HttpError(409, 'HOLD_EXPIRED', 'Your hold on this time ended. Pick a time again.');
+    if (guest) {
+      const v = parsePerson(body?.details ?? {});
+      made = await createAccountForBooking(t, { email, mobile: v.mobile }, ctx);
+      account = made.account;
+    }
     const patientId = await patientFor(t, account, body);
     const intake = { allergies: String(body?.details?.allergies ?? '').trim().slice(0, 300), conditions: String(body?.details?.conditions ?? '').trim().slice(0, 500) };
     const reminders = { whatsapp: !!body?.reminders?.whatsapp, sms: !!body?.reminders?.sms };
@@ -274,7 +292,14 @@ export async function saveDetails(id, token, account, body) {
     return { a: updated, clinic };
   });
   if (!result.deposit && !result.already) await sendConfirmation(result.a.id);
-  return { hold: await getHold(id, token, account), next: result.deposit ? 'deposit' : 'confirmed' };
+  if (made) {
+    try { await sendWelcome(made.account, made.tempPassword, result.clinic.name); } catch (e) { console.error('welcome email failed', e); }
+  }
+  return {
+    hold: await getHold(id, token, account),
+    next: result.deposit ? 'deposit' : 'confirmed',
+    ...(made ? { session: made.token, newAccount: true } : {}),
+  };
 }
 
 /** A moved booking keeps its patient, answers and deposit: confirming the new time is all that's left. */

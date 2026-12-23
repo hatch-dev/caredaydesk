@@ -4894,3 +4894,21 @@ a.pk-person-name:hover { text-decoration: underline; }
   .pt-top, .pt-top-space, .pt-trust-bar, .pt-head-nav, .pt-slip-tip { display: none !important; }
   .pt .pt-slip { box-shadow: none; border: 1px solid #d0d5dd; max-width: none; }
 }
+
+/* Email + password sign-in */
+.pt .pt-pass { position: relative; }
+.pt .pt-pass .input { padding-right: 48px; }
+.pt .pt-pass-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: none; color: var(--text-soft); border-radius: 10px; display: grid; place-items: center; cursor: pointer; }
+.pt .pt-pass-eye:hover { color: var(--pt-ink); background: var(--primary-soft); }
+.pt .pt-pass-eye:focus-visible { outline: 2px solid var(--pt-teal); outline-offset: 1px; }
+.pt .pt-forgot { margin: -6px 0 4px; text-align: right; font-size: 13.5px; }
+.pt .pt-signin-note { text-align: left; margin: 14px 0 0; }
+.pt .pt-returning, .pt .pt-welcome { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+.pt .pt-returning > span:nth-child(2), .pt .pt-welcome > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pt .pt-returning small, .pt .pt-welcome small { color: var(--text-soft); font-size: 13px; line-height: 1.45; }
+.pt .pt-returning { background: #f5f8ff; border-color: #dbe5ff; }
+.pt .pt-welcome { background: #effaf7; border-color: #c8ece3; }
+@media (max-width: 559px) {
+  .pt .pt-returning { flex-wrap: wrap; }
+  .pt .pt-returning .btn { width: 100%; }
+}

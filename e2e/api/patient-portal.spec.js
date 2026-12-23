@@ -3,7 +3,7 @@
 // bookings with cancel and reschedule, the waiting list, and profile & family.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
-import { enrollAdmin, signIn } from '../support/flows.js';
+import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
@@ -108,7 +108,7 @@ test('the clinic turns its booking page on; patients find it and see services, p
   expect((await patient.get(P(`/c/${C.slug}/services`))).error.code).toBe('NOT_PUBLISHED');
 });
 
-test('a held time is not offered to anyone else; sign in with a code and book', async ({ newClient }) => {
+test('a held time is not offered to anyone else; a first booking makes the account; sign in with email and password', async ({ newClient }) => {
   await publish(c);
   const priya = await newClient();
   const other = await newClient();
@@ -126,22 +126,54 @@ test('a held time is not offered to anyone else; sign in with a code and book', 
   // Someone without the token can't see or use the hold.
   expect((await other.get(P(`/holds/${h.hold.id}`))).error.code).toBe('HOLD_NOT_FOUND');
 
-  // Details need a signed-in patient.
-  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers })).error.code).toBe('SIGNED_OUT');
-  const sent = await priya.post(P('/auth/code'), { mobile: PRIYA });
-  expect(sent.json).toEqual(expect.objectContaining({ channel: 'sms', destination: MOBILES[0], resendAfter: 30, devCode: expect.stringMatching(/^\d{6}$/) }));
-  expect((await priya.post(P('/auth/code'), { mobile: PRIYA })).error.code).toBe('TOO_SOON');
-  const wrong = await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode === '000000' ? '111111' : '000000' });
-  expect(wrong.error.fields.code).toContain('4 tries left');
-  const ok = await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode });
-  expect(ok.json).toEqual({ ok: true, isNew: true });
-  expect((await priya.post(P('/auth/verify'), { mobile: PRIYA, code: sent.json.devCode })).error.fields.code).toBeTruthy();
-
-  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details({ agree: false }), { headers: h.headers })).error.fields.agree).toBeTruthy();
-  expect((await priya.post(P(`/holds/${h.hold.id}/details`), details({ details: { name: '' } }), { headers: h.headers })).error.fields.name).toBeTruthy();
-  const booked = await priya.post(P(`/holds/${h.hold.id}/details`), details({ email: 'qa-priya@example.test', reminders: { whatsapp: true, sms: true } }), { headers: h.headers });
+  // A first booking needs no sign-in: the email and mobile on the form make the account.
+  const guestDetails = (extra = {}) => details({ details: { ...details().details, mobile: PRIYA }, email: 'qa-priya@example.test', ...extra });
+  const needs = await priya.post(P(`/holds/${h.hold.id}/details`), details(), { headers: h.headers });
+  expect(needs.error.fields).toEqual(expect.objectContaining({ email: expect.any(String), mobile: expect.any(String) }));
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ email: 'not-an-email' }), { headers: h.headers })).error.fields.email).toBeTruthy();
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ agree: false }), { headers: h.headers })).error.fields.agree).toBeTruthy();
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ patientId: 'new', newMember: { name: 'Kid' } }), { headers: h.headers })).error.code).toBe('SIGN_IN');
+  const outbox = watchOutbox();
+  const booked = await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ reminders: { whatsapp: true, sms: true } }), { headers: h.headers });
   expect(booked.status, JSON.stringify(booked.json)).toBe(200);
   expect(booked.json.next).toBe('confirmed');
+  expect(booked.json.session).toBeUndefined();
+  // The welcome email: where to sign in, the email and a temporary password.
+  const welcome = outbox.to('qa-priya@example.test').find((m) => m.includes('Temporary password'));
+  expect(welcome).toContain('/my/sign-in');
+  const temp = welcome.match(/Temporary password: (\S+)/)[1];
+  expect(temp).toHaveLength(10);
+  // She is signed in now, and must choose her own password first.
+  expect((await priya.get(P('/me'))).json.account.mustChangePassword).toBe(true);
+  expect((await priya.put(P('/me/password'), { password: 'short' })).error.fields.password).toBeTruthy();
+  expect((await priya.put(P('/me/password'), { password: 'Priya#Own2026' })).status).toBe(200);
+  expect((await priya.get(P('/me'))).json.account.mustChangePassword).toBe(false);
+  // Sign-in is by email and password; the temporary one no longer works, and five wrong tries lock it for a while.
+  const fresh = await newClient();
+  expect((await fresh.post(P('/auth/login'), { email: 'qa-priya@example.test', password: temp })).error.code).toBe('BAD_LOGIN');
+  const signedIn = await fresh.post(P('/auth/login'), { email: 'QA-Priya@example.test', password: 'Priya#Own2026' });
+  expect(signedIn.json).toEqual({ ok: true, mustChangePassword: false });
+  expect((await fresh.get(P('/me'))).json.signedIn).toBe(true);
+  // Forgot password: a link by email; it works once and signs her in.
+  const resetBox = watchOutbox();
+  const forgot = await other.post(P('/auth/forgot'), { email: 'qa-priya@example.test' });
+  expect(forgot.status).toBe(200);
+  expect((await other.post(P('/auth/forgot'), { email: 'nobody@example.test' })).status).toBe(200);
+  const link = resetBox.to('qa-priya@example.test').at(-1).match(/\/my\/reset-password\?token=([A-Za-z0-9_-]+)/)[1];
+  const reset = await newClient();
+  expect((await reset.post(P('/auth/reset'), { token: link, password: 'Priya#Reset26' })).status).toBe(200);
+  expect((await reset.get(P('/me'))).json.signedIn).toBe(true);
+  expect((await reset.post(P('/auth/reset'), { token: link, password: 'Priya#Again26' })).error.code).toBe('LINK_EXPIRED');
+  // A reset signs out the other sessions.
+  expect((await fresh.get(P('/me'))).json.signedIn).toBe(false);
+  expect((await priya.get(P('/me'))).json.signedIn).toBe(false);
+  expect((await priya.post(P('/auth/login'), { email: 'qa-priya@example.test', password: 'Priya#Reset26' })).status).toBe(200);
+  // Another first booking with the same email is told to sign in instead.
+  const slot2 = await freeTime(other, C.slug, svc.plain.id, { n: 3 });
+  const h2 = await hold(other, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot2 });
+  const dup = await other.post(P(`/holds/${h2.hold.id}/details`), guestDetails({ details: { ...details().details, mobile: RAVI } }), { headers: h2.headers });
+  expect(dup.error.code).toBe('ACCOUNT_EXISTS');
+  await other.del(P(`/holds/${h2.hold.id}`), { headers: h2.headers });
   expect(booked.json.hold).toEqual(expect.objectContaining({ status: 'confirmed', ref: expect.stringMatching(/^CDD-\d+$/), practitioner: 'Dr. QA Owner', patient: 'Priya Sharma' }));
 
   const appt = await one('SELECT * FROM appointments WHERE id = $1', [h.hold.id]);
@@ -155,6 +187,7 @@ test('a held time is not offered to anyone else; sign in with a code and book', 
   const me = await priya.get(P('/me'));
   expect(me.json).toEqual(expect.objectContaining({ signedIn: true, self: expect.objectContaining({ name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/) }) }));
   expect(me.json.account).toEqual(expect.objectContaining({ mobile: MOBILES[0], email: 'qa-priya@example.test', prefs: expect.objectContaining({ whatsapp: true, sms: true }) }));
+  expect(me.json.account.mustChangePassword).toBe(false);
 
   const list = await priya.get(P('/bookings'));
   expect(list.json.upcoming).toEqual([expect.objectContaining({ ref: booked.json.hold.ref, service: svc.plain.name, forSelf: true, canReschedule: true, insideCutoff: false })]);
@@ -356,7 +389,7 @@ test('booking rules: set once for the clinic; patients get the notice window, de
 test('waiting list, profile, family members, preferences and data export', async ({ newClient }) => {
   await publish(c);
   const priya = await newClient();
-  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false });
+  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false, genders: ['Female', 'Male'] });
   await signInPatient(priya, PRIYA);
 
   const joined = await priya.post(P(`/c/${C.slug}/waitlist`), { serviceId: svc.plain.id, practitionerId: c.ownerId });
@@ -417,7 +450,7 @@ test('waiting list, profile, family members, preferences and data export', async
   expect((await priya.get(P('/me'))).json.account.closeRequestedAt).toBeTruthy();
 
   expect((await priya.post(P('/auth/sign-out'))).status).toBe(200);
-  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false });
+  expect((await priya.get(P('/me'))).json).toEqual({ signedIn: false, genders: ['Female', 'Male'] });
 });
 
 test('clinic forms: due on the booking, filled in and signed once, or again for each procedure or a new version', async ({ newClient }) => {

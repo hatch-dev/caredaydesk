@@ -67,13 +67,10 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await expect(phone.locator('.pt-time:not([disabled])')).toHaveText(['13:00', '13:30']);
     await phone.locator('.pt-time:not([disabled])').first().click();
     await phone.getByRole('button', { name: /^Hold .* and continue$/ }).click();
-    await q(`DELETE FROM patient_otps WHERE destination = '+91 98450 70003'`);
-    await phone.getByLabel('Mobile number').fill(MOBILE);
-    await phone.getByRole('button', { name: 'Send code' }).click();
-    const code = (await phone.getByText(/Development: the code is \d{6}/).textContent()).match(/\d{6}/)[0];
-    await phone.locator('.otp input').first().fill(code);
-    await phone.getByRole('button', { name: 'Continue', exact: true }).click();
+    // A first booking: no sign-in step.
     await phone.getByLabel('Full name').fill('Meena Rao');
+    await phone.getByLabel(/^Mobile number/).fill(MOBILE);
+    await phone.getByLabel(/^Email/).fill('qa-emergency-meena@example.test');
     await phone.getByLabel(/^Date of birth/).fill('1988-02-11');
     await phone.getByLabel(/^Gender/).selectOption('Female');
     await phone.getByLabel(/I agree to the clinic's terms/).check();

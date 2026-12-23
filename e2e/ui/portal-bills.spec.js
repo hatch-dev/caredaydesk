@@ -6,7 +6,7 @@ import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { makeBookable, removePatients } from '../support/portal.js';
+import { PATIENT_PASSWORD, makeBookable, patientLogin, removePatients } from '../support/portal.js';
 
 const C = { name: 'QA Bills Smile', slug: 'qa-e2e-bills-ui', ownerEmail: 'qa-bills-ui-owner@example.test' };
 const MOBILE = '+91 98450 72003';
@@ -72,11 +72,9 @@ test.afterAll(async () => {
 
 test('see the family’s bills, pay the balance online, open the receipt, accept a plan', async ({ page }) => {
   await page.goto('/my/bills');
-  await page.getByLabel('Mobile number').fill('98450 72003');
-  await page.getByRole('button', { name: 'Send code' }).click();
-  const code = (await page.getByText(/Development: the code is \d{6}/).textContent()).match(/\d{6}/)[0];
-  await page.locator('.otp input').first().fill(code);
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByLabel('Email').fill(await patientLogin(MOBILE));
+  await page.getByLabel('Password', { exact: true }).fill(PATIENT_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: 'Bills & records' })).toBeVisible();
   const balance = page.getByRole('region', { name: `Balance due at ${C.name}` });

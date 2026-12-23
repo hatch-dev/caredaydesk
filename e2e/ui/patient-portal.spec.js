@@ -7,7 +7,7 @@ import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { makeBookable, publish, removePatients } from '../support/portal.js';
+import { PATIENT_PASSWORD, makeBookable, patientLogin, publish, removePatients } from '../support/portal.js';
 
 const C = { name: 'QA Portal Smile', slug: 'qa-e2e-portal-ui', ownerEmail: 'qa-portal-ui-owner@example.test' };
 const MOBILE = '98450 10003';
@@ -52,13 +52,13 @@ async function holdATime(page) {
   return time;
 }
 
-async function signInWithCode(page) {
-  await q(`DELETE FROM patient_otps WHERE destination = '+91 98450 10003'`); // codes can be resent after 30 seconds
-  await page.getByLabel('Mobile number').fill(MOBILE);
-  await page.getByRole('button', { name: 'Send code' }).click();
-  const code = (await page.getByText(/Development: the code is \d{6}/).textContent()).match(/\d{6}/)[0];
-  await page.locator('.otp input').first().fill(code);
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+/** On the details step: "Booked with us before? Sign in", with email and password. */
+async function signInWithPassword(page) {
+  const email = await patientLogin(MOBILE);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(PATIENT_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 test('Near me lists clinics nearest first, with the distance', async ({ page, context }) => {
@@ -103,9 +103,12 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
 
   await expect(page.getByText('Step 5 of 7 · Details')).toBeVisible();
   await expect(page.getByRole('timer')).toContainText(/Time held for \d+:\d{2}/);
-  await signInWithCode(page);
-  await expect(page.getByText('Who is this appointment for?')).toBeVisible();
+  // A first booking: no sign-in, the email makes the account.
+  await expect(page.getByText('Booked with us before?')).toBeVisible();
+  await expect(page.getByText('Who is this appointment for?')).toHaveCount(0);
   await page.getByLabel('Full name').fill('Priya Sharma');
+  await page.getByLabel(/^Mobile number/).fill(MOBILE);
+  await page.getByLabel(/^Email/).fill('qa-portal-ui-priya@example.test');
   await page.getByLabel(/^Allergies/).fill('Penicillin');
   await page.getByRole('button', { name: 'Confirm booking' }).click();
   // Date of birth and gender are required, as is agreeing to the terms: all reported at once.
@@ -123,8 +126,18 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(page.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
   await expect(page.locator('.pt-ticket-main')).toContainText(time);
   await expect(page.locator('.pt-facts')).toContainText('Dr. QA Owner');
+  await expect(page.getByRole('status').filter({ hasText: 'Your patient account is ready' })).toContainText('qa-portal-ui-priya@example.test');
   await shot(page, 'p07-booked.png');
   await page.getByRole('link', { name: 'View my bookings' }).click();
+  // The account was made with a temporary password: she chooses her own first.
+  await expect(page.getByRole('heading', { name: 'Choose your own password' })).toBeVisible();
+  await page.getByLabel('New password').fill('short');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('Use at least 8 characters')).toBeVisible();
+  await page.getByLabel('New password').fill('Priya#Own2026');
+  await page.getByLabel('Type it again').fill('Priya#Own2026');
+  await shot(page, 'p09-new-password.png');
+  await page.getByRole('button', { name: 'Save password' }).click();
 
   const booking = page.locator('.pt-booking').first();
   await expect(booking).toContainText(svc.plain.name);
@@ -166,7 +179,7 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await page.getByRole('button', { name: /^Dr\. QA Owner/ }).click();
   await holdATime(page);
   await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
-  await signInWithCode(page);
+  await signInWithPassword(page);
   await expect(page.getByLabel('Full name')).toHaveValue('Priya Sharma');
   await page.getByLabel(/I agree to the clinic's terms/).check();
   await page.getByRole('button', { name: 'Continue to deposit' }).click();

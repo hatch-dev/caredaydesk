@@ -5,7 +5,6 @@ import { Link, useLocation } from 'react-router';
 import { BASE, api } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
-import OtpInput from '../components/OtpInput.jsx';
 import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../components/PhoneInput.jsx';
 
 // ---------------------------------------------------------------- data
@@ -378,120 +377,162 @@ export function MobileField({ id, label = 'Mobile number', required = false, opt
   );
 }
 
-export function SignInCard({ onSignedIn, title = 'Sign in with your mobile', page = false, country: clinicCountry }) {
-  const [useEmail, setUseEmail] = useState(false);
-  const countries = useSignInCountries();
-  const [country, setCountry] = useState(() => clinicCountry || lastCountry() || 'IN');
-  useEffect(() => {
-    if (!clinicCountry) return;
-    rememberCountry(clinicCountry);
-    setCountry(clinicCountry);
-  }, [clinicCountry]);
-  // Until the list has loaded, a country other than India has no code yet: sending waits for it.
-  const dial = countries.find((c) => c.code === country)?.dialCode;
-  const [mobile, setMobile] = useState('');
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(null);
-  const [code, setCode] = useState('');
+/** A password box with a Show / Hide button. */
+export function PasswordField({ id, label, value, onChange, error, hint, autoComplete = 'current-password', placeholder = 'Your password', autoFocus = false }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="pt-pass">
+        <input id={id} className="input" type={show ? 'text' : 'password'} autoComplete={autoComplete} placeholder={placeholder} value={value}
+          onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} aria-describedby={hint ? `${id}-hint` : undefined} />
+        <button type="button" className="pt-pass-eye" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} onClick={() => setShow((v) => !v)}>
+          <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
+        </button>
+      </div>
+      {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}
+      <FieldErr msg={error} />
+    </div>
+  );
+}
+
+const errorsOf = (err) => (Object.keys(err.fields ?? {}).length ? err.fields : { form: err.message });
+
+/**
+ * Sign in with email and password, with "Forgot password?" (a reset link by email). A first booking makes the account,
+ * so there is no sign-up here.
+ */
+export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email: startEmail = '', note = null }) {
+  const [mode, setMode] = useState('login'); // login | forgot | sent
+  const [email, setEmail] = useState(startEmail);
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const [wait, setWait] = useState(0);
-
+  const [devToken, setDevToken] = useState(null);
+  useEffect(() => { if (startEmail) setEmail(startEmail); }, [startEmail]);
   useEffect(() => {
-    if (wait <= 0) return undefined;
-    const id = setTimeout(() => setWait((w) => w - 1), 1000);
-    return () => clearTimeout(id);
-  }, [wait]);
+    if (!page) return;
+    document.getElementById(mode === 'login' && email ? 'pt-password' : 'pt-email')?.focus();
+  }, [page, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const who = () => (useEmail ? { email } : { mobile, dialCode: dial });
-  const send = async (e) => {
-    e?.preventDefault();
-    setBusy(true);
-    setErrors({});
-    try {
-      const r = await portal('/auth/code', { method: 'POST', body: who() });
-      setSent(r);
-      setCode('');
-      setWait(r.resendAfter);
-    } catch (err) {
-      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
-      if (err.data?.resendAfter) setWait(err.data.resendAfter);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const verify = async (e) => {
+  const login = async (e) => {
     e.preventDefault();
+    const missing = {};
+    if (!email) missing.email = 'Enter your email';
+    if (!password) missing.password = 'Enter your password';
+    if (Object.keys(missing).length) return setErrors(missing);
     setBusy(true);
     setErrors({});
     try {
-      await portal('/auth/verify', { method: 'POST', body: { ...who(), code } });
+      await portal('/auth/login', { method: 'POST', body: { email, password } });
       await onSignedIn?.();
     } catch (err) {
-      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+      setErrors(errorsOf(err));
     } finally {
       setBusy(false);
     }
   };
-  const switchChannel = () => {
-    setUseEmail((v) => !v);
-    setSent(null);
+  const forgot = async (e) => {
+    e.preventDefault();
+    if (!email) return setErrors({ email: 'Enter your email' });
+    setBusy(true);
     setErrors({});
+    try {
+      const r = await portal('/auth/forgot', { method: 'POST', body: { email } });
+      setDevToken(r.devToken ?? null);
+      setMode('sent');
+    } catch (err) {
+      setErrors(errorsOf(err));
+    } finally {
+      setBusy(false);
+    }
   };
-  // On the sign-in page the cursor starts in the box to type in (and moves there when switching mobile/email).
-  useEffect(() => {
-    if (page && !sent) document.getElementById(useEmail ? 'pt-email' : 'pt-mobile')?.focus();
-  }, [page, sent, useEmail]);
+  const go = (m) => { setMode(m); setErrors({}); };
+
+  const heading = mode === 'login' ? title : mode === 'forgot' ? 'Reset your password' : 'Check your email';
+  const sub = mode === 'login'
+    ? 'Use the email and password from your booking email.'
+    : mode === 'forgot' ? 'We’ll email you a link to choose a new password.' : `If ${email} has an account, a reset link is on its way. It works for 1 hour.`;
 
   return (
     <section className={`pt-card pt-signin ${page ? 'page' : ''}`} aria-labelledby="signin-title">
-      {page && <span className="pt-signin-badge" aria-hidden="true"><Icon name={sent ? 'shield' : useEmail ? 'mail' : 'phone'} size={26} /></span>}
-      <h2 id="signin-title" className="pt-card-h">{!page && <span className="pt-ic blue"><Icon name={useEmail ? 'mail' : 'phone'} size={16} /></span>}{sent ? 'Enter your code' : useEmail && title === 'Sign in with your mobile' ? 'Sign in with your email' : title}</h2>
-      <p className="muted small pt-card-sub">{sent ? `We sent a 6-digit code by ${sent.channel === 'sms' ? 'SMS' : 'email'}.` : "We'll send you a 6-digit code. No password needed."}</p>
-      {!sent ? (
-        <form onSubmit={send} className="pt-form" noValidate>
-          <div className="pt-seg" role="group" aria-label="Sign in with">
-            <button type="button" aria-pressed={!useEmail} className={!useEmail ? 'on' : ''} onClick={() => useEmail && switchChannel()}><Icon name="phone" size={15} />Mobile</button>
-            <button type="button" aria-pressed={useEmail} className={useEmail ? 'on' : ''} onClick={() => !useEmail && switchChannel()}><Icon name="mail" size={15} />Email</button>
+      {page && <span className="pt-signin-badge" aria-hidden="true"><Icon name={mode === 'login' ? 'lock' : 'mail'} size={26} /></span>}
+      <h2 id="signin-title" className="pt-card-h">{!page && <span className="pt-ic blue"><Icon name="lock" size={16} /></span>}{heading}</h2>
+      <p className="muted small pt-card-sub">{sub}</p>
+      {note && mode === 'login' && <p className="alert info pt-signin-note">{note}</p>}
+      {mode === 'sent' ? (
+        <div className="pt-form">
+          <p className="pt-sent-to"><Icon name="mail" size={14} /><span>Sent to <b>{email}</b></span></p>
+          {devToken && <p className="muted small">Development: <a href={`${BASE}/my/reset-password?token=${devToken}`}>open the reset link</a></p>}
+          <p className="muted small">Not there? Look in your spam folder, or <button type="button" className="linklike" onClick={() => go('forgot')}>send it again</button>.</p>
+          <button type="button" className="btn primary block pt-icon-btn pt-signin-go" onClick={() => go('login')}><Icon name="arrowLeft" size={16} />Back to sign in</button>
+        </div>
+      ) : (
+        <form onSubmit={mode === 'login' ? login : forgot} className="pt-form" noValidate>
+          <div className="field">
+            <label htmlFor="pt-email">Email</label>
+            <input id="pt-email" className="input" type="email" inputMode="email" autoComplete="email" placeholder="e.g. name@example.com"
+              value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+            <FieldErr msg={errors.email} />
           </div>
-          {useEmail ? (
-            <div className="field">
-              <label htmlFor="pt-email">Email</label>
-              <input id="pt-email" className="input" type="email" inputMode="email" autoComplete="email" placeholder="e.g. name@example.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} aria-describedby="pt-email-hint" />
-              <p id="pt-email-hint" className="hint">The email you gave when you booked.</p>
-              <FieldErr msg={errors.email} />
-            </div>
-          ) : (
-            <div className="field">
-              <label htmlFor="pt-mobile">Mobile number</label>
-              <PhoneInput id="pt-mobile" mobile countries={countries} country={country} onCountryChange={(c) => setCountry(c || 'IN')} value={mobile} onChange={(v) => setMobile(v.replace(/[^0-9 ]/g, ''))} />
-              <p className="hint">The number you gave when you booked.</p>
-              <FieldErr msg={errors.mobile} />
-            </div>
+          {mode === 'login' && (
+            <>
+              <PasswordField id="pt-password" label="Password" value={password} onChange={setPassword} error={errors.password} />
+              <p className="pt-forgot"><button type="button" className="linklike" onClick={() => go('forgot')}>Forgot password?</button></p>
+            </>
           )}
           {errors.form && <p className="alert error">{errors.form}</p>}
-          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || (useEmail ? !email : !mobile.trim() || !dial)}>{busy ? 'Sending…' : <>Send code<Icon name="arrow" size={16} /></>}</button>
-          {page && <p className="pt-signin-new"><Icon name="info" size={14} /><span>First time here? Your account is made when you sign in. There is no password to remember.</span></p>}
-        </form>
-      ) : (
-        <form onSubmit={verify} className="pt-form" noValidate>
-          <p className="pt-sent-to"><Icon name={sent.channel === 'sms' ? 'phone' : 'mail'} size={14} /><span>Code sent to <b>{sent.destination}</b></span><button type="button" className="linklike" onClick={() => setSent(null)}>Change</button></p>
-          <div className="field">
-            <span className="label" id="pt-code-label">6-digit code sent by {sent.channel === 'sms' ? 'SMS' : 'email'}</span>
-            <div role="group" aria-labelledby="pt-code-label"><OtpInput value={code} onChange={setCode} autoFocus /></div>
-            <FieldErr msg={errors.code} />
-          </div>
-          {sent.devCode && <p className="muted small">Development: the code is {sent.devCode}</p>}
-          {errors.form && <p className="alert error">{errors.form}</p>}
-          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : <>Continue<Icon name="arrow" size={16} /></>}</button>
-          <p className="muted small pt-center pt-signin-help">
-            Didn't get it? Check your {sent.channel === 'sms' ? 'messages' : 'spam folder'}, or{' '}
-            {wait > 0 ? <span>resend in {clock(wait)}</span> : <button type="button" className="linklike" onClick={send}>resend the code</button>}
-            {' · '}
-            <button type="button" className="linklike" onClick={switchChannel}>{useEmail ? 'Use mobile instead' : 'Use email instead'}</button>
-          </p>
+          <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy}>
+            {mode === 'login' ? (busy ? 'Signing in…' : <>Sign in<Icon name="arrow" size={16} /></>) : (busy ? 'Sending…' : <>Send reset link<Icon name="arrow" size={16} /></>)}
+          </button>
+          {mode === 'forgot' && <p className="muted small pt-center"><button type="button" className="linklike" onClick={() => go('login')}>Back to sign in</button></p>}
+          {page && mode === 'login' && <p className="pt-signin-new"><Icon name="info" size={14} /><span>New here? Book an appointment first. We’ll email you your sign-in details.</span></p>}
         </form>
       )}
+    </section>
+  );
+}
+
+/** Choose a new password: after a reset link (token) or, signed in, the first time with a temporary password. */
+export function NewPasswordCard({ token = null, current = false, title = 'Choose your own password', sub, onDone, onCancel }) {
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [old, setOld] = useState('');
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault();
+    const missing = {};
+    if (current && !old) missing.currentPassword = 'Enter your current password';
+    if (password.length < 8) missing.password = 'Use at least 8 characters';
+    else if (again !== password) missing.again = 'The two passwords don’t match';
+    if (Object.keys(missing).length) return setErrors(missing);
+    setBusy(true);
+    setErrors({});
+    try {
+      if (token) await portal('/auth/reset', { method: 'POST', body: { token, password } });
+      else await portal('/me/password', { method: 'PUT', body: { password, ...(current ? { currentPassword: old } : {}) } });
+      await onDone?.();
+    } catch (err) {
+      setErrors(errorsOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="pt-card pt-signin page" aria-labelledby="newpass-title">
+      <span className="pt-signin-badge" aria-hidden="true"><Icon name="key" size={26} /></span>
+      <h2 id="newpass-title" className="pt-card-h">{title}</h2>
+      <p className="muted small pt-card-sub">{sub ?? 'You’ll sign in with it from now on.'}</p>
+      <form onSubmit={save} className="pt-form" noValidate>
+        {current && <PasswordField id="pt-old" label="Current password" value={old} onChange={setOld} error={errors.currentPassword} />}
+        <PasswordField id="pt-new" label="New password" value={password} onChange={setPassword} error={errors.password}
+          autoComplete="new-password" placeholder="At least 8 characters" hint="At least 8 characters. A short sentence is easy to remember." autoFocus={!current} />
+        <PasswordField id="pt-again" label="Type it again" value={again} onChange={setAgain} error={errors.again} autoComplete="new-password" placeholder="The same password" />
+        {errors.form && <p className="alert error">{errors.form}</p>}
+        <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy}>{busy ? 'Saving…' : <>Save password<Icon name="arrow" size={16} /></>}</button>
+        {onCancel && <p className="muted small pt-center"><button type="button" className="linklike" onClick={onCancel}>Cancel</button></p>}
+      </form>
     </section>
   );
 }

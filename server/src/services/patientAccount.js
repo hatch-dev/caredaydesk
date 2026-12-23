@@ -1,22 +1,22 @@
-// Patient accounts (P05 sign-in, P10 profile & family). Patients sign in with a 6-digit code sent to their mobile
-// (or email). An account books for its holder ("self") and the family members it adds.
+// Patient accounts (P05 sign-in, P10 profile & family). Patients sign in with their email and a password. A first
+// booking makes the account and emails a temporary password, replaced by the patient's own on first sign-in;
+// "Forgot password?" emails a one-hour link. An account books for its holder ("self") and the family members it adds.
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
 import { query, tx } from '../db.js';
-import { hmac, randomToken, sha256 } from '../lib/crypto.js';
+import { dummyPasswordCheck, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
-import { sendEmail, sendSms } from '../lib/messaging.js';
+import { sendEmail } from '../lib/messaging.js';
 import { checkPhone } from '../lib/phone.js';
 import { PATIENT_SESSION_DAYS } from '../middleware/patientAuth.js';
 
-const CODE_MINUTES = 10;
-const RESEND_SECONDS = 30;
-const MAX_CODES_PER_HOUR = 5;
-const MAX_ATTEMPTS = 5;
-
-const codeHash = (destination, code) => hmac(`patient-otp:${destination}:${code}`);
+const MAX_FAILED = 5;
+const LOCK_MINUTES = 15;
+const RESET_MINUTES = 60;
+const MAX_RESETS_PER_HOUR = 3;
+export const MIN_PASSWORD = 8;
 
 export const RELATIONS = [
   { key: 'child', label: 'Child' },
@@ -28,83 +28,177 @@ export const RELATIONS = [
 const RELATION_LABEL = Object.fromEntries(RELATIONS.map((r) => [r.key, r.label]));
 export const GENDERS = ['Female', 'Male'];
 
-/** Where a code goes: { channel, destination } from { mobile } or { email }. */
-function destinationOf(body) {
-  if (body?.email !== undefined) {
-    const email = String(body.email).trim().toLowerCase();
-    if (!z.string().email().max(254).safeParse(email).success) throw validationError({ email: 'Enter your email address' });
-    return { channel: 'email', destination: email };
-  }
-  const typed = String(body?.mobile ?? '').trim();
-  if (!typed) throw validationError({ mobile: 'Enter your mobile number' });
-  // The form has a country code beside the number (+91 unless changed); a number typed with its own + keeps it.
-  const dial = /^\+\d{1,4}$/.test(String(body?.dialCode ?? '')) ? body.dialCode : '+91';
-  const raw = typed.startsWith('+') ? typed : `${dial} ${typed.replace(/^0+/, '')}`;
-  const checked = checkPhone(raw, { mobile: true });
-  if (checked.error) throw validationError({ mobile: checked.error });
-  return { channel: 'sms', destination: checked.phone };
+const emailOf = (value) => {
+  const email = String(value ?? '').trim().toLowerCase();
+  if (!email) throw validationError({ email: 'Enter your email address' });
+  if (!z.string().email().max(254).safeParse(email).success) throw validationError({ email: 'Enter a valid email address' });
+  return email;
+};
+const passwordProblem = (pw) =>
+  typeof pw !== 'string' || pw.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters` : pw.length > 200 ? 'Use at most 200 characters' : null;
+
+/** The account an email signs in to: the one with a password first, then any other with that email. */
+async function accountByEmail(db, email) {
+  return (await db.query(
+    `SELECT * FROM patient_accounts WHERE lower(email) = $1 ORDER BY (password_hash IS NOT NULL) DESC, (mobile IS NULL) DESC, created_at LIMIT 1`,
+    [email],
+  )).rows[0] ?? null;
 }
 
-/** Sends a sign-in code. Returns { destination, resendAfter } (and the code itself outside production, for testing). */
-export async function sendCode(body, ip) {
-  const { channel, destination } = destinationOf(body);
-  const recent = (
-    await query(
-      `SELECT count(*)::int AS n, max(created_at) AS last FROM patient_otps WHERE destination = $1 AND created_at > now() - interval '1 hour'`,
-      [destination],
-    )
-  ).rows[0];
-  if (recent.last && Date.now() - new Date(recent.last).getTime() < RESEND_SECONDS * 1000) {
-    const wait = RESEND_SECONDS - Math.floor((Date.now() - new Date(recent.last).getTime()) / 1000);
-    throw new HttpError(429, 'TOO_SOON', `Wait ${wait} seconds before asking for another code.`, { resendAfter: wait });
-  }
-  if (recent.n >= MAX_CODES_PER_HOUR) throw new HttpError(429, 'TOO_MANY', 'Too many codes asked for. Try again in an hour.');
-  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  await query(
-    `INSERT INTO patient_otps (channel, destination, code_hash, expires_at, ip) VALUES ($1, $2, $3, now() + make_interval(mins => $4), $5)`,
-    [channel, destination, codeHash(destination, code), CODE_MINUTES, ip],
+async function startSession(db, accountId, { ip, userAgent } = {}) {
+  const token = randomToken();
+  await db.query(
+    `INSERT INTO patient_sessions (token_hash, account_id, ip, user_agent, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))`,
+    [sha256(token), accountId, ip ?? null, userAgent?.slice(0, 300) ?? null, PATIENT_SESSION_DAYS],
   );
-  const text = `${code} is your CareDayDesk code. It works for ${CODE_MINUTES} minutes. Don't share it with anyone.`;
-  const sent = channel === 'sms'
-    ? await sendSms({ to: destination, body: text, template: 'patient_otp' })
-    : await sendEmail({ to: destination, subject: `${code} is your CareDayDesk code`, text, template: 'patient_otp' });
-  if (sent.status === 'failed') throw new HttpError(502, 'NOT_SENT', `We couldn't send the code. Check the ${channel === 'sms' ? 'number' : 'address'} and try again.`);
-  return { channel, destination, resendAfter: RESEND_SECONDS, ...(config.isProd ? {} : { devCode: code }) };
+  return token;
 }
 
-/** Checks a code; on success finds or creates the account and starts a session. Returns { token, accountId, isNew }. */
-export async function verifyCode(body, { ip, userAgent }) {
-  const { channel, destination } = destinationOf(body);
-  const code = String(body?.code ?? '').replace(/\D/g, '');
-  if (code.length !== 6) throw validationError({ code: 'Enter the 6-digit code' });
-  const otp = (
-    await query(`SELECT * FROM patient_otps WHERE destination = $1 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1`, [destination])
-  ).rows[0];
-  if (!otp || new Date(otp.expires_at) < new Date()) throw validationError({ code: 'This code has expired. Ask for a new one.' });
-  if (otp.attempts >= MAX_ATTEMPTS) throw validationError({ code: 'Too many wrong codes. Ask for a new one.' });
-  if (otp.code_hash !== codeHash(destination, code)) {
-    await query('UPDATE patient_otps SET attempts = attempts + 1 WHERE id = $1', [otp.id]);
-    const left = MAX_ATTEMPTS - otp.attempts - 1;
-    throw validationError({ code: left > 0 ? `That code isn't right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong codes. Ask for a new one.' });
+const portalLink = (path) => `${config.clinicAppUrl}${path}`;
+
+/** POST /auth/login { email, password }: starts a session. Returns { token, mustChangePassword }. */
+export async function login(body, ctx) {
+  const email = emailOf(body?.email);
+  const password = String(body?.password ?? '');
+  if (!password) throw validationError({ password: 'Enter your password' });
+  const account = await accountByEmail({ query }, email);
+  const wrong = () => new HttpError(401, 'BAD_LOGIN', 'That email and password don’t match. Check them, or use “Forgot password?”.');
+  if (!account?.password_hash) {
+    await dummyPasswordCheck(password);
+    throw wrong();
   }
+  if (account.locked_until && new Date(account.locked_until) > new Date()) {
+    const mins = Math.max(1, Math.ceil((new Date(account.locked_until) - Date.now()) / 60_000));
+    throw new HttpError(429, 'LOCKED', `Too many wrong passwords. Try again in ${mins} ${mins === 1 ? 'minute' : 'minutes'}, or use “Forgot password?”.`);
+  }
+  if (!(await verifyPassword(password, account.password_hash))) {
+    // Five wrong in a row lock the account for 15 minutes; the count starts again after that.
+    const n = account.failed_logins + 1;
+    if (n >= MAX_FAILED) await query(`UPDATE patient_accounts SET failed_logins = 0, locked_until = now() + make_interval(mins => $2) WHERE id = $1`, [account.id, LOCK_MINUTES]);
+    else await query('UPDATE patient_accounts SET failed_logins = $2 WHERE id = $1', [account.id, n]);
+    throw wrong();
+  }
+  await query('UPDATE patient_accounts SET failed_logins = 0, locked_until = NULL WHERE id = $1', [account.id]);
+  return { token: await startSession({ query }, account.id, ctx), mustChangePassword: account.must_change_password };
+}
+
+/** POST /auth/forgot { email }: emails a one-hour link to choose a new password. Says the same whether or not the email has an account. */
+export async function forgotPassword(body, ip) {
+  const email = emailOf(body?.email);
+  const account = await accountByEmail({ query }, email);
+  const out = { ok: true };
+  if (!account) return out;
+  const recent = (await query(`SELECT count(*)::int AS n FROM patient_password_resets WHERE account_id = $1 AND created_at > now() - interval '1 hour'`, [account.id])).rows[0].n;
+  if (recent >= MAX_RESETS_PER_HOUR) throw new HttpError(429, 'TOO_MANY', 'We’ve sent several links already. Check your inbox and spam folder, or try again in an hour.');
+  const token = randomToken();
+  await query(
+    `INSERT INTO patient_password_resets (account_id, token_hash, expires_at, ip) VALUES ($1, $2, now() + make_interval(mins => $3), $4)`,
+    [account.id, sha256(token), RESET_MINUTES, ip ?? null],
+  );
+  const link = portalLink(`/my/reset-password?token=${token}`);
+  await sendEmail({
+    to: email,
+    subject: 'Choose a new password for CareDayDesk',
+    text: [
+      'Hello,',
+      '',
+      'Someone (we hope you) asked to choose a new password for your CareDayDesk patient account.',
+      `Open this link within ${RESET_MINUTES} minutes to choose it:`,
+      link,
+      '',
+      'If you didn’t ask, ignore this email: your password stays the same.',
+    ].join('\n'),
+    template: 'patient_password_reset',
+  });
+  return config.isProd ? out : { ...out, devToken: token };
+}
+
+/** POST /auth/reset { token, password }: sets the new password and signs in. Returns { token }. */
+export async function resetPassword(body, ctx) {
+  const problem = passwordProblem(body?.password);
+  if (problem) throw validationError({ password: problem });
+  const r = (await query(`SELECT * FROM patient_password_resets WHERE token_hash = $1`, [sha256(String(body?.token ?? ''))])).rows[0];
+  if (!r || r.used_at || new Date(r.expires_at) < new Date()) {
+    throw new HttpError(400, 'LINK_EXPIRED', 'This link has expired or was already used. Ask for a new one with “Forgot password?”.');
+  }
+  const hash = await hashPassword(body.password);
   return tx(async (t) => {
-    const used = await t.query('UPDATE patient_otps SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL', [otp.id]);
-    if (!used.rowCount) throw validationError({ code: 'This code was already used. Ask for a new one.' });
-    let account = channel === 'sms'
-      ? (await t.query('SELECT * FROM patient_accounts WHERE mobile = $1', [destination])).rows[0]
-      : (await t.query('SELECT * FROM patient_accounts WHERE lower(email) = $1 ORDER BY mobile NULLS LAST LIMIT 1', [destination])).rows[0];
-    const isNew = !account;
-    if (!account) {
-      account = (
-        await t.query('INSERT INTO patient_accounts (mobile, email) VALUES ($1, $2) RETURNING *', channel === 'sms' ? [destination, null] : [null, destination])
-      ).rows[0];
-    }
-    const token = randomToken();
+    const used = await t.query('UPDATE patient_password_resets SET used_at = now() WHERE id = $1 AND used_at IS NULL', [r.id]);
+    if (!used.rowCount) throw new HttpError(400, 'LINK_EXPIRED', 'This link was already used. Ask for a new one with “Forgot password?”.');
     await t.query(
-      `INSERT INTO patient_sessions (token_hash, account_id, ip, user_agent, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))`,
-      [sha256(token), account.id, ip, userAgent?.slice(0, 300) ?? null, PATIENT_SESSION_DAYS],
+      `UPDATE patient_accounts SET password_hash = $2, must_change_password = false, password_set_at = now(), failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
+      [r.account_id, hash],
     );
-    return { token, accountId: account.id, isNew };
+    // Signed out everywhere else: whoever knew the old password is out.
+    await t.query('DELETE FROM patient_sessions WHERE account_id = $1', [r.account_id]);
+    return { token: await startSession(t, r.account_id, ctx) };
+  });
+}
+
+/** PUT /me/password { current, password }: the current one isn't asked for while the temporary password is still in use. */
+export async function changePassword(account, body, ip = null) {
+  const fields = {};
+  if (!account.must_change_password) {
+    if (!body?.current) fields.current = 'Enter your current password';
+    else if (!account.password_hash || !(await verifyPassword(String(body.current), account.password_hash))) fields.current = 'That isn’t your current password';
+  }
+  const problem = passwordProblem(body?.password);
+  if (problem) fields.password = problem;
+  if (Object.keys(fields).length) throw validationError(fields);
+  await query(
+    `UPDATE patient_accounts SET password_hash = $2, must_change_password = false, password_set_at = now(), updated_at = now() WHERE id = $1`,
+    [account.id, await hashPassword(body.password)],
+  );
+  await auditAccount(account, 'portal.password_changed', { ip });
+  return { ok: true };
+}
+
+/** A temporary password that is easy to type from an email: 10 letters and digits, without look-alikes. */
+function temporaryPassword() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 10; i++) out += chars[crypto.randomInt(0, chars.length)];
+  return out;
+}
+
+/**
+ * A first booking without signing in makes the account from its email (409 ACCOUNT_EXISTS when the email already has
+ * one: the patient signs in instead). Inside the booking's transaction. Returns { account, tempPassword, token }.
+ */
+export async function createAccountForBooking(t, { email: typed, mobile }, ctx) {
+  const email = emailOf(typed);
+  if (await accountByEmail(t, email)) {
+    throw new HttpError(409, 'ACCOUNT_EXISTS', 'This email already has an account. Sign in with it to book, or use “Forgot password?”.', { email });
+  }
+  const tempPassword = temporaryPassword();
+  // The mobile goes on the account unless an older account already has it.
+  const free = mobile && !(await t.query('SELECT 1 FROM patient_accounts WHERE mobile = $1', [mobile])).rows.length;
+  const account = (await t.query(
+    `INSERT INTO patient_accounts (email, mobile, password_hash, must_change_password, password_set_at) VALUES ($1, $2, $3, true, now()) RETURNING *`,
+    [email, free ? mobile : null, await hashPassword(tempPassword)],
+  )).rows[0];
+  return { account, tempPassword, token: await startSession(t, account.id, ctx) };
+}
+
+/** The email a new account gets after its first booking: where to sign in, the email and the temporary password. */
+export async function sendWelcome(account, tempPassword, clinicName) {
+  return sendEmail({
+    to: account.email,
+    subject: 'Your CareDayDesk account',
+    text: [
+      'Hello,',
+      '',
+      `Thank you for booking${clinicName ? ` with ${clinicName}` : ''}. We’ve made you a CareDayDesk patient account, where you can see and`,
+      'change your bookings, pay bills, get receipts and book for your family.',
+      '',
+      `Sign in: ${portalLink('/my/sign-in')}`,
+      `Email: ${account.email}`,
+      `Temporary password: ${tempPassword}`,
+      '',
+      'The first time you sign in you’ll choose your own password.',
+      'If you didn’t make this booking, reply to this email or call the clinic.',
+    ].join('\n'),
+    template: 'patient_welcome',
   });
 }
 
@@ -146,7 +240,7 @@ export async function people(accountId, db = { query }) {
 export async function me(account) {
   const list = await people(account.id);
   return {
-    account: { id: account.id, mobile: account.mobile, email: account.email, prefs: account.prefs, closeRequestedAt: account.close_requested_at },
+    account: { id: account.id, mobile: account.mobile, email: account.email, prefs: account.prefs, closeRequestedAt: account.close_requested_at, mustChangePassword: !!account.must_change_password },
     self: list.find((p) => p.relation === 'self') ?? null,
     family: list.filter((p) => p.relation !== 'self'),
     relations: RELATIONS,
@@ -229,6 +323,11 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
   const v = parsePerson(body);
   const email = String(body?.email ?? '').trim().toLowerCase();
   if (email && !z.string().email().max(254).safeParse(email).success) throw validationError({ email: 'Enter a valid email address' });
+  if (body?.email !== undefined && account.password_hash && email !== (account.email || '')) {
+    if (!email) throw validationError({ email: 'Enter your email: you sign in with it' });
+    const taken = (await db.query('SELECT 1 FROM patient_accounts WHERE lower(email) = $1 AND id <> $2 AND password_hash IS NOT NULL', [email, account.id])).rows.length;
+    if (taken) throw validationError({ email: 'Another account signs in with this email' });
+  }
   const values = [v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null];
   const existing = (await db.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
   const row = existing

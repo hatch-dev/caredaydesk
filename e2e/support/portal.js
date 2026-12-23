@@ -1,6 +1,7 @@
-// Patient portal helpers: a test clinic opened for online booking, patients signed in with their code, and the
+// Patient portal helpers: a test clinic opened for online booking, patients signed in with email and password, and the
 // first free time for a service.
-import { q } from './db.js';
+import { checkPhone } from '../../server/src/lib/phone.js';
+import { hashPassword, q } from './db.js';
 
 export const P = (path) => `/api/portal${path}`;
 const ALL_WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [{ from: '09:00', to: '18:00' }]]));
@@ -32,19 +33,42 @@ export async function makeBookable(c, { deposit = 300 } = {}) {
 export const publish = (c, on = true) =>
   q(`UPDATE clinics SET onboarding = onboarding || jsonb_build_object('booking_published', $2::boolean) WHERE id = $1`, [c.clinicId, on]);
 
-/** Removes the test patients (by mobile, "+91 98450 1xxxx") and their codes. */
+/** Removes the test patients (by mobile, "+91 98450 1xxxx"), and the accounts made for them by email. */
 export async function removePatients(mobiles) {
-  await q('DELETE FROM patient_otps WHERE destination = ANY($1)', [mobiles]);
-  await q('DELETE FROM patient_accounts WHERE mobile = ANY($1)', [mobiles]);
+  await q('DELETE FROM patient_accounts WHERE mobile = ANY($1) OR email = ANY($2)', [mobiles, mobiles.map(testEmailOf)]);
 }
 
-/** Signs `client` in as the patient with this mobile (typed without the country code) through the code flow. */
+export const PATIENT_PASSWORD = 'Patient#Test1';
+/** The email a test patient signs in with: made from their mobile. */
+export const testEmailOf = (mobile) => `p${String(mobile).replace(/\D/g, '').slice(-10)}@patients.test`;
+
+/**
+ * Signs `client` in as the patient with this mobile (typed without the country code): their account is made (or given
+ * the test password) first, as a first booking would, then they sign in with email and password. Returns the email.
+ */
 export async function signInPatient(client, mobile) {
-  const sent = await client.post(P('/auth/code'), { mobile });
-  if (sent.status !== 200) throw new Error(`code: ${sent.status} ${JSON.stringify(sent.json)}`);
-  const ok = await client.post(P('/auth/verify'), { mobile, code: sent.json.devCode });
-  if (ok.status !== 200) throw new Error(`verify: ${ok.status} ${JSON.stringify(ok.json)}`);
-  return sent.json.destination;
+  const email = await patientLogin(mobile);
+  const ok = await client.post(P('/auth/login'), { email, password: PATIENT_PASSWORD });
+  if (ok.status !== 200) throw new Error(`login: ${ok.status} ${JSON.stringify(ok.json)}`);
+  return email;
+}
+
+/** Makes sure the patient with this mobile has an account that signs in with PATIENT_PASSWORD; returns its email. */
+export async function patientLogin(mobile) {
+  const phone = checkPhone(mobile.startsWith('+') ? mobile : `+91 ${mobile}`, { mobile: true }).phone;
+  const hash = await hashPassword(PATIENT_PASSWORD);
+  let account = (await q('SELECT id FROM patient_accounts WHERE mobile = $1', [phone]))[0];
+  account = account
+    ? (await q(
+        `UPDATE patient_accounts SET email = coalesce(email, $2), password_hash = $3, must_change_password = false, failed_logins = 0, locked_until = NULL
+          WHERE id = $1 RETURNING id, email`,
+        [account.id, testEmailOf(phone), hash],
+      ))[0]
+    : (await q(
+        'INSERT INTO patient_accounts (mobile, email, password_hash, password_set_at) VALUES ($1, $2, $3, now()) RETURNING id, email',
+        [phone, testEmailOf(phone), hash],
+      ))[0];
+  return account.email;
 }
 
 /**
