@@ -3,6 +3,7 @@
 // Editing still happens in the visit screens (step 3, plan); these pages only list and open them.
 import { query } from '../db.js';
 import { HttpError } from '../lib/http.js';
+import { withPortalAlerts } from '../lib/portalAlerts.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { clinicNow } from './availability.js';
 import { limitOf, ownIds } from './desk.js';
@@ -22,7 +23,7 @@ export async function myVisits(clinic, user, q = {}) {
   const date = DATE.test(q.date ?? '') ? q.date : today;
   const rows = (await query(
     `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, coalesce(a.service_label, s.name) AS service, p.name AS patient,
-            to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.account_id, cp.alerts,
+            to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.conditions, p.account_id, cp.alerts,
             (SELECT json_build_object('signed', v.signed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
        LEFT JOIN clinic_patients cp ON cp.clinic_id = a.clinic_id AND cp.patient_id = a.patient_id
@@ -56,8 +57,8 @@ export async function myVisits(clinic, user, q = {}) {
     const prev = last.find((v) => v.patient_id === r.patient_id);
     const plan = plans.find((p) => p.patient_id === r.patient_id);
     const age = r.dob ? Number(date.slice(0, 4)) - Number(r.dob.slice(0, 4)) - (date.slice(5) < r.dob.slice(5) ? 1 : 0) : null;
-    const alerts = (r.alerts ?? []).map((a) => a.text && `${a.kind === 'allergy' ? 'Allergy' : a.kind === 'condition' ? 'Condition' : 'Alert'}: ${a.text}`).filter(Boolean);
-    if (r.account_id && r.allergies && !alerts.some((x) => x.toLowerCase() === `allergy: ${r.allergies}`.toLowerCase())) alerts.push(`Allergy: ${r.allergies}`);
+    const own = (r.alerts ?? []).map((a) => a.text && `${a.kind === 'allergy' ? 'Allergy' : a.kind === 'condition' ? 'Condition' : 'Alert'}: ${a.text}`).filter(Boolean);
+    const alerts = r.account_id ? withPortalAlerts(own, r) : own;
     return {
       id: r.id, time: w.time, endTime: localParts(r.ends_at, tz).time, status: r.status, statusLabel: STATUS[r.status] ?? r.status,
       patient: { id: r.patient_id, name: r.patient, age, alerts }, service: r.service, note: r.desk_note ?? '',

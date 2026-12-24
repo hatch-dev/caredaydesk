@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { pool, query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
+import { withPortalAlerts } from '../lib/portalAlerts.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { uploadUrl } from '../config.js';
@@ -580,7 +581,7 @@ export async function setDeskNote({ clinic, user }, id, body) {
 // ---------------------------------------------------------------- one day's appointments (R01 queue, R02 calendar)
 const DAY_SELECT = `
   SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, coalesce(u.display_name, u.name) AS practitioner,
-         p.name AS patient, p.patient_no, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.account_id AS patient_account, cp.alerts,
+         p.name AS patient, p.patient_no, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.conditions, p.account_id AS patient_account, cp.alerts,
          cp.created_at AS patient_since, b.name AS booked_by_name,
          (SELECT json_build_object('signed', v.signed_at IS NOT NULL, 'closed', v.closed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit,
          (SELECT json_build_object('amount', pp.amount, 'status', pp.status) FROM patient_payments pp
@@ -592,8 +593,7 @@ const DAY_SELECT = `
 
 function alertLabels(r) {
   const own = (r.alerts ?? []).map((a) => a.text && `${a.kind === 'allergy' ? 'Allergy' : a.kind === 'condition' ? 'Condition' : 'Alert'}: ${a.text}`).filter(Boolean);
-  if (r.patient_account && r.allergies && !own.some((x) => x.toLowerCase() === `allergy: ${r.allergies}`.toLowerCase())) own.push(`Allergy: ${r.allergies}`);
-  return own;
+  return r.patient_account ? withPortalAlerts(own, r) : own;
 }
 
 function apptJson(r, clinic, data, today) {

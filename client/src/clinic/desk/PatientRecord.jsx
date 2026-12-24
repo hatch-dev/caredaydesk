@@ -215,6 +215,12 @@ export default function PatientRecord() {
   const canInvoice = user.permissions?.['billing.invoices'] === 'full';
   const dependents = family.filter((f) => f.label !== 'guardian' && f.label !== 'account holder');
   const privacy = forms.signed.find((s) => /privacy/i.test(s.title));
+  // Agreed when booking online: the clinic's terms, privacy notice and cancellation rules.
+  const online = data.onlineConsents ?? [];
+  const onlineAt = online.length ? online.reduce((m, c) => (c.givenAt > m ? c.givenAt : m), online[0].givenAt) : null;
+  const consentText = privacy ? `${privacy.title} ${privacy.version} · signed`
+    : onlineAt ? `Agreed online ${new Date(onlineAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: meta.timezone })} (${online.map((c) => (c.kind === 'cancellation' ? 'cancellation rules' : c.detail.toLowerCase())).join(', ')})`
+    : 'Not signed';
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
   const perm = user.permissions ?? {};
   const count = (n) => (n > 0 ? n : null);
@@ -242,7 +248,7 @@ export default function PatientRecord() {
     ['Mobile', p.mobile || (p.guardian ? 'Uses the guardian’s' : '—')],
     ['Email', p.email ? <span className="rec-email">{p.email.split('@')[0]}@<wbr />{p.email.split('@').slice(1).join('@')}</span> : '—'],
     ['Reminders', reminders.join(', ') || 'None'],
-    ['Consent', privacy ? `${privacy.title} ${privacy.version} · signed` : 'Not signed'],
+    ['Consent', consentText],
     ['Portal', p.hasAccount ? 'Has an account' : 'No account'],
     ...(p.guardian ? [['Guardian', p.guardian.name]] : []),
     ...(p.emergencyContact ? [['Emergency contact', p.emergencyContact]] : []),
@@ -370,7 +376,13 @@ export default function PatientRecord() {
                     {appointments.map((a) => (
                       <tr key={a.id}>
                         <td className="nowrap">{whenIn(tz, a.startsAt)}</td>
-                        <td>{a.service}</td>
+                        <td>
+                          {a.service}
+                          {a.source === 'online' && <span className="muted small"> · Booked online</span>}
+                          {a.reason && <div className="small"><span className="muted">Reason:</span> {a.reason}</div>}
+                          {a.intake?.allergies && <div className="small"><span className="muted">Allergies:</span> {a.intake.allergies}</div>}
+                          {a.intake?.conditions && <div className="small"><span className="muted">Medicines or conditions:</span> {a.intake.conditions}</div>}
+                        </td>
                         <td>{a.practitioner}</td>
                         <td>
                           <StatusBadge status={a.status} label={a.statusLabel} />

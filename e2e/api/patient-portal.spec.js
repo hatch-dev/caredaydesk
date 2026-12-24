@@ -534,3 +534,35 @@ test('clinic forms: due on the booking, filled in and signed once, or again for 
   expect((await ready(dental, { status: 'draft' })).status).toBe(200);
   expect((await priya.get(url(second, dental))).status).toBe(404);
 });
+
+test('everything the patient gave when booking online shows on the clinic’s patient record', async ({ newClient }) => {
+  await publish(c);
+  const priya = await newClient();
+  const slot = await freeTime(priya, C.slug, svc.plain.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot });
+  const body = details({
+    details: { ...details().details, mobile: PRIYA, allergies: 'Penicillin, Latex', conditions: 'Type 2 diabetes; takes metformin' },
+    email: 'qa-priya@example.test', reason: 'Tooth pain on the left',
+  });
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), body, { headers: h.headers })).status).toBe(200);
+
+  const owner = await newClient();
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/login`, { email: C.ownerEmail, password: OWNER_PASSWORD })).status).toBe(200);
+  expect((await owner.post(`/api/clinic/${C.slug}/auth/mfa`, { code: await freshClinicCode(c.secret, c.ownerId) })).status).toBe(200);
+  const found = (await owner.get(`/api/clinic/${C.slug}/patients?q=${encodeURIComponent('Priya')}`)).json.patients;
+  expect(found).toHaveLength(1);
+  const rec = (await owner.get(`/api/clinic/${C.slug}/patients/${found[0].id}`)).json;
+  // Each allergy and each medicine or condition is its own alert.
+  expect(rec.patient.alerts.map((a) => [a.kind, a.text])).toEqual([
+    ['allergy', 'Penicillin'], ['allergy', 'Latex'], ['condition', 'Type 2 diabetes'], ['condition', 'takes metformin'],
+  ]);
+  expect(rec.patient).toEqual(expect.objectContaining({ name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', mobile: MOBILES[0], email: 'qa-priya@example.test', hasAccount: true }));
+  // What she agreed to online, and her answers on the booking.
+  expect(rec.onlineConsents.map((x) => x.kind)).toEqual(['cancellation', 'privacy', 'terms']);
+  expect(rec.appointments[0]).toEqual(expect.objectContaining({
+    source: 'online', reason: 'Tooth pain on the left',
+    intake: { allergies: 'Penicillin, Latex', conditions: 'Type 2 diabetes; takes metformin' },
+  }));
+  // They are marked as the patient's own answers, not alerts the clinic added.
+  expect(rec.patient.alerts.every((a) => a.reported)).toBe(true);
+});

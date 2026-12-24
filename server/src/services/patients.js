@@ -3,6 +3,7 @@
 // desk has no portal account; their mobile and email are on the patient. A portal patient's contact is the account's.
 // Medical alerts and reminder choices belong to the clinic (clinic_patients); what a portal patient reported about
 // allergies shows as an alert too.
+import { itemsOf } from '../lib/portalAlerts.js';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { query, tx } from '../db.js';
@@ -65,9 +66,17 @@ function ageOn(dob, today) {
 /** The alerts staff see: the clinic's own, then what the patient reported in the portal. */
 function alertsOf(r) {
   const own = (r.alerts ?? []).map((a) => ({ ...a, label: `${ALERT_KINDS.find((k) => k.key === a.kind)?.label ?? 'Alert'}: ${a.text}` }));
-  const reported = r.has_account && r.allergies && !own.some((a) => a.kind === 'allergy' && a.text.toLowerCase() === r.allergies.toLowerCase())
-    ? [{ id: 'reported', kind: 'allergy', text: r.allergies, label: `Allergy: ${r.allergies}`, reported: true }]
-    : [];
+  const reported = [];
+  if (r.has_account) {
+    const seen = new Set(own.map((a) => a.text.trim().toLowerCase()));
+    for (const [kind, label, text] of [['allergy', 'Allergy', r.allergies], ['condition', 'Condition', r.conditions]]) {
+      itemsOf(text).forEach((t, i) => {
+        if (seen.has(t.toLowerCase())) return;
+        seen.add(t.toLowerCase());
+        reported.push({ id: `reported-${kind}-${i}`, kind, text: t, label: `${label}: ${t}`, reported: true });
+      });
+    }
+  }
   return [...own, ...reported];
 }
 
@@ -100,7 +109,7 @@ export const PATIENT_SHOWS = ['all', 'booked', 'new', 'alerts'];
 const SHOW_WHERE = (tz) => ({
   booked: `EXISTS (SELECT 1 FROM appointments sa WHERE sa.clinic_id = cp.clinic_id AND sa.patient_id = p.id AND sa.status = 'confirmed' AND sa.starts_at > now())`,
   new: `cp.created_at >= (date_trunc('month', now() AT TIME ZONE '${tz}') AT TIME ZONE '${tz}')`,
-  alerts: `(jsonb_array_length(cp.alerts) > 0 OR (acc.id IS NOT NULL AND coalesce(p.allergies, '') <> ''))`,
+  alerts: `(jsonb_array_length(cp.alerts) > 0 OR (acc.id IS NOT NULL AND (coalesce(p.allergies, '') <> '' OR coalesce(p.conditions, '') <> '')))`,
 });
 
 /**
@@ -262,7 +271,7 @@ async function checkPatient(clinic, user, body, id = null) {
   if (Object.keys(fields).length) throw validationError(fields);
   v.name = (v.name ?? `${v.firstName} ${v.lastName}`).replace(/\s+/g, ' ').trim();
   v.prefs = { whatsapp: !!v.prefs.whatsapp, sms: !!v.prefs.sms, email: !!v.prefs.email, marketing: !!v.prefs.marketing };
-  v.alerts = v.alerts.map((a) => ({ id: a.id && a.id !== 'reported' ? a.id : crypto.randomBytes(4).toString('hex'), kind: a.kind, text: a.text }));
+  v.alerts = v.alerts.map((a) => ({ id: a.id && !String(a.id).startsWith('reported') ? a.id : crypto.randomBytes(4).toString('hex'), kind: a.kind, text: a.text }));
   return v;
 }
 
@@ -386,9 +395,9 @@ export async function patientRecord(clinic, user, id) {
   const r = await loadPatient(clinic, user, id);
   const today = clinicToday(clinic);
   const patient = patientJson(r, today);
-  const [appointments, family, signed, forms] = await Promise.all([
+  const [appointments, family, signed, forms, consents] = await Promise.all([
     query(
-      `SELECT a.id, a.ref, a.status, a.starts_at, a.ends_at, a.source, a.series_no, a.series_of, a.cancel_reason, coalesce(a.service_label, s.name) AS service,
+      `SELECT a.id, a.ref, a.status, a.starts_at, a.ends_at, a.source, a.series_no, a.series_of, a.cancel_reason, a.reason, a.intake, coalesce(a.service_label, s.name) AS service,
               coalesce(u.display_name, u.name) AS practitioner, b.name AS booked_by
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
          LEFT JOIN clinic_users b ON b.id = a.booked_by
@@ -412,6 +421,10 @@ export async function patientRecord(clinic, user, id) {
       [clinic.id, id],
     ),
     query(`SELECT id, key, title, version, kind, timing FROM clinic_forms WHERE clinic_id = $1 AND status = 'ready' ORDER BY kind = 'consent', created_at`, [clinic.id]),
+    // What the patient agreed to when booking online (the latest of each).
+    r.account_id
+      ? query(`SELECT DISTINCT ON (kind) kind, detail, given_at FROM patient_consents WHERE clinic_id = $1 AND account_id = $2 ORDER BY kind, given_at DESC`, [clinic.id, r.account_id])
+      : { rows: [] },
   ]);
   const signedKeys = new Set(signed.rows.map((s) => `${s.form_key}@${s.version}`));
   const relationLabel = (rel) => RELATIONS.find((x) => x.key === rel)?.label.replace(/ of$/, '').toLowerCase() ?? rel;
@@ -423,8 +436,10 @@ export async function patientRecord(clinic, user, id) {
     appointments: appointments.rows.map((a) => ({
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), startsAt: a.starts_at, endsAt: a.ends_at, service: a.service,
       practitioner: a.practitioner, source: a.source, bookedBy: a.booked_by, series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
-      cancelReason: a.cancel_reason,
+      cancelReason: a.cancel_reason, reason: a.reason ?? '',
+      intake: a.intake && (a.intake.allergies || a.intake.conditions) ? { allergies: a.intake.allergies ?? '', conditions: a.intake.conditions ?? '' } : null,
     })),
+    onlineConsents: consents.rows.map((c) => ({ kind: c.kind, detail: c.detail, givenAt: c.given_at })),
     family: family.rows.map((f) => ({
       id: f.id, name: f.name, patientNo: f.patient_no, age: ageOn(f.dob, today),
       label: f.link === 'guardian' ? 'guardian' : f.link === 'dependent' ? relationLabel(f.relation) : f.relation === 'self' ? 'account holder' : relationLabel(f.relation),

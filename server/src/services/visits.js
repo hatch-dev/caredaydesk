@@ -164,6 +164,9 @@ async function checklist(clinic, a, patient) {
   const due = Number(balance.rows[0].due);
   if (due > 0) rows.push({ key: 'balance', label: 'Previous balance', state: 'info', detail: `${r2(due)} unpaid from earlier visits`, amount: r2(due) });
   if (patient.alerts.length) rows.push({ key: 'alerts', label: 'Medical alerts', state: 'info', detail: patient.alerts.join(' · ') });
+  // What the patient wrote when booking online.
+  const told = [a.reason && `Reason: ${a.reason}`, a.intake?.allergies && `Allergies: ${a.intake.allergies}`, a.intake?.conditions && `Medicines or conditions: ${a.intake.conditions}`].filter(Boolean);
+  if (told.length) rows.push({ key: 'booking', label: 'From the booking', state: 'info', detail: told.join(' · ') });
   return rows;
 }
 
