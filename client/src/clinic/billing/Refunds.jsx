@@ -7,11 +7,16 @@ import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
-import { CardHead, Empty, ListTable } from '../pageKit.jsx';
+import Icon from '../../components/Icon.jsx';
+import { CardHead, Empty } from '../pageKit.jsx';
 
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const TONE = { pending: 'warn', rejected: 'danger', approved: 'info', refunded: 'ok', credited: 'ok' };
 const Err = ({ e }) => (e ? <span className="error">{e}</span> : null);
+const KINDS = [['refund', 'Refund to patient', 'Money goes back to the patient', 'refund'], ['credit', 'Credit kept as advance', 'Kept to use at their next visit', 'receipt']];
+const METHOD_ICON = { gateway: 'globe', cash: 'cash', bank: 'building' };
+const EDGE = { approved: 'todo', refunded: 'ok', credited: 'ok', rejected: 'bad' };
+const STEPS = [['Request', 'Staff choose the payment and why'], ['Approve', 'A manager confirms with their 2-step code'], ['Pay out', 'Cash or bank refunds get a reference']];
 
 function NewRequest({ page, onDone, money }) {
   const { api } = useClinic();
@@ -75,28 +80,39 @@ function NewRequest({ page, onDone, money }) {
       <div className="field mt-8">
         <label htmlFor="cn-invoice">Invoice</label>
         {invoice ? (
-          <div className="picked"><span>{invoice.number} · {invoice.patient.name} · {money(invoice.total)}</span>
-            <button type="button" className="linklike small" onClick={() => { setInvoice(null); setPayments([]); }}>Change</button></div>
+          <div className="picked rf-picked">
+            <span className="rf-picked-ic" aria-hidden="true"><Icon name="receipt" size={16} /></span>
+            <span className="rf-picked-text">{invoice.number} · {invoice.patient.name}<small>Total {money(invoice.total)}</small></span>
+            <button type="button" className="btn sm" onClick={() => { setInvoice(null); setPayments([]); }}>Change</button>
+          </div>
         ) : (
           <>
-            <input id="cn-invoice" className="input" placeholder="Invoice number or patient" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+            <div className="rf-search"><Icon name="search" size={16} />
+              <input id="cn-invoice" className="input" placeholder="Search by invoice number or patient" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+            </div>
             {found.length > 0 && (
               <ul className="picker-results">
-                {found.map((i) => <li key={i.id}><button type="button" onClick={() => pick(i.id)}>{i.number} · {i.patient.name} · {money(i.total)}</button></li>)}
+                {found.map((i) => <li key={i.id}><button type="button" onClick={() => pick(i.id)}><b>{i.number}</b> {i.patient.name} <span>{money(i.total)}</span></button></li>)}
               </ul>
             )}
+            {q.trim().length < 2 && <span className="muted small">Or press Refund on an invoice in the Invoices list.</span>}
           </>
         )}
         <Err e={errors.invoiceId} />
       </div>
-      <div className="two-col even">
-        <div className="field">
-          <label htmlFor="cn-kind">Type</label>
-          <select id="cn-kind" className="input" value={f.kind} onChange={(e) => set('kind', e.target.value)}>
-            <option value="refund">Refund to patient</option>
-            <option value="credit">Credit kept as advance</option>
-          </select>
+      <fieldset className="plain-fieldset field">
+        <legend className="field-legend">Type</legend>
+        <div className="rf-tiles">
+          {KINDS.map(([k, l, sub, ic]) => (
+            <label key={k} className={`rf-tile${f.kind === k ? ' on' : ''}`}>
+              <input type="radio" name="cn-kind" checked={f.kind === k} onChange={() => set('kind', k)} />
+              <span className="rf-tile-ic" aria-hidden="true"><Icon name={ic} size={17} /></span>
+              <span className="rf-tile-text"><b>{l}</b><small aria-hidden="true">{sub}</small></span>
+            </label>
+          ))}
         </div>
+      </fieldset>
+      <div className="two-col even">
         <div className="field">
           <label htmlFor="cn-payment">Payment</label>
           <select id="cn-payment" className="input" value={f.paymentId} disabled={!invoice}
@@ -104,15 +120,18 @@ function NewRequest({ page, onDone, money }) {
             <option value="">Choose…</option>
             {payments.map((p) => <option key={p.id} value={p.id} disabled={p.refundable <= 0}>{p.label}{p.refundable < p.amount ? ` (${p.refundable} left)` : ''}</option>)}
           </select>
+          {pay ? <span className="muted small">{money(pay.refundable)} can still be refunded</span> : !invoice && <span className="muted small">Choose an invoice first</span>}
           <Err e={errors.paymentId} />
+        </div>
+        <div className="field">
+          <label htmlFor="cn-amount">Amount</label>
+          <div className="input-prefix"><span aria-hidden="true">{money(0).replace(/[\d.,\s]/g, '') || '₹'}</span>
+            <input id="cn-amount" inputMode="decimal" placeholder="0" value={f.amount} onChange={(e) => set('amount', e.target.value)} />
+          </div>
+          <Err e={errors.amount} />
         </div>
       </div>
       <div className="two-col even">
-        <div className="field">
-          <label htmlFor="cn-amount">Amount</label>
-          <input id="cn-amount" className="input" inputMode="decimal" value={f.amount} onChange={(e) => set('amount', e.target.value)} />
-          <Err e={errors.amount} />
-        </div>
         <div className="field">
           <label htmlFor="cn-reason">Reason</label>
           <select id="cn-reason" className="input" value={f.reason} onChange={(e) => set('reason', e.target.value)}>
@@ -121,18 +140,22 @@ function NewRequest({ page, onDone, money }) {
           </select>
           <Err e={errors.reason} />
         </div>
-      </div>
-      <div className="field">
-        <label htmlFor="cn-note">Note {f.reason !== 'Other' && <span className="muted">(optional)</span>}</label>
-        <textarea id="cn-note" className="textarea" rows={2} maxLength={300} value={f.note} onChange={(e) => set('note', e.target.value)} />
-        <Err e={errors.note} />
+        <div className="field">
+          <label htmlFor="cn-note">Note {f.reason !== 'Other' && <span className="muted">(optional)</span>}</label>
+          <textarea id="cn-note" className="textarea" rows={2} maxLength={300} placeholder="e.g. Charged twice for the X-ray" value={f.note} onChange={(e) => set('note', e.target.value)} />
+          <Err e={errors.note} />
+        </div>
       </div>
       {f.kind === 'refund' && (
         <fieldset className="plain-fieldset field">
           <legend className="field-legend">Refund method</legend>
-          <div className="inline-checks">
+          <div className="rf-tiles three">
             {page.methods.map((m) => (
-              <label key={m.key}><input type="radio" name="cn-method" checked={f.method === m.key} disabled={m.key === 'gateway' && !pay?.gateway} onChange={() => set('method', m.key)} /> {m.label}</label>
+              <label key={m.key} className={`rf-tile${f.method === m.key ? ' on' : ''}${m.key === 'gateway' && !pay?.gateway ? ' off' : ''}`}>
+                <input type="radio" name="cn-method" checked={f.method === m.key} disabled={m.key === 'gateway' && !pay?.gateway} onChange={() => set('method', m.key)} />
+                <span className="rf-tile-ic" aria-hidden="true"><Icon name={METHOD_ICON[m.key] ?? 'card'} size={17} /></span>
+                <span className="rf-tile-text"><b>{m.label}</b></span>
+              </label>
             ))}
           </div>
           <span className="muted small">Offline refunds need a reference (receipt number, UTR) when they are paid out.</span>
@@ -140,7 +163,7 @@ function NewRequest({ page, onDone, money }) {
         </fieldset>
       )}
       {failure && <ErrorBox error={failure} />}
-      <button type="submit" className="btn primary mt-8" disabled={busy}>{busy ? 'Sending…' : 'Submit for approval'}</button>
+      <button type="submit" className="btn primary pr-big mt-8" disabled={busy}>{busy ? 'Sending…' : 'Submit for approval'} <Icon name="arrow" size={16} /></button>
     </form>
   );
 }
@@ -177,11 +200,17 @@ function Decide({ c, mode, onClose, onDone, money }) {
         <button type="button" className={`btn ${mode === 'reject' ? 'danger-solid' : 'primary'}`} disabled={busy} onClick={go}>{busy ? '…' : cfg.button}</button>
       </>
     )}>
-      <p className="muted small">{c.kindLabel} · {(c.invoice?.number ?? 'Deposit')} · {c.patient} · {money(c.amount)} · {c.reason}</p>
+      <dl className="rf-sum">
+        <div><dt>Amount</dt><dd><b>{money(c.amount)}</b></dd></div>
+        <div><dt>Patient</dt><dd>{c.patient}</dd></div>
+        <div><dt>Invoice</dt><dd>{c.invoice?.number ?? 'Deposit'}</dd></div>
+        <div><dt>Type</dt><dd>{c.kindLabel}{c.kind === 'refund' && c.methodLabel ? ` · ${c.methodLabel}` : ''}</dd></div>
+        <div><dt>Reason</dt><dd>{c.reason}{c.note ? ` · ${c.note}` : ''}</dd></div>
+      </dl>
       <div className={`field mt-12${error ? ' invalid' : ''}`}>
         <label htmlFor="decide-value">{cfg.label}</label>
         <input id="decide-value" className="input" autoFocus inputMode={mode === 'approve' ? 'numeric' : 'text'} autoComplete={mode === 'approve' ? 'one-time-code' : 'off'}
-          maxLength={mode === 'approve' ? 6 : 300} value={value} onChange={(e) => setValue(e.target.value)} />
+          maxLength={mode === 'approve' ? 6 : 300} placeholder={{ approve: '6-digit code from your app', reject: 'e.g. Outside the refund policy', payout: 'e.g. RF-0012 or the UTR' }[mode]} value={value} onChange={(e) => setValue(e.target.value)} />
         {error && <span className="error">{error}</span>}
       </div>
       {failure && <ErrorBox error={failure} />}
@@ -203,7 +232,7 @@ export default function Refunds() {
     await reload();
   };
   return (
-    <div className="page desk-page pk-page">
+    <div className="page desk-page pk-page rf-page">
       <div className="page-head">
         <div>
           <h1>Credit notes and refunds</h1>
@@ -211,6 +240,9 @@ export default function Refunds() {
         </div>
         {data.pending.length > 0 && <span className="badge warn">{data.pending.length} waiting for approval</span>}
       </div>
+      <ol className="rf-steps" aria-label="How a refund works">
+        {STEPS.map(([t, sub], n) => <li key={t}><span className="rf-step-no">{n + 1}</span><span><b>{t}</b><small>{sub}</small></span></li>)}
+      </ol>
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       <div className={data.canRequest ? 'two-col even refunds-cols' : ''}>
         {data.canRequest && <NewRequest page={data} onDone={done} money={money} />}
@@ -218,44 +250,54 @@ export default function Refunds() {
           <CardHead id="queue-title" icon="shieldCheck" tone="amber" title="Approval queue">
             {data.pending.length > 0 && <span className="seg-count">{data.pending.length}</span>}
           </CardHead>
-          {data.canApprove && <p className="muted small pk-hint">Approving asks for your 2-step code.</p>}
+          {data.canApprove && data.pending.length > 0 && <p className="muted small pk-hint">Approving asks for your 2-step code.</p>}
           {data.pending.length ? (
-            <ListTable>
-                <thead><tr><th scope="col">Requested</th><th scope="col">Invoice</th><th scope="col">Reason</th><th scope="col" className="num">Amount</th>{data.canApprove && <th scope="col">Decision</th>}</tr></thead>
-                <tbody>
-                  {data.pending.map((c) => (
-                    <tr key={c.id}>
-                      <td>{c.requestedBy}<div className="muted small">{when(c.requestedAt)}</div></td>
-                      <td>{(c.invoice?.number ?? 'Deposit')}<div className="muted small">{c.patient} · {c.kind === 'refund' ? c.methodLabel.toLowerCase() : 'credit only'}</div></td>
-                      <td>{c.reason}{c.note && <div className="muted small">{c.note}</div>}</td>
-                      <td className="num">{money(c.amount)}</td>
-                      {data.canApprove && (
-                        <td><div className="row-actions">
-                          <button type="button" className="btn sm primary" aria-label={`Approve ${c.number}`} onClick={() => setDeciding({ c, mode: 'approve' })}>Approve</button>
-                          <button type="button" className="btn sm" aria-label={`Reject ${c.number}`} onClick={() => setDeciding({ c, mode: 'reject' })}>Reject</button>
-                        </div></td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </ListTable>
+            <ul className="rf-queue">
+              {data.pending.map((c) => (
+                <li key={c.id} className="rf-req">
+                  <div className="rf-req-top">
+                    <div>
+                      <b>{c.number}</b> <span className="badge warn">Waiting</span>
+                      <span className="muted small block">{c.patient} · {c.invoice?.number ?? 'Deposit'}</span>
+                    </div>
+                    <strong className="rf-amt">{money(c.amount)}</strong>
+                  </div>
+                  <dl className="rf-req-facts">
+                    <div><dt>Type</dt><dd>{c.kind === 'refund' ? `Refund · ${c.methodLabel ?? ''}` : 'Credit kept as advance'}</dd></div>
+                    <div><dt>Reason</dt><dd>{c.reason}{c.note && <span className="muted small block">{c.note}</span>}</dd></div>
+                    <div><dt>Asked by</dt><dd>{c.requestedBy}<span className="muted small block">{when(c.requestedAt)}</span></dd></div>
+                  </dl>
+                  {data.canApprove ? (
+                    <div className="rf-req-acts">
+                      <button type="button" className="btn primary" aria-label={`Approve ${c.number}`} onClick={() => setDeciding({ c, mode: 'approve' })}><Icon name="check" size={15} /> Approve</button>
+                      <button type="button" className="btn" aria-label={`Reject ${c.number}`} onClick={() => setDeciding({ c, mode: 'reject' })}>Reject</button>
+                    </div>
+                  ) : <p className="muted small rf-wait">Waiting for a manager to approve.</p>}
+                </li>
+              ))}
+            </ul>
           ) : <Empty icon="check">Nothing is waiting.</Empty>}
           <div className="mt-24"><CardHead icon="refund" tone="teal" title="Recently processed" level={3} /></div>
           {data.recent.length ? (
-            <ListTable>
-                <thead><tr><th scope="col">Credit note</th><th scope="col">Decided</th><th scope="col">Paid out</th><th scope="col">Status</th></tr></thead>
-                <tbody>
-                  {data.recent.map((c) => (
-                    <tr key={c.id}>
-                      <td>{c.number}<div className="muted small">{(c.invoice?.number ?? 'Deposit')} · {money(c.amount)}</div></td>
-                      <td>{c.status === 'rejected' ? 'Rejected' : c.decidedBy}<div className="muted small">{c.decidedAt && when(c.decidedAt)}</div></td>
-                      <td>{c.status === 'rejected' ? `Reason: ${c.rejectReason}` : c.paidOut ?? (c.status === 'approved' && data.canRequest
-                        ? <button type="button" className="btn sm" aria-label={`Pay out ${c.number}`} onClick={() => setDeciding({ c, mode: 'payout' })}>Pay out</button> : '—')}</td>
-                      <td><span className={`badge ${TONE[c.status] ?? 'muted'}`}>{c.statusLabel}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </ListTable>
+            <ul className="rf-done">
+              {data.recent.map((c) => (
+                <li key={c.id} className={`rf-done-row is-${EDGE[c.status] ?? 'info'}`}>
+                  <div className="rf-done-main">
+                    <b>{c.number}</b>
+                    <span className="muted small block">{c.patient ? `${c.patient} · ` : ''}{c.invoice?.number ?? 'Deposit'} · {c.status === 'rejected' ? 'Rejected' : c.decidedBy}{c.decidedAt ? `, ${when(c.decidedAt)}` : ''}</span>
+                    {c.status === 'rejected' && c.rejectReason && <span className="rf-why">Reason: {c.rejectReason}</span>}
+                    {c.paidOut && <span className="muted small block">{c.paidOut}</span>}
+                  </div>
+                  <div className="rf-done-side">
+                    <strong>{money(c.amount)}</strong>
+                    <span className={`badge ${TONE[c.status] ?? 'muted'}`}>{c.statusLabel}</span>
+                    {!c.paidOut && c.status === 'approved' && data.canRequest && (
+                      <button type="button" className="btn sm primary" aria-label={`Pay out ${c.number}`} onClick={() => setDeciding({ c, mode: 'payout' })}>Pay out <Icon name="arrow" size={13} /></button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : <Empty icon="refund">None yet.</Empty>}
         </section>
       </div>
