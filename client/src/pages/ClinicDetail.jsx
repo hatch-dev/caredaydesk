@@ -9,6 +9,7 @@ import { initials } from '../components/AdminLayout.jsx';
 import { fmtDate, fmtDateTime, shortUrl, statusLabel } from '../format.js';
 import ClinicProfile from './ClinicProfile.jsx';
 import { InviteChannels, JourneySteps } from './ClinicReady.jsx';
+import { ListTable } from '../clinic/pageKit.jsx';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -27,6 +28,10 @@ const ACTION_LABELS = {
   'clinic.deleted': 'Clinic deleted',
   'clinic.updated': 'Clinic details changed',
   'support_access.requested': 'Support access requested',
+  'support_access.allowed': 'Support access allowed',
+  'support_access.declined': 'Support access declined',
+  'support_access.ended': 'Support access ended',
+  'support_access.opened': 'Workspace opened by support',
   'staff.invited': 'Staff invited',
   'staff.role_changed': 'Staff role changed',
   'staff.updated': 'Staff profile changed',
@@ -197,7 +202,7 @@ function ChangePlanModal({ clinic, subscription, onClose, reload }) {
             <option value="yearly">Yearly</option>
           </select>
         </Field>
-        {error && !Object.keys(error.fields).length && <div className="alert error">{error.message}</div>}
+        {error && !error.fields && <div className="alert error">{error.message}</div>}
       </div>
     </Modal>
   );
@@ -217,10 +222,58 @@ function SuspendModal({ clinic, onClose, reload }) {
         </>
       }
     >
-      <p className="muted">The workspace becomes read-only for its staff and the booking page stops taking bookings. Data is kept. You can reactivate any time.</p>
+      <p className="muted">Its staff are signed out and can’t sign in, and the booking page stops taking bookings. Data is kept. You can reactivate any time.</p>
       <Field label="Reason" htmlFor="reason" className="mt-12" error={error?.fields?.reason}>
         <textarea id="reason" className="textarea" value={reason} onChange={(e) => setReason(noLeadingSpace(e.target.value))} placeholder="e.g. Payment overdue 30 days" />
       </Field>
+      {error && !error.fields?.reason && <div className="alert error mt-12">{error.message}</div>}
+    </Modal>
+  );
+}
+
+/** PA-23: ask the clinic to let support look at its setup; once the owner allows it, open the workspace (view only). */
+function SupportModal({ clinic, support, onClose, reload }) {
+  const [reason, setReason] = useState('');
+  const [hours, setHours] = useState('4');
+  const { busy, error, run } = useAction(clinic.id, reload);
+  const open = async () => {
+    const tab = window.open('', '_blank');
+    try {
+      const { url } = await run('support-access/open');
+      tab.location.href = url;
+      onClose();
+    } catch {
+      tab?.close();
+    }
+  };
+  const allowed = support?.status === 'approved';
+  return (
+    <Modal
+      title="Support access"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>Close</button>
+          {allowed && <button className="btn primary" disabled={busy} onClick={open}>Open workspace</button>}
+          {!support && <button className="btn primary" disabled={busy || reason.trim().length < 5} onClick={() => run('support-access', { reason, hours: Number(hours) }).then(onClose, () => {})}>Ask the clinic</button>}
+        </>
+      }
+    >
+      {allowed && <p>The owner allowed it until {fmtDateTime(support.expiresAt)}. You can look at the setup and staff pages; you can’t change anything or see patients.</p>}
+      {support?.status === 'requested' && <p>Asked {fmtDateTime(support.createdAt)}: “{support.reason}”. Waiting for the owner to allow it in Audit &amp; data.</p>}
+      {!support && (
+        <>
+          <p className="muted">The owner decides. If they allow it, you can look at the clinic’s setup and staff pages, view only. Patients stay hidden.</p>
+          <Field label="Reason (the clinic reads it)" htmlFor="support-reason" className="mt-12" error={error?.fields?.reason}>
+            <textarea id="support-reason" className="textarea" value={reason} onChange={(e) => setReason(noLeadingSpace(e.target.value))} placeholder="e.g. Check why the booking page shows no times" />
+          </Field>
+          <Field label="For" htmlFor="support-hours" className="mt-12">
+            <select id="support-hours" className="select" value={hours} onChange={(e) => setHours(e.target.value)}>
+              <option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option>
+            </select>
+          </Field>
+        </>
+      )}
       {error && !error.fields?.reason && <div className="alert error mt-12">{error.message}</div>}
     </Modal>
   );
@@ -277,7 +330,7 @@ function ActivityTab({ id }) {
   return (
     <div className="card flush">
       {data.entries.length ? (
-        <table className="table">
+        <ListTable className="compact">
           <thead><tr><th>When</th><th>What</th><th>Who</th><th>Details</th></tr></thead>
           <tbody>
             {data.entries.map((e) => (
@@ -294,7 +347,7 @@ function ActivityTab({ id }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       ) : (
         <div className="empty">No activity yet.</div>
       )}
@@ -441,6 +494,7 @@ export default function ClinicDetail() {
             )}
             {c.status === 'trial' && <button className="btn" onClick={() => setModal('trial')}>Extend trial</button>}
             <button className="btn" onClick={() => setModal('plan')}><Icon name="card" size={16} /> Change plan</button>
+            <button className="btn" onClick={() => setModal('support')}><Icon name="support" size={16} /> Support access</button>
             <span className="divider" aria-hidden="true" />
             {c.status === 'suspended' ? (
               <button className="btn" onClick={reactivate} disabled={actions.busy}>Reactivate</button>
@@ -476,7 +530,7 @@ export default function ClinicDetail() {
         </dl>
       </section>
       {actions.error && <div className="mt-12"><ErrorBox error={actions.error} /></div>}
-      {c.status === 'suspended' && <div className="alert warn mt-12">Suspended {fmtDateTime(c.suspendedAt)}. The workspace is read-only for its staff.</div>}
+      {c.status === 'suspended' && <div className="alert warn mt-12">Suspended {fmtDateTime(c.suspendedAt)}. Its staff can’t sign in and online booking is closed. Nothing is deleted.</div>}
 
       <nav className="tabs" aria-label="Clinic sections">
         {TABS.map(([key, label]) => (
@@ -507,6 +561,7 @@ export default function ClinicDetail() {
       {modal === 'plan' && <ChangePlanModal clinic={c} subscription={d.subscription} onClose={() => setModal(null)} reload={load} />}
       {modal === 'limits' && <LimitsModal clinic={c} limits={d.subscription.limits} onClose={() => setModal(null)} reload={load} />}
       {modal === 'suspend' && <SuspendModal clinic={c} onClose={() => setModal(null)} reload={load} />}
+      {modal === 'support' && <SupportModal clinic={c} support={d.support} onClose={() => setModal(null)} reload={load} />}
       {modal === 'delete' && <DeleteModal clinic={c} onClose={() => setModal(null)} />}
       {invite && <InviteSentModal invite={invite} onClose={() => setInvite(null)} />}
     </div>

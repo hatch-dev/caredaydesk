@@ -6,6 +6,7 @@ import Icon from '../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import OutsideList from './OutsideList.jsx';
+import { CardHead, Empty, ListTable } from './pageKit.jsx';
 
 const fmtDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fmtRange = (a, b) => (a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`);
@@ -229,7 +230,7 @@ export default function Leave() {
   };
 
   return (
-    <div className="page desk-page">
+    <div className="page desk-page pk-page">
       <div className="page-head">
         <div>
           <h1>Leave</h1>
@@ -248,7 +249,7 @@ export default function Leave() {
 
       {data.toApprove.length > 0 && (
         <section className="card desk-card mb-16" aria-labelledby="approve-title">
-          <h2 id="approve-title">To approve</h2>
+          <CardHead id="approve-title" icon="clipboardCheck" tone="amber" title="To approve"><span className="seg-count">{data.toApprove.length}</span></CardHead>
           <ul className="leave-list">
             {data.toApprove.map((r) => <ToApprove key={r.id} r={r} year={Number(data.today.slice(0, 4))} onDecide={(req, decision) => setDialog({ kind: 'decide', request: req, decision })} />)}
           </ul>
@@ -256,7 +257,7 @@ export default function Leave() {
       )}
 
       <section className="card desk-card mb-16" aria-labelledby="mine-title">
-        <h2 id="mine-title">My leave</h2>
+        <CardHead id="mine-title" icon="sunrise" title="My leave" />
         {[data.balances, data.balancesNext].filter(Boolean).map((list, i) => (
           <div key={list[0]?.year ?? i}>
             {data.balancesNext && <p className="muted small mt-8">{i ? `In ${list[0]?.year}` : `This year (${list[0]?.year})`}</p>}
@@ -271,9 +272,9 @@ export default function Leave() {
           </div>
         ))}
         {cancelError && <div className="alert error mt-12" role="alert">{cancelError.message}</div>}
-        {data.mine.length === 0 ? <p className="muted mt-12">No leave in the last 12 months or coming up.</p> : (
-          <div className="table-wrap mt-12">
-            <table className="table">
+        {data.mine.length === 0 ? <Empty icon="calendar">No leave in the last 12 months or coming up.</Empty> : (
+          <div className="mt-12">
+            <ListTable className="compact">
               <thead><tr><th scope="col">Leave</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {data.mine.map((r) => (
@@ -286,19 +287,19 @@ export default function Leave() {
                       {status(r)}
                       {r.approvals.filter((a) => a.note).map((a) => <span key={a.at} className="muted small block">{a.name}: {a.note}</span>)}
                     </td>
-                    <td className="num">{r.can.cancel && <button type="button" className="btn sm ghost danger-text" onClick={() => cancel(r)} aria-label={`Cancel leave ${fmtRange(r.startDate, r.endDate)}`}>Cancel</button>}</td>
+                    <td className="act">{r.can.cancel && <button type="button" className="btn sm ghost danger-text" onClick={() => cancel(r)} aria-label={`Cancel leave ${fmtRange(r.startDate, r.endDate)}`}>Cancel</button>}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ListTable>
           </div>
         )}
       </section>
 
       {data.offSoon && (
         <section className="card desk-card" aria-labelledby="off-title">
-          <h2 id="off-title">Off in the next 30 days</h2>
-          {data.offSoon.length === 0 ? <p className="muted mt-8">Nobody{data.settings ? '' : ' on your team'} is off.</p> : (
+          <CardHead id="off-title" icon="users" tone="violet" title="Off in the next 30 days" />
+          {data.offSoon.length === 0 ? <p className="muted">Nobody{data.settings ? '' : ' on your team'} is off.</p> : (
             <ul className="leave-off">
               {data.offSoon.map((o) => (
                 <li key={o.id}><b>{o.name}</b> {fmtRange(o.startDate, o.endDate)}{o.status === 'pending' && <span className="badge warn task-badge">Waiting</span>}</li>

@@ -34,7 +34,7 @@ export function StatusBadge({ s }) {
 export function Crumbs({ items }) {
   const { to } = useClinic();
   return (
-    <nav className="breadcrumbs staff-crumbs" aria-label="Breadcrumb">
+    <nav className="breadcrumbs" aria-label="Breadcrumb">
       {items.map(([label, path], i) => (
         <span key={label} className="crumb">
           {i > 0 && <span aria-hidden="true">/</span>}

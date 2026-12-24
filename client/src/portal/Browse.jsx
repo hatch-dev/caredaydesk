@@ -1,10 +1,10 @@
 // Booking steps 1–4: clinic, service, practitioner (optional), and a time, which is held on Continue.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
-import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
-import { ChoiceCard, dateLabel, holdTokenOf, lastClinicSlug, money, portal, PortalPage, rememberClinic, rememberCountry, rememberHold, Skeleton, StepHead, Summary, toneOf, usePatient, usePortal } from './kit.jsx';
+import { UrgentFlow } from './Urgent.jsx';
+import { ChoiceCard, dateLabel, FieldErr, holdTokenOf, lastClinicSlug, MobileField, money, portal, PortalPage, rememberClinic, rememberCountry, rememberHold, Skeleton, StepHead, Summary, toneOf, usePatient, usePortal } from './kit.jsx';
 
 /**
  * The specialty tabs. On wide screens they wrap onto more rows, so every specialty shows. On phones they stay on one
@@ -104,8 +104,8 @@ function ClosedForBooking({ error, slug }) {
 /**
  * Step 1 (P02), the clinic's own booking page. With emergency booking on, the patient first chooses a regular or an
  * emergency booking. Regular: tick one or more services (a click anywhere on the card ticks it), then Continue; or
- * "Others" (last: they write the service they want). Emergency: the soonest emergency time; they say what's wrong at
- * the details step.
+ * "Others" (last: they write the service they want). Emergency: what's wrong, then a time today or a call back
+ * (Urgent.jsx).
  */
 export function ChooseService() {
   const { slug } = useParams();
@@ -171,39 +171,7 @@ export function ChooseService() {
           </div>
         </>
       )}
-      {clinic && type === 'emergency' && (
-        <>
-          <StepHead eyebrow="Emergency booking" title="Book an emergency visit" text="For pain, swelling, bleeding or an injury that can’t wait. We’ll find the soonest emergency time." />
-          <section className="pt-card pt-emer">
-            <div className="pt-emer-head">
-              <span className="pt-tile red" aria-hidden="true"><Icon name="siren" size={24} /></span>
-              <div>
-                <h2 className="pt-emer-title">Emergency visit</h2>
-                <p className="muted small">Seen in the clinic’s emergency times, by the first free practitioner</p>
-              </div>
-            </div>
-            <dl className="pt-emer-facts">
-              <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="calendarCheck" size={18} /></span><dt>Emergency times</dt><dd>{emergency.times}</dd></div>
-              <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="clock" size={18} /></span><dt>Visit length</dt><dd>{emergency.durationMin} min</dd></div>
-              {emergency.price != null && <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="card" size={18} /></span><dt>Fee</dt><dd>{money(emergency.price, clinic.currency)}</dd></div>}
-            </dl>
-            <ol className="pt-emer-steps">
-              <li><span>1</span>Pick the soonest time</li>
-              <li><span>2</span>Tell the clinic what’s wrong</li>
-              <li><span>3</span>Confirm your visit</li>
-            </ol>
-            <p className="pt-emer-warn"><Icon name="alert" size={18} /><span><b>Life-threatening?</b> Don’t book: call your local emergency number now.</span></p>
-            <div className="pt-cta">
-              <button type="button" className="btn lg block pt-emergency-btn" onClick={() => navigate(`/book/${slug}/${emergency.id}/time?with=any`)}>Find the soonest emergency time<Icon name="arrow" size={18} /></button>
-            </div>
-          </section>
-          <div className="pt-skip-cta">
-            <span className="pt-skip-ic" aria-hidden="true"><Icon name="calendarCheck" size={22} /></span>
-            <span className="pt-skip-text"><b>Not an emergency?</b><span>Book a check-up, treatment or other planned visit instead.</span></span>
-            <button type="button" className="btn pt-skip-btn" onClick={() => choose('regular')}>Book a regular visit<Icon name="arrow" size={16} /></button>
-          </div>
-        </>
-      )}
+      {clinic && type === 'emergency' && emergency && <UrgentFlow slug={slug} clinic={clinic} emergency={emergency} onRegular={() => choose('regular')} />}
       {clinic && type === 'regular' && (
         <>
           <StepHead
@@ -298,7 +266,7 @@ export function ChooseService() {
           {emergency && (
             <div className="pt-emergency-cta">
               <span className="pt-emergency-ic" aria-hidden="true"><Icon name="siren" size={22} /></span>
-              <span className="pt-emergency-text"><b>Is it an emergency?</b><span>Pain, swelling, bleeding or an injury that can’t wait</span></span>
+              <span className="pt-emergency-text"><b>Need to be seen today?</b><span>Pain, swelling, bleeding or an injury that can’t wait</span></span>
               <button type="button" className="btn pt-emergency-btn" onClick={() => choose('emergency')}>Book an emergency visit<Icon name="arrow" size={16} /></button>
             </div>
           )}
@@ -402,7 +370,7 @@ export function PickTime() {
   const [time, setTime] = useState(null);
   const [busy, setBusy] = useState(false);
   const [holdError, setHoldError] = useState(null);
-  const [waitlist, setWaitlist] = useState(null);
+  const [waitlist, setWaitlist] = useState(null); // null | 'open' (the form) | 'joined'
 
   useEffect(() => {
     if (days.data && (!date || !days.data.days.some((d) => d.date === date))) {
@@ -442,14 +410,6 @@ export function PickTime() {
       setBusy(false);
     }
   };
-  const joinWaitlist = async () => {
-    try {
-      await portal(`/c/${slug}/waitlist`, { method: 'POST', body: { serviceId, practitionerId: withId } });
-      setWaitlist('joined');
-    } catch (e) {
-      setWaitlist(e);
-    }
-  };
 
   const day = days.data?.days.find((d) => d.date === date);
   const parts = ['Morning', 'Afternoon', 'Evening'].map((p) => ({ part: p, times: (times.data?.times ?? []).filter((t) => t.part === p) })).filter((p) => p.times.length);
@@ -460,7 +420,6 @@ export function PickTime() {
   const PART_ICON = { Morning: 'sunrise', Afternoon: 'sun', Evening: 'moon' };
   const emergency = service?.kind === 'emergency';
   const back = reschedule ? '/my' : emergency ? `/book/${slug}?type=emergency` : service?.kind === 'other' ? `/book/${slug}?type=regular` : withId === 'any' && !who.data?.practitioners.length ? `/book/${slug}` : `/book/${slug}/${serviceId}`;
-  const here = `${window.location.pathname.slice(BASE.length)}${window.location.search}`;
 
   return (
     <PortalPage
@@ -578,21 +537,74 @@ export function PickTime() {
                 <h2 id="wl-title">{waitlist === 'joined' ? "You're on the waiting list" : 'No time that works?'}</h2>
                 <p className="muted">
                   {waitlist === 'joined'
-                    ? <>We'll message you when a time opens. <Link to="/my">See it in My bookings</Link></>
+                    ? <>We'll message you when a time opens.{me?.signedIn && <> <Link to="/my">See it in My bookings</Link></>}</>
                     : <>Join the waiting list for this service{practitioner ? ' and practitioner' : ''}. The clinic will contact you if a time opens.</>}
                 </p>
-                {waitlist && waitlist !== 'joined' && <p className="alert error mt-8">{waitlist.message}</p>}
               </div>
-              {waitlist !== 'joined' && (me?.signedIn ? (
-                <button type="button" className="btn pt-icon-btn pt-wl-btn" onClick={joinWaitlist}><Icon name="bell" size={15} />Join waiting list</button>
-              ) : (
-                <Link className="btn pt-icon-btn pt-wl-btn" to={`/my/sign-in?next=${encodeURIComponent(here)}`}><Icon name="lock" size={15} />Sign in to join the waiting list</Link>
-              ))}
+              {!waitlist && <button type="button" className="btn pt-icon-btn pt-wl-btn" onClick={() => setWaitlist('open')}><Icon name="bell" size={15} />Join waiting list</button>}
+              {waitlist === 'open' && <WaitlistForm slug={slug} serviceId={serviceId} withId={withId} country={clinic.country} onJoined={() => setWaitlist('joined')} />}
             </section>
           )}
         </>
       )}
     </PortalPage>
+  );
+}
+
+/** Who waits: someone on the account, or a name and mobile without one. */
+function WaitlistForm({ slug, serviceId, withId, country, onJoined }) {
+  const { me } = usePatient();
+  const people = me?.signedIn ? [me.self, ...me.family].filter(Boolean) : [];
+  const [v, setV] = useState({ patientId: people[0]?.id ?? '', name: '', mobile: '', email: '' });
+  const [errors, setErrors] = useState({});
+  const [failure, setFailure] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k, val) => {
+    setV((x) => ({ ...x, [k]: val }));
+    setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e));
+  };
+  const join = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setFailure(null);
+    try {
+      const who = me?.signedIn ? { patientId: v.patientId || undefined } : { name: v.name, mobile: v.mobile, email: v.email };
+      await portal(`/c/${slug}/waitlist`, { method: 'POST', body: { serviceId, practitionerId: withId, ...who } });
+      onJoined();
+    } catch (err) {
+      setErrors(err.fields ?? {});
+      if (!err.fields) setFailure(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="pt-wl-form" onSubmit={join} noValidate>
+      {failure && <p className="alert error" role="alert">{failure.message}</p>}
+      {me?.signedIn ? people.length > 1 && (
+        <div className="field">
+          <label htmlFor="wl-who">Who is it for?</label>
+          <select id="wl-who" className="input" value={v.patientId} onChange={(e) => set('patientId', e.target.value)}>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.relation === 'self' ? `${p.name} (me)` : p.name}</option>)}
+          </select>
+          <FieldErr msg={errors.patientId} />
+        </div>
+      ) : (
+        <>
+          <div className="field">
+            <label htmlFor="wl-name">Your name <span className="req" aria-hidden="true">*</span></label>
+            <input id="wl-name" className="input" autoComplete="name" maxLength={80} value={v.name} onChange={(e) => set('name', e.target.value)} aria-invalid={!!errors.name} />
+            <FieldErr msg={errors.name} />
+          </div>
+          <MobileField id="wl-mobile" required country={country} value={v.mobile} error={errors.mobile} onChange={(m) => set('mobile', m)} />
+          <div className="field">
+            <label htmlFor="wl-email">Email <span className="opt">Optional</span></label>
+            <input id="wl-email" className="input" type="email" autoComplete="email" maxLength={254} value={v.email} onChange={(e) => set('email', e.target.value)} aria-invalid={!!errors.email} />
+            <FieldErr msg={errors.email} />
+          </div>
+        </>
+      )}
+      <button className="btn primary block" disabled={busy}>{busy ? 'Joining…' : 'Join waiting list'}</button>
+    </form>
   );
 }
 

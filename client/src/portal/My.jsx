@@ -314,7 +314,7 @@ function BookingCard({ b, onCancel, onBookAgain }) {
       <div className="pt-actions pt-booking-actions">
         {b.upcoming ? (
           <>
-            {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceId}/time?with=${b.practitionerId}&reschedule=${b.id}`}><Icon name="calendar" size={14} />Reschedule</Link>}
+            {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceIds}/time?with=${b.practitionerId}&reschedule=${b.id}`}><Icon name="calendar" size={14} />Reschedule</Link>}
             <button type="button" className="btn sm danger" onClick={onCancel}><Icon name="close" size={14} />Cancel</button>
           </>
         ) : (
@@ -332,10 +332,15 @@ function CancelDialog({ b, reasons, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const paid = b.deposit?.status === 'paid' ? b.deposit.amount : 0;
   const cur = b.clinic.currency;
-  const message = !paid
+  const instead = b.canReschedule ? ' You can reschedule for free instead.' : '';
+  // The clinic's "charge" rule bills a late cancel at the full price, with or without a deposit.
+  const charged = b.insideCutoff && b.lateCancel === 'charge' && b.price !== 0;
+  const message = charged
+    ? `It's less than ${b.freeCancellationHours} hours to go, so the full price${b.price ? ` (${money(b.price, cur)})` : ''} is charged.${paid ? ` Your ${money(paid, cur)} deposit counts towards it.` : ''}${instead}`
+    : !paid
     ? 'There is no charge for cancelling.'
     : b.insideCutoff && b.lateCancel !== 'refund'
-      ? `It's less than ${b.freeCancellationHours} hours to go, so the ${money(paid, cur)} deposit is kept.${b.canReschedule ? ' You can reschedule for free instead.' : ''}`
+      ? `It's less than ${b.freeCancellationHours} hours to go, so the ${money(paid, cur)} deposit is kept.${instead}`
       : `Your ${money(paid, cur)} deposit will be refunded in full.`;
   const submit = async () => {
     setBusy(true);
@@ -359,7 +364,7 @@ function CancelDialog({ b, reasons, onClose, onDone }) {
       }
     >
       <p>{b.service} · {b.when}</p>
-      <p className={`alert ${paid && b.insideCutoff ? 'warn' : 'info'} mt-12`}>{message}</p>
+      <p className={`alert ${charged || (paid && b.insideCutoff) ? 'warn' : 'info'} mt-12`}>{message}</p>
       <div className="field mt-12">
         <label htmlFor="cancel-reason">Reason</label>
         <select id="cancel-reason" className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
@@ -596,7 +601,7 @@ function PersonForm({ person, self = false, email: emailNow = '', accountMobile 
       else await portal('/me/family', { method: 'POST', body: v });
       await onSaved();
     } catch (err) {
-      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+      setErrors(err.fields ?? { form: err.message });
       setBusy(false);
     }
   };

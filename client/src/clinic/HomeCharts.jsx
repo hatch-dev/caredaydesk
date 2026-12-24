@@ -172,7 +172,7 @@ export default function HomeCharts({ extra = null }) {
   const { data, error, reload } = useClinicData('/home/stats');
   // Today's figures move with the queue: refresh every minute.
   useEffect(() => {
-    const t = setInterval(reload, 60_000);
+    const t = setInterval(() => reload({ background: true }), 60_000);
     return () => clearInterval(t);
   }, [reload]);
   if (error) return <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>;

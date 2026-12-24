@@ -1,7 +1,8 @@
 // A02.6 Booking rules: how much notice, how far ahead, how long a time is held at checkout, the clinic-wide deposit,
 // the free-cancellation cutoff, what happens on a late cancel or no-show, how often patients may reschedule, and the
 // waiting list. Stored in clinics.settings.booking_rules; the slot engine, the deposit step and cancellations read
-// them through rulesOf(). Changes apply to new bookings: an existing booking keeps its deposit.
+// them through rulesOf(). Changes apply to new bookings: an existing booking keeps its
+// deposit and the cancellation and rescheduling terms it was made under (appointments.terms).
 import { z } from 'zod';
 import { tx } from '../db.js';
 import { audit } from '../lib/audit.js';
@@ -15,7 +16,6 @@ export const RULE_OPTIONS = {
   freeCancellationHours: [0, 2, 4, 12, 24, 48],
   lateCancel: ['keep', 'refund', 'charge'],
   rescheduleLimit: [0, 1, 2, 3],
-  depositRefunds: ['queue', 'auto'],
   noShowGraceMinutes: [0, 10, 15, 30, 60],
   waitlistOfferMinutes: [15, 30, 60, 120],
 };
@@ -63,7 +63,6 @@ const schema = z.object({
   lateCancel: z.enum(RULE_OPTIONS.lateCancel, { error: 'Choose what happens on a late cancel or no-show' }),
   rescheduleLimit: oneOf(RULE_OPTIONS.rescheduleLimit, 'Choose how often patients can reschedule'),
   waitlist: z.boolean().default(true),
-  depositRefunds: z.enum(RULE_OPTIONS.depositRefunds, { error: 'Choose how deposits are refunded' }).default('queue'),
   noShowGraceMinutes: oneOf(RULE_OPTIONS.noShowGraceMinutes, 'Choose when a no-show can be marked').default(15),
   waitlistOfferMinutes: oneOf(RULE_OPTIONS.waitlistOfferMinutes, 'Choose how long an offer is held').default(30),
 });
@@ -71,7 +70,7 @@ const schema = z.object({
 const LABELS = {
   minNoticeHours: 'Minimum notice', maxDaysAhead: 'Book up to', checkoutHoldMinutes: 'Slot hold', depositMode: 'Deposit', depositValue: 'Deposit',
   freeCancellationHours: 'Free cancel until', lateCancel: 'Late cancel or no-show', rescheduleLimit: 'Patient reschedules', waitlist: 'Waiting list',
-  depositRefunds: 'Deposit refunds', noShowGraceMinutes: 'No-show after', waitlistOfferMinutes: 'Offer held for',
+  noShowGraceMinutes: 'No-show after', waitlistOfferMinutes: 'Offer held for',
 };
 
 export async function saveBookingRules({ clinic, user, ip }, body) {

@@ -7,6 +7,7 @@ import { longDate } from '../desk/deskKit.jsx';
 import PatientDocuments from '../desk/PatientDocuments.jsx';
 import { useClinic } from '../session.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
+import Measurements from './Measurements.jsx';
 
 const AUTOSAVE_MS = 4000;
 const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -88,6 +89,17 @@ const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '' };
 const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', duration: 'For how long' };
 const RX_PH = { medicine: 'e.g. Amoxicillin', dose: 'e.g. 500 mg', frequency: 'e.g. Twice a day', duration: 'e.g. 5 days' };
 
+/** Worked out as the note is written; the server does the same when it saves. */
+function calcOf(kind, f, day) {
+  if (kind === 'bmi') {
+    const [h, w] = [Number(f.assessment.height) / 100, Number(f.vitals.weight)];
+    return h > 0 && w > 0 ? String(Math.round((w / (h * h)) * 10) / 10) : '';
+  }
+  if (!f.assessment.last_period || f.assessment.pregnant === 'No') return '';
+  const weeks = Math.floor((Date.parse(day) - Date.parse(f.assessment.last_period)) / (7 * 86_400_000));
+  return weeks >= 0 && weeks <= 45 ? `${weeks} weeks` : '';
+}
+
 // ---------------------------------------------------------------- V02 consultation and charting
 export function Consultation({ data, done, stepTo }) {
   const { appointment: a, notes: n, can } = data;
@@ -99,11 +111,14 @@ export function Consultation({ data, done, stepTo }) {
   const [dx, setDx] = useState('');
   const act = useVisitAction(a.id, null);
   const locked = !!n?.signedAt || n?.hidden || !can.vitals;
-  const auto = useAutosave(a.id, '/notes', f, can.clinicalView && !locked && !!data.visit);
+  // Only the vitals changed here are sent: someone else may have recorded the others since this page opened.
+  const [touched, setTouched] = useState([]);
+  const body = { ...f, vitals: Object.fromEntries(touched.map((k) => [k, f.vitals[k]])) };
+  const auto = useAutosave(a.id, '/notes', body, can.clinicalView && !locked && !!data.visit);
   if (!can.clinicalView) return <NotForRole what="clinical notes" />;
   const vitalsOnly = !can.write;
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
-  const setIn = (k, key, v) => { setF((x) => ({ ...x, [k]: { ...x[k], [key]: v } })); act.clear(`${k}.${key}`); };
+  const setIn = (k, key, v) => { if (k === 'vitals') setTouched((x) => (x.includes(key) ? x : [...x, key])); setF((x) => ({ ...x, [k]: { ...x[k], [key]: v } })); act.clear(`${k}.${key}`); };
   const setRx = (i, k, v) => { setF((x) => ({ ...x, prescription: x.prescription.map((r, j) => (j === i ? { ...r, [k]: v } : r)) })); act.clear(`prescription.${i}.${k}`); };
   const addDx = () => {
     const t = dx.trim();
@@ -111,9 +126,9 @@ export function Consultation({ data, done, stepTo }) {
     setDx('');
   };
   const save = async (how) => {
-    const r = await act.run(how, '/notes', { ...f, next: how === 'next', skipPlan: how === 'skip' });
+    const r = await act.run(how, '/notes', { ...body, next: how === 'next', skipPlan: how === 'skip', sign: how === 'sign' });
     if (r) auto.mark();
-    if (r) await done(how === 'save' ? 'Draft saved.' : null, how === 'next' ? 3 : how === 'skip' ? 4 : null);
+    if (r) await done(how === 'save' ? 'Draft saved.' : how === 'sign' ? 'Note signed and locked. Later changes are added as addenda.' : null, how === 'next' ? 3 : how === 'skip' ? 4 : null);
   };
 
   const pick = (q) => (o) => setIn('assessment', q.key, f.assessment[q.key] === o ? '' : o);
@@ -162,10 +177,38 @@ export function Consultation({ data, done, stepTo }) {
               <section className="card rec-card" aria-labelledby="exam-title">
                 <CardTitle id="exam-title" icon="stethoscope" tone="violet" title="Assessment" sub="What you examined and found." />
                 <div className="cs-grid">
-                  {data.assessmentForm.map((q) => (q.options ? (
+                  {data.assessmentForm.map((q) => (q.calc ? (
+                    <div key={q.key} className="field">
+                      <span className="cs-legend">{q.label}</span>
+                      <output className="cs-calc">{calcOf(q.calc, f, a.date) || <span className="muted small">{q.calc === 'bmi' ? 'From height and weight' : 'From the last period'}</span>}</output>
+                    </div>
+                  ) : q.type === 'select' && q.options.length > 6 ? (
+                    <div key={q.key} className="field">
+                      <label htmlFor={`as-${q.key}`}>{q.label}</label>
+                      <select id={`as-${q.key}`} className="input" value={f.assessment[q.key] ?? ''} onChange={(e) => setIn('assessment', q.key, e.target.value)}>
+                        <option value="">Not recorded</option>
+                        {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </div>
+                  ) : q.type === 'multi' ? (
                     <fieldset key={q.key} className="plain-fieldset field cs-wide">
                       <legend className="cs-legend">{q.label}</legend>
-                      <div className={`cs-pills${q.options.length > 5 ? ' scale' : ''}`}>
+                      <div className="cs-pills">
+                        {q.options.map((o) => {
+                          const list = f.assessment[q.key] ?? [];
+                          return (
+                            <label key={o} className={`cs-pill${list.includes(o) ? ' on' : ''}`}>
+                              <input type="checkbox" checked={list.includes(o)} onChange={() => setIn('assessment', q.key, list.includes(o) ? list.filter((x) => x !== o) : [...list, o])} />
+                              {o}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  ) : q.options ? (
+                    <fieldset key={q.key} className="plain-fieldset field cs-wide">
+                      <legend className="cs-legend">{q.label}</legend>
+                      <div className={`cs-pills${q.options.length > 6 ? ' scale' : ''}`}>
                         {q.options.map((o) => (
                           <label key={o} className={`cs-pill${f.assessment[q.key] === o ? ' on' : ''}`}>
                             <input type="radio" name={`as-${q.key}`} value={o} checked={f.assessment[q.key] === o} onChange={() => {}} onClick={() => pick(q)(o)} />
@@ -179,7 +222,14 @@ export function Consultation({ data, done, stepTo }) {
                       <label htmlFor={`as-${q.key}`}>{q.label}</label>
                       {q.long
                         ? <textarea id={`as-${q.key}`} className="textarea" rows={3} maxLength={2000} placeholder="What you saw, felt or tested" value={f.assessment[q.key] ?? ''} onChange={(e) => setIn('assessment', q.key, e.target.value)} />
-                        : <input id={`as-${q.key}`} className="input" maxLength={2000} value={f.assessment[q.key] ?? ''} onChange={(e) => setIn('assessment', q.key, e.target.value)} />}
+                        : (
+                          <div className={q.unit ? 'cs-unit' : undefined}>
+                            <input id={`as-${q.key}`} className="input" type={q.type === 'date' ? 'date' : 'text'} inputMode={q.type === 'number' ? 'decimal' : undefined} maxLength={q.type === 'number' ? 10 : 2000}
+                              style={q.unit ? { paddingRight: `${q.unit.length * 0.5 + 1.8}em` } : undefined} value={f.assessment[q.key] ?? ''} onChange={(e) => setIn('assessment', q.key, e.target.value)} />
+                            {q.unit && <span aria-hidden="true">{q.unit}</span>}
+                          </div>
+                        )}
+                      <FieldError error={act.errors[`assessment.${q.key}`]} />
                     </div>
                   )))}
                 </div>
@@ -255,6 +305,7 @@ export function Consultation({ data, done, stepTo }) {
           <div className="cs-bar">
             <AutosaveNote status={auto.status} />
             <button type="submit" className="btn" disabled={!!act.busy}>{act.busy === 'save' ? 'Saving…' : vitalsOnly ? 'Save vitals' : 'Save draft'}</button>
+            {!vitalsOnly && <button type="button" className="btn" disabled={!!act.busy} onClick={() => save('sign')} title="Locks the note. Later changes are addenda"><Icon name="shieldCheck" size={16} /> Sign note</button>}
             {!vitalsOnly && <button type="button" className="btn" disabled={!!act.busy} onClick={() => save('skip')} title="No treatment plan needed: go straight to procedures">Skip to procedures</button>}
             {!vitalsOnly && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => save('next')}>Next: treatment plan <Icon name="arrow" size={16} /></button>}
           </div>
@@ -265,10 +316,18 @@ export function Consultation({ data, done, stepTo }) {
             <span><span className="title">Share a visit summary with the patient</span>
               <span className="desc">Seen in the patient portal: diagnosis, procedures done, prescription</span></span></label>
         )}
-        {locked && n?.signedAt && <Link className="btn" to={stepTo(5)}>Go to invoice</Link>}
+        {n?.signedAt && (data.visit?.signedAt
+          ? <Link className="btn" to={stepTo(5)}>Go to invoice</Link>
+          : can.write && (
+            <div className="cs-bar">
+              <Link className="btn" to={stepTo(4)}>No plan needed: procedures</Link>
+              <Link className="btn primary" to={stepTo(3)}>Next: treatment plan <Icon name="arrow" size={16} /></Link>
+            </div>
+          ))}
       </form>
       <div className="desk-col">
         <Addenda data={data} />
+        <Measurements list={data.measurements} />
         {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
         <section className="card rec-card" aria-labelledby="prev-title">
           <CardTitle id="prev-title" icon="calendarCheck" tone="amber" title="Previous visits" sub={data.previous.length ? `${data.previous.length} before this one` : 'This is the first visit.'} />
@@ -568,7 +627,11 @@ function startRows(data, me) {
   const rows = open.map((i) => ({ planItemId: i.id, serviceId: i.serviceId, name: i.name, area: i.area, performedBy: by, notes: '', materials: '', price: String(i.price), done: i.status === 'today' }));
   // Nothing planned for today: the booked service (often just the consultation) is what was done.
   if (!rows.some((r) => r.done)) {
-    rows.unshift({ planItemId: null, serviceId: a.serviceId, name: a.service, area: '', performedBy: by, notes: '', materials: '', price: String(catalog.find((c) => c.id === a.serviceId)?.price ?? 0), done: true });
+    // Every service of the booking.
+    rows.unshift(...[a.serviceId, ...(a.extraServiceIds ?? [])].map((id) => {
+      const s = catalog.find((c) => c.id === id);
+      return { planItemId: null, serviceId: id, name: s?.name ?? a.service, area: '', performedBy: by, notes: '', materials: '', price: String(s?.price ?? 0), done: true };
+    }));
   }
   return rows;
 }
@@ -576,7 +639,8 @@ function startRows(data, me) {
 export function Procedures({ data, done, stepTo, money }) {
   const { appointment: a, can, visit } = data;
   // A nurse or assistant records what they did for the practitioner to sign; they are named as having done it.
-  const assisting = !can.write && can.vitals;
+  // A test-only visit is signed by whoever did the test.
+  const assisting = !can.write && can.vitals && !a.testOnly;
   const [rows, setRows] = useState(() => (data.catalog.length ? startRows(data, assisting ? data.me?.id : null) : []));
   const people = [...(data.practitioners ?? []), ...(data.me && !(data.practitioners ?? []).some((x) => x.id === data.me.id) ? [data.me] : [])];
   const [note, setNote] = useState('');
@@ -614,7 +678,7 @@ export function Procedures({ data, done, stepTo, money }) {
       </div>
     );
   }
-  if (!can.write && !assisting) return <NotForRole what="signing visit notes" />;
+  if (!can.write && !can.vitals) return <NotForRole what="signing visit notes" />;
   const setRow = (i, k, v) => {
     setRows((x) => x.map((r, j) => {
       if (j !== i) return r;
@@ -705,6 +769,7 @@ export function Procedures({ data, done, stepTo, money }) {
         </ol>
       </section>
       <div className="desk-col">
+        {a.testOnly && data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={visit.id} heading="Report" />}
         {assisting ? (
           <section className="card rec-card" aria-labelledby="sign-title">
             <CardTitle id="sign-title" icon="user" tone="blue" title="For the practitioner" sub="The practitioner checks this list and signs the visit. Nothing is billed until then." />

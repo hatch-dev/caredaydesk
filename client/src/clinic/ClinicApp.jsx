@@ -1,8 +1,8 @@
 // The clinic app, at /clinic/<clinic slug>/... (each clinic's own subdomain in production).
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { BASE } from '../api.js';
 import { AuthHeader, AuthPage } from '../components/AuthKit.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ErrorBox, Loading, MessagePage } from '../components/ui.jsx';
 import { ClinicProvider, useClinic } from './session.jsx';
 import { ClinicSignIn, ClinicTwoStepSetup, ClinicVerify } from './ClinicSignIn.jsx';
 import { ClinicForgotPassword, ClinicResetPassword } from './ClinicPassword.jsx';
@@ -36,6 +36,7 @@ import PatientRecord from './desk/PatientRecord.jsx';
 import DeskFill from './desk/DeskFill.jsx';
 import BookAppointment from './desk/BookAppointment.jsx';
 import Calendar from './desk/Calendar.jsx';
+import UrgentVisit from './desk/UrgentVisit.jsx';
 import Visit, { VisitMap } from './visit/Visit.jsx';
 import MyVisits from './clinical/MyVisits.jsx';
 import TreatmentPlans from './clinical/TreatmentPlans.jsx';
@@ -71,22 +72,21 @@ function RequireClinicUser({ children }) {
 
 /** Staff & roles is for roles with "Clinic setup, staff and roles"; others get a plain explanation. */
 function RequireStaffRole({ children }) {
-  const { user } = useClinic();
+  const { user, to } = useClinic();
   if (user.canManageStaff) return children;
   return (
-    <div className="page">
-      <h1>Staff &amp; roles</h1>
-      <p className="muted mt-8">Your role doesn’t include Staff &amp; roles. Ask the owner or a manager.</p>
-    </div>
+    <MessagePage icon="lock" title="Staff & roles" action={<Link to={to()} className="btn">Go to your start page</Link>}>
+      Your role doesn’t include Staff &amp; roles. Ask the owner or a manager.
+    </MessagePage>
   );
 }
 
 function NotFound() {
+  const { to } = useClinic();
   return (
-    <div className="page">
-      <h1>Page not found</h1>
-      <p className="muted mt-8">That address doesn't exist in your clinic workspace.</p>
-    </div>
+    <MessagePage icon="search" title="Page not found" action={<Link to={to()} className="btn primary">Go to your start page</Link>}>
+      That address doesn’t exist in your clinic workspace.
+    </MessagePage>
   );
 }
 
@@ -169,6 +169,7 @@ function ClinicRoutes() {
         <Route path="patients/:id/edit" element={<PatientRegister />} />
         <Route path="patients/:patientId/forms/:formId" element={<DeskFill />} />
         <Route path="appointments/new" element={<BookAppointment />} />
+        <Route path="urgent" element={<UrgentVisit />} />
         <Route path="calendar" element={<Calendar />} />
         <Route path="visits/:appointmentId/:step?" element={<Visit />} />
         <Route path="visit-steps" element={<VisitMap />} />

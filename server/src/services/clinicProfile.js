@@ -1,7 +1,8 @@
 // S13: editing a clinic after creation, section by section, with the same rules as the create-clinic wizard.
 // Workspace name, country, currency and data region are locked after creation (a database trigger enforces it),
 // so none of them is editable here; the clinic's address stays in its country for the same reason.
-import { FORMS, MODULES, SERVICE_CATALOG, SPECIALTIES, specialtyInfo } from '../catalog.js';
+import { MODULES, SPECIALTIES, specialtyInfo } from '../catalog.js';
+import { isTestSpecialty, starterForms, starterServices } from '../specialtyPacks.js';
 import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
@@ -50,6 +51,15 @@ const SECTIONS = {
   },
 };
 export const SECTION_KEYS = Object.keys(SECTIONS);
+
+/** CS-34: the owner adds or removes specialties from the clinic's profile, by the platform's rules. */
+export function saveSpecialties({ clinic, user, ip }, body) {
+  if (user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can change the clinic’s specialties.');
+  return updateClinicSection(clinic, 'identity', {
+    displayName: clinic.display_name, legalName: clinic.legal_name ?? '', registrationNo: clinic.registration_no ?? '',
+    specialties: body?.specialties, primarySpecialty: body?.primarySpecialty,
+  }, { id: user.id, actorType: 'clinic_user' }, { ip });
+}
 
 const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 const changedFields = (section, before, after) =>
@@ -114,11 +124,11 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
       for (const sp of value.specialties.filter((s) => !before.specialties.includes(s))) {
         const has = (await t.query('SELECT 1 FROM clinic_services WHERE clinic_id = $1 AND specialty = $2 LIMIT 1', [c.id, sp])).rowCount;
         if (!has) {
-          for (const [name, duration, buffer] of SERVICE_CATALOG[sp] ?? []) {
-            await t.query('INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min) VALUES ($1, $2, $3, $4, $5)', [c.id, sp, name, duration, buffer]);
+          for (const [name, duration, buffer] of starterServices(sp)) {
+            await t.query('INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min, test_only) VALUES ($1, $2, $3, $4, $5, $6)', [c.id, sp, name, duration, buffer, isTestSpecialty(sp)]);
           }
         }
-        for (const f of FORMS[sp] ?? []) {
+        for (const f of starterForms(sp)) {
           await t.query('INSERT INTO clinic_forms (clinic_id, key, title, version) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [c.id, f.key, f.title, f.version]);
         }
       }
@@ -165,6 +175,10 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
         const taken = await query(`SELECT 1 FROM clinic_users WHERE lower(email) = $1 AND status <> 'disabled' AND id <> $2 LIMIT 1`, [value.email, owner.id]);
         if (taken.rowCount) fields.email = 'This email already belongs to a clinic workspace';
       }
+    }
+    if (ownerKey && !value.practitionerType) {
+      const booked = (await query(`SELECT count(*)::int AS n FROM appointments WHERE clinic_id = $1 AND practitioner_id = $2 AND status IN ('confirmed', 'arrived', 'in_treatment') AND ends_at > now()`, [c.id, owner.id])).rows[0].n;
+      if (booked) fields.practitionerType = `The owner has ${booked} upcoming appointment${booked === 1 ? '' : 's'}. The clinic moves or cancels them first.`;
     }
     if (value.practitionerType && !c.specialties.includes(value.practitionerType)) {
       fields.practitionerType = 'Choose one of the specialties the clinic offers';

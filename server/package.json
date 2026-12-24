@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "migrate": "node src/migrate.js",
     "admin:create": "node scripts/create-admin.js",
-    "admin:reset-2fa": "node scripts/reset-2fa.js"
+    "admin:reset-2fa": "node scripts/reset-2fa.js",
+    "owner:reset-2fa": "node scripts/reset-owner-2fa.js"
   },
   "dependencies": {
     "@countrystatecity/countries": "3.0.1",

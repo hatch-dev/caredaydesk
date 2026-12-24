@@ -4,13 +4,13 @@ import { useMemo, useState } from 'react';
 import AddressFields, { ClinicPhoneInput } from '../components/AddressFields.jsx';
 import { fullNumber, localNumber } from '../components/PhoneInput.jsx';
 import { initials } from '../components/AdminLayout.jsx';
-import { ErrorBox, Field, Loading, useForm } from '../components/ui.jsx';
+import { ErrorBox, Field, Loading, MultiSelect, useForm } from '../components/ui.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
-import { ReadOnlyNote, SaveMessage, useSaver } from './SetupKit.jsx';
+import { ReadOnlyNote, SaveRow, useSaver } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 
 const formOf = (p, country) => ({
-  displayName: p.name, about: p.about, ...p.address, phone: localNumber(p.address.phone ?? '', country),
+  displayName: p.name, about: p.about, clinicalRecords: p.clinicalRecords, ...p.address, phone: localNumber(p.address.phone ?? '', country),
   latitude: p.location ? String(p.location.latitude) : '', longitude: p.location ? String(p.location.longitude) : '',
 });
 
@@ -85,6 +85,49 @@ function LogoPicker({ name, logoUrl, onChange, disabled }) {
   );
 }
 
+/** CS-34: the owner's choice of specialties; a new one brings its starter services and forms. */
+function Specialties() {
+  const { api } = useClinic();
+  const { data, reload } = useClinicData('/profile/specialties');
+  const [v, setV] = useState(null);
+  const [errors, setErrors] = useState({});
+  const saver = useSaver();
+  if (!data) return null;
+  const label = Object.fromEntries(data.options.map((o) => [o.value, o.label]));
+  const now = v ?? { specialties: data.specialties, primarySpecialty: data.primarySpecialty };
+  const change = (specialties) => {
+    setErrors({});
+    setV({ specialties, primarySpecialty: specialties.includes(now.primarySpecialty) ? now.primarySpecialty : specialties.length === 1 ? specialties[0] : '' });
+  };
+  const save = async () => {
+    const r = await saver.run(() => api('/profile/specialties', { method: 'PUT', body: now }), setErrors);
+    if (r) { setV(null); reload(); }
+  };
+  const options = [...data.options, ...now.specialties.filter((k) => !label[k]).map((k) => ({ value: k, label: k }))];
+  return (
+    <section className="card setup-form-card mt-16" aria-labelledby="spec-title">
+      <h2 id="spec-title">Specialties</h2>
+      {!data.canChange ? <p className="mt-8">{data.specialties.map((k) => label[k] ?? k).join(', ')}</p> : (
+        <>
+          <div className="form-grid">
+            <Field label="Specialties offered *" htmlFor="specialties" error={errors.specialties} hint="A new one gets its starter services and forms. Removing one hides its services; nothing is deleted.">
+              <MultiSelect id="specialties" options={options} value={now.specialties} onChange={change} placeholder="Select specialties" other="Type a specialty" />
+            </Field>
+            <Field label="Primary specialty *" htmlFor="primarySpecialty" error={errors.primarySpecialty}>
+              <select id="primarySpecialty" className="select" value={now.primarySpecialty} onChange={(e) => { setErrors({}); setV({ ...now, primarySpecialty: e.target.value }); }}>
+                <option value="">Choose…</option>
+                {now.specialties.map((k) => <option key={k} value={k}>{label[k] ?? k}</option>)}
+              </select>
+            </Field>
+          </div>
+          {v && <button type="button" className="btn primary mt-12" disabled={saver.busy} onClick={save}>{saver.busy ? 'Saving…' : 'Save specialties'}</button>}
+          {saver.error && <div className="mt-12"><ErrorBox error={saver.error} /></div>}
+        </>
+      )}
+    </section>
+  );
+}
+
 function ProfileForm({ profile, meta, canManage, onSaved }) {
   const { api, updateInfo } = useClinic();
   const country = meta.worldCountry[profile.address.country];
@@ -145,14 +188,19 @@ function ProfileForm({ profile, meta, canManage, onSaved }) {
           </div>
           <UseDeviceLocation set={set} disabled={!canManage} />
         </section>
+
+        <section className="card setup-form-card mt-16" aria-labelledby="records-title">
+          <h2 id="records-title">Clinical records</h2>
+          <label className="check mt-8">
+            <input type="checkbox" checked={values.clinicalRecords} onChange={(e) => set('clinicalRecords', e.target.checked)} />
+            <span><span className="title">Keep clinical records in CareDayDesk</span>
+              <span className="desc">Notes, treatment plans and procedures. When off, reception marks each visit completed and raises the invoice from the patient record.</span></span>
+          </label>
+        </section>
       </fieldset>
 
       {canManage && (
-        <div className="card staff-bar mt-16">
-          <p>Updates the booking page, invoices and messages.</p>
-          <span className="setup-save-msg" aria-live="polite"><SaveMessage saver={saver} /></span>
-          <button type="submit" className="btn primary" disabled={saver.busy}>{saver.busy ? 'Saving…' : 'Save changes'}</button>
-        </div>
+        <SaveRow saver={saver} note="Updates the booking page, invoices and messages." />
       )}
     </form>
   );
@@ -168,6 +216,7 @@ export default function SetupProfile() {
   return (
     <>
       {!user.canManageSetup && <ReadOnlyNote />}
+      <Specialties />
       <ProfileForm profile={data.profile} meta={meta} canManage={user.canManageSetup} onSaved={(profile) => setData({ profile })} />
     </>
   );

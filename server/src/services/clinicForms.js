@@ -8,6 +8,8 @@ import { FORM_STARTERS, SPECIALTIES } from '../catalog.js';
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
+import { localParts } from '../lib/zonedTime.js';
+import { packFormStarter } from '../specialtyPacks.js';
 
 export const TIMINGS = [
   { key: 'before_first_visit', label: 'Before first visit' },
@@ -15,7 +17,7 @@ export const TIMINGS = [
   { key: 'before_procedures', label: 'Before procedures' },
   { key: 'every_visit', label: 'Every visit' },
 ];
-const ONCE = ['before_first_visit', 'first_session'];
+export const ONCE = ['before_first_visit', 'first_session'];
 const ANSWER_TYPES = ['text', 'long', 'yesno', 'date'];
 const SPECIALTY_LABEL = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s.label]));
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -24,7 +26,7 @@ const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 export async function ensureStarterForms(clinicId) {
   const { rows } = await query('SELECT id, key FROM clinic_forms WHERE clinic_id = $1 AND NOT starter_applied', [clinicId]);
   for (const r of rows) {
-    const s = FORM_STARTERS[r.key] ?? {};
+    const s = FORM_STARTERS[r.key] ?? packFormStarter(r.key) ?? {};
     await query(
       `UPDATE clinic_forms SET kind = coalesce($2, kind), specialty = $3, timing = coalesce($4, timing), body = $5, questions = $6, starter_applied = true
         WHERE id = $1 AND NOT starter_applied`,
@@ -124,7 +126,11 @@ export async function updateForm({ clinic, user, ip }, id, body) {
   const changed = FIELD_LABELS.filter(([k]) => !same(before[k], v[k])).map(([, label]) => label);
   if (!changed.length) return { changed, form: before };
   const contentChanged = CONTENT.some((k) => !same(before[k], v[k]));
-  const version = before.status === 'ready' && contentChanged ? `v${(Number(before.version.replace(/\D/g, '')) || 1) + 1}` : before.version;
+  // A new version once patients can have it: while it is ready, or when someone filled it in before it went back to draft.
+  const used = before.status === 'ready' || (contentChanged && (await query(
+    'SELECT 1 FROM patient_form_responses r JOIN clinic_forms f ON f.id = $1 AND f.key = r.form_key AND f.version = r.version WHERE r.clinic_id = $2 LIMIT 1', [id, clinic.id],
+  )).rowCount > 0);
+  const version = used && contentChanged ? `v${(Number(before.version.replace(/\D/g, '')) || 1) + 1}` : before.version;
   await tx(async (t) => {
     await t.query(
       `UPDATE clinic_forms SET title = $3, kind = $4, specialty = $5, timing = $6, status = $7, body = $8, questions = $9, version = $10,
@@ -214,6 +220,22 @@ export function checkAnswers(f, body) {
   }
   if (Object.keys(fields).length) throw validationError(fields);
   return { answers, signedName };
+}
+
+/** A filled-in form as it was signed, for staff and for the patient. */
+export async function signedFormJson(id, clause, params) {
+  const f = isUuid(id) && (await query(
+    `SELECT r.*, c.display_name AS clinic, c.timezone, p.name AS patient, u.name AS captured FROM patient_form_responses r
+       JOIN patients p ON p.id = r.patient_id JOIN clinics c ON c.id = r.clinic_id LEFT JOIN clinic_users u ON u.id = r.captured_by
+      WHERE r.id = $1 AND ${clause}`,
+    [id, ...params],
+  )).rows[0];
+  if (!f) throw new HttpError(404, 'NOT_FOUND', 'That form couldn’t be found.');
+  const at = localParts(f.signed_at, f.timezone || 'UTC');
+  return {
+    title: f.title, version: f.version, clinic: f.clinic, patient: f.patient, body: f.body, answers: f.answers ?? [],
+    signedName: f.signed_name, date: at.date, time: at.time, capturedBy: f.captured ?? null,
+  };
 }
 
 export async function submitForm(account, bookingId, formId, body) {

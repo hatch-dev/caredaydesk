@@ -4,7 +4,9 @@ import { useAuth } from '../auth.jsx';
 import { api, lastActivityAt } from '../api.js';
 import { statusLabel } from '../format.js';
 import { MetaProvider } from '../meta.jsx';
+import { useTitle } from '../title.js';
 import Icon from './Icon.jsx';
+import { useScrollTopOnOpen } from './scroll.js';
 import logo from '../assets/logo.svg';
 import logoLight from '../assets/logo-light.svg';
 
@@ -13,6 +15,9 @@ const IDLE_MS = 15 * 60_000;
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'grid', end: true },
   { to: '/clinics', label: 'Clinics', icon: 'building' },
+  { to: '/plans', label: 'Plans', icon: 'layers' },
+  { to: '/system-health', label: 'System health', icon: 'activity' },
+  { to: '/support-access', label: 'Support access', icon: 'support' },
 ];
 
 export const initials = (name = '') =>
@@ -96,6 +101,8 @@ export default function AdminLayout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const closeRef = useRef(null);
+  useScrollTopOnOpen();
+  useTitle(location.pathname.startsWith('/clinics/new') ? 'Create clinic' : NAV.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)))?.label, 'Admin');
 
   // The server ends sessions after 15 minutes idle; mirror that so an idle tab doesn't sit on stale data.
   useEffect(() => {

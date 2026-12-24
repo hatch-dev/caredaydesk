@@ -1,0 +1,2367 @@
+{
+ "version": "1.0-draft",
+ "status": "Draft. Each specialty must be checked by a practising clinician before launch.",
+ "field_types": {
+  "text": "free text",
+  "number": "number, with unit",
+  "select": "pick one option",
+  "multi": "tick any options",
+  "date": "date",
+  "file": "upload"
+ },
+ "specialties": [
+  {
+   "key": "general-medicine",
+   "name": "General medicine",
+   "clinically_checked": false,
+   "form": "General examination",
+   "fields": [
+    {
+     "label": "General appearance",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Well",
+      "Unwell",
+      "Distressed"
+     ]
+    },
+    {
+     "label": "Oxygen level",
+     "type": "number",
+     "unit": "%",
+     "options": null
+    },
+    {
+     "label": "Known conditions",
+     "type": "multi",
+     "unit": null,
+     "options": [
+      "Diabetes",
+      "High blood pressure",
+      "Asthma",
+      "Thyroid",
+      "Heart disease"
+     ]
+    },
+    {
+     "label": "Heart",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Abnormal"
+     ]
+    },
+    {
+     "label": "Chest",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Clear",
+      "Wheeze",
+      "Crackles",
+      "Reduced air entry"
+     ]
+    },
+    {
+     "label": "Abdomen",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Soft",
+      "Tender",
+      "Distended"
+     ]
+    },
+    {
+     "label": "Nerves and alertness",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Abnormal"
+     ]
+    },
+    {
+     "label": "Tests advised",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Findings",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "General consultation",
+     "minutes": 15
+    },
+    {
+     "name": "Follow-up visit",
+     "minutes": 10
+    },
+    {
+     "name": "Health check",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "General treatment consent"
+   ],
+   "rooms": [
+    "Consultation room"
+   ],
+   "track_over_time": [
+    "Blood pressure",
+    "Weight"
+   ],
+   "note": null
+  },
+  {
+   "key": "dentistry",
+   "name": "Dentistry",
+   "clinically_checked": false,
+   "form": "Dental examination",
+   "fields": [
+    {
+     "label": "Tooth or area",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Finding",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Sound",
+      "Early decay",
+      "Deep decay",
+      "Fracture",
+      "Missing",
+      "Filled"
+     ]
+    },
+    {
+     "label": "Pain score",
+     "type": "number",
+     "unit": "0 to 10",
+     "options": null
+    },
+    {
+     "label": "Tapping test",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Not tender",
+      "Tender"
+     ]
+    },
+    {
+     "label": "Vitality test",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Delayed",
+      "No response"
+     ]
+    },
+    {
+     "label": "Gum health",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Healthy",
+      "Bleeding",
+      "Pockets",
+      "Receding"
+     ]
+    },
+    {
+     "label": "Looseness",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Grade 1",
+      "Grade 2",
+      "Grade 3"
+     ]
+    },
+    {
+     "label": "X-ray or photo",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Dental check-up and cleaning",
+     "minutes": 45
+    },
+    {
+     "name": "Filling",
+     "minutes": 45
+    },
+    {
+     "name": "Root canal treatment",
+     "minutes": 60
+    },
+    {
+     "name": "Tooth removal",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "Dental treatment consent",
+    "Tooth removal consent"
+   ],
+   "rooms": [
+    "Dental chair",
+    "Dental X-ray"
+   ],
+   "track_over_time": [],
+   "note": null
+  },
+  {
+   "key": "physiotherapy",
+   "name": "Physiotherapy",
+   "clinically_checked": false,
+   "form": "Mobility assessment",
+   "fields": [
+    {
+     "label": "Body area",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Neck",
+      "Shoulder",
+      "Elbow",
+      "Wrist or hand",
+      "Back",
+      "Hip",
+      "Knee",
+      "Ankle or foot"
+     ]
+    },
+    {
+     "label": "Side",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Right",
+      "Left",
+      "Both"
+     ]
+    },
+    {
+     "label": "Pain at rest",
+     "type": "number",
+     "unit": "0 to 10",
+     "options": null
+    },
+    {
+     "label": "Pain on movement",
+     "type": "number",
+     "unit": "0 to 10",
+     "options": null
+    },
+    {
+     "label": "Range of movement",
+     "type": "number",
+     "unit": "degrees",
+     "options": null
+    },
+    {
+     "label": "Muscle strength",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    {
+     "label": "Walking",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Limp",
+      "Uses support",
+      "Unable"
+     ]
+    },
+    {
+     "label": "Goal",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Planned sessions",
+     "type": "number",
+     "unit": "sessions",
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Physiotherapy session",
+     "minutes": 45
+    },
+    {
+     "name": "Sports injury assessment",
+     "minutes": 60
+    },
+    {
+     "name": "Post-surgery rehab",
+     "minutes": 45
+    }
+   ],
+   "consents": [
+    "Physiotherapy consent"
+   ],
+   "rooms": [
+    "Gym (shared area)",
+    "Treatment room"
+   ],
+   "track_over_time": [
+    "Pain score",
+    "Range of movement"
+   ],
+   "note": null
+  },
+  {
+   "key": "dermatology",
+   "name": "Dermatology",
+   "clinically_checked": false,
+   "form": "Skin examination",
+   "fields": [
+    {
+     "label": "Body site",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Type of mark",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Flat",
+      "Raised",
+      "Blister",
+      "Ulcer",
+      "Scaly patch",
+      "Pimple"
+     ]
+    },
+    {
+     "label": "Size",
+     "type": "number",
+     "unit": "mm",
+     "options": null
+    },
+    {
+     "label": "Colour",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Spread",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Single",
+      "Few",
+      "Widespread"
+     ]
+    },
+    {
+     "label": "Itching",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Mild",
+      "Moderate",
+      "Severe"
+     ]
+    },
+    {
+     "label": "Skin type",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "I",
+      "II",
+      "III",
+      "IV",
+      "V",
+      "VI"
+     ]
+    },
+    {
+     "label": "How long",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Photo",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Skin consultation",
+     "minutes": 15
+    },
+    {
+     "name": "Acne review",
+     "minutes": 15
+    },
+    {
+     "name": "Mole check",
+     "minutes": 20
+    },
+    {
+     "name": "Skin procedure",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "Clinical photo consent",
+    "Skin procedure consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Procedure room"
+   ],
+   "track_over_time": [
+    "Photos side by side"
+   ],
+   "note": null
+  },
+  {
+   "key": "psychiatry-psychology",
+   "name": "Psychiatry & psychology",
+   "clinically_checked": false,
+   "form": "Mental health assessment",
+   "fields": [
+    {
+     "label": "Main concern",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Mood",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Low",
+      "Anxious",
+      "Irritable",
+      "Elevated",
+      "Settled"
+     ]
+    },
+    {
+     "label": "Sleep",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Good",
+      "Poor",
+      "Very poor"
+     ]
+    },
+    {
+     "label": "Appetite",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Less",
+      "More"
+     ]
+    },
+    {
+     "label": "PHQ-9 score",
+     "type": "number",
+     "unit": "0 to 27",
+     "options": null
+    },
+    {
+     "label": "GAD-7 score",
+     "type": "number",
+     "unit": "0 to 21",
+     "options": null
+    },
+    {
+     "label": "Risk to self or others",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None seen",
+      "Low",
+      "Medium",
+      "High"
+     ]
+    },
+    {
+     "label": "Substance use",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Session plan",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "First assessment",
+     "minutes": 60
+    },
+    {
+     "name": "Therapy session",
+     "minutes": 50
+    },
+    {
+     "name": "Medicine review",
+     "minutes": 20
+    }
+   ],
+   "consents": [
+    "Therapy agreement and confidentiality"
+   ],
+   "rooms": [
+    "Quiet consultation room"
+   ],
+   "track_over_time": [
+    "PHQ-9 score",
+    "GAD-7 score"
+   ],
+   "note": "Notes are restricted to the treating practitioner by default."
+  },
+  {
+   "key": "ophthalmology",
+   "name": "Ophthalmology (eye care)",
+   "clinically_checked": false,
+   "form": "Eye examination",
+   "fields": [
+    {
+     "label": "Vision, right eye",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Vision, left eye",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Glasses power, right (sphere / cylinder / axis)",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Glasses power, left (sphere / cylinder / axis)",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Eye pressure, right",
+     "type": "number",
+     "unit": "mmHg",
+     "options": null
+    },
+    {
+     "label": "Eye pressure, left",
+     "type": "number",
+     "unit": "mmHg",
+     "options": null
+    },
+    {
+     "label": "Front of eye",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Red eye",
+      "Cataract",
+      "Corneal problem"
+     ]
+    },
+    {
+     "label": "Back of eye",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Diabetic changes",
+      "Glaucoma changes",
+      "Other"
+     ]
+    },
+    {
+     "label": "Eye photo or scan",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Eye examination",
+     "minutes": 30
+    },
+    {
+     "name": "Glasses test",
+     "minutes": 20
+    },
+    {
+     "name": "Diabetic eye check",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "Pupil drops consent"
+   ],
+   "rooms": [
+    "Eye test room",
+    "Slit lamp"
+   ],
+   "track_over_time": [
+    "Eye pressure"
+   ],
+   "note": null
+  },
+  {
+   "key": "nutrition-wellness",
+   "name": "Nutrition & wellness",
+   "clinically_checked": false,
+   "form": "Nutrition assessment",
+   "fields": [
+    {
+     "label": "Height",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "BMI",
+     "type": "number",
+     "unit": "calculated",
+     "options": null
+    },
+    {
+     "label": "Waist",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "Diet type",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Vegetarian",
+      "Eggs",
+      "Non-vegetarian",
+      "Vegan"
+     ]
+    },
+    {
+     "label": "Typical day of meals",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Food allergies",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Activity level",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Low",
+      "Moderate",
+      "High"
+     ]
+    },
+    {
+     "label": "Water per day",
+     "type": "number",
+     "unit": "litres",
+     "options": null
+    },
+    {
+     "label": "Goal",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "First diet consultation",
+     "minutes": 45
+    },
+    {
+     "name": "Diet follow-up",
+     "minutes": 20
+    },
+    {
+     "name": "Body composition check",
+     "minutes": 15
+    }
+   ],
+   "consents": [
+    "General treatment consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Body composition scale"
+   ],
+   "track_over_time": [
+    "Weight",
+    "BMI",
+    "Waist"
+   ],
+   "note": null
+  },
+  {
+   "key": "ent",
+   "name": "ENT",
+   "clinically_checked": false,
+   "form": "Ear, nose and throat examination",
+   "fields": [
+    {
+     "label": "Side",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Right",
+      "Left",
+      "Both"
+     ]
+    },
+    {
+     "label": "Ear canal",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Clear",
+      "Wax",
+      "Discharge",
+      "Swollen"
+     ]
+    },
+    {
+     "label": "Eardrum",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Red",
+      "Perforated",
+      "Fluid behind"
+     ]
+    },
+    {
+     "label": "Hearing test",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Mild loss",
+      "Moderate loss",
+      "Severe loss"
+     ]
+    },
+    {
+     "label": "Nose",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Clear",
+      "Blocked",
+      "Polyp",
+      "Bent septum",
+      "Bleeding"
+     ]
+    },
+    {
+     "label": "Throat",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Red",
+      "Enlarged tonsils"
+     ]
+    },
+    {
+     "label": "Voice",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Hoarse"
+     ]
+    },
+    {
+     "label": "Neck lumps",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Scope image",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "ENT consultation",
+     "minutes": 15
+    },
+    {
+     "name": "Ear cleaning",
+     "minutes": 20
+    },
+    {
+     "name": "Hearing test",
+     "minutes": 30
+    },
+    {
+     "name": "Nasal endoscopy",
+     "minutes": 20
+    }
+   ],
+   "consents": [
+    "Endoscopy consent"
+   ],
+   "rooms": [
+    "ENT room",
+    "Endoscope",
+    "Hearing booth"
+   ],
+   "track_over_time": [],
+   "note": null
+  },
+  {
+   "key": "paediatrics",
+   "name": "Paediatrics",
+   "clinically_checked": false,
+   "form": "Child health assessment",
+   "fields": [
+    {
+     "label": "Height or length",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "Head size",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "Growth percentile",
+     "type": "number",
+     "unit": "calculated",
+     "options": null
+    },
+    {
+     "label": "Feeding",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Breastfed",
+      "Formula",
+      "Mixed",
+      "Family food"
+     ]
+    },
+    {
+     "label": "Milestones",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "On track",
+      "Delayed",
+      "Needs review"
+     ]
+    },
+    {
+     "label": "Vaccines given today",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Next vaccine due",
+     "type": "date",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Activity",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Alert",
+      "Sleepy",
+      "Irritable"
+     ]
+    },
+    {
+     "label": "Examination",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Child consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Vaccination visit",
+     "minutes": 15
+    },
+    {
+     "name": "Growth check",
+     "minutes": 20
+    }
+   ],
+   "consents": [
+    "Guardian consent",
+    "Vaccination consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Vaccine fridge"
+   ],
+   "track_over_time": [
+    "Height",
+    "Weight",
+    "Head size"
+   ],
+   "note": "A guardian must be linked before the visit starts."
+  },
+  {
+   "key": "obstetrics-gynaecology",
+   "name": "Obstetrics & gynaecology",
+   "clinically_checked": false,
+   "form": "Women’s health assessment",
+   "fields": [
+    {
+     "label": "Last period",
+     "type": "date",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Pregnant",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes",
+      "Not sure"
+     ]
+    },
+    {
+     "label": "Due date",
+     "type": "date",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Weeks of pregnancy",
+     "type": "number",
+     "unit": "calculated",
+     "options": null
+    },
+    {
+     "label": "Past pregnancies and births",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Womb height",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "Baby’s heartbeat",
+     "type": "number",
+     "unit": "per minute",
+     "options": null
+    },
+    {
+     "label": "Swelling",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Mild",
+      "Marked"
+     ]
+    },
+    {
+     "label": "Scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Gynaecology consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Antenatal check",
+     "minutes": 20
+    },
+    {
+     "name": "Cervical screening",
+     "minutes": 20
+    }
+   ],
+   "consents": [
+    "Examination consent",
+    "Ultrasound consent"
+   ],
+   "rooms": [
+    "Examination room",
+    "Ultrasound"
+   ],
+   "track_over_time": [
+    "Blood pressure",
+    "Weight",
+    "Womb height"
+   ],
+   "note": "Offer a chaperone and record the answer. Ultrasound records follow local law."
+  },
+  {
+   "key": "orthopaedics",
+   "name": "Orthopaedics",
+   "clinically_checked": false,
+   "form": "Bone and joint examination",
+   "fields": [
+    {
+     "label": "Joint or bone",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Side",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Right",
+      "Left",
+      "Both"
+     ]
+    },
+    {
+     "label": "How it happened",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Swelling",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Mild",
+      "Marked"
+     ]
+    },
+    {
+     "label": "Range of movement",
+     "type": "number",
+     "unit": "degrees",
+     "options": null
+    },
+    {
+     "label": "Stability",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Stable",
+      "Unstable"
+     ]
+    },
+    {
+     "label": "Feeling and blood flow",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Reduced"
+     ]
+    },
+    {
+     "label": "Weight bearing",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Full",
+      "Partial",
+      "None"
+     ]
+    },
+    {
+     "label": "X-ray or MRI",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Orthopaedic consultation",
+     "minutes": 15
+    },
+    {
+     "name": "Fracture review",
+     "minutes": 15
+    },
+    {
+     "name": "Joint injection",
+     "minutes": 20
+    },
+    {
+     "name": "Plaster change",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "Joint injection consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Plaster room",
+    "X-ray"
+   ],
+   "track_over_time": [
+    "Range of movement"
+   ],
+   "note": null
+  },
+  {
+   "key": "cardiology",
+   "name": "Cardiology",
+   "clinically_checked": false,
+   "form": "Heart assessment",
+   "fields": [
+    {
+     "label": "Chest pain",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "On effort",
+      "At rest"
+     ]
+    },
+    {
+     "label": "Breathlessness (NYHA)",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "I",
+      "II",
+      "III",
+      "IV"
+     ]
+    },
+    {
+     "label": "Palpitations",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes"
+     ]
+    },
+    {
+     "label": "Heart rhythm",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Regular",
+      "Irregular"
+     ]
+    },
+    {
+     "label": "Heart sounds",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Murmur",
+      "Extra sound"
+     ]
+    },
+    {
+     "label": "Ankle swelling",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Mild",
+      "Marked"
+     ]
+    },
+    {
+     "label": "ECG finding",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Echo ejection fraction",
+     "type": "number",
+     "unit": "%",
+     "options": null
+    },
+    {
+     "label": "ECG or echo report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Heart consultation",
+     "minutes": 20
+    },
+    {
+     "name": "ECG",
+     "minutes": 15
+    },
+    {
+     "name": "Echocardiogram",
+     "minutes": 30
+    },
+    {
+     "name": "Treadmill test",
+     "minutes": 45
+    }
+   ],
+   "consents": [
+    "Treadmill test consent"
+   ],
+   "rooms": [
+    "ECG room",
+    "Echo machine",
+    "Treadmill"
+   ],
+   "track_over_time": [
+    "Blood pressure",
+    "Ejection fraction"
+   ],
+   "note": null
+  },
+  {
+   "key": "neurology",
+   "name": "Neurology",
+   "clinically_checked": false,
+   "form": "Nerve and brain examination",
+   "fields": [
+    {
+     "label": "Alertness (GCS)",
+     "type": "number",
+     "unit": "3 to 15",
+     "options": null
+    },
+    {
+     "label": "Speech",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Slurred",
+      "Difficulty finding words"
+     ]
+    },
+    {
+     "label": "Face and eye nerves",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Abnormal"
+     ]
+    },
+    {
+     "label": "Limb power",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    {
+     "label": "Side",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Right",
+      "Left",
+      "Both"
+     ]
+    },
+    {
+     "label": "Reflexes",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Reduced",
+      "Brisk"
+     ]
+    },
+    {
+     "label": "Coordination",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Unsteady"
+     ]
+    },
+    {
+     "label": "Headaches or seizures per month",
+     "type": "number",
+     "unit": "per month",
+     "options": null
+    },
+    {
+     "label": "Scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Neurology consultation",
+     "minutes": 30
+    },
+    {
+     "name": "EEG",
+     "minutes": 60
+    },
+    {
+     "name": "Nerve conduction test",
+     "minutes": 45
+    }
+   ],
+   "consents": [
+    "Nerve test consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "EEG machine"
+   ],
+   "track_over_time": [
+    "Headaches or seizures per month"
+   ],
+   "note": null
+  },
+  {
+   "key": "gastroenterology",
+   "name": "Gastroenterology",
+   "clinically_checked": false,
+   "form": "Digestive assessment",
+   "fields": [
+    {
+     "label": "Main symptom",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Pain",
+      "Acidity",
+      "Vomiting",
+      "Loose stools",
+      "Constipation",
+      "Bleeding"
+     ]
+    },
+    {
+     "label": "Where it hurts",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Bowel habit",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Weight change",
+     "type": "number",
+     "unit": "kg",
+     "options": null
+    },
+    {
+     "label": "Abdomen",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Soft",
+      "Tender",
+      "Distended",
+      "Lump felt"
+     ]
+    },
+    {
+     "label": "Liver",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Enlarged"
+     ]
+    },
+    {
+     "label": "Jaundice",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes"
+     ]
+    },
+    {
+     "label": "Scope finding",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Scope or scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Digestive consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Upper endoscopy",
+     "minutes": 30
+    },
+    {
+     "name": "Colonoscopy",
+     "minutes": 45
+    }
+   ],
+   "consents": [
+    "Endoscopy and sedation consent"
+   ],
+   "rooms": [
+    "Endoscopy room",
+    "Recovery bay"
+   ],
+   "track_over_time": [
+    "Weight"
+   ],
+   "note": "Scope bookings send preparation instructions to the patient."
+  },
+  {
+   "key": "pulmonology",
+   "name": "Pulmonology",
+   "clinically_checked": false,
+   "form": "Lung assessment",
+   "fields": [
+    {
+     "label": "Breathlessness (mMRC)",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    {
+     "label": "Cough",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Dry",
+      "With phlegm",
+      "With blood"
+     ]
+    },
+    {
+     "label": "Smoking",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Never",
+      "Past",
+      "Current"
+     ]
+    },
+    {
+     "label": "Pack-years",
+     "type": "number",
+     "unit": "years",
+     "options": null
+    },
+    {
+     "label": "Oxygen level",
+     "type": "number",
+     "unit": "%",
+     "options": null
+    },
+    {
+     "label": "Breath sounds",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Clear",
+      "Wheeze",
+      "Crackles",
+      "Reduced"
+     ]
+    },
+    {
+     "label": "FEV1",
+     "type": "number",
+     "unit": "% predicted",
+     "options": null
+    },
+    {
+     "label": "FEV1 / FVC",
+     "type": "number",
+     "unit": "%",
+     "options": null
+    },
+    {
+     "label": "Chest X-ray or CT",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Chest consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Lung function test",
+     "minutes": 30
+    },
+    {
+     "name": "Inhaler training",
+     "minutes": 15
+    }
+   ],
+   "consents": [
+    "Lung function test consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Spirometer"
+   ],
+   "track_over_time": [
+    "FEV1",
+    "Oxygen level"
+   ],
+   "note": null
+  },
+  {
+   "key": "nephrology",
+   "name": "Nephrology",
+   "clinically_checked": false,
+   "form": "Kidney assessment",
+   "fields": [
+    {
+     "label": "Creatinine",
+     "type": "number",
+     "unit": "mg/dL",
+     "options": null
+    },
+    {
+     "label": "eGFR",
+     "type": "number",
+     "unit": "mL/min",
+     "options": null
+    },
+    {
+     "label": "Kidney disease stage",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "1",
+      "2",
+      "3a",
+      "3b",
+      "4",
+      "5"
+     ]
+    },
+    {
+     "label": "Potassium",
+     "type": "number",
+     "unit": "mmol/L",
+     "options": null
+    },
+    {
+     "label": "Swelling",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Mild",
+      "Marked"
+     ]
+    },
+    {
+     "label": "Urine output",
+     "type": "number",
+     "unit": "mL per day",
+     "options": null
+    },
+    {
+     "label": "Urine protein",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "None",
+      "Trace",
+      "1+",
+      "2+",
+      "3+"
+     ]
+    },
+    {
+     "label": "On dialysis",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes"
+     ]
+    },
+    {
+     "label": "Dry weight",
+     "type": "number",
+     "unit": "kg",
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Kidney consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Lab review",
+     "minutes": 15
+    },
+    {
+     "name": "Dialysis planning",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "General treatment consent"
+   ],
+   "rooms": [
+    "Consultation room"
+   ],
+   "track_over_time": [
+    "Creatinine",
+    "eGFR",
+    "Weight"
+   ],
+   "note": null
+  },
+  {
+   "key": "urology",
+   "name": "Urology",
+   "clinically_checked": false,
+   "form": "Urinary assessment",
+   "fields": [
+    {
+     "label": "Main symptom",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Pain",
+      "Frequent urination",
+      "Weak flow",
+      "Blood in urine",
+      "Leakage"
+     ]
+    },
+    {
+     "label": "Symptom score (IPSS)",
+     "type": "number",
+     "unit": "0 to 35",
+     "options": null
+    },
+    {
+     "label": "Night-time urination",
+     "type": "number",
+     "unit": "times",
+     "options": null
+    },
+    {
+     "label": "Kidney area tender",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Right",
+      "Left",
+      "Both"
+     ]
+    },
+    {
+     "label": "Prostate",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Not examined",
+      "Normal",
+      "Enlarged",
+      "Hard or uneven"
+     ]
+    },
+    {
+     "label": "PSA",
+     "type": "number",
+     "unit": "ng/mL",
+     "options": null
+    },
+    {
+     "label": "Urine test",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Urine left after passing",
+     "type": "number",
+     "unit": "mL",
+     "options": null
+    },
+    {
+     "label": "Scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Urology consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Urine flow test",
+     "minutes": 20
+    },
+    {
+     "name": "Cystoscopy",
+     "minutes": 30
+    }
+   ],
+   "consents": [
+    "Cystoscopy consent"
+   ],
+   "rooms": [
+    "Procedure room",
+    "Ultrasound"
+   ],
+   "track_over_time": [
+    "Symptom score",
+    "PSA"
+   ],
+   "note": null
+  },
+  {
+   "key": "endocrinology-diabetes",
+   "name": "Endocrinology & diabetes",
+   "clinically_checked": false,
+   "form": "Diabetes and hormone assessment",
+   "fields": [
+    {
+     "label": "Condition",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Type 1 diabetes",
+      "Type 2 diabetes",
+      "Thyroid",
+      "Other hormone problem"
+     ]
+    },
+    {
+     "label": "Fasting sugar",
+     "type": "number",
+     "unit": "mg/dL",
+     "options": null
+    },
+    {
+     "label": "Sugar after food",
+     "type": "number",
+     "unit": "mg/dL",
+     "options": null
+    },
+    {
+     "label": "HbA1c",
+     "type": "number",
+     "unit": "%",
+     "options": null
+    },
+    {
+     "label": "Low sugar episodes",
+     "type": "number",
+     "unit": "per month",
+     "options": null
+    },
+    {
+     "label": "Foot check",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Normal",
+      "Reduced feeling",
+      "Ulcer"
+     ]
+    },
+    {
+     "label": "Last eye check",
+     "type": "date",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "TSH",
+     "type": "number",
+     "unit": "mIU/L",
+     "options": null
+    },
+    {
+     "label": "Current insulin dose",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Diabetes consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Thyroid consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Foot check",
+     "minutes": 20
+    }
+   ],
+   "consents": [
+    "General treatment consent"
+   ],
+   "rooms": [
+    "Consultation room"
+   ],
+   "track_over_time": [
+    "HbA1c",
+    "Fasting sugar",
+    "Weight"
+   ],
+   "note": null
+  },
+  {
+   "key": "oncology",
+   "name": "Oncology",
+   "clinically_checked": false,
+   "form": "Cancer assessment",
+   "fields": [
+    {
+     "label": "Diagnosis and site",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Stage",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "I",
+      "II",
+      "III",
+      "IV",
+      "Not staged"
+     ]
+    },
+    {
+     "label": "Fitness (ECOG)",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    {
+     "label": "Treatment",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Surgery",
+      "Chemotherapy",
+      "Radiotherapy",
+      "Hormone",
+      "Supportive care"
+     ]
+    },
+    {
+     "label": "Cycle number",
+     "type": "number",
+     "unit": "of planned",
+     "options": null
+    },
+    {
+     "label": "Side effects",
+     "type": "multi",
+     "unit": null,
+     "options": [
+      "Nausea",
+      "Tiredness",
+      "Mouth sores",
+      "Fever",
+      "Numbness"
+     ]
+    },
+    {
+     "label": "Pain score",
+     "type": "number",
+     "unit": "0 to 10",
+     "options": null
+    },
+    {
+     "label": "Next cycle",
+     "type": "date",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Pathology or scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Cancer consultation",
+     "minutes": 30
+    },
+    {
+     "name": "Treatment review",
+     "minutes": 20
+    },
+    {
+     "name": "Second opinion",
+     "minutes": 45
+    }
+   ],
+   "consents": [
+    "Cancer treatment consent"
+   ],
+   "rooms": [
+    "Private consultation room"
+   ],
+   "track_over_time": [
+    "Weight",
+    "Pain score"
+   ],
+   "note": "Notes are restricted to the treating team by default."
+  },
+  {
+   "key": "general-surgery",
+   "name": "General surgery",
+   "clinically_checked": false,
+   "form": "Surgical assessment",
+   "fields": [
+    {
+     "label": "Problem and site",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Side",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Right",
+      "Left",
+      "Both",
+      "Not applicable"
+     ]
+    },
+    {
+     "label": "Lump size",
+     "type": "number",
+     "unit": "cm",
+     "options": null
+    },
+    {
+     "label": "Examination",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Surgery advised",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Fitness for surgery (ASA)",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "I",
+      "II",
+      "III",
+      "IV"
+     ]
+    },
+    {
+     "label": "Blood thinners",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes"
+     ]
+    },
+    {
+     "label": "Wound check",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Not applicable",
+      "Clean",
+      "Red",
+      "Discharge",
+      "Open"
+     ]
+    },
+    {
+     "label": "Scan report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Surgical consultation",
+     "minutes": 20
+    },
+    {
+     "name": "Minor procedure",
+     "minutes": 45
+    },
+    {
+     "name": "Wound dressing",
+     "minutes": 20
+    },
+    {
+     "name": "Stitch removal",
+     "minutes": 15
+    }
+   ],
+   "consents": [
+    "Surgical consent"
+   ],
+   "rooms": [
+    "Procedure room",
+    "Dressing room"
+   ],
+   "track_over_time": [],
+   "note": "Covers consultation, minor procedures and wound care. Operations needing admission are outside CareDayDesk."
+  },
+  {
+   "key": "ayush",
+   "name": "AYUSH (Ayurveda, Homeopathy, Unani, Siddha)",
+   "clinically_checked": false,
+   "form": "AYUSH case record",
+   "fields": [
+    {
+     "label": "System",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Ayurveda",
+      "Homeopathy",
+      "Unani",
+      "Siddha"
+     ]
+    },
+    {
+     "label": "Body constitution",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Pulse reading",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Tongue",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Digestion",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Good",
+      "Weak",
+      "Irregular"
+     ]
+    },
+    {
+     "label": "Sleep",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Good",
+      "Poor"
+     ]
+    },
+    {
+     "label": "What makes it better or worse",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Therapy planned",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Diet and lifestyle advice",
+     "type": "text",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "First consultation",
+     "minutes": 45
+    },
+    {
+     "name": "Follow-up",
+     "minutes": 20
+    },
+    {
+     "name": "Therapy session",
+     "minutes": 60
+    }
+   ],
+   "consents": [
+    "Therapy consent"
+   ],
+   "rooms": [
+    "Consultation room",
+    "Therapy room"
+   ],
+   "track_over_time": [],
+   "note": "The fields change with the system chosen."
+  },
+  {
+   "key": "diagnostics",
+   "name": "Diagnostics (lab & imaging)",
+   "clinically_checked": false,
+   "form": "Test record",
+   "fields": [
+    {
+     "label": "Test",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Requested by",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Type",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Blood or urine",
+      "X-ray",
+      "Ultrasound",
+      "CT",
+      "MRI",
+      "ECG"
+     ]
+    },
+    {
+     "label": "Preparation done",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "Yes",
+      "No",
+      "Not needed"
+     ]
+    },
+    {
+     "label": "Pregnant or possibly pregnant",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes",
+      "Not applicable"
+     ]
+    },
+    {
+     "label": "Sample number",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Taken at",
+     "type": "text",
+     "unit": null,
+     "options": null
+    },
+    {
+     "label": "Urgent result",
+     "type": "select",
+     "unit": null,
+     "options": [
+      "No",
+      "Yes"
+     ]
+    },
+    {
+     "label": "Report",
+     "type": "file",
+     "unit": null,
+     "options": null
+    }
+   ],
+   "services": [
+    {
+     "name": "Blood test",
+     "minutes": 10
+    },
+    {
+     "name": "Ultrasound scan",
+     "minutes": 30
+    },
+    {
+     "name": "X-ray",
+     "minutes": 15
+    }
+   ],
+   "consents": [
+    "Scan consent",
+    "Contrast consent"
+   ],
+   "rooms": [
+    "Sample room",
+    "X-ray room",
+    "Ultrasound"
+   ],
+   "track_over_time": [],
+   "note": "No consultation or plan. The visit goes from check-in to procedures, then the report is shared."
+  }
+ ]
+}

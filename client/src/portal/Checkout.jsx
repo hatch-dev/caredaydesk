@@ -1,7 +1,7 @@
 // Booking steps 5–7 on a held time: details (sign in, who it's for, their answers), the deposit when the service
 // has one, and the confirmation. Also the hold-expired and payment-failed screens, and the test payment page.
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox } from '../components/ui.jsx';
@@ -10,7 +10,7 @@ import { clock, dateLabel, FieldErr, instantLabel, MobileField, money, portal, P
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
-const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceId}/time?with=${h.practitionerId ?? 'any'}${extra}`;
+const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceIds}/time?with=${h.practitionerId ?? 'any'}${extra}`;
 
 /** /book/hold/:id: whichever step the held time is at. */
 export function HoldPage() {
@@ -50,7 +50,7 @@ function HoldTimer({ hold, reload }) {
 }
 
 /** The booking summary with Change links. Changing clinic, service or practitioner lets the held time go. */
-function HoldSummary({ hold }) {
+function HoldSummary({ hold, locked = false }) {
   const navigate = useNavigate();
   const release = (to) => async () => {
     await portal(`/holds/${hold.id}`, { method: 'DELETE', hold: hold.id }).catch(() => {});
@@ -60,9 +60,10 @@ function HoldSummary({ hold }) {
     <Summary
       rows={[
         { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', ') },
-        { label: 'Service', value: `${hold.service} · ${hold.durationMin} min`, onChange: release(`/book/${hold.clinic.slug}`) },
-        { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: release(`/book/${hold.clinic.slug}/${hold.serviceId}`) },
-        { label: 'Time', value: hold.when, to: timePath(hold, `&hold=${hold.id}`) },
+        { label: 'Service', value: `${hold.service} · ${hold.durationMin} min`, onChange: locked ? undefined : release(`/book/${hold.clinic.slug}`) },
+        { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: locked ? undefined : release(`/book/${hold.clinic.slug}/${hold.serviceIds}`) },
+        { label: 'Time', value: hold.when, to: locked ? undefined : timePath(hold, `&hold=${hold.id}`) },
+        ...(hold.patient ? [{ label: 'Patient', value: hold.patient }] : []),
       ]}
     />
   );
@@ -136,7 +137,7 @@ function Details({ hold, reload }) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return setSigningIn({ email, note: 'You already have an account with this email. Sign in to finish booking.' });
       }
-      setErrors(Object.keys(err.fields).length ? err.fields : { form: err.message });
+      setErrors(err.fields ?? { form: err.message });
     } finally {
       setBusy(false);
     }
@@ -402,17 +403,7 @@ function Deposit({ hold, reload }) {
       back={timePath(hold, `&hold=${hold.id}`)}
       step={5}
       banner={<HoldTimer hold={hold} reload={reload} />}
-      aside={(
-        <Summary
-          rows={[
-            { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', ') },
-            { label: 'Service', value: `${hold.service} · ${hold.durationMin} min` },
-            { label: 'Practitioner', value: hold.practitioner ?? 'Any available' },
-            { label: 'Time', value: hold.when },
-            { label: 'Patient', value: hold.patient },
-          ]}
-        />
-      )}
+      aside={<HoldSummary hold={hold} locked={status === 'pending'} />}
     >
       <StepHead title="Pay the deposit" text="This visit needs a deposit before it’s booked. Your time stays held while you pay." />
       {status === 'failed' && <p className="alert error" role="alert">The payment was declined or cancelled. Nothing was charged and your time is still held.</p>}
@@ -579,6 +570,7 @@ const PAID_NOTICE = {
 
 export function TestGateway() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { data, error } = usePortal(`/test-gateway/${id}`);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
@@ -586,7 +578,8 @@ export function TestGateway() {
     setBusy(true);
     await api(`/portal/test-gateway/${id}`, { method: 'POST', body: { outcome } }).catch(() => {});
     const bill = data.payment.kind === 'balance';
-    navigate(data.payment.returnTo ?? `/book/hold/${data.payment.holdId}`, { replace: true, state: bill ? { notice: PAID_NOTICE[outcome] } : undefined });
+    const link = /^[\w-]{20,100}$/.exec(params.get('link') ?? '')?.[0]; // paid from a link the clinic sent
+    navigate(link ? `/pay/${link}` : data.payment.returnTo ?? `/book/hold/${data.payment.holdId}`, { replace: true, state: bill ? { notice: PAID_NOTICE[outcome] } : undefined });
   };
   return (
     <PortalPage title="Test payment" subtitle="Development only · no money moves">

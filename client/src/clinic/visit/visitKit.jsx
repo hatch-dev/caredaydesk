@@ -37,6 +37,38 @@ export function Failure({ failure }) {
 
 export const moneyIn = (currency) => (n) => formatMoney(n, currency || 'INR');
 
+/** The ways of paying the clinic takes at the desk (Setup, Payments). */
+export const PAY_METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
+export const payMethods = (allowed) => PAY_METHODS.filter(([k]) => !allowed || allowed.includes(k));
+
+/** A discount above the person's limit: the manager who allows it, and their 2-step code. */
+export function ApprovalBox({ limit, approvers = [], value, onChange, errors }) {
+  return (
+    <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
+      <h3 id="approve-title">Manager approval</h3>
+      <p className="muted small">A discount above {limit}% needs a manager’s 2-step code.</p>
+      {approvers.length ? (
+        <div className="form-grid mt-8">
+          <div className="field">
+            <label htmlFor="approve-by">Approved by</label>
+            <select id="approve-by" className="input" value={value.by} onChange={(e) => onChange({ ...value, by: e.target.value }, 'approval.by')}>
+              <option value="">Choose…</option>
+              {approvers.map((u) => <option key={u.id} value={u.id}>{u.name} (up to {u.limit}%)</option>)}
+            </select>
+            <FieldError error={errors['approval.by']} />
+          </div>
+          <div className="field">
+            <label htmlFor="approve-code">Their 2-step code</label>
+            <input id="approve-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={value.code}
+              onChange={(e) => onChange({ ...value, code: e.target.value.replace(/\D/g, '') }, 'approval.code')} />
+            <FieldError error={errors['approval.code']} />
+          </div>
+        </div>
+      ) : <p className="warn-text small mt-8">No one with 2-step sign-in can approve a discount this size.</p>}
+    </div>
+  );
+}
+
 /** Read-only for this role: a short line instead of the step. */
 export function NotForRole({ what }) {
   return <p className="alert info">Your role doesn’t include {what}.</p>;

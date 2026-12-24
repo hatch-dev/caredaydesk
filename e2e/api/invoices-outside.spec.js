@@ -62,7 +62,7 @@ test('an invoice from the patient record: issued at once, paid in part, then ful
   const raise = (client, body) => client.post(at(`/patients/${p.id}/invoices`), body);
   expect((await raise(desk, { items: [] })).json.error.fields).toEqual({ items: 'Add an item' });
   expect((await raise(desk, { items: [{ serviceId: svc.plain.id, qty: 2, discountPct: 20 }] })).json.error.fields)
-    .toEqual({ 'items.0.discountPct': 'Your discount limit is 5%. Ask a manager for more.' });
+    .toEqual({ 'items.0.discountPct': 'That is 20% off. Your discount limit is 5%: a manager needs to approve it.' });
   expect((await raise(desk, { items: [{ serviceId: 'nope', qty: 0 }] })).json.error.fields).toEqual({ 'items.0.serviceId': 'Choose an item', 'items.0.qty': 'Enter 1 to 99' });
   const made = await raise(desk, { items: [{ serviceId: svc.plain.id, qty: 2 }] });
   expect(made.status, JSON.stringify(made.json)).toBe(201);

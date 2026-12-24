@@ -86,19 +86,24 @@ export async function reports(clinic, user, q = {}) {
     ),
     query(
       `SELECT ip.amount, ip.method, ip.state, to_char(ip.collected_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
-         FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w.sql}
+         FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id)${w.sql}
         WHERE ip.clinic_id = $1 AND ip.method IN ('cash', 'card', 'upi', 'bank') AND ip.collected_at >= $2 AND ip.collected_at < $3`,
       params,
     ),
     query(
-      `SELECT pp.amount, to_char(pp.paid_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
-         FROM patient_payments pp ${join} appointments a ON a.id = pp.appointment_id${w.sql}
+      `SELECT x.amount, to_char(pp.paid_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
+         FROM patient_payments pp CROSS JOIN LATERAL (
+                SELECT pp.amount, pp.appointment_id WHERE jsonb_array_length(pp.allocations) = 0
+                UNION ALL
+                SELECT (al->>'amount')::numeric, coalesce(bv.appointment_id, bi.missed_appointment_id)
+                  FROM jsonb_array_elements(pp.allocations) al LEFT JOIN invoices bi ON bi.id::text = al->>'invoiceId' LEFT JOIN visits bv ON bv.id = bi.visit_id
+              ) x (amount, appointment_id) ${join} appointments a ON a.id = x.appointment_id${w.sql}
         WHERE pp.clinic_id = $1 AND pp.status IN ('paid', 'refunded') AND pp.paid_at >= $2 AND pp.paid_at < $3`,
       params,
     ),
     query(
       `SELECT c.amount, to_char(coalesce(c.paid_out_at, c.decided_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day, a.practitioner_id
-         FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, c.appointment_id)${w.sql}
+         FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id, c.appointment_id)${w.sql}
         WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status = 'refunded' AND coalesce(c.paid_out_at, c.decided_at) >= $2 AND coalesce(c.paid_out_at, c.decided_at) < $3`,
       params,
     ),
@@ -111,13 +116,13 @@ export async function reports(clinic, user, q = {}) {
     ),
     query(
       `SELECT i.total, a.practitioner_id
-         FROM invoices i LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
+         FROM invoices i LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id)${w4.sql}
         WHERE i.clinic_id = $1 AND i.status IN ('issued', 'cancelled') AND i.issued_at >= $2 AND i.issued_at < $3`,
       [clinic.id, f.start, f.end, ...w4.params],
     ),
     query(
       `SELECT it.service_id, it.name, it.amount
-         FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = v.appointment_id${w4.sql}
+         FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id LEFT JOIN visits v ON v.id = i.visit_id ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id)${w4.sql}
         WHERE i.clinic_id = $1 AND i.status IN ('issued', 'cancelled') AND i.issued_at >= $2 AND i.issued_at < $3`,
       [clinic.id, f.start, f.end, ...w4.params],
     ),
@@ -126,7 +131,7 @@ export async function reports(clinic, user, q = {}) {
       `SELECT i.id, i.number, i.total, i.credited, i.paid, i.refunded, i.issued_at, to_char(i.issued_at AT TIME ZONE $2, 'YYYY-MM-DD') AS day,
               p.id AS patient_id, p.name AS patient, coalesce(u.display_name, u.name) AS practitioner
          FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN visits v ON v.id = i.visit_id
-         ${join} appointments a ON a.id = v.appointment_id${apptWhere(f, 'a', 3).sql} LEFT JOIN clinic_users u ON u.id = a.practitioner_id
+         ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id)${apptWhere(f, 'a', 3).sql} LEFT JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE i.clinic_id = $1 AND i.status = 'issued' AND i.total - i.credited - (i.paid - i.refunded) > 0
         ORDER BY i.issued_at`,
       [clinic.id, f.tz, ...w.params],

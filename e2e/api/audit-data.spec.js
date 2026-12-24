@@ -71,6 +71,11 @@ test('the trail, its filters and export; settings; data requests; who may see it
   await q(`UPDATE appointments SET starts_at = now() + interval '1 hour', ends_at = now() + interval '90 minutes' WHERE id = $1`, [booked.id]);
   await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: svc.plain.id, practitionerId: 'any', date: day, time: free[1].time, rescheduleOf: booked.id, rescheduleReason: 'Patient asked' }), 201);
 
+  // Teams and tasks are in the trail in words too, under their own area.
+  await ok(await desk.post(at('/tasks/departments'), { name: 'Front office' }), 201);
+  const teamRows = (await ok(await desk.get(at('/audit?period=today&area=tasks')))).rows;
+  expect(teamRows.map((r) => [r.label, r.areaLabel])).toContainEqual(['Department added', 'Team and tasks']);
+
   const trail = await ok(await desk.get(at('/audit?period=today')));
   const find = (label) => trail.rows.find((r) => r.label === label);
   expect(find('Signed in')).toMatchObject({ who: 'Dr. QA Owner', area: 'sign_in', record: 'Dr. QA Owner', change: '2-step code' });

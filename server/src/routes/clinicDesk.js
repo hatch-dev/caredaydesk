@@ -10,14 +10,16 @@ import { HttpError, clientIp } from '../lib/http.js';
 import { isUuid } from '../services/overview.js';
 import { query } from '../db.js';
 import {
-  ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, submitDeskForm, updatePatient,
+  ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, signedPatientForm, submitDeskForm, updatePatient,
 } from '../services/patients.js';
 import {
-  addToWaitlist, appointmentDetail, bookAppointment, bookForm, calendarDay, calendarWeek, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+  addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, calendarDay, calendarWeek, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
   addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
 } from '../services/visits.js';
+
+import { bookUrgent, handleRequest, openRequests, squeezePreview, urgentDesk } from '../services/urgent.js';
 
 const router = Router({ mergeParams: true });
 for (const name of ['patientId', 'appointmentId', 'formId', 'entryId', 'receiptId', 'recallId', 'documentId']) {
@@ -58,7 +60,10 @@ router.put('/patients/:patientId', async (req, res) => {
   res.json(await updatePatient(ctx(req, await fresh(req)), req.params.patientId, req.body));
 });
 router.get('/patients/:patientId/forms/:formId', async (req, res) => {
-  res.json(await deskForm(req.clinic, req.clinicUser, req.params.patientId, req.params.formId));
+  res.json(await deskForm(req.clinic, req.clinicUser, req.params.patientId, req.params.formId, req.query.appointment));
+});
+router.get('/patients/:patientId/signed-forms/:responseId', async (req, res) => {
+  res.json(await signedPatientForm(ctx(req), req.params.patientId, req.params.responseId));
 });
 router.post('/patients/:patientId/forms/:formId', async (req, res) => {
   res.json(await submitDeskForm(ctx(req), req.params.patientId, req.params.formId, req.body));
@@ -108,6 +113,9 @@ router.get('/appointments/:appointmentId', async (req, res) => {
 router.post('/appointments/:appointmentId/status', async (req, res) => {
   res.json(await setStatus(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
 });
+router.post('/appointments/:appointmentId/deposit-link', async (req, res) => {
+  res.json(await askDeposit(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
+});
 router.put('/appointments/:appointmentId/note', async (req, res) => {
   res.json(await setDeskNote(ctx(req), req.params.appointmentId, req.body));
 });
@@ -121,9 +129,25 @@ router.delete('/waitlist/:entryId', async (req, res) => {
   res.json(await removeFromWaitlist(ctx(req), req.params.entryId));
 });
 
+// ---------------------------------------------------------------- urgent visits (chart 6)
+router.get('/urgent', async (req, res) => {
+  res.json(await urgentDesk(await fresh(req), req.clinicUser, req.query));
+});
+router.get('/urgent/delays', async (req, res) => {
+  res.json(await squeezePreview(await fresh(req), req.clinicUser, req.query));
+});
+router.post('/urgent/book', async (req, res) => {
+  res.status(201).json(await bookUrgent(ctx(req, await fresh(req)), req.body));
+});
+router.post('/urgent-requests/:requestId', async (req, res) => {
+  res.json(await handleRequest(ctx(req, await fresh(req)), req.params.requestId, req.body));
+});
+
 // ---------------------------------------------------------------- the day
 router.get('/today', async (req, res) => {
-  res.json(await today(await fresh(req), req.clinicUser));
+  const c = await fresh(req);
+  const day = await today(c, req.clinicUser);
+  res.json({ ...day, urgent: day.canBook ? await openRequests(c) : [], canSqueeze: day.canBook && req.clinicUser.permissions?.['appointments.urgent'] === true });
 });
 router.put('/desk-note', async (req, res) => {
   res.json(await saveDeskNote(ctx(req, await fresh(req)), req.body));

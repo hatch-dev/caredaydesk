@@ -6,6 +6,7 @@ import { query } from '../db.js';
 import { clientIp } from '../lib/http.js';
 import { requireSetupRole } from '../middleware/clinicAuth.js';
 import { auditDataPage, auditTrail, exportTrail, handleDataRequest, saveDataSettings } from '../services/auditData.js';
+import { decideSupport } from '../services/supportAccess.js';
 
 const router = Router({ mergeParams: true });
 const fresh = async (req) => (await query('SELECT * FROM clinics WHERE id = $1', [req.clinic.id])).rows[0];
@@ -25,6 +26,10 @@ router.put('/audit/data', requireSetupRole, async (req, res) => {
 });
 router.post('/audit/requests/:accountId/handle', async (req, res) => {
   res.json(await handleDataRequest(await ctx(req), req.params.accountId, req.body));
+});
+
+router.post('/support-access/:requestId', async (req, res) => {
+  res.json(await decideSupport(await ctx(req), req.params.requestId, req.body));
 });
 
 export default router;

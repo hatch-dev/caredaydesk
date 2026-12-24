@@ -122,6 +122,10 @@ npm run migrate
 pm2 restart caredaydesk
 ```
 
+Take a backup first when the version has new migrations. `047_flow_charts.sql` turns on the PostgreSQL extension
+`btree_gist` (it keeps bookings from overlapping). If `npm run migrate` stops with "permission denied to create
+extension", run `CREATE EXTENSION btree_gist;` once in the app's database as the `postgres` user, then migrate again.
+
 ## Looking after it
 
 | Task | Command |

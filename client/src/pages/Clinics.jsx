@@ -19,6 +19,7 @@ const FILTERS = [
 
 // The owner hasn't set up their account yet (S04 filter).
 const invitePending = (c) => c.status !== 'suspended' && c.owner?.status === 'invited';
+const filterOf = (c) => (invitePending(c) ? 'invite_pending' : c.status);
 
 // S04 Clinics list
 export default function Clinics() {
@@ -41,8 +42,7 @@ export default function Clinics() {
   const counts = useMemo(() => {
     const c = { '': data?.clinics.length ?? 0 };
     for (const clinic of data?.clinics ?? []) {
-      c[clinic.status] = (c[clinic.status] ?? 0) + 1;
-      if (invitePending(clinic)) c.invite_pending = (c.invite_pending ?? 0) + 1;
+      c[filterOf(clinic)] = (c[filterOf(clinic)] ?? 0) + 1;
     }
     return c;
   }, [data]);
@@ -51,7 +51,7 @@ export default function Clinics() {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
     return data.clinics.filter(
-      (c) => (!status || (status === 'invite_pending' ? invitePending(c) : c.status === status)) && (!needle || `${c.name} ${c.slug} ${c.city}`.toLowerCase().includes(needle)),
+      (c) => (!status || filterOf(c) === status) && (!needle || `${c.name} ${c.slug} ${c.city}`.toLowerCase().includes(needle)),
     );
   }, [data, q, status]);
 

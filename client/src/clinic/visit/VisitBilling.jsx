@@ -4,9 +4,14 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useClinic } from '../session.jsx';
 import Icon from '../../components/Icon.jsx';
-import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
+import { ApprovalBox, CardTitle, Failure, FieldError, NotForRole, payMethods, useVisitAction } from './visitKit.jsx';
+import PayLinkButton from '../billing/PayLinkButton.jsx';
 
-const METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
+/** The next way to pay when a bill is split: UPI first, as the most used after cash. */
+const nextMethod = (methods, rows) => {
+  const free = methods.map(([k]) => k).filter((k) => !rows.some((r) => r.method === k));
+  return free.includes('upi') ? 'upi' : free[0] ?? 'cash';
+};
 const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
 const METHOD_ICON = { cash: 'cash', card: 'card', upi: 'upi', bank: 'building' };
 const REF_HINT = { cash: 'e.g. Cash memo 112 (optional)', card: 'e.g. 004512 from the POS slip', upi: 'e.g. 412345678901', bank: 'e.g. NEFT ref N3456789' };
@@ -41,13 +46,14 @@ function Stateline({ inv }) {
 /** Add an item to the draft: a service from the catalogue, or anything else (a product) with its own price. */
 function AddLine({ data, act, onAdded }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ serviceId: '', name: '', price: '', qty: '1' });
+  const EMPTY = { serviceId: '', name: '', price: '', qty: '1', taxRateId: data.defaultTaxRateId ?? '' };
+  const [f, setF] = useState(EMPTY);
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
   if (!open) return <button type="button" className="btn tp-add-stage mt-12" onClick={() => setOpen(true)}>+ Add item</button>;
   const add = async (e) => {
     e.preventDefault();
-    const r = await act.run('add', '/invoice/lines', { serviceId: f.serviceId || undefined, name: f.name, price: f.price, qty: Number(f.qty) });
-    if (r) { setOpen(false); setF({ serviceId: '', name: '', price: '', qty: '1' }); await onAdded(); }
+    const r = await act.run('add', '/invoice/lines', { serviceId: f.serviceId || undefined, name: f.name, price: f.price, qty: Number(f.qty), taxRateId: f.serviceId ? undefined : f.taxRateId || undefined });
+    if (r) { setOpen(false); setF(EMPTY); await onAdded(); }
   };
   return (
     <form className="add-line mt-12" onSubmit={add} noValidate>
@@ -66,6 +72,15 @@ function AddLine({ data, act, onAdded }) {
           <label htmlFor="line-name">Name</label>
           <input id="line-name" className="input" maxLength={200} placeholder="e.g. Toothbrush kit" value={f.name} onChange={(e) => set('name', e.target.value)} />
           <FieldError error={act.errors.name} />
+        </div>
+      )}
+      {!f.serviceId && (data.taxRates ?? []).length > 1 && (
+        <div className="field">
+          <label htmlFor="line-tax">Tax</label>
+          <select id="line-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}>
+            {data.taxRates.map((t) => <option key={t.id} value={t.id}>{t.rate ? `${t.name} (${t.rate}%)` : t.name}</option>)}
+          </select>
+          <FieldError error={act.errors.taxRateId} />
         </div>
       )}
       <div className="field">
@@ -102,7 +117,6 @@ export function Invoice({ data, done, stepTo, money }) {
   const setLine = (it, i, k, v) => { setEdits((x) => ({ ...x, [it.id]: { ...x[it.id], [k]: v } })); act.clear(`items.${i}.${k}`); };
   // A discount above this person's limit needs a manager's approval with their 2-step code.
   const overLimit = editable && inv.items.some((it) => Number(valueOf(it, 'discountPct') || 0) > can.discountLimit && Number(valueOf(it, 'discountPct') || 0) !== Number(it.discountPct));
-  const approvers = data.discountApprovers ?? [];
   const body = () => ({
     items: inv.items.map((it) => ({ id: it.id, qty: Number(valueOf(it, 'qty')), discountPct: Number(valueOf(it, 'discountPct') || 0) })),
     billToTaxId: taxId, ...(overLimit ? { approval } : {}),
@@ -159,28 +173,8 @@ export function Invoice({ data, done, stepTo, money }) {
         {editable && <AddLine data={data} act={act} onAdded={() => done('Item added.')} />}
         {editable && <p className="muted small mt-12 iv-limit"><Icon name="info" size={14} /> Your discount limit is {can.discountLimit}%. Totals update when you save.</p>}
         {overLimit && (
-          <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
-            <h3 id="approve-title">Manager approval</h3>
-            <p className="muted small">A discount above {can.discountLimit}% needs a manager’s 2-step code.</p>
-            {approvers.length ? (
-              <div className="form-grid mt-8">
-                <div className="field">
-                  <label htmlFor="approve-by">Approved by</label>
-                  <select id="approve-by" className="input" value={approval.by} onChange={(e) => { setApproval((x) => ({ ...x, by: e.target.value })); act.clear('approval.by'); }}>
-                    <option value="">Choose…</option>
-                    {approvers.map((u) => <option key={u.id} value={u.id}>{u.name} (up to {u.limit}%)</option>)}
-                  </select>
-                  <FieldError error={act.errors['approval.by']} />
-                </div>
-                <div className="field">
-                  <label htmlFor="approve-code">Their 2-step code</label>
-                  <input id="approve-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={approval.code}
-                    onChange={(e) => { setApproval((x) => ({ ...x, code: e.target.value.replace(/\D/g, '') })); act.clear('approval.code'); }} />
-                  <FieldError error={act.errors['approval.code']} />
-                </div>
-              </div>
-            ) : <p className="warn-text small mt-8">No one with 2-step sign-in can approve a discount this size.</p>}
-          </div>
+          <ApprovalBox limit={can.discountLimit} approvers={data.discountApprovers} value={approval} errors={act.errors}
+            onChange={(v, k) => { setApproval(v); act.clear(k); }} />
         )}
         {editable ? (
           <div className="field mt-16 iv-tax">
@@ -218,7 +212,8 @@ export function Invoice({ data, done, stepTo, money }) {
 // ---------------------------------------------------------------- V06 payment
 export function Payment({ data, done, stepTo, money }) {
   const { appointment: a, invoice: inv, can } = data;
-  const [rows, setRows] = useState(() => [{ method: 'cash', amount: inv ? String(inv.balance) : '', reference: '' }]);
+  const METHODS = payMethods(data.payMethods);
+  const [rows, setRows] = useState(() => [{ method: METHODS[0]?.[0] ?? 'cash', amount: inv ? String(inv.balance) : '', reference: '' }]);
   const act = useVisitAction(a.id, null);
   if (!can.billingView) return <NotForRole what="payments" />;
   if (!inv || inv.status === 'draft') return <p className="alert info">Issue the invoice first. <Link to={stepTo(5)}>Go to invoice</Link></p>;
@@ -279,7 +274,7 @@ export function Payment({ data, done, stepTo, money }) {
                 </li>
               ))}
             </ol>
-            {rows.length < 6 && <button type="button" className="btn tp-add-stage mt-12" onClick={() => setRows((x) => [...x, { method: 'upi', amount: left > 0 ? String(left) : '', reference: '' }])}>+ Add another method</button>}
+            {rows.length < 6 && <button type="button" className="btn tp-add-stage mt-12" onClick={() => setRows((x) => [...x, { method: nextMethod(METHODS, x), amount: left > 0 ? String(left) : '', reference: '' }])}>+ Add another method</button>}
             <FieldError error={act.errors.payments} />
           </>
         ) : inv.balance <= 0 ? (
@@ -305,6 +300,7 @@ export function Payment({ data, done, stepTo, money }) {
               <button type="button" className="btn primary block pr-big" disabled={!!act.busy || sum <= 0} onClick={record}>
                 {act.busy === 'pay' ? 'Recording…' : `Record ${money(sum)}`}{act.busy !== 'pay' && <Icon name="arrow" size={16} />}
               </button>
+              {data.payLink && <PayLinkButton className="btn block iv-save" invoiceId={inv.id} link={data.payLink.last} />}
               <button type="button" className="btn block iv-save" disabled={!!act.busy} onClick={leave}>Pay later (leave on account)</button>
               <p className="muted small mt-12">A receipt is made as soon as the payment is recorded.</p>
             </>

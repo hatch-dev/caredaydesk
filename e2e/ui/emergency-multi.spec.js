@@ -61,7 +61,19 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await shot(phone, 'p02-kind.png');
     await phone.getByRole('button', { name: /Emergency booking/ }).click();
     await expect(phone.locator('.pt-emer-facts')).toContainText('Fee₹800');
-    await phone.getByRole('button', { name: 'Find the soonest emergency time' }).click();
+    // What is wrong; a danger sign shows the number to call first.
+    await expect(phone.getByRole('link', { name: 'Call 112 now' })).toBeVisible();
+    await phone.getByText('Bleeding', { exact: true }).click();
+    await phone.getByLabel(/^Describe it/).fill('Broken tooth');
+    await phone.getByRole('radio', { name: '7, Severe' }).click();
+    await phone.getByLabel('Heavy bleeding that doesn’t stop').check();
+    await phone.getByRole('button', { name: 'Continue' }).click();
+    await expect(phone.getByRole('heading', { name: 'Call 112 now' })).toBeVisible();
+    await shot(phone, 'p02-danger.png');
+    await phone.getByRole('button', { name: /It isn’t life-threatening/ }).click();
+    await expect(phone.getByRole('heading', { name: 'Ask the clinic to call you' })).toBeVisible();
+    await shot(phone, 'p02-urgent-options.png');
+    await phone.getByRole('link', { name: 'Emergency times on other days' }).click();
     await expect(phone.getByRole('heading', { name: 'Available times' })).toBeVisible();
     await phone.getByRole('radiogroup', { name: 'Day' }).getByRole('radio').nth(2).click();
     await expect(phone.locator('.pt-time:not([disabled])')).toHaveText(['13:00', '13:30']);
@@ -74,9 +86,8 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await phone.getByLabel(/^Date of birth/).fill('1988-02-11');
     await phone.getByLabel(/^Gender/).selectOption('Female');
     await phone.getByLabel(/I agree to the clinic's terms/).check();
-    await phone.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(phone.getByText('Tell the clinic what the emergency is')).toBeVisible();
-    await phone.getByLabel('What’s the emergency?').fill('Broken tooth, bleeding');
+    // What they answered comes along.
+    await expect(phone.getByLabel('What’s the emergency?')).toHaveValue('Bleeding · pain 7/10 · Broken tooth');
     await phone.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(phone.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
     await expect(phone.locator('.pt-ticket-main')).toContainText('13:00');

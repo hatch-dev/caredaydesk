@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { WORLD_COUNTRIES } from '../worldCountries.js';
 import {
-  DATE_FORMATS, LANGUAGES, MODULES, ONBOARDING_ITEMS, SERVICE_CATALOG, SPECIALTIES,
+  DATE_FORMATS, LANGUAGES, MODULES, ONBOARDING_ITEMS, SPECIALTIES,
   STEP_LABELS, STORAGE_OPTIONS, TRIAL_OPTIONS,
 } from '../catalog.js';
 import { config, workspaceAddress } from '../config.js';
@@ -10,6 +10,7 @@ import { query } from '../db.js';
 import { deliveryModes } from '../lib/messaging.js';
 import { scannerStatus } from '../lib/documentStore.js';
 import { backupStatus } from '../lib/backups.js';
+import { starterServices } from '../specialtyPacks.js';
 
 const router = Router();
 
@@ -23,7 +24,7 @@ const planJson = (p) => ({
 router.get('/meta', async (_req, res) => {
   const plans = (await query('SELECT * FROM plans ORDER BY sort')).rows.map(planJson);
   res.json({
-    rootDomain: config.rootDomain, workspaceAddress: workspaceAddress(), specialties: SPECIALTIES.map((s) => ({ ...s, starter: !!SERVICE_CATALOG[s.key] })), modules: MODULES, worldCountries: WORLD_COUNTRIES,
+    rootDomain: config.rootDomain, workspaceAddress: workspaceAddress(), specialties: SPECIALTIES.map((s) => ({ ...s, starter: starterServices(s.key).length > 0 })), modules: MODULES, worldCountries: WORLD_COUNTRIES,
     languages: LANGUAGES, dateFormats: DATE_FORMATS, trialOptions: TRIAL_OPTIONS, storageOptions: STORAGE_OPTIONS,
     onboardingItems: ONBOARDING_ITEMS, stepLabels: STEP_LABELS, plans,
   });
@@ -84,7 +85,7 @@ router.get('/support-access', async (_req, res) => {
   );
   res.json({
     requests: rows.map((r) => ({
-      id: r.id, clinicId: r.clinic_id, clinic: r.clinic, reason: r.reason, hours: r.hours, status: r.status,
+      id: r.id, clinicId: r.clinic_id, clinic: r.clinic, reason: r.reason, hours: r.hours, status: r.status === 'approved' && new Date(r.expires_at) <= new Date() ? 'expired' : r.status,
       requestedBy: r.requested_by_name, createdAt: r.created_at, approvedAt: r.approved_at, expiresAt: r.expires_at,
     })),
   });

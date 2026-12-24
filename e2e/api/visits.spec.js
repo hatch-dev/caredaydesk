@@ -97,13 +97,13 @@ test('a visit from check-in to follow-up: notes, plan, sign-off, invoice, part-p
   expect(bad.json.error.fields).toEqual({ 'vitals.bp': 'Enter as 120/80', 'vitals.pulse': 'Enter beats per minute', 'prescription.0.medicine': 'Enter the medicine' });
   const notes = {
     complaint: 'Pain lower right', history: 'No known conditions', vitals: { bp: '120/80', pulse: '72' },
-    assessment: { teeth: '46', findings: 'Deep caries', hygiene: 'Fair' }, notes: 'RCT advised', diagnoses: ['Dental caries, 46', 'Dental caries, 46'],
+    assessment: { tooth_or_area: '46', finding: 'Deep decay', pain_score: '7' }, notes: 'RCT advised', diagnoses: ['Dental caries, 46', 'Dental caries, 46'],
     prescription: [{ medicine: 'Amoxicillin', dose: '500 mg', frequency: '3 times a day', duration: '5 days' }], next: true,
   };
   expect((await doc.post(V('/notes'), notes)).status).toBe(200);
   expect((await one('SELECT status FROM appointments WHERE id = $1', [id])).status).toBe('in_treatment');
   v = (await doc.get(V())).json;
-  expect(v.notes).toMatchObject({ complaint: 'Pain lower right', diagnoses: ['Dental caries, 46'], vitals: { bp: '120/80', pulse: '72' }, assessment: { teeth: '46', hygiene: 'Fair' } });
+  expect(v.notes).toMatchObject({ complaint: 'Pain lower right', diagnoses: ['Dental caries, 46'], vitals: { bp: '120/80', pulse: '72' }, assessment: { tooth_or_area: '46', finding: 'Deep decay', pain_score: '7' } });
   expect(v.current).toBe(3);
 
   // 3 Treatment plan: two stages; propose, accept; changing the price after acceptance makes version 2 to accept again.

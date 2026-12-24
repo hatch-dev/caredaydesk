@@ -8,6 +8,7 @@ import { useClinicMeta } from './ClinicLayout.jsx';
 import { fmtLength } from './SetupServiceEdit.jsx';
 import { ReadOnlyNote, SaveMessage, useSaver } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
+import { ListTable } from './pageKit.jsx';
 
 export const money = (n, currency) =>
   `${currency.symbol}${Number(n).toLocaleString(currency.code === 'INR' ? 'en-IN' : undefined, { maximumFractionDigits: 2 })}`;
@@ -148,38 +149,36 @@ export default function SetupServices() {
         ) : !shown.length ? (
           <p className="svc-empty muted">No services match “{search}”.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="table svc-table">
-              <thead>
-                <tr>
-                  <th scope="col">Service</th><th scope="col">Length</th><th scope="col">Price</th><th scope="col">Booking</th>
-                  {!prices && <th scope="col"><span className="sr-only">Edit</span></th>}
-                </tr>
-              </thead>
-              {groups.map((g) => (
-                <tbody key={g.key}>
-                  {(bySpecialty || g.note) && (
-                    <tr className={`svc-group${g.note ? ' gone' : ''}`}>
-                      <th scope="rowgroup" colSpan={prices ? 4 : 5}>{g.label}{g.note && <span className="svc-group-note">{g.note}</span>}</th>
-                    </tr>
-                  )}
-                  {g.rows.map((s) => (
-                    <tr key={s.id} className={s.isActive && s.offered !== false ? '' : 'inactive'}>
-                      <td className="name">{prices ? s.name : <Link to={to(`setup/services/${s.id}`)}>{s.name}</Link>}</td>
-                      <td>{fmtLength(s.durationMin)}</td>
-                      <td>{priceCell(s)}</td>
-                      <td><Booking s={s} /></td>
-                      {!prices && (
-                        <td className="right">
-                          <Link to={to(`setup/services/${s.id}`)} className="btn sm" aria-label={`Edit ${s.name}`}>{canManage ? 'Edit' : 'View'}</Link>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              ))}
-            </table>
-          </div>
+          <ListTable className="compact svc-table">
+            <thead>
+              <tr>
+                <th scope="col">Service</th><th scope="col">Length</th><th scope="col">Price</th><th scope="col">Booking</th>
+                {!prices && <th scope="col"><span className="sr-only">Edit</span></th>}
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.key}>
+                {(bySpecialty || g.note) && (
+                  <tr className={`svc-group${g.note ? ' gone' : ''}`}>
+                    <th scope="rowgroup" colSpan={prices ? 4 : 5}>{g.label}{g.note && <span className="svc-group-note">{g.note}</span>}</th>
+                  </tr>
+                )}
+                {g.rows.map((s) => (
+                  <tr key={s.id} className={s.isActive && s.offered !== false ? '' : 'inactive'}>
+                    <td className="name">{prices ? s.name : <Link to={to(`setup/services/${s.id}`)}>{s.name}</Link>}</td>
+                    <td>{fmtLength(s.durationMin)}</td>
+                    <td>{priceCell(s)}</td>
+                    <td><Booking s={s} /></td>
+                    {!prices && (
+                      <td className="act">
+                        <Link to={to(`setup/services/${s.id}`)} className="btn sm" aria-label={`Edit ${s.name}`}>{canManage ? 'Edit' : 'View'}</Link>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </ListTable>
         )}
 
         {prices && (

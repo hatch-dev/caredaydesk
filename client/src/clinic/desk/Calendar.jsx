@@ -4,8 +4,10 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
-import { ErrorBox, Loading } from '../../components/ui.jsx';
+import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
+import { linkLine } from '../billing/PayLinkButton.jsx';
 import { CancelDialog } from './Today.jsx';
 import { AlertChips, StatusBadge, addDays, formatMoney } from './deskKit.jsx';
 
@@ -164,12 +166,46 @@ function closedBands(sessions, from, to) {
   return bands;
 }
 
+/** FD-17: asks for a deposit on a booking, by a payment link. */
+function DepositDialog({ appt: a, onClose, onSent }) {
+  const { api } = useClinic();
+  const [amount, setAmount] = useState(String(a.depositLink.suggested));
+  const [errors, setErrors] = useState({});
+  const [failure, setFailure] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true); setErrors({}); setFailure(null);
+    try {
+      const r = await api(`/appointments/${a.id}/deposit-link`, { method: 'POST', body: { depositAmount: amount } });
+      onSent(`Payment link sent by ${r.sent}.`);
+    } catch (err) {
+      setErrors(err.fields ?? {});
+      if (!err.fields) setFailure(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Ask for a deposit" onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Close</button><button type="button" className="btn primary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send payment link'}</button></>}>
+      <p className="muted">{a.patient.name}, {a.when}. The deposit comes off the bill.</p>
+      <div className="field mt-12">
+        <label htmlFor="deposit-amount">Amount</label>
+        <input id="deposit-amount" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+        {errors.depositAmount && <span className="error">{errors.depositAmount}</span>}
+      </div>
+      <ErrorBox error={failure} />
+    </Modal>
+  );
+}
+
 function Panel({ id, onChanged, onClose, reasons }) {
   const { api, to } = useClinic();
+  const meta = useClinicMeta();
   const { data, error, reload } = useClinicData(`/appointments/${id}`);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [notice, setNotice] = useState(null);
   if (error) return <aside className="card desk-card cal-panel"><ErrorBox error={error} onRetry={reload} /></aside>;
   if (!data) return <aside className="card desk-card cal-panel"><Loading /></aside>;
   const a = data.appointment;
@@ -193,6 +229,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
         <div className="cal-panel-who">
           <h2>{a.patient.name}</h2>
           <StatusBadge status={a.status} label={a.statusLabel} />
+          {a.urgent && <span className="badge error">Urgent</span>}
         </div>
         <button type="button" className="cal-panel-close" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
@@ -215,15 +252,20 @@ function Panel({ id, onChanged, onClose, reasons }) {
         <div className="cal-actions-row">
           {a.actions.includes('reschedule') && <Link className="btn" to={to(`appointments/new?reschedule=${a.id}`)}>Reschedule</Link>}
           {a.actions.includes('no_show') && <button type="button" className="btn" disabled={busy} onClick={() => act('no_show')}>Mark no-show</button>}
+          {a.actions.includes('undo_check_in') && <button type="button" className="btn" disabled={busy} onClick={() => act('undo_check_in')}>Undo check-in</button>}
+          {a.actions.includes('leave') && <button type="button" className="btn" disabled={busy} onClick={() => act('leave')}>Left without being seen</button>}
           {a.actions.includes('cancel') && <button type="button" className="btn danger-text" onClick={() => setCancelling(true)}>Cancel</button>}
+          {a.depositLink && <button type="button" className="btn" onClick={() => setAsking(true)}>Ask for a deposit</button>}
           {a.actions.includes('rebook') && <Link className="btn" to={to(`appointments/new?patient=${a.patient.id}`)}>Rebook</Link>}
         </div>
       </div>
       <div className="cal-panel-links">
-        {(a.visit || a.actions.includes('check_in')) && <Link to={to(`visits/${a.id}`)}><Icon name="stethoscope" size={14} />Open visit</Link>}
+        {(a.visit || (meta?.clinicalRecords !== false && a.actions.includes('check_in'))) && <Link to={to(`visits/${a.id}`)}><Icon name="stethoscope" size={14} />Open visit</Link>}
         <Link to={to(`patients/${a.patient.id}`)}><Icon name="user" size={14} />Open patient record</Link>
       </div>
       {a.confirmationSentBy.length > 0 && <p className="muted small mt-8">Confirmation sent by {a.confirmationSentBy.join(' and ')}.</p>}
+      {notice ? <p className="muted small mt-8" role="status">{notice}</p> : a.payLink && a.payLink.status !== 'paid' && <p className="muted small mt-8">{linkLine(a.payLink)}</p>}
+      {asking && <DepositDialog appt={a} onClose={() => setAsking(false)} onSent={(m) => { setAsking(false); setNotice(m); reload(); }} />}
       {cancelling && (
         <CancelDialog appt={a} reasons={reasons} onClose={() => setCancelling(false)} onDone={() => { setCancelling(false); reload(); onChanged(); }} />
       )}
@@ -304,13 +346,14 @@ export default function Calendar() {
   const date = params.get('date') ?? '';
   const week = params.get('view') === 'week';
   const who = params.get('who') ?? '';
-  const { data, error, reload } = useClinicData(week ? `/calendar?view=week&date=${date}&who=${who}` : `/calendar?date=${date}`);
+  const byRoom = params.get('by') === 'room';
+  const { data, error, reload } = useClinicData(`/calendar?date=${date}&by=${byRoom ? 'room' : ''}${week ? `&view=week&who=${who}` : ''}`);
   const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
   const picker = useRef(null);
   // FD-08: drag a scheduled booking to another time or practitioner; the reschedule panel opens with the same checks.
   const [drag, setDrag] = useState(null); // { id, offset }
-  const canDrag = (a) => data?.canBook && a.status === 'confirmed';
+  const canDrag = (a) => data?.canBook && !byRoom && a.status === 'confirmed';
   const drop = (e, column) => {
     e.preventDefault();
     if (!drag) return;
@@ -331,18 +374,19 @@ export default function Calendar() {
     return n;
   });
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
-  if (!data || (data.view === 'week') !== week) return <Loading />;
+  if (!data || (data.view === 'week') !== week || (data.by === 'room') !== byRoom) return <Loading />;
   const scale = week ? null : makeScale(data.from, data.to, data.columns);
   const height = scale?.height;
   const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
-  // Click a free stretch to book it: today (from now on) or later.
-  const bookFree = !week && data.canBook && data.date >= data.today;
+  // Click a practitioner's free stretch to book it: today (from now on) or later.
+  const bookFree = !week && !byRoom && data.canBook && data.date >= data.today;
   const freeFrom = data.date === data.today && data.nowMin != null ? Math.ceil(data.nowMin / 5) * 5 : 0;
   const book = (c, m) => navigate(to(`appointments/new?date=${data.date}&practitioner=${c.id}&time=${hhmm(m)}&back=calendar`));
   const dayLabel = new Date(`${data.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   const booked = (list) => list.filter((a) => a.status !== 'held').length;
-  const total = week ? data.days.reduce((n, d) => n + booked(d.appointments), 0) : data.columns.reduce((n, c) => n + booked(c.appointments), 0);
+  // A booking with a room and equipment is in two columns of the room view; it counts once.
+  const total = booked([...new Map((week ? data.days : data.columns).flatMap((c) => c.appointments).map((a) => [a.id, a])).values()]);
   const people = week ? null : data.columns.length;
 
   return (
@@ -352,7 +396,7 @@ export default function Calendar() {
           <h1>Calendar</h1>
           <p className="muted">
             {total} booked {week ? 'this week' : data.date === data.today ? 'today' : 'on this day'}
-            {people > 1 ? ` · ${people} practitioners` : ''}
+            {people > 1 && !byRoom ? ` · ${people} practitioners` : ''}
             {bookFree ? ' · click a free time to book it' : ''}
           </p>
         </div>
@@ -378,11 +422,15 @@ export default function Calendar() {
         </div>
         <div className="cal-views">
           {week && (
-            <select className="input cal-who" aria-label="Practitioner" value={data.who} onChange={(e) => go({ who: e.target.value || null })}>
-              <option value="">All practitioners</option>
+            <select className="input cal-who" aria-label={byRoom ? 'Room' : 'Practitioner'} value={data.who} onChange={(e) => go({ who: e.target.value || null })}>
+              <option value="">{byRoom ? 'All rooms' : 'All practitioners'}</option>
               {data.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           )}
+          <div className="seg" role="group" aria-label="Columns">
+            <button type="button" className={byRoom ? '' : 'on'} aria-pressed={!byRoom} onClick={() => go({ by: null, who: null })}>Practitioners</button>
+            <button type="button" className={byRoom ? 'on' : ''} aria-pressed={byRoom} onClick={() => go({ by: 'room', who: null })}>Rooms</button>
+          </div>
           <div className="seg" role="group" aria-label="View">
             <button type="button" className={week ? '' : 'on'} aria-pressed={!week} onClick={() => go({ view: null, who: null })}>Day</button>
             <button type="button" className={week ? 'on' : ''} aria-pressed={week} onClick={() => go({ view: 'week' })}>Week</button>
@@ -395,7 +443,7 @@ export default function Calendar() {
         {week ? (
           <WeekGrid data={data} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
         ) : data.columns.length === 0 ? (
-          <div className="card desk-card"><p className="muted">No practitioners with working hours yet.</p></div>
+          <div className="card desk-card"><p className="muted">{byRoom ? 'No rooms or equipment yet. Add them in Setup.' : 'No practitioners with working hours yet.'}</p></div>
         ) : (
           <div className="card cal-card">
             <div className="cal-scroll">

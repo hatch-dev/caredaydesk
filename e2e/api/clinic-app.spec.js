@@ -107,7 +107,7 @@ test('sign-in: password, then the code; each code works once; a session stays in
   expect((await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'clinic_auth.sign_in' AND clinic_id = $1`, [a.clinicId])).n).toBeGreaterThanOrEqual(2);
 });
 
-test('five wrong passwords lock the sign-in for 30 minutes, even with the right password after', async ({ newClient }) => {
+test('five wrong passwords lock the sign-in for 15 minutes, even with the right password after', async ({ newClient }) => {
   const staff = await newClient();
   for (let i = 1; i <= 4; i++) {
     const res = await staff.post(inA('/auth/login'), { email: A.ownerEmail, password: `Wrong-password-${i}` });
@@ -116,7 +116,7 @@ test('five wrong passwords lock the sign-in for 30 minutes, even with the right 
   expect((await staff.post(inA('/auth/login'), { email: A.ownerEmail, password: 'Wrong-password-5' })).status).toBe(423);
   const locked = await staff.post(inA('/auth/login'), { email: A.ownerEmail, password: OWNER_PASSWORD });
   expect(locked.status).toBe(423);
-  expect(locked.error.message).toBe('Too many failed tries. This sign-in is locked for 30 minutes.');
+  expect(locked.error.message).toBe('Too many failed tries. This sign-in is locked for 15 minutes.');
   expect((await staff.post(inB('/auth/login'), { email: B.ownerEmail, password: OWNER_PASSWORD })).status, 'other clinics are not affected').toBe(200);
 });
 

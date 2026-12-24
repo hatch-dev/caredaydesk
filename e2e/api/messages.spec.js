@@ -67,7 +67,7 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   expect(page.channels).toEqual({ whatsapp: 'test', sms: 'test', email: 'test' });
   expect(page.canManage).toBe(true);
   expect(page.auto.booking_confirmed).toEqual({ on: true, channels: ['whatsapp', 'sms', 'email'] });
-  expect(page.auto.reminder_2h).toEqual({ on: true, channels: ['sms'], timing: 2 });
+  expect(page.auto.reminder_2h).toEqual({ on: true, channels: ['sms', 'email'], timing: 2 });
   expect(page.auto.intake_form.on).toBe(false);
   expect(page).toMatchObject({ optedOnly: true, quiet: { on: true, from: '21:00', to: '08:00' } });
   expect(page.messages.find((m) => m.key === 'receipt')).toMatchObject({ manual: true });
@@ -86,12 +86,12 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
     quiet: { ...page.quiet, on: false },
   }));
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
-  expect(saved.json.changed).toEqual(['Reminder 2 hours before: SMS, email', 'Quiet hours off']);
+  expect(saved.json.changed).toEqual(['Quiet hours off']);
   const after = (await desk.get(at('/messages'))).json;
   expect(after.auto.booking_confirmed.on).toBe(true); // always sent
   expect(after.quiet).toEqual({ on: false, from: '21:00', to: '08:00' });
   const audit = await one(`SELECT meta FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.updated' ORDER BY created_at DESC LIMIT 1`, [c.clinicId]);
-  expect(audit.meta).toMatchObject({ section: 'Messages', changed: 'Reminder 2 hours before: SMS, email; Quiet hours off' });
+  expect(audit.meta).toMatchObject({ section: 'Messages', changed: 'Quiet hours off' });
 
   // When the timed messages go out (AD-02).
   expect(page.messages.find((m) => m.key === 'followup_due').timing.options.map((o) => o.label)).toEqual(['1 day before', '2 days before', '3 days before', '7 days before']);
@@ -140,8 +140,8 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   expect(await run()).toEqual({ sent: 1 });
   const [twoHours] = await logOf('reminder_2h');
   expect(twoHours).toMatchObject({ channel: 'email', recipient: 'qa-msg-priya@example.test' });
-  expect(twoHours.subject).toMatch(/^Today at \d\d:\d\d: /);
-  expect(twoHours.body).toMatch(/^Reminder: your .* at QA Messages Dental is today at \d\d:\d\d\. See you soon\.$/);
+  expect(twoHours.subject).toMatch(/^Your visit (today|tomorrow) at \d\d:\d\d: /);
+  expect(twoHours.body).toMatch(/^Reminder: your .* at QA Messages Dental is (today|tomorrow) at \d\d:\d\d\. See you soon\.$/);
 
   // Quiet hours (now inside them): nothing scheduled goes out. Then the follow-up due in 2 days is sent.
   const hour = hourIn(tz);

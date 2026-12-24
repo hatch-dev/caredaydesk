@@ -7,6 +7,7 @@ import { addDays } from '../desk/deskKit.jsx';
 import { CardHead, Empty, ListTable, Person, Tiles, Toolbar } from '../pageKit.jsx';
 import { stamp } from './taskKit.jsx';
 
+const dayOf = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const pct = (r) => (r == null ? '—' : `${r}%`);
 
 /** A completion rate as a short bar with its figure. */
@@ -14,12 +15,13 @@ const Rate = ({ r }) => (r == null ? '—' : (
   <span className="pk-rate"><span className="plan-bar" aria-hidden="true"><span style={{ width: `${r}%` }} /></span>{r}%</span>
 ));
 
-function Table({ title, icon, tone, cols, rows, empty = 'Nothing in this period.' }) {
+/** `figures`: rows are mostly numbers, shown side by side on phones. */
+function Table({ title, icon, tone, cols, rows, figures, empty = 'Nothing in this period.' }) {
   return (
     <section className="card desk-card" aria-label={title}>
       <CardHead icon={icon} tone={tone} title={title}>{rows.length > 0 && <span className="seg-count">{rows.length}</span>}</CardHead>
       {rows.length === 0 ? <Empty icon={icon}>{empty}</Empty> : (
-        <ListTable>
+        <ListTable className={figures ? 'compact figures' : 'compact'}>
             <thead><tr>{cols.map(([l]) => <th key={l} scope="col">{l}</th>)}</tr></thead>
             <tbody>{rows.map((r, i) => <tr key={r.id ?? `${r.name}${i}`}>{cols.map(([l, f]) => <td key={l}>{f(r)}</td>)}</tr>)}</tbody>
           </ListTable>
@@ -45,9 +47,8 @@ export default function TaskReports() {
     <div className="page desk-page tasks-page pk-page">
       <div className="page-head">
         <div>
-          <p className="breadcrumbs"><Link to={to('tasks')}>Tasks</Link></p>
           <h1>Task reports</h1>
-          <p className="sub">Tasks due from {data.from} to {data.to}, for the people you cover.</p>
+          <p className="sub">Tasks due from {dayOf(data.from)} to {dayOf(data.to)}, for the people you cover.</p>
         </div>
       </div>
       <Toolbar>
@@ -74,17 +75,17 @@ export default function TaskReports() {
 
       <div className="report-stack">
         <Table
-          title="By person" icon="user" tone="blue"
+          title="By person" icon="user" tone="blue" figures
           rows={data.byPerson}
           cols={[['Person', (r) => <Person name={r.name} />], ['Department', (r) => r.department ?? '—'], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['On time', (r) => r.onTime], ['Couldn’t do', (r) => r.notDone], ['Open', (r) => r.open], ['Overdue', (r) => r.overdue], ...rate]}
         />
         <Table
-          title="By department" icon="building" tone="violet"
+          title="By department" icon="building" tone="violet" figures
           rows={data.byDepartment}
           cols={[['Department', (r) => <b>{r.name}</b>], ['People', (r) => r.people], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['Couldn’t do', (r) => r.notDone], ['Open', (r) => r.open], ['Overdue', (r) => r.overdue], ...rate]}
         />
         <Table
-          title="By category" icon="layers" tone="teal"
+          title="By category" icon="layers" tone="teal" figures
           rows={data.byCategory}
           cols={[['Category', (r) => <b>{r.name}</b>], ['Tasks', (r) => r.tasks], ['Completed', (r) => r.done], ['Couldn’t do', (r) => r.notDone], ...rate]}
         />

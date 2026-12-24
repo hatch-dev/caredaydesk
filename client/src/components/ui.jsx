@@ -10,6 +10,20 @@ export function Loading({ label }) {
   );
 }
 
+/** A page that only says something (not found, not for your role), with a way back. */
+export function MessagePage({ icon = 'info', title, children, action }) {
+  return (
+    <div className="page">
+      <div className="card empty-state message-page">
+        <span className="empty-icon" aria-hidden="true"><Icon name={icon} size={22} /></span>
+        <h1>{title}</h1>
+        <p>{children}</p>
+        {action}
+      </div>
+    </div>
+  );
+}
+
 export function ErrorBox({ error, onRetry }) {
   if (!error) return null;
   return (

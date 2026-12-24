@@ -6,13 +6,14 @@ import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { whenIn } from './desk/deskKit.jsx';
+import { Empty, ListTable } from './pageKit.jsx';
+import { csvCell } from '../format.js';
 
 const PERIODS = [['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['365d', 'Last 12 months']];
 
 function download(name, rows, tz) {
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['When', 'Who', 'Area', 'Action', 'Record', 'Change', 'IP'];
-  const text = [head, ...rows.map((r) => [whenIn(tz, r.at), r.who, r.areaLabel, r.label, r.record, r.change, r.ip])].map((l) => l.map(cell).join(',')).join('\r\n');
+  const text = [head, ...rows.map((r) => [whenIn(tz, r.at), r.who, r.areaLabel, r.label, r.record, r.change, r.ip])].map((l) => l.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
   const a = document.createElement('a');
   a.href = url;
@@ -103,24 +104,22 @@ function Trail() {
       </div>
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
       {error ? <ErrorBox error={error} onRetry={reload} /> : !data ? <Loading /> : rows.length === 0 ? (
-        <p className="rooms-empty muted">Nothing recorded for these filters.</p>
+        <Empty icon="log">Nothing recorded for these filters.</Empty>
       ) : (
-        <div className="table-wrap">
-          <table className="table audit-table">
-            <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Record</th><th scope="col">Change</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="nowrap">{whenIn(meta.timezone, r.at)}</td>
-                  <td>{r.who}</td>
-                  <td>{r.label}<span className="muted small block">{r.areaLabel}</span></td>
-                  <td>{r.record || '—'}</td>
-                  <td>{r.change || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ListTable className="compact audit-table">
+          <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Record</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="nowrap">{whenIn(meta.timezone, r.at)}</td>
+                <td>{r.who}</td>
+                <td>{r.label}<span className="muted small block">{r.areaLabel}</span></td>
+                <td>{r.record || '—'}</td>
+                <td>{r.change || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </ListTable>
       )}
       {hasMore && <div className="mt-12"><button type="button" className="btn" disabled={busy} onClick={loadMore}>{busy ? 'Loading…' : 'Load more'}</button></div>}
       <p className="muted small mt-12">Audit entries can’t be edited or deleted by anyone in the clinic.</p>
@@ -249,6 +248,7 @@ function Settings({ data, reload }) {
           )}
         </section>
       </div>
+      {data.support.requests.length > 0 && <Support support={data.support} onDone={async (m) => { setNotice(m); await reload(); }} />}
       {can && (
         <div className="row-actions mt-16">
           <button type="button" className="btn primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
@@ -262,6 +262,47 @@ function Settings({ data, reload }) {
         />
       )}
     </>
+  );
+}
+
+const SUPPORT = { requested: 'waiting for your answer', approved: 'allowed', denied: 'declined', revoked: 'ended', expired: 'time over' };
+/** PA-23: CareDayDesk support asks to look at the setup; the owner allows it for a while, or not. */
+function Support({ support, onDone }) {
+  const { api } = useClinic();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState(null);
+  const act = async (r, action, done) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api(`/support-access/${r.id}`, { method: 'POST', body: { action } });
+      await onDone(done);
+    } catch (err) {
+      setFailure(err);
+    }
+    setBusy(false);
+  };
+  const at = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <section className="card mt-16" id="support" aria-labelledby="sup-title">
+      <h2 id="sup-title">Support access</h2>
+      <p className="muted small">CareDayDesk support can look at your setup and staff pages only when the owner allows it. They can’t change anything or see patients.</p>
+      {failure && <div className="mt-8"><ErrorBox error={failure} /></div>}
+      <ul className="record-list mt-16">
+        {support.requests.map((r) => (
+          <li key={r.id}>
+            <span>{r.reason}<span className="muted small block">Asked {at(r.createdAt)} · for {r.hours} hour{r.hours === 1 ? '' : 's'} · {SUPPORT[r.status]}{r.status === 'approved' ? ` until ${at(r.expiresAt)}` : ''}</span></span>
+            {support.canDecide && r.status === 'requested' && (
+              <span className="row-actions">
+                <button type="button" className="btn sm" disabled={busy} onClick={() => act(r, 'decline', 'Support access declined.')}>Decline</button>
+                <button type="button" className="btn sm primary" disabled={busy} onClick={() => act(r, 'allow', 'Support access allowed.')}>Allow</button>
+              </span>
+            )}
+            {support.canDecide && r.status === 'approved' && <button type="button" className="btn sm" disabled={busy} onClick={() => act(r, 'end', 'Support access ended.')}>End now</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

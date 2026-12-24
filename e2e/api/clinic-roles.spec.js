@@ -152,16 +152,16 @@ test('a manager can manage staff but not managers, their own role, or more than 
   expect(roles.find((r) => r.key === 'reception').editProblem).toBeNull();
   expect((await m.put(at('/staff/roles/manager'), { settings: { 'billing.discount': 50 } })).status).toBe(403);
 
-  // Up to what they have themselves: managers don't see clinical notes, so they can't give them.
-  const over = await m.put(at('/staff/roles/reception'), { settings: { 'clinical.view': 'all', 'billing.discount': 20 } });
-  expect(over.error.fields).toEqual({ 'settings.clinical.view': 'You can’t give more than your own role has (Not allowed).' });
+  // Up to what they have themselves: managers don't write clinical notes, so they can't give that.
+  const over = await m.put(at('/staff/roles/reception'), { settings: { 'clinical.write': true, 'billing.discount': 20 } });
+  expect(over.error?.fields, JSON.stringify(over.json)).toEqual({ 'settings.clinical.write': 'You can’t give more than your own role has (Not allowed).' });
   expect((await m.put(at('/staff/roles/reception'), { settings: { 'billing.discount': 20 } })).json.changed).toEqual(['Discount limit: 5% → 20%']);
-  // Practitioners already see their own patients' notes: a manager may keep that, and lower it.
-  expect((await m.put(at('/staff/roles/practitioner'), { settings: { 'clinical.view': 'own', 'billing.discount': 0 } })).json.changed).toEqual(['Discount limit: 10% → 0%']);
+  // Practitioners write notes, which a manager can't give but may leave; what they may see can be lowered.
+  expect((await m.put(at('/staff/roles/practitioner'), { settings: { 'clinical.view': 'own', 'billing.discount': 0 } })).json.changed).toEqual(['Clinical notes and documents: All → Own patients', 'Discount limit: 10% → 0%']);
   const grant = await m.put(at('/staff/roles/nurse'), { settings: { 'setup.manage': true } });
   expect(grant.error.fields['settings.setup.manage']).toBe('Only the owner can let a role manage the clinic.');
   expect((await m.post(at('/staff/roles'), { name: 'Deputy', copyFrom: 'manager' })).error.fields.copyFrom).toBe('Only the owner can create roles that manage the clinic. Copy another role.');
-  expect((await m.post(at('/staff/roles'), { name: 'Clinician', copyFrom: 'practitioner' })).error.fields.copyFrom).toBe('Practitioner can do more than your own role (Clinical notes and documents). Copy another role.');
+  expect((await m.post(at('/staff/roles'), { name: 'Clinician', copyFrom: 'practitioner' })).error.fields.copyFrom).toBe('Practitioner can do more than your own role (Write notes and treatment plans). Copy another role.');
 
   // Inviting a manager is for the owner.
   const form = (await m.get(at('/staff/invite-form'))).json;

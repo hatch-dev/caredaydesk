@@ -11,6 +11,7 @@ import { useClinic, useClinicData } from '../session.jsx';
 import WeekEditor, { DAY_KEYS, copyWeek, dayMinutes, fmtMinutes } from '../WeekEditor.jsx';
 import { Crumbs } from './staffKit.jsx';
 import { fmtRange } from './StaffDetail.jsx';
+import { ListTable } from '../pageKit.jsx';
 
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -280,25 +281,23 @@ function Hours({ data, onLeave, onOutside }) {
               </div>
             </div>
             {data.leave.length ? (
-              <div className="table-wrap">
-                <table className="table leave-table">
-                  <thead><tr><th>Dates</th><th>Type</th><th>Effect</th><th><span className="sr-only">Edit</span></th></tr></thead>
-                  <tbody>
-                    {data.leave.map((l) => (
-                      <tr key={l.id}>
-                        <td className="nowrap">{fmtRange(l.startDate, l.endDate)}{l.note && <div className="meta">{l.note}</div>}</td>
-                        <td>{l.kind === 'leave' ? 'Leave' : 'Changed hours'}{l.status === 'pending' && <span className="badge warn task-badge">Waiting for approval</span>}</td>
-                        <td className="muted">{l.kind === 'leave' ? (l.status === 'pending' ? 'Bookable until approved' : 'Not bookable') : `${l.sessions.map(span).join(', ')} only`}</td>
-                        <td className="staff-action">
-                          {l.request || (applies && l.kind === 'leave')
-                            ? <Link className="btn sm" to={to('leave')} aria-label={`Open ${fmtRange(l.startDate, l.endDate)} on the Leave page`}>Leave page</Link>
-                            : <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ListTable className="compact leave-table">
+                <thead><tr><th>Dates</th><th>Type</th><th>Effect</th><th><span className="sr-only">Edit</span></th></tr></thead>
+                <tbody>
+                  {data.leave.map((l) => (
+                    <tr key={l.id}>
+                      <td className="nowrap">{fmtRange(l.startDate, l.endDate)}{l.note && <div className="meta">{l.note}</div>}</td>
+                      <td>{l.kind === 'leave' ? 'Leave' : 'Changed hours'}{l.status === 'pending' && <span className="badge warn task-badge">Waiting for approval</span>}</td>
+                      <td className="muted">{l.kind === 'leave' ? (l.status === 'pending' ? 'Bookable until approved' : 'Not bookable') : `${l.sessions.map(span).join(', ')} only`}</td>
+                      <td className="staff-action act">
+                        {l.request || (applies && l.kind === 'leave')
+                          ? <Link className="btn sm" to={to('leave')} aria-label={`Open ${fmtRange(l.startDate, l.endDate)} on the Leave page`}>Leave page</Link>
+                          : <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </ListTable>
             ) : (
               <p className="muted small">No leave or date changes coming up.</p>
             )}

@@ -15,22 +15,23 @@ export const PLAN_STATUS = { draft: 'Draft', proposed: 'Proposed', accepted: 'Ac
 const OPEN = ['draft', 'proposed', 'accepted', 'in_progress'];
 
 // ---------------------------------------------------------------- My visits
-/** GET /my-visits?date=: the signed-in practitioner's appointments that day. */
+/** GET /my-visits?date=: the signed-in practitioner's appointments that day; for a nurse, those of who they assist. */
 export async function myVisits(clinic, user, q = {}) {
-  if (!user.isPractitioner) throw new HttpError(403, 'FORBIDDEN', 'My visits is for practitioners.');
+  if (!user.isPractitioner && user.permissions?.['clinical.vitals'] !== true) throw new HttpError(403, 'FORBIDDEN', 'My visits is for practitioners and the people who assist them.');
+  const whose = user.isPractitioner ? [user.id] : await ownIds(user);
   const tz = clinic.timezone || 'UTC';
   const today = clinicNow(clinic).date;
   const date = DATE.test(q.date ?? '') ? q.date : today;
   const rows = (await query(
-    `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, coalesce(a.service_label, s.name) AS service, p.name AS patient,
+    `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, a.urgent, (SELECT coalesce(u.display_name, u.name) FROM clinic_users u WHERE u.id = a.practitioner_id) AS with_name, coalesce(a.service_label, s.name) AS service, p.name AS patient,
             to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.conditions, p.account_id, cp.alerts,
             (SELECT json_build_object('signed', v.signed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
        LEFT JOIN clinic_patients cp ON cp.clinic_id = a.clinic_id AND cp.patient_id = a.patient_id
-      WHERE a.clinic_id = $1 AND a.practitioner_id = $2 AND a.starts_at >= $3 AND a.starts_at < $4
+      WHERE a.clinic_id = $1 AND a.practitioner_id = ANY($2) AND a.starts_at >= $3 AND a.starts_at < $4
         AND a.status NOT IN ('held', 'released') AND NOT (a.status = 'cancelled' AND a.cancel_reason IS NOT DISTINCT FROM 'Rescheduled')
       ORDER BY a.starts_at, a.created_at`,
-    [clinic.id, user.id, zonedInstant(date, '00:00', tz), zonedInstant(addDays(date, 1), '00:00', tz)],
+    [clinic.id, whose, zonedInstant(date, '00:00', tz), zonedInstant(addDays(date, 1), '00:00', tz)],
   )).rows;
   const patients = [...new Set(rows.map((r) => r.patient_id).filter(Boolean))];
   const [last, plans] = patients.length ? await Promise.all([
@@ -61,7 +62,7 @@ export async function myVisits(clinic, user, q = {}) {
     const alerts = r.account_id ? withPortalAlerts(own, r) : own;
     return {
       id: r.id, time: w.time, endTime: localParts(r.ends_at, tz).time, status: r.status, statusLabel: STATUS[r.status] ?? r.status,
-      patient: { id: r.patient_id, name: r.patient, age, alerts }, service: r.service, note: r.desk_note ?? '',
+      patient: { id: r.patient_id, name: r.patient, age, alerts }, service: r.service, note: r.desk_note ?? '', urgent: r.urgent, practitioner: user.isPractitioner ? null : r.with_name,
       lastVisit: prev ? {
         date: localParts(prev.starts_at, tz).date, service: prev.service, practitioner: prev.practitioner,
         diagnoses: prev.restricted ? [] : prev.diagnoses ?? [], restricted: prev.restricted,
@@ -86,7 +87,8 @@ export async function treatmentPlans(clinic, user, q = {}) {
   if (!view || view === 'none' || user.permissions?.['clinical.write'] !== true) {
     throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include treatment plans.');
   }
-  const own = view === 'all' ? null : await ownIds(user);
+  // The list follows the person's calendar: their own patients' plans, or everyone's (any plan opens from the patient record).
+  const own = view === 'all' && (user.permissions?.['calendar.view'] === 'all' || q.patient) ? null : await ownIds(user);
   // One patient's plans (the patient record's Treatment plans tab): every status.
   const patient = /^[0-9a-f-]{36}$/i.test(String(q.patient ?? '')) ? q.patient : null;
   const status = patient ? 'all' : q.status in FILTERS ? q.status : 'open';

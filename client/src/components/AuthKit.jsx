@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import AuthBrand, { Icon } from './AuthBrand.jsx';
+import { useTitle } from '../title.js';
 import { noLeadingSpace } from './ui.jsx';
 import logo from '../assets/logo.svg';
 
@@ -25,6 +26,7 @@ export function AuthPage({ children, wide, variant = 'admin', onSubmit, aside })
 }
 
 export function AuthHeader({ icon, tone = 'primary', title, children }) {
+  useTitle(title);
   return (
     <div className="auth-head">
       {icon && (

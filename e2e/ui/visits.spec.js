@@ -76,8 +76,8 @@ test('a visit from the queue to follow-up, in eight steps', async ({ page }) => 
     await page.getByLabel('Chief complaint').fill('Pain lower right');
     await page.getByLabel('BP').fill('12');
     await page.getByLabel('Pulse').fill('72');
-    await page.getByLabel('Teeth / area examined').fill('46');
-    await page.getByLabel('Findings').fill('Deep caries');
+    await page.getByLabel('Tooth or area').fill('46');
+    await page.getByLabel('Pain score').fill('7');
     await page.getByLabel('Clinical notes').fill('Root canal advised.');
     await page.getByLabel('Diagnoses').fill('Dental caries, 46');
     await page.getByRole('button', { name: 'Add', exact: true }).click();

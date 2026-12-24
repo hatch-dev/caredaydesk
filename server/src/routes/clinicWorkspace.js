@@ -1,15 +1,16 @@
 // The clinic app's API (A01 home, A02 setup). Mounted at /api/clinic/:slug after loadClinic.
 // Reading needs a signed-in member of this clinic; changing the setup needs the owner, a manager or a clinic admin.
 import { Router } from 'express';
-import { describeSpecialties } from '../catalog.js';
+import { SPECIALTIES, describeSpecialties } from '../catalog.js';
 import { clinicSignInUrl } from '../config.js';
 import { WORLD_COUNTRIES } from '../worldCountries.js';
 import { HttpError, clientIp } from '../lib/http.js';
 import { isUuid } from '../services/overview.js';
-import { requireClinicUser, requireSetupRole } from '../middleware/clinicAuth.js';
+import { idleMinutesOf, requireClinicUser, requireSetupRole } from '../middleware/clinicAuth.js';
 import {
   addHoliday, deleteHoliday, listHolidays, logoUrl, profileJson, removeLogo, saveLogo, saveProfile, setBookingPublished, setupOverview, updateHoliday,
 } from '../services/clinicSettings.js';
+import { saveSpecialties } from '../services/clinicProfile.js';
 import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
 import { regionFor } from '../services/region.js';
 import { RULE_OPTIONS, rulesJson, saveBookingRules } from '../services/bookingRules.js';
@@ -23,6 +24,8 @@ import {
   saveOpeningHours, saveSchedule, saveServices, setupChecklist, updateRoom, getService, serviceForm, updateService,
 } from '../services/clinicWorkspace.js';
 import { query } from '../db.js';
+import { clinicalRecordsOn } from '../services/availability.js';
+import { liveSupportRequest } from '../services/supportAccess.js';
 import { outsideHours, roomBookings } from '../services/affected.js';
 import staffRoutes from './clinicStaff.js';
 import deskRoutes from './clinicDesk.js';
@@ -74,6 +77,8 @@ router.get('/meta', async (req, res) => {
     days: DAYS.map((d) => ({ key: d, label: DAY_LABEL[d] })),
     timezone: c.timezone,
     country: c.country,
+    clinicalRecords: clinicalRecordsOn(c),
+    idleMinutes: idleMinutesOf(c),
   });
 });
 
@@ -89,6 +94,10 @@ router.get('/alerts', async (req, res) => {
     for (const item of (await setupChecklist(c)).items) {
       if (!item.done && !item.soon && item.path) alerts.push({ key: `setup:${item.key}`, title: item.label, detail: item.blocked ?? item.detail, path: item.path });
     }
+  }
+  if (u.role === 'owner') {
+    const s = await liveSupportRequest(c.id);
+    if (s?.status === 'requested') alerts.push({ key: 'support', title: 'CareDayDesk support asks to look at your setup', detail: `${s.reason} · for ${s.hours} hour${s.hours === 1 ? '' : 's'}`, path: 'audit#support' });
   }
   if (u.canManageStaff) {
     const { rows } = await query(
@@ -214,6 +223,16 @@ router.get('/profile', async (req, res) => {
 router.put('/profile', requireSetupRole, async (req, res) => {
   const result = await saveProfile(ctx(req, await fresh(req)), req.body);
   res.json({ ...result, profile: await profileJson(await fresh(req)) });
+});
+router.get('/profile/specialties', async (req, res) => {
+  const c = await fresh(req);
+  res.json({
+    specialties: c.specialties, primarySpecialty: c.primary_specialty ?? '', canChange: req.clinicUser.role === 'owner',
+    options: describeSpecialties([...new Set([...SPECIALTIES.map((s) => s.key), ...c.specialties])]).map((s) => ({ value: s.key, label: s.label })),
+  });
+});
+router.put('/profile/specialties', requireSetupRole, async (req, res) => {
+  res.json(await saveSpecialties(ctx(req, await fresh(req)), req.body));
 });
 // Logo: PNG or SVG, up to 2 MB, as when the clinic was created.
 router.post('/profile/logo', requireSetupRole, upload.single('logo'), async (req, res) => {

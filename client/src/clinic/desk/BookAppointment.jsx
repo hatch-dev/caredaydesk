@@ -249,6 +249,8 @@ function BookFlow({ form, params }) {
   const [everyWeeks, setEveryWeeks] = useState(1);
   const [count, setCount] = useState(4);
   const [notify, setNotify] = useState(true);
+  const [askDeposit, setAskDeposit] = useState(false); // FD-17: a payment link with the booking
+  const [deposit, setDeposit] = useState('');
   const [note, setNote] = useState(original?.note ?? '');
   const [moveReason, setMoveReason] = useState('');
   const [times, setTimes] = useState(null);
@@ -261,6 +263,7 @@ function BookFlow({ form, params }) {
   // A booking being moved keeps its own name (the server books all its services, even one no longer offered).
   const service = found.length ? { ...combine(found), ...(original && { name: original.service }) } : null;
   const walkIn = mode === 'walk_in';
+  const canAskDeposit = form.payLinks && !walkIn && !original;
   const n = repeat && !original ? Math.max(2, Math.min(12, Number(count) || 2)) : 1;
   const steps = original ? ['practitioner', 'time', 'confirm'] : walkIn ? ['patient', 'service', 'practitioner', 'confirm'] : ['patient', 'service', 'practitioner', 'time', 'confirm'];
   // Emergency and "Others" visits are open to every practitioner (the server says who, for emergencies).
@@ -360,13 +363,15 @@ function BookFlow({ form, params }) {
         body: {
           patientId: patient?.id ?? '', serviceId, practitionerId, mode: walkIn ? 'walk_in' : 'scheduled', date, time, note, notify,
           repeat: n > 1 ? { everyWeeks: Number(everyWeeks), count: n } : null, rescheduleOf: original?.id ?? null, rescheduleReason: original ? moveReason : undefined,
+          depositAmount: askDeposit && canAskDeposit ? deposit : null,
         },
       });
       const first = r.appointments[0];
       const what = original ? 'Moved' : walkIn ? 'Walk-in added' : 'Booked';
       const extra = r.appointments.length > 1 ? ` and ${r.appointments.length - 1} more` : '';
       const sent = r.sent.length ? ` Confirmation sent by ${r.sent.join(' and ')}.` : '';
-      const notice = `${what}: ${patient.name}, ${walkIn ? 'now' : first.when}${extra} with ${first.practitioner}. Ref ${first.ref}.${sent}`;
+      const link = r.payLink ? (r.payLink.error ? ` The payment link wasn’t sent: ${r.payLink.error}` : ` Payment link sent by ${r.payLink.sent}.`) : '';
+      const notice = `${what}: ${patient.name}, ${walkIn ? 'now' : first.when}${extra} with ${first.practitioner}. Ref ${first.ref}.${sent}${link}`;
       // Booked from a visit's follow-up step: back to it.
       const backTo = params.get('back');
       const toVisit = backTo === 'calendar' ? to(`calendar?date=${first.date}`) : backTo && /^visits\/[0-9a-f-]{36}\/\d$/.test(backTo) ? to(backTo) : null;
@@ -587,6 +592,16 @@ function BookFlow({ form, params }) {
                 <h2 id="step-msg" className="pt-card-h">Messages and note</h2>
                 {!walkIn && (
                   <label className="inline-check mt-8"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send confirmation (SMS, email)</label>
+                )}
+                {canAskDeposit && (
+                  <>
+                    <label className="inline-check mt-8"><input type="checkbox" checked={askDeposit} onChange={(e) => { setAskDeposit(e.target.checked); if (!deposit) setDeposit(String(found.reduce((x, s) => x + (s.deposit ?? 0), 0) || '')); }} /> Send a payment link for a deposit</label>
+                    {askDeposit && (
+                      <Field label="Deposit" error={errors.depositAmount} htmlFor="book-deposit" className="mt-8">
+                        <input id="book-deposit" className="input narrow" inputMode="decimal" value={deposit} onChange={(e) => { setDeposit(e.target.value.replace(/[^0-9.]/g, '')); clear('depositAmount'); }} />
+                      </Field>
+                    )}
+                  </>
                 )}
                 {original && (
                   <Field label="Reason for moving" error={errors.rescheduleReason} htmlFor="book-move-reason" className="mt-12">

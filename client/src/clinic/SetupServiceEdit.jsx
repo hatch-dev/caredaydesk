@@ -24,6 +24,7 @@ function formOf(s, practitioners, specialty, taxRates) {
     price: s?.price == null ? '' : String(s.price),
     taxRateId: s?.taxRateId ?? taxRates[0]?.id ?? '',
     onlineBooking: s?.onlineBooking ?? true,
+    testOnly: s?.testOnly ?? false,
     // null: everyone of the specialty (a new service, or after changing the specialty).
     practitionerIds: s ? practitioners.filter((p) => p.serviceIds.includes(s.id)).map((p) => p.id) : null,
     roomId: s?.resourceIds[0] ?? '',
@@ -61,7 +62,7 @@ function ServiceForm({ service, practitioners, rooms, taxRates, specialties, cur
 
   const body = (extra = {}) => ({
     name: v.name, specialty: v.specialty, durationMin: Number(v.durationMin), bufferMin: Number(v.bufferMin), price: num(v.price),
-    taxRateId: v.taxRateId || null, onlineBooking: v.onlineBooking, practitionerIds: picked, resourceIds: v.roomId ? [v.roomId] : [],
+    taxRateId: v.taxRateId || null, onlineBooking: v.onlineBooking, testOnly: v.testOnly, practitionerIds: picked, resourceIds: v.roomId ? [v.roomId] : [],
     // Not on this form: kept as they are.
     description: service?.description ?? '', deposit: service?.deposit ?? null, isActive: service?.isActive ?? true,
     ...extra,
@@ -174,6 +175,13 @@ function ServiceForm({ service, practitioners, rooms, taxRates, specialties, cur
                 {taxRates.map((t) => <option key={t.id} value={t.id}>{t.rate ? `${t.name} (${t.rate}%)` : t.name}</option>)}
               </select>
             </Field>
+            <label className="check full">
+              <input type="checkbox" checked={v.testOnly} onChange={(e) => set('testOnly', e.target.checked)} />
+              <span>
+                <span className="title">Test or scan only</span>
+                <span className="desc">The visit goes from check-in to the report, without consultation notes or a treatment plan.</span>
+              </span>
+            </label>
           </div>
         </details>
       </fieldset>

@@ -273,20 +273,18 @@ test('deposits: a declined payment keeps the hold, a paid one confirms; cancelli
   expect(free.json.times.find((t) => t.time === slot.time).free).toBe(true);
 });
 
-test('a payment after the hold ended books the time if it is still free, and is refunded if it was taken', async ({ newClient }) => {
+test('a payment after the hold ended is always refunded, whether the time is still free or taken', async ({ newClient }) => {
   await publish(c);
   const priya = await newClient();
   await signInPatient(priya, PRIYA);
-  // Still free: booked after all, with an audit entry.
+  // Still free: refunded all the same (the time was released), and the patient is told.
   const s1 = await freeTime(priya, C.slug, svc.withDeposit.id);
   const h1 = await hold(priya, C.slug, { serviceId: svc.withDeposit.id, practitionerId: 'any', ...s1 });
   const d1 = await priya.post(P(`/holds/${h1.hold.id}/details`), details(), { headers: h1.headers });
   await q(`UPDATE appointments SET hold_expires_at = now() - interval '1 second' WHERE id = $1`, [h1.hold.id]);
-  expect((await priya.post(P(`/test-gateway/${d1.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('paid');
-  expect((await one('SELECT status FROM appointments WHERE id = $1', [h1.hold.id])).status).toBe('confirmed');
-  expect((await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'payment.late_booked' AND target_id = $1`, [h1.hold.id])).n).toBe(1);
-  await q(`UPDATE appointments SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [h1.hold.id]);
-  await q(`UPDATE patient_payments SET status = 'refunded', refunded_at = now() WHERE appointment_id = $1`, [h1.hold.id]);
+  expect((await priya.post(P(`/test-gateway/${d1.json.hold.payment.id}`), { outcome: 'paid' })).json.status).toBe('refunded');
+  expect((await one('SELECT status FROM appointments WHERE id = $1', [h1.hold.id])).status).not.toBe('confirmed');
+  expect((await one(`SELECT count(*)::int AS n FROM message_queue WHERE key = 'late_refund' AND appointment_id = $1`, [h1.hold.id])).n).toBe(1);
 
   // Taken meanwhile by another hold: refunded in full, and the time is not booked twice.
   const slot = await freeTime(priya, C.slug, svc.withDeposit.id);
@@ -340,8 +338,12 @@ test('rescheduling moves the booking with its deposit; inside the cutoff once on
   const later = await freeTime(priya, C.slug, svc.withDeposit.id, { practitioner: c.ownerId, n: 3 });
   expect(list.upcoming[0]).toEqual(expect.objectContaining({ canReschedule: false, rescheduleNote: expect.stringContaining('already moved once') }));
   expect((await priya.post(P(`/c/${C.slug}/holds`), { rescheduleOf: b.id, ...later })).error.code).toBe('NO_MORE_MOVES');
-  // Inside the free-cancellation window (made huge here) only the clinic can move it.
+  // The clinic's rules change: this booking keeps the ones it was made under.
   await q(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{booking_rules}', '{"freeCancellationHours": 10000, "rescheduleLimit": 3}') WHERE id = $1`, [c.clinicId]);
+  list = (await priya.get(P('/bookings'))).json;
+  expect(list.upcoming[0]).toEqual(expect.objectContaining({ insideCutoff: false, canReschedule: false }));
+  // Made under a (huge) free-cancellation window: only the clinic can move it.
+  await q(`UPDATE appointments SET terms = terms || '{"freeCancellationHours": 10000, "rescheduleLimit": 3}' WHERE id = $1`, [b.id]);
   list = (await priya.get(P('/bookings'))).json;
   expect(list.upcoming[0]).toEqual(expect.objectContaining({ insideCutoff: true, canReschedule: false }));
   expect((await priya.post(P(`/c/${C.slug}/holds`), { rescheduleOf: b.id, ...later })).error.code).toBe('CALL_CLINIC');

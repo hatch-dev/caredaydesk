@@ -11,12 +11,16 @@ import { sendChosen } from './messages.js';
 import { calendarScope, limitOf, mayTouch, ownIds, roomNames, whenOf } from './desk.js';
 import { patientCard, statusLabel } from './patients.js';
 import { defaultTaxRateId, invoicingOf, nextNumber } from './taxInvoices.js';
-import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, paymentStateOf } from './billing.js';
+import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, keepRestOfDeposits, paymentStateOf } from './billing.js';
+import { deskMethodsOf, onlinePaymentsOn } from './clinicPayments.js';
+import { lastLink } from './payLinks.js';
 import { checkOwnCode, clinicToday } from './staff.js';
 import { listDocuments } from './documents.js';
-import { effectiveSettings, roleKeyOf } from '../lib/clinicRoles.js';
-import { ensureStarterForms } from './clinicForms.js';
+import { PERSON_SETTINGS, personSettings } from '../lib/clinicRoles.js';
+import { ONCE, ensureStarterForms } from './clinicForms.js';
 import { OFFERED } from '../lib/offered.js';
+import { packForm, restrictedByDefault } from '../specialtyPacks.js';
+import { measurementsOf } from './measurements.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,7 +42,7 @@ export const STEPS = [
   { no: 8, title: 'Follow-up', who: 'Reception' },
 ];
 
-/** The assessment form of the service's specialty (V02). */
+/** The assessment forms used while a specialty has no pack in use (V02). */
 const ASSESSMENTS = {
   dental: [
     { key: 'teeth', label: 'Teeth / area examined' },
@@ -57,7 +61,50 @@ const ASSESSMENTS = {
   ],
   general: [{ key: 'findings', label: 'Examination findings', long: true }],
 };
-const assessmentOf = (specialty) => ASSESSMENTS[specialty] ?? ASSESSMENTS.general;
+/** The form of a visit's note: the specialty pack's, or the one it was started with. Returns { form, fields }. */
+function assessmentOf(specialty, saved) {
+  const started = Object.keys(saved?.answers ?? {}).length > 0;
+  const pack = started && saved.form !== 'pack' ? null : packForm(specialty);
+  return pack ? { form: 'pack', fields: pack } : { form: 'basic', fields: ASSESSMENTS[specialty] ?? ASSESSMENTS.general };
+}
+
+/** BMI from height (cm) and weight (kg); whole weeks since the last period on the day of the visit. '' when unknown. */
+function calculated(kind, answers, vitals, day) {
+  if (kind === 'bmi') {
+    const [h, w] = [Number(answers.height) / 100, Number(vitals.weight)];
+    return h > 0 && w > 0 ? String(Math.round((w / (h * h)) * 10) / 10) : '';
+  }
+  if (!answers.last_period || answers.pregnant === 'No') return '';
+  const weeks = Math.floor((Date.parse(day) - Date.parse(answers.last_period)) / (7 * 86_400_000));
+  return weeks >= 0 && weeks <= 45 ? String(weeks) : '';
+}
+
+/** What was written in the form, checked by each field's type. */
+function checkAnswers(fields, sent, errors, { vitals, day }) {
+  const answers = {};
+  for (const f of fields) {
+    const at = `assessment.${f.key}`;
+    if (f.calc) continue;
+    if (f.type === 'multi') {
+      const list = [...new Set((Array.isArray(sent?.[f.key]) ? sent[f.key] : []).map(String))];
+      if (list.some((x) => !f.options.includes(x))) errors[at] = 'Choose from the list';
+      if (list.length) answers[f.key] = list;
+      continue;
+    }
+    const s = text(sent?.[f.key], 2000, at, errors);
+    if (!s) continue;
+    if (f.options && !f.options.includes(s)) errors[at] = 'Choose one';
+    else if (f.type === 'number' && !/^-?\d{1,6}(\.\d{1,3})?$/.test(s)) errors[at] = 'Enter a number';
+    else if (f.type === 'number' && f.max != null && (Number(s) < f.min || Number(s) > f.max)) errors[at] = `Enter ${f.min} to ${f.max}`;
+    else if (f.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s)))) errors[at] = 'Enter a date';
+    answers[f.key] = s;
+  }
+  for (const f of fields.filter((x) => x.calc)) {
+    const value = calculated(f.calc, answers, vitals, day);
+    if (value) answers[f.key] = value;
+  }
+  return answers;
+}
 
 const PLAN_STATUS = { draft: 'Draft', proposed: 'Proposed', accepted: 'Accepted', in_progress: 'In progress', completed: 'Completed', declined: 'Declined' };
 const ACCEPT_HOW = { in_clinic: 'Signed in the clinic', verbal: 'Verbal consent' };
@@ -74,18 +121,21 @@ const RECON_STATE = { recorded_offline: 'Recorded offline', gateway_verified: 'G
 async function accessOf(clinic, user, a) {
   const p = user.permissions ?? {};
   const limit = await limitOf(user, calendarScope(user));
-  if (!mayTouch(limit, a.practitioner_id)) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that visit.');
+  // Someone else's patient: open to those who may read every note (CL-15; it is logged).
+  if (!mayTouch(limit, a.practitioner_id) && p['clinical.view'] !== 'all') throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that visit.');
   const treating = (await ownIds(user)).includes(a.practitioner_id);
   const clinicalView = p['clinical.view'] === 'all' || (p['clinical.view'] === 'own' && treating);
   const manage = p['appointments.manage'];
   const desk = manage === 'all' || (manage === 'own' && treating);
+  // Writing is for the patient's own practitioner and assistants, and for those who run every appointment.
+  const care = clinicalView && (treating || manage === 'all');
   return {
     treating,
     desk,
-    checkIn: desk || (p['clinical.vitals'] === true && clinicalView),
+    checkIn: desk || (p['clinical.vitals'] === true && care),
     clinicalView,
-    vitals: clinicalView && (p['clinical.vitals'] === true || p['clinical.write'] === true),
-    write: clinicalView && p['clinical.write'] === true,
+    vitals: care && (p['clinical.vitals'] === true || p['clinical.write'] === true),
+    write: care && p['clinical.write'] === true,
     restricted: p['clinical.restricted'] ?? 'none',
     // Sharing the visit summary into the patient portal (records.share; own: the treating practitioner and assistants).
     share: clinicalView && (p['records.share'] === 'all' || (p['records.share'] === 'own' && treating)),
@@ -99,7 +149,7 @@ const deny = (what) => new HttpError(403, 'FORBIDDEN', `Your role doesn’t incl
 async function loadAppointment(clinic, id, db = { query }) {
   const a = isUuid(id)
     ? (await db.query(
-      `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.specialty, s.price AS service_price, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.specialty, s.price AS service_price, s.test_only, coalesce(u.display_name, u.name) AS practitioner
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE a.id = $1 AND a.clinic_id = $2`,
       [id, clinic.id],
@@ -112,8 +162,9 @@ async function loadAppointment(clinic, id, db = { query }) {
 /** Loads the appointment and the person's access, in a transaction with the appointment locked. */
 async function inVisit({ clinic, user }, id, fn) {
   return tx(async (t) => {
+    // Locked before it is read, so what follows sees the last change.
+    if (isUuid(id)) await t.query('SELECT 1 FROM appointments WHERE id = $1 AND clinic_id = $2 FOR UPDATE', [id, clinic.id]);
     const a = await loadAppointment(clinic, id, t);
-    await t.query('SELECT 1 FROM appointments WHERE id = $1 FOR UPDATE', [a.id]);
     const can = await accessOf(clinic, user, a);
     const v = (await t.query('SELECT * FROM visits WHERE appointment_id = $1', [a.id])).rows[0] ?? null;
     return fn(t, a, v, can);
@@ -144,7 +195,7 @@ async function checklist(clinic, a, patient) {
         WHERE clinic_id = $1 AND status = 'ready' AND (specialty IS NULL OR specialty = $2) ORDER BY kind = 'consent', created_at`,
       [clinic.id, a.specialty],
     ),
-    query(`SELECT form_key, version, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
+    query(`SELECT form_key, version, appointment_id, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
       clinic.id, a.patient_id, clinic.timezone || 'UTC',
     ]),
     query(`SELECT amount, status, receipt_no FROM patient_payments WHERE appointment_id = $1 AND kind = 'deposit' AND status IN ('paid', 'pending') ORDER BY created_at DESC LIMIT 1`, [a.id]),
@@ -156,7 +207,9 @@ async function checklist(clinic, a, patient) {
   ]);
   const rows = forms.rows.map((f) => {
     const mine = signed.rows.filter((s) => s.form_key === f.key && s.version === f.version);
-    const done = f.timing === 'every_visit' ? mine.some((s) => s.day === today) : mine.length > 0;
+    // "Before procedures" and "every visit" are for this visit: filled in for it, or at the desk today.
+    const done = ONCE.includes(f.timing) ? mine.length > 0
+      : signed.rows.some((s) => s.form_key === f.key && (s.appointment_id === a.id || (!s.appointment_id && s.day === today)));
     return { key: `form:${f.id}`, label: f.title, formId: f.id, state: done ? 'done' : 'missing', detail: done ? 'On file' : 'Not filled in' };
   });
   const d = deposit.rows[0];
@@ -164,18 +217,25 @@ async function checklist(clinic, a, patient) {
   const due = Number(balance.rows[0].due);
   if (due > 0) rows.push({ key: 'balance', label: 'Previous balance', state: 'info', detail: `${r2(due)} unpaid from earlier visits`, amount: r2(due) });
   if (patient.alerts.length) rows.push({ key: 'alerts', label: 'Medical alerts', state: 'info', detail: patient.alerts.join(' · ') });
+  const minor = (await query(
+    `SELECT 1 FROM patients WHERE id = $1 AND guardian_id IS NULL AND date_of_birth > (current_date - interval '18 years')`, [a.patient_id],
+  )).rowCount;
+  if (minor) rows.push({ key: 'guardian', label: 'Guardian', state: 'missing', detail: 'Under 18: add their guardian to the record' });
   // What the patient wrote when booking online.
   const told = [a.reason && `Reason: ${a.reason}`, a.intake?.allergies && `Allergies: ${a.intake.allergies}`, a.intake?.conditions && `Medicines or conditions: ${a.intake.conditions}`].filter(Boolean);
   if (told.length) rows.push({ key: 'booking', label: 'From the booking', state: 'info', detail: told.join(' · ') });
   return rows;
 }
 
-function notesJson(v, can, user) {
+/** A note nobody has written in yet starts restricted in mental health and oncology; the practitioner can untick it. */
+const startsRestricted = (v, specialty, can) => (v.author_id ? v.restricted : v.restricted || (restrictedByDefault(specialty) && can.restricted !== 'none'));
+
+function notesJson(v, can, user, specialty = null) {
   const hidden = v.restricted && !(can.restricted === 'all' || (can.restricted === 'author' && v.author_id === user.id));
   return {
-    complaint: v.complaint, history: hidden ? null : v.history, vitals: v.vitals ?? {}, assessment: v.assessment?.answers ?? {},
-    notes: hidden ? null : v.notes, hidden, diagnoses: v.diagnoses ?? [], restricted: v.restricted, shareSummary: v.share_summary,
-    prescription: v.prescription ?? [], signedAt: v.signed_at,
+    complaint: v.complaint, history: hidden ? null : v.history, vitals: v.vitals ?? {}, assessment: hidden ? {} : v.assessment?.answers ?? {},
+    notes: hidden ? null : v.notes, hidden, diagnoses: hidden ? [] : v.diagnoses ?? [], restricted: startsRestricted(v, specialty, can), shareSummary: v.share_summary,
+    prescription: v.prescription ?? [], signedAt: v.notes_signed_at ?? v.signed_at,
   };
 }
 
@@ -250,7 +310,7 @@ function stepsOf(a, v, inv) {
   const done = v?.done ?? {};
   const state = {
     1: !!v || ['arrived', 'in_treatment', 'completed'].includes(a.status),
-    2: !!done[2] || !!v?.signed_at,
+    2: !!done[2] || !!v?.signed_at || !!v?.notes_signed_at,
     3: !!done[3] || !!v?.signed_at,
     4: !!v?.signed_at,
     5: !!done[5] || (inv && inv.status !== 'draft'),
@@ -259,6 +319,36 @@ function stepsOf(a, v, inv) {
     8: !!v?.closed_at,
   };
   return STEPS.map((s) => ({ ...s, done: !!state[s.no], skipped: done[s.no] === 'skipped' }));
+}
+
+/** Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on. */
+export async function discountApprovers(clinic, user) {
+  const mine = Number(user.permissions?.['billing.discount'] ?? 0);
+  return (await query(
+    `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, u.is_practitioner, ${PERSON_SETTINGS} FROM clinic_users u
+      WHERE u.clinic_id = $1 AND u.status = 'active' AND u.totp_enabled AND u.id <> $2 ORDER BY lower(coalesce(u.display_name, u.name))`,
+    [clinic.id, user.id],
+  )).rows.map((u) => ({ id: u.id, name: u.name, limit: Number(personSettings(u)['billing.discount'] ?? 0) })).filter((u) => u.limit > mine);
+}
+
+/** A discount of `pct` above the person's own limit: the manager named in `approval` { by, code } allows it with their 2-step code. */
+export async function approveDiscount(t, { clinic, user }, pct, approval) {
+  const by = approval?.by;
+  const approver = isUuid(by) && (await t.query(
+    `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, u.is_practitioner, ${PERSON_SETTINGS} FROM clinic_users u
+      WHERE u.id = $1 AND u.clinic_id = $2 AND u.status = 'active'`,
+    [by, clinic.id],
+  )).rows[0];
+  const limit = approver ? Number(personSettings(approver)['billing.discount'] ?? 0) : 0;
+  if (!approver || approver.id === user.id) throw validationError({ 'approval.by': 'Choose the manager who approves it' });
+  if (limit < pct) throw validationError({ 'approval.by': `${approver.name} can approve up to ${limit}%` });
+  try {
+    await checkOwnCode(t, approver.id, String(approval?.code ?? '').trim());
+  } catch (err) {
+    if (err.extra?.fields?.code) throw validationError({ 'approval.code': err.extra.fields.code });
+    throw err;
+  }
+  return approver;
 }
 
 /** Everything the visit screens show. */
@@ -274,6 +364,8 @@ export async function getVisit(clinic, user, id, ip) {
   const data = await loadBookingData(clinic, date, date, undefined, { desk: true });
   const inv = v ? (await query('SELECT * FROM invoices WHERE visit_id = $1', [v.id])).rows[0] ?? null : null;
   const steps = stepsOf(a, v, inv);
+  if (a.test_only && !v?.signed_at) for (const s of steps) if (s.no === 2 || s.no === 3) Object.assign(s, { done: true, skipped: true });
+  const rooms = [...data.rooms.values()].filter((r) => r.category === 'room');
   const plan = can.clinicalView ? await planOf(clinic, a.patient_id) : null;
   const depositPaid = Number((await query(`SELECT coalesce(sum(amount), 0) AS n FROM patient_payments WHERE appointment_id = $1 AND kind = 'deposit' AND status = 'paid'`, [a.id])).rows[0].n);
 
@@ -284,21 +376,22 @@ export async function getVisit(clinic, user, id, ip) {
     can: { ...can, treating: undefined },
     appointment: {
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), date, time: w.time, when: w.label,
-      service: a.service, serviceId: a.service_id, practitionerId: a.practitioner_id, practitioner: a.practitioner,
-      rooms: roomNames(data, a.resource_ids), roomId: a.resource_ids?.[0] ?? null, note: a.desk_note ?? '',
+      service: a.service, serviceId: a.service_id, extraServiceIds: a.extra_service_ids ?? [], testOnly: a.test_only, urgent: a.urgent, practitionerId: a.practitioner_id, practitioner: a.practitioner,
+      rooms: roomNames(data, a.resource_ids), roomId: (a.resource_ids ?? []).find((r) => rooms.some((x) => x.id === r)) ?? null, note: a.desk_note ?? '',
       arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
       lateMin: a.arrived_at ? Math.round((new Date(a.arrived_at) - new Date(a.starts_at)) / 60_000) : null, startedAt: a.started_at, completedAt: a.completed_at, isToday: date === clinicNow(clinic).date,
     },
     patient,
-    rooms: [...data.rooms.values()].filter((r) => r.is_active).map((r) => ({ id: r.id, name: r.name })),
+    rooms: rooms.filter((r) => r.is_active).map((r) => ({ id: r.id, name: r.name })),
     visit: v ? { id: v.id, identityConfirmed: v.identity_confirmed, signedAt: v.signed_at, closedAt: v.closed_at, followUp: v.follow_up } : null,
     checklist: await checklist(clinic, a, patient),
-    notes: null, assessmentForm: assessmentOf(a.specialty), previous: [], plan: null, procedures: [], catalog: [], practitioners: [],
+    notes: null, assessmentForm: assessmentOf(a.specialty, v?.assessment).fields, measurements: [], previous: [], plan: null, procedures: [], catalog: [], practitioners: [],
     invoice: null, followUp: null,
   };
 
   if (can.clinicalView) {
-    out.notes = v ? notesJson(v, can, user) : null;
+    out.notes = v ? notesJson(v, can, user, a.specialty) : null;
+    out.measurements = await measurementsOf(clinic, user, a.patient_id);
     out.plan = await planJson(plan);
     const prev = await query(
       `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
@@ -308,15 +401,19 @@ export async function getVisit(clinic, user, id, ip) {
     );
     out.previous = prev.rows.map((p) => {
       const n = notesJson(p, can, user);
-      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: p.diagnoses, notes: n.notes };
+      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: n.diagnoses, notes: n.notes };
     });
-    out.catalog = (await query(`SELECT id, name, price, specialty FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY specialty, lower(name)`, [clinic.id]))
-      .rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? 0 : Number(s.price), specialty: s.specialty }));
     out.practitioners = data.practitioners.map((p) => ({ id: p.id, name: p.display_name || p.name }));
     // Who can be named as having done a procedure: the practitioners, and the person signed in (a nurse or assistant).
     out.me = { id: user.id, name: user.display_name || user.name };
+  }
+  if (can.clinicalView || can.billing) {
+    out.catalog = (await query(`SELECT id, name, price, specialty FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY specialty, lower(name)`, [clinic.id]))
+      .rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? 0 : Number(s.price), specialty: s.specialty }));
+  }
+  if (can.clinicalView) {
     // Medical history from the record, to start the note with: the last signed history, and the medical alerts.
-    if (v && !v.signed_at && !String(v.history ?? '').trim()) {
+    if (v && !v.signed_at && !v.notes_signed_at && !String(v.history ?? '').trim()) {
       const last = (await query(
         `SELECT v.history, v.restricted, v.author_id FROM visits v JOIN appointments a ON a.id = v.appointment_id
           WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.id <> $3 AND v.signed_at IS NOT NULL AND coalesce(v.history, '') <> '' ORDER BY a.starts_at DESC LIMIT 1`,
@@ -349,15 +446,13 @@ export async function getVisit(clinic, user, id, ip) {
     }
   }
   if (can.billingView) out.invoice = await invoiceJson(clinic, inv, depositPaid);
+  if (can.billing && inv && onlinePaymentsOn(clinic)) out.payLink = { last: await lastLink({ invoiceId: inv.id }) };
   // Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on.
   if (can.billing) {
-    out.discountApprovers = (await query(
-      `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, r.settings AS role_settings FROM clinic_users u
-         LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
-        WHERE u.clinic_id = $1 AND u.status = 'active' AND u.totp_enabled AND u.id <> $2 ORDER BY lower(coalesce(u.display_name, u.name))`,
-      [clinic.id, user.id],
-    )).rows.map((u) => ({ id: u.id, name: u.name, limit: Number(effectiveSettings(roleKeyOf(u.role), u.role_settings)['billing.discount'] ?? 0) }))
-      .filter((u) => u.limit > can.discountLimit);
+    out.payMethods = deskMethodsOf(clinic);
+    out.taxRates = (await query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1 ORDER BY rate, lower(name)', [clinic.id])).rows.map((r) => ({ id: r.id, name: r.name, rate: Number(r.rate) }));
+    out.defaultTaxRateId = await defaultTaxRateId(clinic);
+    out.discountApprovers = await discountApprovers(clinic, user);
   }
   if (can.desk || can.billingView) {
     // The next planned procedure, to book (the desk sees its name, not the clinical plan).
@@ -393,9 +488,19 @@ export async function checkIn(ctx, id, body) {
     if (note.length > 300) throw validationError({ note: 'Use at most 300 characters' });
     let rooms = a.resource_ids ?? [];
     if (body?.roomId) {
-      const room = isUuid(body.roomId) && (await t.query('SELECT id FROM clinic_rooms WHERE id = $1 AND clinic_id = $2 AND is_active', [body.roomId, clinic.id])).rows[0];
+      const room = isUuid(body.roomId) && (await t.query(`SELECT id, name, capacity FROM clinic_rooms WHERE id = $1 AND clinic_id = $2 AND category = 'room' AND (is_active OR id = ANY($3))`, [body.roomId, clinic.id, rooms])).rows[0];
       if (!room) throw validationError({ roomId: 'Choose a room' });
-      rooms = [room.id, ...rooms.filter((r) => r !== room.id)].slice(0, 1);
+      if (!rooms.includes(room.id)) {
+        const taken = Number((await t.query(
+          `SELECT count(*) AS n FROM appointments WHERE clinic_id = $1 AND id <> $2 AND $3 = ANY(resource_ids) AND status IN ('confirmed', 'arrived', 'in_treatment')
+              AND starts_at < $5 AND busy_until > $4`,
+          [clinic.id, a.id, room.id, a.starts_at, a.busy_until],
+        )).rows[0].n);
+        if (taken >= Math.max(1, room.capacity ?? 1) && !a.overlap_ok) throw validationError({ roomId: `${room.name} is taken at this time. Choose another room.` });
+      }
+      // Another room; equipment booked with the visit stays.
+      const equipment = (await t.query(`SELECT id FROM clinic_rooms WHERE clinic_id = $1 AND id = ANY($2) AND category = 'equipment'`, [clinic.id, rooms])).rows.map((r) => r.id);
+      rooms = [room.id, ...equipment];
     }
     if (a.status === 'confirmed') {
       if (whenOf(clinic, a.starts_at).date !== clinicNow(clinic).date) throw new HttpError(409, 'NOT_TODAY', 'Only today’s appointments can be checked in.');
@@ -419,11 +524,13 @@ const VITALS = {
   temp: { min: 30, max: 110, msg: 'Enter a temperature' },
   weight: { min: 0.5, max: 400, msg: 'Enter kilograms' },
 };
-function checkVitals(vitals, errors) {
-  const out = {};
+/** The vitals on file with the ones sent changed: those not sent stay (the nurse and the practitioner may both have the visit open). */
+function checkVitals(vitals, errors, before = {}) {
+  const out = { ...before };
   for (const [k, rule] of Object.entries(VITALS)) {
-    const s = String(vitals?.[k] ?? '').trim();
-    if (!s) continue;
+    if (vitals?.[k] === undefined) continue;
+    const s = String(vitals[k] ?? '').trim();
+    if (!s) { delete out[k]; continue; }
     if (rule.re ? !rule.re.test(s) : !(Number(s) >= rule.min && Number(s) <= rule.max)) errors[`vitals.${k}`] = rule.msg;
     out[k] = s;
   }
@@ -435,9 +542,10 @@ export async function saveNotes(ctx, id, body) {
   return inVisit(ctx, id, async (t, a, v, can) => {
     if (!can.vitals) throw deny('writing visit notes');
     v = needVisit(v);
-    if (v.signed_at) throw new HttpError(409, 'LOCKED', 'These notes were signed and are locked.');
+    if (!['arrived', 'in_treatment', 'completed'].includes(a.status)) throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()}, so its notes can’t be changed.`);
+    if (v.signed_at || v.notes_signed_at) throw new HttpError(409, 'LOCKED', 'These notes were signed and are locked.');
     const errors = {};
-    const vitals = checkVitals(body?.vitals, errors);
+    const vitals = checkVitals(body?.vitals, errors, v.vitals ?? {});
     if (!can.write) {
       // Vitals only (a nurse before the practitioner sees the patient).
       if (Object.keys(errors).length) throw validationError(errors);
@@ -449,13 +557,8 @@ export async function saveNotes(ctx, id, body) {
     const complaint = text(body?.complaint, 1000, 'complaint', errors);
     const history = text(body?.history, 4000, 'history', errors);
     const notes = text(body?.notes, 8000, 'notes', errors);
-    const fields = assessmentOf(a.specialty);
-    const answers = {};
-    for (const f of fields) {
-      const s = text(body?.assessment?.[f.key], 2000, `assessment.${f.key}`, errors);
-      if (s && f.options && !f.options.includes(s)) errors[`assessment.${f.key}`] = 'Choose one';
-      if (s) answers[f.key] = s;
-    }
+    const { form, fields } = assessmentOf(a.specialty, v.assessment);
+    const answers = checkAnswers(fields, body?.assessment, errors, { vitals, day: whenOf(clinic, a.starts_at).date });
     const diagnoses = [...new Set((Array.isArray(body?.diagnoses) ? body.diagnoses : []).map((d) => String(d ?? '').trim()).filter(Boolean))];
     if (diagnoses.length > 20 || diagnoses.some((d) => d.length > 120)) errors.diagnoses = 'Up to 20 diagnoses of 120 characters';
     const prescription = (Array.isArray(body?.prescription) ? body.prescription : []).map((r, i) => {
@@ -466,13 +569,13 @@ export async function saveNotes(ctx, id, body) {
     prescription.forEach((r, i) => { if (!r.medicine) errors[`prescription.${i}.medicine`] = 'Enter the medicine'; });
     if (prescription.length > 30) errors.prescription = 'Up to 30 medicines';
     if (Object.keys(errors).length) throw validationError(errors);
-    const restricted = body?.restricted === true && can.restricted !== 'none';
+    const restricted = (body?.restricted ?? startsRestricted(v, a.specialty, can)) === true && can.restricted !== 'none';
     // Only someone with records.share changes what the patient sees; a restricted note is never shared.
     const share = !restricted && (can.share ? body?.shareSummary === true : v.share_summary);
     await t.query(
       `UPDATE visits SET complaint = $2, history = $3, vitals = $4, assessment = $5, notes = $6, diagnoses = $7, restricted = $8, share_summary = $9,
                          prescription = $10, author_id = coalesce(author_id, $11), updated_at = now() WHERE id = $1`,
-      [v.id, complaint, history, JSON.stringify(vitals), JSON.stringify({ template: a.specialty, answers }), notes, JSON.stringify(diagnoses),
+      [v.id, complaint, history, JSON.stringify(vitals), JSON.stringify({ template: a.specialty, form, answers }), notes, JSON.stringify(diagnoses),
         restricted, share, JSON.stringify(prescription), user.id],
     );
     if (share !== v.share_summary) await summaryShared(t, ctx, a, v, share);
@@ -481,6 +584,12 @@ export async function saveNotes(ctx, id, body) {
     if (a.status === 'arrived') {
       await t.query(`UPDATE appointments SET status = 'in_treatment', started_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'appointment.send_in', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, from: 'arrived', to: 'in_treatment' } }, t);
+    }
+    if (body?.sign === true) {
+      if (![complaint, history, notes, ...diagnoses, ...Object.values(answers)].some(Boolean)) throw new HttpError(409, 'EMPTY', 'Write the note before signing it.');
+      await t.query('UPDATE visits SET notes_signed_at = now(), notes_signed_by = $2 WHERE id = $1', [v.id, user.id]);
+      await markDone(t, v, 2);
+      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.note_signed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } }, t);
     }
     if (body?.next === true) await markDone(t, v, 2);
     if (body?.skipPlan === true) { await markDone(t, v, 2); await markDone(t, v, 3, 'skipped'); }
@@ -628,6 +737,7 @@ export async function planStatus(ctx, id, body) {
         [plan.id, body.how, name, user.id],
       );
     } else if (action === 'decline') {
+      if (!['draft', 'proposed'].includes(plan.status)) throw new HttpError(409, 'WRONG_STATUS', 'This plan was already accepted. Change the plan instead.');
       const reason = String(body?.reason ?? '').trim();
       if (!reason) throw validationError({ reason: 'Enter why the patient declined' });
       if (reason.length > 300) throw validationError({ reason: 'Use at most 300 characters' });
@@ -687,7 +797,8 @@ export async function recompute(t, invoiceId) {
 export async function signVisit(ctx, id, body) {
   const { clinic, user, ip } = ctx;
   return inVisit(ctx, id, async (t, a, v, can) => {
-    if (!can.write) throw deny('signing visit notes');
+    // A test-only visit (lab, scan) is signed by whoever did the test.
+    if (!can.write && !(a.test_only && can.vitals)) throw deny('signing visit notes');
     v = needVisit(v);
     if (v.signed_at) throw new HttpError(409, 'LOCKED', 'This visit was already signed.');
     if (!['arrived', 'in_treatment', 'completed'].includes(a.status)) throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()}.`);
@@ -731,13 +842,13 @@ export async function signVisit(ctx, id, body) {
       }
     }
     await t.query(
-      `UPDATE visits SET signed_at = now(), signed_by = $2, procedure_note = $3, procedure_draft = NULL, consent_on_file = $4, aftercare_shared = $5,
+      `UPDATE visits SET signed_at = now(), signed_by = $2, notes_signed_at = coalesce(notes_signed_at, now()), notes_signed_by = coalesce(notes_signed_by, $2), procedure_note = $3, procedure_draft = NULL, consent_on_file = $4, aftercare_shared = $5,
               done = done || jsonb_build_object('2', coalesce(done->>'2', now()::text), '3', coalesce(done->>'3', 'skipped'), '4', now()::text), updated_at = now()
         WHERE id = $1`,
       [v.id, user.id, note, body?.consentOnFile === true, body?.aftercareShared === true],
     );
     if (a.status !== 'completed') {
-      await t.query(`UPDATE appointments SET status = 'completed', completed_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
+      await t.query(`UPDATE appointments SET status = 'completed', started_at = coalesce(started_at, now()), completed_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
     }
     // The draft invoice: only what was done.
     if (done.length) {
@@ -756,6 +867,8 @@ export async function signVisit(ctx, id, body) {
       await recompute(t, inv.id);
     } else {
       await t.query(`UPDATE visits SET done = done || '{"5": "skipped", "6": "skipped", "7": "skipped"}' WHERE id = $1`, [v.id]);
+      // Nothing to bill: a deposit paid for the visit stays with the patient as an advance.
+      await keepRestOfDeposits(t, clinic, a, user.id);
     }
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: 'visit.signed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
@@ -774,7 +887,7 @@ export async function addAddendum(ctx, id, body) {
   return inVisit(ctx, id, async (t, a, v, can) => {
     if (!can.write) throw deny('writing visit notes');
     v = needVisit(v);
-    if (!v.signed_at) throw new HttpError(409, 'NOT_SIGNED', 'The notes aren’t signed yet: change them directly.');
+    if (!v.signed_at && !v.notes_signed_at) throw new HttpError(409, 'NOT_SIGNED', 'The notes aren’t signed yet: change them directly.');
     if (v.restricted && !(can.restricted === 'all' || (can.restricted === 'author' && v.author_id === user.id))) throw new HttpError(403, 'FORBIDDEN', 'This note is restricted to its author.');
     const s = String(body?.text ?? '').trim();
     if (s.length < 3) throw validationError({ text: 'Write the addendum' });
@@ -846,22 +959,7 @@ export async function saveInvoice(ctx, id, body) {
         over.forEach((c) => { errors[`items.${changes.indexOf(c)}.discountPct`] = `Your discount limit is ${can.discountLimit}%. Ask a manager for more.`; });
         throw validationError(errors, 'A manager needs to approve a discount above your limit.');
       }
-      const approver = isUuid(by) && (await t.query(
-        `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, r.settings AS role_settings FROM clinic_users u
-           LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
-          WHERE u.id = $1 AND u.clinic_id = $2 AND u.status = 'active'`,
-        [by, ctx.clinic.id],
-      )).rows[0];
-      const limit = approver ? Number(effectiveSettings(roleKeyOf(approver.role), approver.role_settings)['billing.discount'] ?? 0) : 0;
-      if (!approver || approver.id === ctx.user.id) throw validationError({ 'approval.by': 'Choose the manager who approves it' });
-      if (limit < most) throw validationError({ 'approval.by': `${approver.name} can approve up to ${limit}%` });
-      try {
-        await checkOwnCode(t, approver.id, String(body?.approval?.code ?? '').trim());
-      } catch (err) {
-        if (err.extra?.fields?.code) throw validationError({ 'approval.code': err.extra.fields.code });
-        throw err;
-      }
-      approvedBy = approver;
+      approvedBy = await approveDiscount(t, ctx, most, body.approval);
     }
     const taxId = String(body?.billToTaxId ?? '').trim().toUpperCase();
     if (taxId && !/^[0-9A-Z]{8,20}$/.test(taxId)) errors.billToTaxId = 'Enter a valid tax number (e.g. GSTIN)';
@@ -903,8 +1001,10 @@ export async function issueInvoice(ctx, id) {
       );
       paid = r2(paid + amount);
     }
+    // More deposit than bill: the rest is kept as an advance.
+    await keepRestOfDeposits(t, clinic, a, user.id);
     // Then the patient's advances (credit notes kept on their account).
-    paid = r2(paid + await applyAdvances(t, clinic, inv, r2(total - paid)));
+    if (paid < total) paid = r2(paid + await applyAdvances(t, clinic, inv, r2(total - paid)));
     const state = paymentStateOf({ total, paid });
     await t.query(
       `UPDATE invoices SET status = 'issued', number = $2, issued_at = now(), issued_by = $3, paid = $4, payment_state = $5, updated_at = now() WHERE id = $1`,
@@ -945,6 +1045,8 @@ export async function editInvoiceLines(ctx, id, body) {
     if (!name) errors.name = 'Enter what it is';
     const price = body?.price === '' || body?.price == null ? Number(service?.price ?? NaN) : Number(body.price);
     if (!(price >= 0) || price > 10_000_000) errors.price = 'Enter the price';
+    // Below the list price is a discount: it goes in the discount column, where the limit and a manager's code apply.
+    else if (service?.price != null && price < Number(service.price) * (1 - can.discountLimit / 100) - 0.005) errors.price = `The list price is ${Number(service.price)}. Add it at that price and give the discount on its line.`;
     const qty = Number(body?.qty ?? 1);
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) errors.qty = 'Enter 1 to 99';
     let rateId = service?.tax_rate_id ?? null;
@@ -975,8 +1077,9 @@ export async function takePayment(ctx, id, body) {
     await assertDayOpen(t, clinic);
     const due = dueOf(inv);
     const errors = {};
+    const methods = deskMethodsOf(clinic);
     const rows = (Array.isArray(body?.payments) ? body.payments : []).slice(0, 6).map((p, i) => {
-      if (!METHODS[p?.method]) errors[`payments.${i}.method`] = 'Choose how they paid';
+      if (!methods.includes(p?.method)) errors[`payments.${i}.method`] = 'Choose how they paid';
       const amount = r2(Number(p?.amount));
       if (!(amount > 0)) errors[`payments.${i}.amount`] = 'Enter the amount';
       const reference = text(p?.reference, 60, `payments.${i}.reference`, errors);

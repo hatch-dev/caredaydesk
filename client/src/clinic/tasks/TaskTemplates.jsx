@@ -1,11 +1,11 @@
 // Task templates: a task set up once (what, category, priority, medication, instructions, length, reminder) and
 // picked in "Assign task". Anyone who gives tasks makes them; who made one, or a setup role, changes it.
 import { useState } from 'react';
-import { Link } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Drawer, PRIORITY_LABEL } from './taskKit.jsx';
+import { Empty, ListTable } from '../pageKit.jsx';
 
 const blank = { name: '', title: '', instructions: '', categoryId: '', priority: 'medium', medication: { name: '', dose: '', route: '', frequency: '' }, durationMin: '', remindMin: '' };
 
@@ -116,7 +116,7 @@ function TemplateForm({ template, options, onClose, onDone }) {
 }
 
 export default function TaskTemplates() {
-  const { api, to } = useClinic();
+  const { api } = useClinic();
   const options = useClinicData('/tasks/options');
   const { data, error, reload } = useClinicData('/tasks/templates');
   const [editing, setEditing] = useState(null);
@@ -130,7 +130,6 @@ export default function TaskTemplates() {
     <div className="page desk-page tasks-page">
       <div className="page-head">
         <div>
-          <p className="breadcrumbs"><Link to={to('tasks')}>Tasks</Link></p>
           <h1>Task templates</h1>
           <p className="sub">Tasks you give often, set up once. Pick one in “Assign task”.</p>
         </div>
@@ -138,27 +137,25 @@ export default function TaskTemplates() {
       </div>
       {message && <div className="alert success mb-12" role="status">{message}</div>}
       <section className="card desk-card">
-        {data.templates.length === 0 ? <p className="empty">No templates yet.</p> : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th scope="col">Template</th><th scope="col">Task</th><th scope="col">Category</th><th scope="col">Priority</th><th scope="col">Made by</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {data.templates.map((t) => (
-                  <tr key={t.id}>
-                    <td><b>{t.name}</b></td>
-                    <td>{t.title}{t.medication && <span className="task-sub">{t.medication.name} {t.medication.dose} · {t.medication.route}</span>}</td>
-                    <td>{t.category ?? '—'}</td>
-                    <td>{PRIORITY_LABEL[t.priority]}</td>
-                    <td>{t.creator ?? '—'}</td>
-                    <td className="num task-row-actions">
-                      {t.can.edit && <button type="button" className="btn sm" onClick={() => setEditing(t)}>Edit</button>}
-                      {t.can.edit && <button type="button" className="btn sm ghost danger-text" onClick={() => setRemoving(t)}>Remove</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {data.templates.length === 0 ? <Empty icon="layers">No templates yet.</Empty> : (
+          <ListTable className="compact">
+            <thead><tr><th scope="col">Template</th><th scope="col">Task</th><th scope="col">Category</th><th scope="col">Priority</th><th scope="col">Made by</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {data.templates.map((t) => (
+                <tr key={t.id}>
+                  <td><b>{t.name}</b></td>
+                  <td>{t.title}{t.medication && <span className="task-sub">{t.medication.name} {t.medication.dose} · {t.medication.route}</span>}</td>
+                  <td>{t.category ?? '—'}</td>
+                  <td>{PRIORITY_LABEL[t.priority]}</td>
+                  <td>{t.creator ?? '—'}</td>
+                  <td className="acts task-row-actions">
+                    {t.can.edit && <button type="button" className="btn sm" onClick={() => setEditing(t)}>Edit</button>}
+                    {t.can.edit && <button type="button" className="btn sm ghost danger-text" onClick={() => setRemoving(t)}>Remove</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ListTable>
         )}
       </section>
       {editing && <TemplateForm template={editing.id ? editing : null} options={options.data} onClose={() => setEditing(null)} onDone={done} />}

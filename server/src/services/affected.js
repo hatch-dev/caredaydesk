@@ -6,15 +6,15 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts, mins } from '../lib/zonedTime.js';
-import { clinicNow, emergencySessionsOn, loadBookingData, sessionsOn } from './availability.js';
+import { clinicNow, emergencySessionsOn, loadBookingData, offering, sessionsOn } from './availability.js';
 import { setStatus, whenOf } from './desk.js';
-import { sendForAppointment } from './messages.js';
+import { queueMessage, sendForAppointment } from './messages.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 
 const UPCOMING = `
-  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.practitioner_id, s.kind AS service_kind, p.name AS patient, coalesce(a.service_label, s.name) AS service,
+  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.extra_service_ids, a.practitioner_id, s.kind AS service_kind, p.name AS patient, coalesce(a.service_label, s.name) AS service,
          coalesce(u.display_name, u.name) AS practitioner
     FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
     LEFT JOIN patients p ON p.id = a.patient_id
@@ -41,6 +41,9 @@ function freeFor(data, p, r) {
   const until = new Date(r.busy_until).getTime();
   return !data.appointments.some((a) => a.id !== r.id && a.practitioner_id === p.id && a.start < until && a.until > start);
 }
+
+/** Who else can do it: every service of the visit; an emergency or "Others" visit is not in anyone's list of services. */
+const colleagues = (data, r) => offering(data, { id: r.service_id, kind: r.service_kind, ids: [r.service_id, ...(r.extra_service_ids ?? [])] }).filter((p) => p.id !== r.practitioner_id);
 
 async function withData(clinic, rows, db) {
   const today = clinicNow(clinic).date;
@@ -92,8 +95,7 @@ export async function upcomingFor(clinic, practitionerId) {
   return {
     appointments: rows.map((r) => ({
       ...rowJson(clinic, r),
-      alternatives: data.practitioners
-        .filter((p) => p.id !== practitionerId && (p.service_ids ?? []).includes(r.service_id) && freeFor(data, p, r))
+      alternatives: colleagues(data, r).filter((p) => freeFor(data, p, r))
         .map((p) => ({ id: p.id, name: p.display_name || p.name })),
     })),
   };
@@ -117,14 +119,15 @@ export async function handleUpcoming(ctx, practitionerId, appointmentId, body) {
     const r = (await t.query(`${UPCOMING} AND a.practitioner_id = $2 AND a.id = $3`, [clinic.id, practitionerId, own.id])).rows[0];
     if (!r) throw new HttpError(404, 'NOT_FOUND', 'That appointment was already moved or cancelled.');
     const data = await withData(clinic, [r], t);
-    const p = data.practitioners.find((x) => x.id === toId && x.id !== practitionerId && (x.service_ids ?? []).includes(r.service_id));
+    const p = colleagues(data, r).find((x) => x.id === toId);
     if (!p) throw validationError({ to: 'Choose a practitioner who offers this service' });
     if (!freeFor(data, p, r)) throw new HttpError(409, 'TAKEN', `${p.display_name || p.name} is no longer free then. Choose someone else or cancel it.`);
-    await t.query('UPDATE appointments SET practitioner_id = $2, chose_practitioner = false, updated_at = now() WHERE id = $1', [r.id, p.id]);
+    await t.query('UPDATE appointments SET practitioner_id = $2, chose_practitioner = false, overlap_ok = false, updated_at = now() WHERE id = $1', [r.id, p.id]);
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: 'appointment.reassigned', clinicId: clinic.id, targetType: 'appointment', targetId: r.id, ip,
       meta: { ref: r.ref, from: r.practitioner, to: p.display_name || p.name },
     }, t);
+    await queueMessage(t, clinic.id, 'booking_moved', { appointmentId: r.id });
     return { r, name: p.display_name || p.name };
   });
   const { sent } = await sendForAppointment(clinic, 'booking_moved', own.id);

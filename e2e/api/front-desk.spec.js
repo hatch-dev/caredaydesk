@@ -297,8 +297,8 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   // Two of today's appointments: booked ahead, then their time moved to just now (the clock decides what's left today).
   const a1 = await book(priya, addDays(today, 3), '09:00');
   const a2 = await book(ravi, addDays(today, 3), '10:00');
-  await q(`UPDATE appointments SET starts_at = now() - interval '30 minutes', ends_at = now() + interval '5 minutes', busy_until = now() + interval '5 minutes' WHERE id = $1`, [a1.id]);
-  await q(`UPDATE appointments SET starts_at = now() - interval '20 minutes', ends_at = now() + interval '10 minutes', busy_until = now() + interval '10 minutes' WHERE id = $1`, [a2.id]);
+  await q(`UPDATE appointments SET starts_at = now() - interval '30 minutes', ends_at = now() + interval '5 minutes', busy_until = now() + interval '5 minutes', overlap_ok = true WHERE id = $1`, [a1.id]);
+  await q(`UPDATE appointments SET starts_at = now() - interval '20 minutes', ends_at = now() + interval '10 minutes', busy_until = now() + interval '10 minutes', overlap_ok = true WHERE id = $1`, [a2.id]);
   const later = await book(priya, addDays(today, 4), '09:00');
   const status = (id, action, body = {}) => desk.post(at(`/appointments/${id}/status`), { action, ...body });
 
@@ -307,6 +307,9 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   expect((await status(a1.id, 'send_in')).json.error).toMatchObject({ code: 'WRONG_STATUS', message: 'This appointment is scheduled, so it can’t be sent in.' });
   expect((await status(a1.id, 'check_in')).json).toEqual({ status: 'arrived', statusLabel: 'Arrived', depositOutcome: null });
   expect((await status(a1.id, 'send_in')).json.status).toBe('in_treatment');
+  // The practitioner completes it by signing; the desk can only where the clinic keeps no clinical records here.
+  expect((await status(a1.id, 'complete')).json.error.code).toBe('SIGN_TO_COMPLETE');
+  await q(`UPDATE clinics SET settings = coalesce(settings, '{}') || '{"clinicalRecords": false}' WHERE id = $1`, [c.clinicId]);
   expect((await status(a1.id, 'complete')).json.status).toBe('completed');
   expect((await status(a2.id, 'no_show')).json.status).toBe('no_show');
   expect((await status(later.id, 'cancel')).json.error.fields).toEqual({ reason: 'Choose a reason' });
@@ -319,9 +322,12 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   const t = (await desk.get(at('/today'))).json;
   expect(t.counts).toEqual({ confirmed: 0, arrived: 1, in_treatment: 0, completed: 1, no_show: 1, cancelled: 0 });
   expect(t.queue.map((a) => [a.patient.name, a.statusLabel, a.actions])).toEqual([
-    ['Priya Sharma', 'Completed', []], ['Ravi Kumar', 'No-show', ['rebook']], ['Ravi Kumar', 'Arrived', ['send_in', 'complete', 'cancel']],
+    ['Priya Sharma', 'Completed', []], ['Ravi Kumar', 'No-show', ['rebook']], ['Ravi Kumar', 'Arrived', ['send_in', 'complete', 'leave']],
   ]);
   expect(t.queue[2]).toMatchObject({ id: walk.id, walkIn: true, waitingMin: 0 });
+
+  await q(`UPDATE clinics SET settings = settings - 'clinicalRecords' WHERE id = $1`, [c.clinicId]);
+  expect((await desk.get(at('/today'))).json.queue[2].actions).toEqual(['send_in', 'leave']);
 
   const note = await desk.put(at('/desk-note'), { text: 'Dr. Rao running 10 min late' });
   expect(note.status).toBe(200);
@@ -414,7 +420,7 @@ test('forms filled at the desk, portal patients join the clinic, and what each r
   expect(byAnita.status).toBe(201);
   // Moving a booking inside the cancellation cutoff needs "Move bookings inside the cutoff" (FD-08).
   const lateOne = byAnita.json.appointments[0];
-  await q(`UPDATE appointments SET starts_at = now() + interval '1 hour', ends_at = now() + interval '90 minutes' WHERE id = $1`, [lateOne.id]);
+  await q(`UPDATE appointments SET starts_at = now() + interval '1 hour', ends_at = now() + interval '90 minutes', busy_until = now() + interval '90 minutes', overlap_ok = true WHERE id = $1`, [lateOne.id]);
   await q(`UPDATE clinic_roles SET settings = settings || '{"appointments.late_move": false}' WHERE clinic_id = $1 AND key = 'reception'`, [c.clinicId]);
   expect((await anita.get(at(`/desk/book?reschedule=${lateOne.id}`))).json.original).toMatchObject({ insideCutoff: true, mayMoveLate: false });
   const blocked = await anita.post(at('/appointments'), { patientId: priya.id, serviceId: svc.plain.id, date: addDays(todayIn(), 6), time: '10:00', rescheduleOf: lateOne.id, rescheduleReason: 'Patient asked' });

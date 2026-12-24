@@ -10,6 +10,8 @@ import { E2E } from '../support/env.js';
 import { P, removePatients, signInPatient } from '../support/portal.js';
 
 freshApiServerPerFile();
+// Each admin sign-in waits for an unused 30-second authenticator code, and a test here can need two of them.
+test.describe.configure({ timeout: 120_000 });
 
 const C = { name: 'QA MVP Extras', slug: 'qa-e2e-mvp-extras', ownerEmail: 'qa-mvpx-owner@example.test' };
 const at = (path) => `/api/clinic/${C.slug}${path}`;

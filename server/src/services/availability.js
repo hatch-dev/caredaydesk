@@ -9,8 +9,6 @@ import { addDays, dayKeyOf, hhmm, localParts, mins, zonedInstant } from '../lib/
 export const DEFAULT_RULES = {
   minNoticeHours: 2, maxDaysAhead: 60, checkoutHoldMinutes: 10, depositMode: 'none', depositValue: null,
   freeCancellationHours: 24, lateCancel: 'keep', rescheduleLimit: 1, waitlist: true,
-  // A refund due on a cancel or no-show: to the refund queue for approval (B03), or straight back through the gateway.
-  depositRefunds: 'queue',
   // Reception marks a no-show this long after the start (R01).
   noShowGraceMinutes: 15,
   // A time freed by a cancellation is held for the people waiting this long (P04, R01).
@@ -18,6 +16,16 @@ export const DEFAULT_RULES = {
 };
 // online: a payment gateway is connected (A02.8); without one no deposit is asked for online.
 export const rulesOf = (clinic) => ({ ...DEFAULT_RULES, ...(clinic.settings?.booking_rules ?? {}), online: clinic.settings?.payments?.online?.status === 'connected' });
+
+/** The rules a booking was made under (its cancellation terms are kept with it), over the clinic's other rules. */
+export const termsOf = (clinic, a) => ({ ...rulesOf(clinic), ...(a?.terms ?? {}) });
+/** What a new booking keeps of today's rules. */
+export const termsNow = (clinic) => {
+  const { freeCancellationHours, lateCancel, rescheduleLimit } = rulesOf(clinic);
+  return { freeCancellationHours, lateCancel, rescheduleLimit };
+};
+/** CS-09: does the clinic keep clinical records here? Off: visits are booked, checked in and marked completed only. */
+export const clinicalRecordsOn = (clinic) => clinic.settings?.clinicalRecords !== false;
 
 /** The deposit to book a service online: the service's own deposit if it has one, else the clinic-wide rule. */
 export function depositFor(rules, service) {
@@ -122,6 +130,13 @@ function clip(sessions, holiday) {
     .filter((s) => mins(s.from) < mins(s.to));
 }
 
+/** Sessions kept inside the clinic's opening hours that weekday (none on a day it is closed). */
+function insideClinic(sessions, open) {
+  if (!open) return sessions;
+  return sessions.flatMap((s) => open.map((o) => ({ ...s, from: hhmm(Math.max(mins(s.from), mins(o.from))), to: hhmm(Math.min(mins(s.to), mins(o.to))) })))
+    .filter((s) => mins(s.from) < mins(s.to));
+}
+
 /** A practitioner's weekly hours: their own once saved, until then the clinic's opening hours. */
 export const hoursOf = (p, clinic) => p.weekly_schedule ?? clinic?.opening_hours ?? null;
 
@@ -131,7 +146,7 @@ export function sessionsOn(data, p, date) {
   const own = (data.leaveBy.get(p.id) ?? []).find((l) => l.start_date <= date && l.end_date >= date);
   let sessions = weekly;
   if (own) sessions = own.kind === 'leave' ? [] : (own.sessions ?? []).map((s) => ({ ...s, roomId: weekly[0]?.roomId ?? null }));
-  return clip(sessions, data.holidays.get(date));
+  return clip(insideClinic(sessions, data.clinic?.opening_hours?.[dayKeyOf(date)]), data.holidays.get(date));
 }
 
 /**
@@ -165,6 +180,18 @@ function isFree(data, p, start, until, resources, skip) {
   return resources.every((r) => (counts.get(r) ?? 0) < capacityOf(data.rooms.get(r)));
 }
 
+/**
+ * A room for a visit that names none ("any free room"): the first usable room still free from `start` to `until`.
+ * null: every room is taken; [] when the clinic has no rooms set up.
+ */
+export function freeRoom(data, date, start, until, skip = []) {
+  const rooms = [...data.rooms.values()].filter((r) => r.category === 'room' && roomUsable(r, date)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!rooms.length) return [];
+  const skipSet = skip instanceof Set ? skip : new Set(skip);
+  const hit = rooms.find((r) => isFree(data, { id: null }, start, until, [r.id], skipSet));
+  return hit ? [hit.id] : null;
+}
+
 /** Practitioners patients can book for a service. */
 // Emergency visits: the practitioners the owner chose (none chosen: anyone). "Others": anyone. Several services need
 // someone who offers them all.
@@ -183,7 +210,10 @@ export const offering = (data, service) => {
  * anything else only outside them.
  */
 function piecesOf(data, s, date, service) {
-  const wins = (data.emergency?.[dayKeyOf(date)] ?? []).map((w) => [mins(w.from), mins(w.to)]).sort((x, y) => x[0] - y[0]);
+  // CS-33: emergency times nobody took open to normal booking a set time before they start.
+  const release = Number(data.clinic?.settings?.emergency?.releaseMinutes ?? 0);
+  const kept = (w) => service.kind === 'emergency' || !release || Date.now() < zonedInstant(date, w.from, data.tz).getTime() - release * 60_000;
+  const wins = (data.emergency?.[dayKeyOf(date)] ?? []).filter(kept).map((w) => [mins(w.from), mins(w.to)]).sort((x, y) => x[0] - y[0]);
   const a = mins(s.from);
   const b = mins(s.to);
   if (service.kind === 'emergency') return wins.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([x, y]) => x < y);
@@ -217,15 +247,16 @@ export function timesOn(data, service, date, { practitionerId = null, skip = [],
     const working = sessionsOn(data, p, date);
     if (working.length) works = true;
     for (const s of service.kind === 'emergency' ? emergencySessionsOn(data, p, date) : working) {
-      const resources = service.resource_ids?.length ? service.resource_ids : s.roomId ? [s.roomId] : [];
-      const usable = resources.every((r) => roomUsable(data.rooms.get(r), date));
+      const named = service.resource_ids?.length ? service.resource_ids : s.roomId ? [s.roomId] : null;
+      const usable = !named || named.every((r) => roomUsable(data.rooms.get(r), date));
       for (const [pa, pb] of piecesOf(data, s, date, service)) for (let t = pa; t + service.duration_min <= pb; t += service.duration_min + service.buffer_min) {
         const time = hhmm(t);
         const start = zonedInstant(date, time, data.tz).getTime();
         if (start < earliest) continue;
         const until = start + (service.duration_min + service.buffer_min) * 60_000;
         const entry = byTime.get(time) ?? { time, free: false, who: [], resources: {} };
-        if (usable && isFree(data, p, start, until, resources, skipSet)) {
+        const resources = !usable || !isFree(data, p, start, until, named ?? [], skipSet) ? null : named ?? freeRoom(data, date, start, until, skipSet);
+        if (resources) {
           entry.free = true;
           entry.who.push(p.id);
           entry.resources[p.id] = resources;

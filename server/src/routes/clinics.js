@@ -17,6 +17,8 @@ import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
 import { discardDocument } from '../lib/documentStore.js';
 import { dashboardCharts, isUuid, listClinics, listDrafts, platformStats } from '../services/overview.js';
 import { setupChecklist } from '../services/clinicWorkspace.js';
+import { liveSupportRequest, openSupport, requestSupport } from '../services/supportAccess.js';
+import { CLINIC_SESSION_COOKIE, clinicCookieOptions } from '../middleware/clinicAuth.js';
 
 const router = Router();
 
@@ -102,6 +104,7 @@ router.get('/clinics/:id', async (req, res) => {
       storageBytes: Number(usage.storage), sms: usage.sms, whatsapp: usage.whatsapp,
       staff: users.rows.filter((u) => u.status !== 'disabled').length,
     },
+    support: await liveSupportRequest(c.id),
     // The clinic's own setup checklist (A02), as its staff see it.
     setup: await setupChecklist(c),
     users: users.rows.map((u) => ({
@@ -117,6 +120,7 @@ router.get('/clinics/:id', async (req, res) => {
   });
 });
 
+/** The workspace, its staff accounts and what the platform did. Never patients, visits, bills or messages. */
 router.get('/clinics/:id/activity', async (req, res) => {
   const c = await loadClinic(req.params.id);
   const { rows } = await query(
@@ -125,9 +129,17 @@ router.get('/clinics/:id/activity', async (req, res) => {
        FROM audit_log l
        LEFT JOIN admins a ON l.actor_type = 'admin' AND a.id = l.actor_id
        LEFT JOIN clinic_users u ON l.actor_type = 'clinic_user' AND u.id = l.actor_id
-      WHERE l.clinic_id = $1 ORDER BY l.created_at DESC LIMIT 200`,
+      WHERE l.clinic_id = $1 AND (l.actor_type = 'admin' OR l.action ~ '^(clinic|clinic_auth|staff|role|support_access)[.]')
+        AND l.action <> 'clinic.activity_viewed'
+      ORDER BY l.created_at DESC LIMIT 200`,
     [c.id],
   );
+  // The clinic sees in its audit log that the platform looked (once an hour is enough).
+  const seen = await query(
+    `SELECT 1 FROM audit_log WHERE clinic_id = $1 AND actor_id = $2 AND action = 'clinic.activity_viewed' AND created_at > now() - interval '1 hour' LIMIT 1`,
+    [c.id, req.admin.id],
+  );
+  if (!seen.rowCount) await audit({ actorId: req.admin.id, action: 'clinic.activity_viewed', clinicId: c.id, ip: clientIp(req) });
   res.json({ entries: rows.map((r) => ({ id: r.id, action: r.action, actorType: r.actor_type, actor: r.actor_name, meta: r.meta, at: r.created_at })) });
 });
 
@@ -253,37 +265,54 @@ router.put('/clinics/:id/limits', async (req, res) => {
   const body = parse(z.object({ storageGb: n(10000), smsPerMonth: n(1000000), whatsappPerMonth: n(1000000), staffLogins: n(1000).optional() }), req.body);
   const c = await loadClinic(req.params.id);
   const before = (await query('SELECT storage_gb, sms_per_month, whatsapp_per_month, staff_logins_included FROM clinic_subscriptions WHERE clinic_id = $1', [c.id])).rows[0];
-  await query(
-    'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4, staff_logins_included = COALESCE($5, staff_logins_included) WHERE clinic_id = $1',
-    [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth, body.staffLogins ?? null],
-  );
   const changed = [
     ['Storage', before.storage_gb, body.storageGb, ' GB'], ['SMS a month', before.sms_per_month, body.smsPerMonth, ''], ['WhatsApp a month', before.whatsapp_per_month, body.whatsappPerMonth, ''],
     ['Staff logins', before.staff_logins_included, body.staffLogins ?? before.staff_logins_included, ''],
   ].filter(([, a, b]) => Number(a) !== b).map(([l, a, b, u]) => `${l}: ${a}${u} → ${b}${u}`);
-  if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, meta: { limits: changed }, ip: clientIp(req) });
+  await tx(async (t) => {
+    await t.query(
+      'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4, staff_logins_included = COALESCE($5, staff_logins_included) WHERE clinic_id = $1',
+      [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth, body.staffLogins ?? null],
+    );
+    if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, meta: { limits: changed }, ip: clientIp(req) }, t);
+  });
   res.json({ ok: true, changed });
+});
+
+// ---------------------------------------------------------------- support access (services/supportAccess.js)
+router.post('/clinics/:id/support-access', async (req, res) => {
+  res.status(201).json(await requestSupport({ clinic: await loadClinic(req.params.id), admin: req.admin, ip: clientIp(req) }, req.body));
+});
+router.post('/clinics/:id/support-access/open', async (req, res) => {
+  const c = await loadClinic(req.params.id);
+  const token = await openSupport({ clinic: c, admin: req.admin, ip: clientIp(req), userAgent: req.get('user-agent')?.slice(0, 300) ?? null });
+  res.cookie(CLINIC_SESSION_COOKIE, token, clinicCookieOptions());
+  res.json({ url: clinicSignInUrl(c.slug) });
 });
 
 router.post('/clinics/:id/suspend', async (req, res) => {
   const { reason } = parse(z.object({ reason: z.string().trim().min(5, 'Give a short reason (shown in the activity log)').max(500) }), req.body);
   const c = await loadClinic(req.params.id);
   if (c.status === 'suspended') throw conflict('This clinic is already suspended.');
-  await query(`UPDATE clinics SET status = 'suspended', status_before_suspension = status, suspended_at = now() WHERE id = $1`, [c.id]);
-  // Everyone on its staff is signed out at once; nothing is deleted.
-  await query('DELETE FROM clinic_sessions WHERE clinic_user_id IN (SELECT id FROM clinic_users WHERE clinic_id = $1)', [c.id]);
-  await audit({ actorId: req.admin.id, action: 'clinic.suspended', clinicId: c.id, meta: { reason }, ip: clientIp(req) });
+  await tx(async (t) => {
+    await t.query(`UPDATE clinics SET status = 'suspended', status_before_suspension = status, suspended_at = now() WHERE id = $1 AND status <> 'suspended'`, [c.id]);
+    // Everyone on its staff is signed out at once; nothing is deleted.
+    await t.query('DELETE FROM clinic_sessions WHERE clinic_user_id IN (SELECT id FROM clinic_users WHERE clinic_id = $1)', [c.id]);
+    await audit({ actorId: req.admin.id, action: 'clinic.suspended', clinicId: c.id, meta: { reason }, ip: clientIp(req) }, t);
+  });
   res.json({ ok: true });
 });
 
 router.post('/clinics/:id/reactivate', async (req, res) => {
   const c = await loadClinic(req.params.id);
   if (c.status !== 'suspended') throw conflict('This clinic is not suspended.');
-  await query(
-    `UPDATE clinics SET status = COALESCE(status_before_suspension, 'active'), status_before_suspension = NULL, suspended_at = NULL WHERE id = $1`,
-    [c.id],
-  );
-  await audit({ actorId: req.admin.id, action: 'clinic.reactivated', clinicId: c.id, ip: clientIp(req) });
+  await tx(async (t) => {
+    await t.query(
+      `UPDATE clinics SET status = COALESCE(status_before_suspension, 'active'), status_before_suspension = NULL, suspended_at = NULL WHERE id = $1`,
+      [c.id],
+    );
+    await audit({ actorId: req.admin.id, action: 'clinic.reactivated', clinicId: c.id, ip: clientIp(req) }, t);
+  });
   res.json({ ok: true });
 });
 

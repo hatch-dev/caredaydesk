@@ -22,6 +22,9 @@ const GATEWAY = { provider: 'test', name: 'Test gateway', note: 'For development
 export const onlinePaymentsOn = (clinic) => clinic.settings?.payments?.online?.status === 'connected';
 export const paymentMethodsOf = (clinic) => clinic.settings?.payments?.methods ?? defaultMethods(clinic.country);
 
+/** The ways the desk may record a payment: the ones ticked in Setup, or every way in the country until that is saved. */
+export const deskMethodsOf = (clinic) => clinic.settings?.payments?.methods ?? methodsFor(clinic.country).map((m) => m.key);
+
 export function paymentSettings(clinic) {
   const online = clinic.settings?.payments?.online ?? null;
   const on = new Set(paymentMethodsOf(clinic));

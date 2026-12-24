@@ -15,9 +15,11 @@ import {
   addFamily, changePassword, consents, exportData, forgotPassword, login, me, removeFamily, requestClose, resetPassword, saveSelf, savePrefs, signOut,
   updateFamily, GENDERS,
 } from '../services/patientAccount.js';
-import { bills, decidePlan, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
+import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { declineOffer } from '../services/waitlist.js';
+import { payLink, payPage } from '../services/payLinks.js';
+import { requestCallback, requestStatus, urgentInfo } from '../services/urgent.js';
 import {
   clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
 } from '../services/portal.js';
@@ -70,6 +72,17 @@ router.get('/c/:slug/services/:serviceId/times', async (req, res) => {
   const c = await published(req);
   const s = await serviceFor(c, req.params.serviceId);
   res.json(await serviceTimes(c, s, req.query.practitioner, req.query.date, { skip: await skipsOf(req) }));
+});
+
+// ---------------------------------------------------------------- "Need to be seen today?" (chart 6)
+router.get('/c/:slug/urgent', async (req, res) => {
+  res.json(await urgentInfo(await published(req)));
+});
+router.post('/c/:slug/urgent', async (req, res) => {
+  res.status(201).json(await requestCallback(await published(req), req.patient, req.body, clientIp(req)));
+});
+router.get('/urgent/:token', async (req, res) => {
+  res.json(await requestStatus(req.params.token));
 });
 
 // ---------------------------------------------------------------- holds and details (P04–P05)
@@ -142,11 +155,11 @@ router.get('/me/consents', requirePatient, async (req, res) => {
 });
 router.get('/me/export', requirePatient, async (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="caredaydesk-my-data.json"');
-  res.json(await exportData(req.patient, clientIp(req)));
+  const [data, more] = await Promise.all([exportData(req.patient, clientIp(req)), exportRecords(req.patient)]);
+  res.json({ ...data, ...more });
 });
 router.post('/me/close', requirePatient, async (req, res) => {
-  await requestClose(req.patient, clientIp(req));
-  res.json({ ok: true });
+  res.json(await requestClose(req.patient, clientIp(req)));
 });
 
 // ---------------------------------------------------------------- my bookings (P08) and their forms (A02.9)
@@ -167,7 +180,7 @@ router.get('/bookings/:id/calendar.ics', requirePatient, async (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="appointment.ics"');
   res.send(await calendarFile(req.params.id, req.patient));
 });
-router.post('/c/:slug/waitlist', requirePatient, async (req, res) => {
+router.post('/c/:slug/waitlist', async (req, res) => {
   res.status(201).json(await joinWaitlist(req.params.slug, req.patient, req.body));
 });
 router.post('/waitlist/:id/decline', requirePatient, async (req, res) => {
@@ -218,6 +231,14 @@ router.get('/records/visits/:id', requirePatient, async (req, res) => {
 router.get('/records/documents/:id', requirePatient, async (req, res) => {
   const { d, buf } = await sharedDocument(req.patient, req.params.id, clientIp(req));
   sendDocument(res, d, buf, req.query.download === '1');
+});
+
+// A payment link sent by the clinic: no account needed.
+router.get('/pay/:token', async (req, res) => {
+  res.json({ link: await payPage(req.params.token) });
+});
+router.post('/pay/:token', async (req, res) => {
+  res.json(await payLink(req.params.token));
 });
 
 // The test payment provider's checkout (development only). A real provider calls a signed webhook instead.

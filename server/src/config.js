@@ -48,8 +48,15 @@ export const config = {
   whatsappProvider: env.WHATSAPP_PROVIDER || 'dev-log',
   // Sends reminders and follow-up messages every minute. MESSAGE_SCHEDULER=off stops it (the e2e tests run it on demand).
   messageScheduler: env.MESSAGE_SCHEDULER !== 'off',
+  // QUIET_HOURS=off (the e2e tests, which run at any hour): messages about something that just happened aren't held by
+  // the default quiet hours, only by ones a clinic set itself.
+  quietHoursDefault: env.QUIET_HOURS !== 'off',
   // Recurring tasks, task reminders and overdue notices (services/taskSchedules.js).
   taskScheduler: env.TASK_SCHEDULER !== 'off',
+
+  // Which specialty packs (src/data/specialty-packs.json) are used: "all", or only those a clinician has checked
+  // ("checked", the default in production). The others use the general forms.
+  specialtyPacks: env.SPECIALTY_PACKS || (isProd ? 'checked' : 'all'),
 
   // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
   adminTwoStep: env.ADMIN_TWO_STEP !== 'off',
@@ -75,8 +82,8 @@ export const config = {
   sessionMaxHours: 12,
   pendingMfaMinutes: 10,
   maxLoginFailures: 5,
-  lockMinutes: 30,
-  // PA-03: 5 wrong admin passwords lock the email for 15 minutes (clinic sign-in keeps lockMinutes).
+  lockMinutes: 15,
+  // PA-03: 5 wrong admin passwords lock the email for 15 minutes (clinic sign-in: lockMinutes).
   adminLockMinutes: 15,
   maxMfaFailures: 5,
   // 5 wrong 2-step codes lock the admin account for this long (S02).

@@ -49,7 +49,7 @@ const setupDone = (checklist) => checklist.items.filter((i) => !i.soon).every((i
 /** The clinic's root address: each person's home screen. */
 export function ClinicLanding() {
   const { user } = useClinic();
-  return <Navigate to={user ? 'dashboard' : 'today'} replace />;
+  return <Navigate to={user?.support ? 'setup' : user ? 'dashboard' : 'today'} replace />;
 }
 
 /** Today (R01): the day's queue. Someone who can't see the calendar sees how far the setup is instead. */

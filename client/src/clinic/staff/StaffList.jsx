@@ -5,6 +5,7 @@ import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Avatar, StatusBadge, inviteSentText } from './staffKit.jsx';
+import { ListTable, SearchBox, Toolbar } from '../pageKit.jsx';
 
 /** "Today, 09:14", "Yesterday", "12 Dec 2026", or "Never". */
 function lastSeen(iso) {
@@ -121,8 +122,8 @@ export default function StaffList() {
           <button type="button" className="linklike" style={{ marginLeft: 'auto' }} onClick={() => { setNotice(null); navigate('.', { replace: true, state: null }); }}>Dismiss</button>
         </div>
       )}
-      <div className="staff-filters">
-        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value.replace(/^\s+/, ''))} placeholder="Search by name or email" aria-label="Search by name or email" />
+      <Toolbar className="staff-filters">
+        <SearchBox label="Search by name or email" placeholder="Search by name or email" value={q} onChange={(v) => setQ(v.replace(/^\s+/, ''))} />
         <select className="select" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
           <option value="">All roles</option>
           {roleOptions.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -130,10 +131,10 @@ export default function StaffList() {
         <select className="select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
           {STATUS_FILTERS.map(([k, label, keep]) => <option key={k} value={k}>{label} ({count(keep)})</option>)}
         </select>
-      </div>
+      </Toolbar>
 
-      <div className="card flush table-wrap">
-        <table className="table staff-table">
+      <div className="card flush">
+        <ListTable className="compact staff-table">
           <thead>
             <tr><th>Name</th><th>Role</th><th>2-step</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Action</span></th></tr>
           </thead>
@@ -156,7 +157,7 @@ export default function StaffList() {
                 <td>{s.status === 'invited' ? <span className="meta">—</span> : s.twoStep ? <span className="badge ok">On</span> : <span className="badge muted">Off</span>}</td>
                 <td className="meta">{lastSeen(s.lastLoginAt)}</td>
                 <td><StatusBadge s={s} /></td>
-                <td className="staff-action">
+                <td className="staff-action act">
                   {s.status === 'invited' ? (
                     <ResendButton s={s} onSent={(n) => { setNotice(n); reload(); }} />
                   ) : (
@@ -166,7 +167,7 @@ export default function StaffList() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
         {!rows.length && (
           <p className="empty">
             Nobody matches these filters. <button type="button" className="linklike" onClick={clear}>Clear filters</button>

@@ -8,6 +8,7 @@ import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { addDays, formatMoney, longDate } from './desk/deskKit.jsx';
 import Icon from '../components/Icon.jsx';
+import { csvCell } from '../format.js';
 import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
 
 const TABS = [
@@ -40,8 +41,7 @@ function clamp(r, changed) {
 }
 
 function download(name, head, rows) {
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const text = [head, ...rows].map((l) => l.map(cell).join(',')).join('\r\n');
+  const text = [head, ...rows].map((l) => l.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
   const a = document.createElement('a');
   a.href = url;

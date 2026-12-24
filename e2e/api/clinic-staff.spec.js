@@ -81,9 +81,9 @@ test('the staff list starts with the owner; each role says what it may do', asyn
   expect(roles.find((r) => r.key === 'practitioner')).toMatchObject({ bookable: true, editProblem: null });
   const settings = async (key) => (await owner.get(at(`/staff/roles/${key}`))).json.role.settings;
   expect(await settings('owner')).toMatchObject({ 'audit.view': true, 'billing.discount': 100, 'clinical.restricted': 'all' });
-  expect(await settings('manager')).toMatchObject({ 'setup.manage': true, 'audit.view': true, 'clinical.view': 'none' });
+  expect(await settings('manager')).toMatchObject({ 'setup.manage': true, 'audit.view': true, 'clinical.view': 'all', 'clinical.write': false, 'appointments.urgent': true });
   expect(await settings('reception')).toMatchObject({ 'appointments.manage': 'all', 'billing.invoices': 'full', 'setup.manage': false });
-  expect(await settings('practitioner')).toMatchObject({ 'appointments.manage': 'own', 'clinical.restricted': 'author', 'billing.invoices': 'view', 'billing.discount': 10 });
+  expect(await settings('practitioner')).toMatchObject({ 'appointments.manage': 'own', 'clinical.view': 'all', 'clinical.restricted': 'author', 'billing.invoices': 'full', 'billing.discount': 10 });
   expect(await settings('nurse')).toMatchObject({ 'clinical.vitals': true, 'clinical.write': false, 'calendar.view': 'own' });
 
   // The owner's own session carries the permissions the menu follows.

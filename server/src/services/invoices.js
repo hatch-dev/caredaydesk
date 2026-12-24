@@ -7,7 +7,9 @@ import { HttpError, validationError } from '../lib/http.js';
 import { isUuid } from './overview.js';
 import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, paymentStateOf } from './billing.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
-import { METHODS, invoiceJson, recompute, taxRates } from './visits.js';
+import { approveDiscount, discountApprovers, invoiceJson, recompute, taxRates } from './visits.js';
+import { deskMethodsOf, onlinePaymentsOn } from './clinicPayments.js';
+import { lastLink, sendInvoiceLink } from './payLinks.js';
 import { OFFERED } from '../lib/offered.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -32,7 +34,7 @@ export async function invoiceForm(clinic, user, patientId) {
     `SELECT id, name, price FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY name`,
     [clinic.id],
   )).rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? null : Number(s.price) }));
-  return { patient: { id: patient.id, name: patient.name, patientNo: patient.patient_no }, services, discountLimit: Number(user.permissions?.['billing.discount'] ?? 0) };
+  return { patient: { id: patient.id, name: patient.name, patientNo: patient.patient_no }, services, discountLimit: Number(user.permissions?.['billing.discount'] ?? 0), approvers: await discountApprovers(clinic, user) };
 }
 
 /** Raises and issues the invoice. Body: { items: [{ serviceId, qty, price, discountPct }], billToTaxId }. */
@@ -52,13 +54,20 @@ export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
       if (!(price >= 0) || price > 10_000_000) errors[`items.${i}.price`] = 'Enter the charge';
       const pct = Number(it?.discountPct || 0);
       if (!(pct >= 0 && pct <= 100)) errors[`items.${i}.discountPct`] = 'Enter 0 to 100';
-      else if (pct > limit) errors[`items.${i}.discountPct`] = `Your discount limit is ${limit}%. Ask a manager for more.`;
-      return { s, qty, price: r2(price), pct: r2(pct) };
+      // Charging less than the list price is a discount too.
+      const list = Number(s?.price ?? 0);
+      const off = r2(list > 0 ? Math.max(pct, 100 - (price * (100 - pct)) / list) : pct);
+      return { s, qty, price: r2(price), pct: r2(pct), off };
     });
+    const over = items.filter((it) => it.off > limit);
+    if (over.length && !Object.keys(errors).length && !body?.approval?.by) {
+      for (const it of over) errors[`items.${items.indexOf(it)}.${it.pct > limit ? 'discountPct' : 'price'}`] = `That is ${it.off}% off. Your discount limit is ${limit}%: a manager needs to approve it.`;
+    }
     if (!items.length) errors.items = 'Add an item';
     const taxId = String(body?.billToTaxId ?? '').trim().toUpperCase();
     if (taxId && !/^[0-9A-Z]{8,20}$/.test(taxId)) errors.billToTaxId = 'Enter a valid tax number (e.g. GSTIN)';
     if (Object.keys(errors).length) throw validationError(errors);
+    const approvedBy = over.length ? await approveDiscount(t, { clinic, user }, Math.max(...over.map((it) => it.off)), body.approval) : null;
 
     const rateOf = await taxRates(t, clinic);
     const inv = (await t.query(
@@ -81,10 +90,10 @@ export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
       `UPDATE invoices SET status = 'issued', number = $2, issued_at = now(), issued_by = $3, paid = $4, payment_state = $5, updated_at = now() WHERE id = $1`,
       [inv.id, number, user.id, paid, paymentStateOf({ total, paid })],
     );
-    const discounted = items.filter((it) => it.pct > 0).map((it) => `${it.s.name}: ${it.pct}%`);
+    const discounted = items.filter((it) => it.off > 0).map((it) => `${it.s.name}: ${it.off}%`);
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: 'invoice.issued', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip,
-      meta: { number, total, outsideVisit: true, ...(discounted.length ? { discounts: discounted } : {}) },
+      meta: { number, total, outsideVisit: true, ...(discounted.length ? { discounts: discounted } : {}), ...(approvedBy ? { approvedBy: approvedBy.name } : {}) },
     }, t);
     return { id: inv.id, number };
   });
@@ -105,8 +114,15 @@ export async function getInvoice(clinic, user, id) {
   return {
     invoice: { ...(await invoiceJson(clinic, inv)), paymentStateLabel: PAYMENT_STATE[inv.payment_state] },
     patient: { id: p.id, name: p.name, patientNo: p.patient_no }, appointmentId: visit?.appointment_id ?? null,
-    canPay: level(user) === 'full',
+    canPay: level(user) === 'full', payMethods: deskMethodsOf(clinic),
+    canSendLink: level(user) === 'full' && onlinePaymentsOn(clinic), payLink: await lastLink({ invoiceId: inv.id }),
   };
+}
+
+/** POST /invoices/:id/pay-link: sends the patient a link to pay what is due (BL-11). */
+export async function linkInvoice(ctx, id) {
+  requireFull(ctx.user);
+  return sendInvoiceLink(ctx, await loadIssued({ query }, ctx.clinic, id));
 }
 
 /** Payment or part-payment on an issued invoice. Body: { payments: [{ method, amount, reference }] }. */
@@ -118,14 +134,16 @@ export async function payInvoice({ clinic, user, ip }, id, body) {
     await assertDayOpen(t, clinic);
     const due = dueOf(inv);
     const errors = {};
+    const methods = deskMethodsOf(clinic);
     const rows = (Array.isArray(body?.payments) ? body.payments : []).slice(0, 6).map((p, i) => {
-      if (!METHODS[p?.method]) errors[`payments.${i}.method`] = 'Choose how they paid';
+      if (!methods.includes(p?.method)) errors[`payments.${i}.method`] = 'Choose how they paid';
       const amount = r2(Number(p?.amount));
       if (!(amount > 0)) errors[`payments.${i}.amount`] = 'Enter the amount';
       const reference = String(p?.reference ?? '').trim();
       if (reference.length > 60) errors[`payments.${i}.reference`] = 'Use at most 60 characters';
       if (p?.method === 'upi' && !reference) errors[`payments.${i}.reference`] = 'Enter the UTR';
       if (p?.method === 'bank' && !reference) errors[`payments.${i}.reference`] = 'Enter the transfer reference';
+      if (p?.method === 'card' && !reference) errors[`payments.${i}.reference`] = 'Enter the POS approval code';
       return { method: p?.method, amount, reference };
     });
     if (!rows.length) errors.payments = 'Add a payment';

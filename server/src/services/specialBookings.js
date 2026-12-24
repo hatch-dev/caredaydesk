@@ -15,6 +15,9 @@ export const SPECIAL = {
   emergency: { name: 'Emergency visit', durationMin: 30 },
   other: { name: 'Others', durationMin: 20 },
 };
+// How soon the clinic calls back an urgent request, and when unused emergency times open to normal booking (0: never).
+export const CALLBACK_MINUTES = [15, 30, 60, 120];
+export const RELEASE_MINUTES = [0, 30, 60, 120, 240];
 export const SPECIAL_DURATIONS = [10, 15, 20, 30, 45, 60, 90];
 const DAY_LABEL = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -62,7 +65,10 @@ const json = (clinic, rows, practitioners) => {
     emergency: {
       ...one('emergency'), windows: clinic.settings?.emergency?.windows ?? [], times: emergencyTimesText(clinic),
       practitionerIds: chosen.length ? chosen : practitioners.map((p) => p.id),
+      callbackMinutes: clinic.settings?.emergency?.callbackMinutes ?? 30, releaseMinutes: clinic.settings?.emergency?.releaseMinutes ?? 0,
     },
+    callbackOptions: CALLBACK_MINUTES,
+    releaseOptions: RELEASE_MINUTES,
     other: one('other'),
     durations: SPECIAL_DURATIONS,
     practitioners,
@@ -108,6 +114,10 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
   const asked = Array.isArray(body?.emergency?.practitionerIds) ? body.emergency.practitionerIds : practitioners.map((p) => p.id);
   const picked = practitioners.filter((p) => asked.includes(p.id)).map((p) => p.id);
   if (emergency.enabled && !picked.length) fields['emergency.practitionerIds'] = 'Choose who takes emergency visits';
+  const callbackMinutes = Number(body?.emergency?.callbackMinutes ?? clinic.settings?.emergency?.callbackMinutes ?? 30);
+  const releaseMinutes = Number(body?.emergency?.releaseMinutes ?? clinic.settings?.emergency?.releaseMinutes ?? 0);
+  if (!CALLBACK_MINUTES.includes(callbackMinutes)) fields['emergency.callbackMinutes'] = 'Choose how soon you call back';
+  if (!RELEASE_MINUTES.includes(releaseMinutes)) fields['emergency.releaseMinutes'] = 'Choose when unused times open';
   if (Object.keys(fields).length) throw validationError(fields);
   // Everyone chosen is stored as none, so practitioners who join later take emergencies too.
   const practitionerIds = picked.length === practitioners.length ? [] : picked;
@@ -115,9 +125,9 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
   const before = await rowsOf(clinic.id);
   const was = json(clinic, before, practitioners);
   const changed = [];
-  const now = { ...emergency, windows, practitionerIds: picked.length === practitioners.length ? practitioners.map((p) => p.id) : picked };
+  const now = { ...emergency, windows, callbackMinutes, releaseMinutes, practitionerIds: picked.length === practitioners.length ? practitioners.map((p) => p.id) : picked };
   // Field by field: the stored times come back from jsonb with their keys in another order.
-  const same = (e) => JSON.stringify([e.enabled, e.durationMin, e.price, e.windows.map((w) => [w.days, w.from, w.to]), e.practitionerIds]);
+  const same = (e) => JSON.stringify([e.enabled, e.durationMin, e.price, e.windows.map((w) => [w.days, w.from, w.to]), e.practitionerIds, e.callbackMinutes, e.releaseMinutes]);
   if (same(was.emergency) !== same(now)) changed.push('Emergency booking');
   if (JSON.stringify(was.other) !== JSON.stringify(other)) changed.push('Others');
   if (changed.length) {
@@ -134,12 +144,12 @@ export async function saveSpecialBookings({ clinic, user, ip }, body) {
         }
       }
       await t.query(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{emergency}', $2::jsonb) WHERE id = $1`, [
-        clinic.id, JSON.stringify({ enabled: emergency.enabled, windows, practitionerIds }),
+        clinic.id, JSON.stringify({ enabled: emergency.enabled, windows, practitionerIds, callbackMinutes, releaseMinutes }),
       ]);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic.updated', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, ip, meta: { section: 'Booking rules', changed } }, t);
     });
     await ensureTaxRates(clinic);
   }
-  const next = { ...clinic, settings: { ...(clinic.settings ?? {}), emergency: { enabled: emergency.enabled, windows, practitionerIds } } };
+  const next = { ...clinic, settings: { ...(clinic.settings ?? {}), emergency: { enabled: emergency.enabled, windows, practitionerIds, callbackMinutes, releaseMinutes } } };
   return { changed, ...json(next, await rowsOf(clinic.id), practitioners) };
 }

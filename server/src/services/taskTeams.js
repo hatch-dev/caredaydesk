@@ -28,7 +28,7 @@ const ROLE_NAME = `(SELECT name FROM clinic_roles r WHERE r.clinic_id = u.clinic
 const ROLE_SETTINGS = `(SELECT settings FROM clinic_roles r WHERE r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END)`;
 /** Who may carry out a medication task: someone whose role writes notes or records vitals. `r`: a row with role and role_settings. */
 export const clinicalOf = (r) => {
-  const p = effectiveSettings(roleKeyOf(r.role), r.role_settings);
+  const p = r.role === 'owner' ? { 'clinical.write': true } : effectiveSettings(roleKeyOf(r.role), r.role_settings);
   return granted(p['clinical.write']) || granted(p['clinical.vitals']);
 };
 

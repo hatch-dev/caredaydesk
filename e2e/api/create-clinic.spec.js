@@ -239,7 +239,7 @@ test('only the Free plan is offered, and step 3 needs only the plan', async ({ n
   }
 });
 
-test('the 22 specialties are offered; the first 7 come with starter content', async ({ newClient }) => {
+test('the 22 specialties are offered, each with starter content (the packs are all on in tests)', async ({ newClient }) => {
   const admin = await signIn(await newClient(), secret);
   const { specialties } = (await admin.get('/api/meta')).json;
   expect(specialties.map((s) => s.label)).toEqual([
@@ -248,7 +248,7 @@ test('the 22 specialties are offered; the first 7 come with starter content', as
     'Gastroenterology', 'Pulmonology', 'Nephrology', 'Urology', 'Endocrinology & diabetes', 'Oncology', 'General surgery',
     'AYUSH (Ayurveda, Homeopathy, Unani, Siddha)', 'Diagnostics (lab & imaging)',
   ]);
-  expect(specialties.filter((s) => s.starter).map((s) => s.label)).toEqual(specialties.slice(0, 7).map((s) => s.label));
+  expect(specialties.every((s) => s.starter)).toBe(true);
   for (const s of specialties) expect(s.practitioner, s.key).toBeTruthy();
 });
 
@@ -352,8 +352,8 @@ test('a clinic is created with its primary specialty and no practice type', asyn
     // Every column must line up with its value.
     expect(clinic.registration_no).toBeNull();
     expect(clinic.specialties).toEqual(['cardiology', 'dental']);
-    const services = await q('SELECT DISTINCT specialty FROM clinic_services WHERE clinic_id = $1', [clinic.id]);
-    expect(services.map((s) => s.specialty), 'starter services only for specialties that have them').toEqual(['dental']);
+    const services = await q('SELECT DISTINCT specialty FROM clinic_services WHERE clinic_id = $1 ORDER BY specialty', [clinic.id]);
+    expect(services.map((s) => s.specialty), 'starter services for both').toEqual(['cardiology', 'dental']);
     // No starter setup step: all the starter content is always loaded, and no migration review is requested.
     for (const table of ['clinic_roles', 'clinic_message_templates', 'clinic_forms']) {
       expect((await one(`SELECT count(*)::int AS n FROM ${table} WHERE clinic_id = $1`, [clinic.id])).n, table).toBeGreaterThan(0);

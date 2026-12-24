@@ -64,7 +64,7 @@ export function addDaysIso(iso, days) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export const STATUS_LABEL = { trial: 'Trial', active: 'Active', past_due: 'Past due', suspended: 'Suspended (read-only)' };
+export const STATUS_LABEL = { trial: 'Trial', active: 'Active', past_due: 'Past due', suspended: 'Suspended' };
 
 export function statusLabel(clinic) {
   if (clinic.status === 'trial' && clinic.trialEndsAt) {
@@ -88,3 +88,10 @@ export const slugify = (s) =>
     .slice(0, 40);
 
 export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+/** One CSV cell. Text that a spreadsheet would run as a formula ("=…", "+…", "-…", "@…") is made plain with a leading quote. */
+export function csvCell(v) {
+  const s = String(v ?? '');
+  const risky = typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s);
+  return `"${(risky ? `'${s}` : s).replace(/"/g, '""')}"`;
+}

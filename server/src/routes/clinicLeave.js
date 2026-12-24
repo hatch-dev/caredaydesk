@@ -12,7 +12,7 @@ const ctx = async (req) => ({ clinic: await fresh(req), user: req.clinicUser, ip
 
 router.use('/leave', (req, _res, next) => {
   if (req.method !== 'GET' && req.clinic.status === 'suspended') {
-    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended and read-only. Contact CareDayDesk support.');
+    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended. Contact CareDayDesk support.');
   }
   next();
 });

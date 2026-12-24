@@ -36,6 +36,10 @@ export function errorHandler(err, req, res, _next) {
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: { code: 'BAD_JSON', message: 'The request body is not valid JSON.' } });
   }
+  // The database refused two bookings of one practitioner or room at the same time (migration 047).
+  if (err?.code === '23P01') {
+    return res.status(409).json({ error: { code: 'TAKEN', message: 'That time was just taken. Choose another.' } });
+  }
   // A file that isn't there (an uploaded logo since removed): a plain 404, not a server error.
   if (err?.status === 404 && err.expose === false) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.' } });

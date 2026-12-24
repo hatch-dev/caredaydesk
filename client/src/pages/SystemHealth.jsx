@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
+import { Empty, ListTable } from '../clinic/pageKit.jsx';
 import { fmtDateTime } from '../format.js';
 
 const size = (n) => (n == null ? '' : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
@@ -22,14 +23,14 @@ export default function SystemHealth() {
           <h1>System health</h1>
           <p className="sub">Platform services and message delivery. No clinical data.</p>
         </div>
-        <button className="btn" onClick={load}>Refresh</button>
+        <button type="button" className="btn" onClick={load}>Refresh</button>
       </div>
       <ErrorBox error={error} onRetry={load} />
       {!data ? (
         !error && <Loading />
       ) : (
         <>
-          <div className="stats">
+          <div className="stats health">
             <div className="stat">
               <div className="label">Database</div>
               <div className="row mt-4"><Badge tone="ok">Up</Badge><span className="small muted">{data.database.latencyMs} ms</span></div>
@@ -51,7 +52,10 @@ export default function SystemHealth() {
               <div className="label">Payments</div>
               <div className="mt-4"><Badge>{data.payments.mode}</Badge></div>
             </div>
-            <Stat label="Admin sessions active" value={data.activeAdminSessions} />
+            <div className="stat">
+              <div className="label">Virus scan of documents</div>
+              <div className="mt-4"><Badge tone={tone(data.virusScan.ok)}>{data.virusScan.mode}</Badge></div>
+            </div>
           </div>
           <div className="stats">
             <div className="stat">
@@ -66,20 +70,15 @@ export default function SystemHealth() {
                 <div className="hint">{data.backups.restoreTestAt ? `Restore tested ${fmtDateTime(data.backups.restoreTestAt)}${data.backups.restoreTestOk ? '' : ' (failed)'}` : 'Restore not tested yet'}</div>
               )}
             </div>
-            <div className="stat">
-              <div className="label">Virus scan of documents</div>
-              <div className="mt-4"><Badge tone={tone(data.virusScan.ok)}>{data.virusScan.mode}</Badge></div>
-            </div>
             <Stat label="Patient documents" value={data.documents.count} hint={data.documents.count ? `${size(data.documents.bytes)}, encrypted` : null} />
-          </div>
-          <div className="stats">
             <Stat label="Messages sent (24 h)" value={data.messages24h.sent + data.messages24h.logged} hint={data.messages24h.logged ? `${data.messages24h.logged} in dev log` : null} />
             <Stat label="Failed (24 h)" value={data.messages24h.failed} />
+            <Stat label="Admin sessions active" value={data.activeAdminSessions} />
           </div>
           <div className="card flush">
             <div className="card-head"><h2>Recent delivery failures</h2></div>
             {data.recentFailures.length ? (
-              <table className="table">
+              <ListTable className="compact">
                 <thead><tr><th>When</th><th>Clinic</th><th>Channel</th><th>To</th><th>Error</th></tr></thead>
                 <tbody>
                   {data.recentFailures.map((f) => (
@@ -92,9 +91,9 @@ export default function SystemHealth() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             ) : (
-              <div className="empty">No failures.</div>
+              <Empty icon="check">No failures.</Empty>
             )}
           </div>
         </>

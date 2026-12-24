@@ -45,6 +45,9 @@ const ROOM_SUGGESTIONS = {
   gastroenterology: [['Endoscopy room', 'room', 1, 'procedure']],
   urology: [['Uroflowmetry machine', 'equipment', 1, 'diagnostics']],
   general_surgery: [['Minor OT', 'room', 1, 'procedure']],
+  oncology: [['Private consultation room', 'room', 1, 'consultation']],
+  ayush: [['Therapy room', 'room', 1, 'therapy']],
+  diagnostics: [['Sample room', 'room', 1, 'diagnostics'], ['X-ray room', 'room', 1, 'diagnostics'], ['Ultrasound machine', 'equipment', 1, 'diagnostics']],
 };
 
 /** Suggestions for the clinic's specialties that it hasn't added yet. */
@@ -269,7 +272,7 @@ const money = (v) => (v == null ? null : Number(v));
 const serviceJson = (s) => ({
   id: s.id, specialty: s.specialty, specialtyLabel: SPECIALTY_LABEL[s.specialty] ?? s.specialty, name: s.name,
   durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), isActive: s.is_active,
-  description: s.description ?? '', taxRateId: s.tax_rate_id ?? null, deposit: money(s.deposit), onlineBooking: s.online_booking ?? true,
+  description: s.description ?? '', taxRateId: s.tax_rate_id ?? null, deposit: money(s.deposit), onlineBooking: s.online_booking ?? true, testOnly: !!s.test_only,
   resourceIds: s.resource_ids ?? [], resources: s.resources ?? [], offeredBy: s.offered_by ?? [],
   offered: s.offered !== false, // false: its specialty was removed from the clinic, so nobody can book it
 });
@@ -294,6 +297,7 @@ const serviceSchema = z.object({
   taxRateId: z.string({ error: 'Choose the tax' }).uuid('Choose the tax').nullable().default(null),
   deposit: amount('a deposit').default(null),
   onlineBooking: z.boolean().default(true),
+  testOnly: z.boolean().default(false),
   practitionerIds: z.array(z.string().uuid()).max(200).optional(),
   resourceIds: z.array(z.string().uuid()).max(10, 'Up to 10 rooms and equipment').default([]),
 });
@@ -381,9 +385,9 @@ export async function addService({ clinic, user, ip }, body) {
   const id = await tx(async (t) => {
     const s = (
       await t.query(
-        `INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min, price, is_active, description, tax_rate_id, deposit, online_booking, resource_ids)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-        [clinic.id, v.specialty, v.name, v.durationMin, v.bufferMin, v.price, v.isActive, v.description, v.taxRateId, v.deposit, v.onlineBooking, v.resourceIds],
+        `INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min, price, is_active, description, tax_rate_id, deposit, online_booking, resource_ids, test_only)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+        [clinic.id, v.specialty, v.name, v.durationMin, v.bufferMin, v.price, v.isActive, v.description, v.taxRateId, v.deposit, v.onlineBooking, v.resourceIds, v.testOnly],
       )
     ).rows[0];
     if (v.practitionerIds) await setOfferedBy(t, clinic.id, s.id, v.practitionerIds);
@@ -402,7 +406,7 @@ export async function getService(clinicId, id) {
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const SERVICE_LABELS = [
   ['name', 'Name'], ['specialty', 'Specialty'], ['durationMin', 'Length'], ['bufferMin', 'Buffer'], ['description', 'Description'],
-  ['price', 'Price'], ['taxRateId', 'Tax'], ['deposit', 'Deposit'], ['onlineBooking', 'Online booking'], ['isActive', 'Offered'],
+  ['price', 'Price'], ['taxRateId', 'Tax'], ['deposit', 'Deposit'], ['onlineBooking', 'Online booking'], ['testOnly', 'Test or scan only'], ['isActive', 'Offered'],
 ];
 
 /** Saves one service from the editor. Returns the labels of what changed. */
@@ -419,9 +423,9 @@ export async function updateService({ clinic, user, ip }, id, body) {
     await tx(async (t) => {
       await t.query(
         `UPDATE clinic_services SET name = $3, specialty = $4, duration_min = $5, buffer_min = $6, price = $7, is_active = $8, description = $9,
-                tax_rate_id = $10, deposit = $11, online_booking = $12, resource_ids = $13, updated_at = now()
+                tax_rate_id = $10, deposit = $11, online_booking = $12, resource_ids = $13, test_only = $14, updated_at = now()
           WHERE id = $1 AND clinic_id = $2`,
-        [id, clinic.id, v.name, v.specialty, v.durationMin, v.bufferMin, v.price, v.isActive, v.description, v.taxRateId, v.deposit, v.onlineBooking, v.resourceIds],
+        [id, clinic.id, v.name, v.specialty, v.durationMin, v.bufferMin, v.price, v.isActive, v.description, v.taxRateId, v.deposit, v.onlineBooking, v.resourceIds, v.testOnly],
       );
       if (changed.includes('Practitioners')) await setOfferedBy(t, clinic.id, id, offeredBy);
       await logChange(t, { clinic, user, ip, section: 'Services and prices', changed: `${v.name}: ${changed.join(', ').toLowerCase()}` });

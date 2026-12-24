@@ -3,15 +3,17 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { lastActivityAt } from '../api.js';
+import { useTitle } from '../title.js';
 import Icon from '../components/Icon.jsx';
+import { useScrollCue, useScrollTopOnOpen } from '../components/scroll.js';
 import logo from '../assets/logo.svg';
 import logoLight from '../assets/logo-light.svg';
 import { initials } from '../components/AdminLayout.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { patientLine, usePatientSearch } from './desk/deskKit.jsx';
+import TwoStepOn from './TwoStepOn.jsx';
 
-const IDLE_MS = 30 * 60_000;
 
 /**
  * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
@@ -56,9 +58,9 @@ export const NAV = [
   {
     section: 'Clinical',
     items: [
-      { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', perm: 'patients.view' },
-      { path: 'my-visits', label: 'My visits', icon: 'stethoscope', practitioner: true },
-      { path: 'treatment-plans', label: 'Treatment plans', icon: 'clipboard', perm: 'clinical.write' },
+      { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', perm: 'patients.view', records: true },
+      { path: 'my-visits', label: 'My visits', icon: 'stethoscope', when: seesVisits, records: true },
+      { path: 'treatment-plans', label: 'Treatment plans', icon: 'clipboard', perm: 'clinical.write', records: true },
     ],
   },
   {
@@ -66,8 +68,8 @@ export const NAV = [
     // Bill, collect, then refund if needed (reception requests refunds; managers approve them).
     items: [
       { path: 'invoices', label: 'Invoices', icon: 'receipt', perm: 'billing.invoices' },
-      { path: 'collections', label: 'Collections', icon: 'card', perm: 'billing.invoices' },
-      { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', perm: 'billing.invoices' },
+      { path: 'collections', label: 'Collections', icon: 'card', when: seesMoney },
+      { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', when: seesMoney },
     ],
   },
   {
@@ -79,6 +81,11 @@ export const NAV = [
     ],
   },
 ];
+
+/** My visits: practitioners, and the nurses and assistants who work with them. */
+function seesVisits(u) { return u.isPractitioner || (granted(u.permissions?.['clinical.vitals']) && u.role !== 'owner'); }
+/** The whole clinic's collections and refunds (server: billing.js seesAll). */
+function seesMoney(u) { return granted(u.permissions?.['billing.invoices']) && (granted(u.permissions?.['billing.refunds']) || u.permissions?.['calendar.view'] === 'all'); }
 
 /** A permission is granted when it is anything but "not allowed" (false, 'none' or a 0% limit). */
 export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
@@ -139,7 +146,7 @@ function PatientSearch() {
     setQ('');
     setOpen(false);
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!granted(user.permissions?.['patients.view'])) return <div className="topbar-search-spacer" />;
+  if (!granted(user.permissions?.['patients.view'])) return null;
   const ready = q.trim().length >= 2;
   return (
     <div className="topbar-search" ref={ref}>
@@ -180,8 +187,12 @@ const noteWhen = (iso) => {
     : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
-/** Alerts: what needs doing (setup steps, expired invites, overdue tasks) and the person's notifications (task updates). */
-function Alerts() {
+/**
+ * Alerts: what needs doing (setup steps, expired invites, overdue tasks) and the person's notifications (task updates).
+ * `compact` (the phone's menu bar): the bell with its count.
+ */
+let lastInput = Date.now(); // typing, clicking or scrolling anywhere in the app
+function Alerts({ compact = false }) {
   const { api, to } = useClinic();
   const location = useLocation();
   const { data, reload } = useClinicData('/alerts');
@@ -194,7 +205,7 @@ function Alerts() {
     setOpen(false);
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') notes.reload(); }, 60_000);
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') notes.reload({ background: Date.now() - lastInput > 60_000 }); }, 60_000);
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const alerts = data?.alerts ?? [];
@@ -207,9 +218,16 @@ function Alerts() {
   const count = alerts.length + unread;
   return (
     <div className="topbar-alerts" ref={ref}>
-      <button type="button" className={`btn sm${count ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
-        <Icon name="bell" size={15} /> Alerts{data ? ` · ${count}` : ''}
-      </button>
+      {compact ? (
+        <button type="button" className="icon-btn alerts-bell" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list" aria-label={`Alerts${data ? ` · ${count}` : ''}`}>
+          <Icon name="bell" size={21} />
+          {count > 0 && <span className="alerts-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+        </button>
+      ) : (
+        <button type="button" className={`btn sm${count ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
+          <Icon name="bell" size={15} /> Alerts{data ? ` · ${count}` : ''}
+        </button>
+      )}
       {open && (
         <div className="topbar-pop alerts-pop" id="alerts-list">
           <h2>Alerts</h2>
@@ -251,6 +269,25 @@ function Alerts() {
   );
 }
 
+/** Whether the sidebar shows beside the page (else a phone or tablet: a menu bar and a slide-out menu). */
+const WIDE = '(min-width: 1024px)';
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const m = window.matchMedia(WIDE);
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
+/** Pages that aren't in the menu. */
+const OTHER_PAGES = [['appointments', 'Book appointment'], ['visits', 'Visit']];
+/** The menu's name for the page at `path` (inside the workspace), for the browser tab. */
+const pageLabel = (path) => NAV.flatMap((s) => s.items).filter((i) => path === i.path || path.startsWith(`${i.path}/`))
+  .sort((a, b) => b.path.length - a.path.length)[0]?.label ?? OTHER_PAGES.find(([p]) => path.startsWith(p))?.[1];
+
 function NavItem({ item, to }) {
   const location = useLocation();
   const base = to(item.match ?? item.path);
@@ -266,24 +303,31 @@ function NavItem({ item, to }) {
 export default function ClinicLayout() {
   const { info, user, signOut, to } = useClinic();
   const meta = useClinicData('/meta');
+  const [twoStep, setTwoStep] = useState(false);
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const closeRef = useRef(null);
+  const wide = useWide();
+  const navRef = useScrollCue('a.active', `${location.pathname}${open}`);
+  useScrollTopOnOpen();
+  useTitle(pageLabel(location.pathname.slice(to().length).replace(/^\/+/, '')), info.clinic.name);
 
-  // The server signs staff out after 30 minutes idle; mirror that so an idle front-desk screen locks itself.
+  // The server signs staff out after the clinic's idle time (Audit & data); mirror that so an idle front-desk screen
+  // locks itself.
+  const idleMinutes = meta.data?.idleMinutes ?? 30;
   useEffect(() => {
-    let lastInput = Date.now();
+    lastInput = Date.now();
     const bump = () => (lastInput = Date.now());
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const timer = setInterval(() => {
-      if (Date.now() - Math.max(lastInput, lastActivityAt) > IDLE_MS) signOut('You were signed out after 30 minutes idle. Sign in again.');
+      if (Date.now() - Math.max(lastInput, lastActivityAt) > idleMinutes * 60_000) signOut(`You were signed out after ${idleMinutes} minutes idle. Sign in again.`);
     }, 30_000);
     return () => {
       clearInterval(timer);
       events.forEach((e) => window.removeEventListener(e, bump));
     };
-  }, [signOut]);
+  }, [signOut, idleMinutes]);
 
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
@@ -299,7 +343,8 @@ export default function ClinicLayout() {
   }, [open]);
 
   const clinic = info.clinic;
-  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => canSee(user, i)) })).filter((s) => s.items.length);
+  // CareDayDesk support sees the setup and staff pages only.
+  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!user?.support || ['setup', 'staff'].includes(i.path)) && canSee(user, i) && !(i.records && meta.data?.clinicalRecords === false)) })).filter((s) => s.items.length);
   return (
     <div className={`shell clinic-shell${open ? ' nav-open' : ''}`}>
       <aside className="sidebar clinic-sidebar" id="sidebar" aria-label="Main menu">
@@ -310,7 +355,7 @@ export default function ClinicLayout() {
           </button>
         </div>
 
-        <nav className="clinic-nav" aria-label="Main">
+        <nav className="clinic-nav" aria-label="Main" ref={navRef}>
           {sections.map((s) => (
             <div key={s.section ?? 'top'} className="clinic-nav-group">
               {s.section && <p className="clinic-nav-section">{s.section}</p>}
@@ -325,11 +370,17 @@ export default function ClinicLayout() {
             <b>{user?.name}</b>
             <span>{user?.roleLabel}</span>
           </div>
+          {user?.canTurnOnTwoStep && (
+            <button type="button" className="icon-btn" onClick={() => setTwoStep(true)} aria-label="Turn on 2-step sign-in" title="Turn on 2-step sign-in">
+              <Icon name="shield" size={18} />
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
             <Icon name="logout" size={18} />
           </button>
         </div>
       </aside>
+      {twoStep && <TwoStepOn onClose={() => setTwoStep(false)} />}
       <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
 
       <div className="shell-main">
@@ -338,7 +389,7 @@ export default function ClinicLayout() {
             <Icon name="menu" size={22} />
           </button>
           <ClinicBrand clinic={clinic} to={to()} />
-          <span className="mobile-bar-spacer" aria-hidden="true" />
+          {!wide && <Alerts compact />}
         </header>
         {meta.error ? (
           <div className="page"><ErrorBox error={meta.error} onRetry={meta.reload} /></div>
@@ -348,10 +399,10 @@ export default function ClinicLayout() {
           <MetaContext.Provider value={meta.data}>
             <div className="clinic-topbar-wrap">
               <header className="clinic-topbar">
-                <PatientSearch />
-                <div className="clinic-topbar-right">
-                  <Alerts />
-                </div>
+                {user?.support
+                  ? <p className="small"><b>Support access, view only</b> until {new Date(user.support.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
+                  : <PatientSearch />}
+                {wide && <div className="clinic-topbar-right"><Alerts /></div>}
               </header>
             </div>
             <Outlet />

@@ -21,7 +21,7 @@ export default function Plans() {
       {!plans ? (
         !error && <Loading />
       ) : (
-        <div className="three-col">
+        <div className="plan-grid">
           {plans.map((p) => (
             <div key={p.code} className="card">
               <div className="row">

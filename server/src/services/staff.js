@@ -9,7 +9,7 @@ import { SPECIALTIES, specialtyInfo } from '../catalog.js';
 import { pool, query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
-import { accessGroups, accessLines, effectiveSettings, granted, roleKeyOf } from '../lib/clinicRoles.js';
+import { accessGroups, accessLines, granted, personSettings, roleKeyOf } from '../lib/clinicRoles.js';
 import { decrypt } from '../lib/crypto.js';
 import { config, uploadUrl } from '../config.js';
 import { verifyTotp } from '../lib/totp.js';
@@ -350,7 +350,7 @@ export async function staffDetail(clinic, id, viewer) {
   const invitedBy = u.invited_by ? (await query('SELECT name FROM clinic_users WHERE id = $1', [u.invited_by])).rows[0]?.name : null;
   const isOwner = u.role === 'owner';
   const isSelf = u.id === viewer.id;
-  const perms = effectiveSettings(roleKeyOf(u.role), u.role_settings);
+  const perms = personSettings({ ...u, practitioner_settings: (await query("SELECT settings FROM clinic_roles WHERE clinic_id = $1 AND key = 'practitioner'", [clinic.id])).rows[0]?.settings });
   // People whose role manages the clinic are changed by the owner only.
   const ownerOnly = managesClinic(roleRowOf(u)) && viewer.role !== 'owner';
   return {
@@ -395,9 +395,9 @@ export async function staffDetail(clinic, id, viewer) {
       auditLog: granted(viewer.permissions?.['audit.view']),
       resendInvite: u.status === 'invited' && !ownerOnly,
       cancelInvite: u.status === 'invited' && !isOwner && !ownerOnly,
-      passwordReset: u.status === 'active' && !isSelf,
-      signOut: u.status === 'active' && !isSelf && sessions.length > 0,
-      editProfile: u.is_practitioner && u.status !== 'disabled',
+      passwordReset: u.status === 'active' && !isSelf && !ownerOnly,
+      signOut: u.status === 'active' && !isSelf && !ownerOnly && sessions.length > 0,
+      editProfile: u.is_practitioner && u.status !== 'disabled' && (isSelf || !ownerOnly),
       editAssists: u.role === 'nurse' && u.status !== 'disabled',
     },
     ownerOnly,
@@ -414,13 +414,31 @@ function guardOther(u, viewer, what) {
   }
 }
 
+/** The account and profile of someone who manages the clinic are the owner's (and their own) to change. */
+function guardAbove(u, viewer, what) {
+  if (u.id !== viewer.id && managesClinic(roleRowOf(u)) && viewer.role !== 'owner') {
+    throw new HttpError(403, 'OWNER_ONLY', `Only the owner can ${what} of someone who manages the clinic.`);
+  }
+}
+
 /** The signed-in person's own authenticator code, to confirm a sensitive change. Each code works once. */
 export async function checkOwnCode(t, userId, code) {
+  // Counted outside the caller's transaction, which a wrong code undoes.
+  const key = `code:${userId}`;
+  const tries = (await query(
+    `INSERT INTO login_throttle (email, failed_count, updated_at) VALUES ($1, 1, now())
+     ON CONFLICT (email) DO UPDATE SET updated_at = CASE WHEN login_throttle.failed_count >= $3 AND login_throttle.updated_at > now() - make_interval(mins => $2) THEN login_throttle.updated_at ELSE now() END,
+       failed_count = CASE WHEN login_throttle.updated_at > now() - make_interval(mins => $2) THEN login_throttle.failed_count + 1 ELSE 1 END
+     RETURNING failed_count`,
+    [key, config.lockMinutes, config.maxMfaFailures],
+  )).rows[0].failed_count;
+  if (tries > config.maxMfaFailures) throw validationError({ code: `Too many wrong codes. Wait ${config.lockMinutes} minutes, then try again.` });
   const me = (await t.query('SELECT totp_enabled, totp_secret_enc, totp_last_counter FROM clinic_users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
   if (!me?.totp_enabled || !me.totp_secret_enc) throw validationError({ code: 'Turn on 2-step sign-in for your own account first.' });
   const counter = /^\d{6}$/.test(code ?? '') ? verifyTotp(decrypt(me.totp_secret_enc), code, { lastCounter: me.totp_last_counter }) : null;
   if (counter == null) throw validationError({ code: "That code didn't work. Codes change every 30 seconds." });
   await t.query('UPDATE clinic_users SET totp_last_counter = $2 WHERE id = $1', [userId, counter]);
+  await t.query('DELETE FROM login_throttle WHERE email = $1', [key]);
 }
 
 const changeRoleSchema = z.object({
@@ -483,6 +501,7 @@ export async function changeRole(ctx, id, body) {
 export async function updateProfile(ctx, id, body) {
   const { clinic } = ctx;
   const u = await loadStaff(clinic.id, id);
+  guardAbove(u, ctx.user, 'change the profile');
   if (!u.is_practitioner) throw new HttpError(409, 'NOT_PRACTITIONER', 'Only practitioners have a profile for patients.');
   const p = await checkProfile(clinic, body);
   const before = {
@@ -640,6 +659,7 @@ export async function sendPasswordReset(ctx, id) {
   const { clinic, user, ip } = ctx;
   const u = await loadStaff(clinic.id, id);
   if (u.status !== 'active') throw new HttpError(409, 'NOT_ACTIVE', 'They haven’t set up their account yet. Resend the invite instead.');
+  guardAbove(u, user, 'reset the password');
   if (u.id === user.id) throw new HttpError(409, 'SELF', 'Use “Forgot password?” on the sign-in page to reset your own password.');
   const result = await sendClinicPasswordReset({ clinic, user: u, by: user, ip });
   return { email: u.email, status: result.status };
@@ -649,6 +669,7 @@ export async function signOutEverywhere(ctx, id) {
   const { clinic, user } = ctx;
   const u = await loadStaff(clinic.id, id);
   if (u.id === user.id) throw new HttpError(409, 'SELF', 'Use Sign out in the menu to sign yourself out.');
+  guardAbove(u, user, 'end the sign-ins');
   const { rowCount } = await query('DELETE FROM clinic_sessions WHERE clinic_user_id = $1', [u.id]);
   await query('DELETE FROM clinic_trusted_devices WHERE clinic_user_id = $1', [u.id]);
   if (rowCount) await logStaff(pool, ctx, 'staff.signed_out', u, { sessions: rowCount });
@@ -667,6 +688,7 @@ export function sniffPhoto(buf) {
 export async function setPhoto(ctx, id, file) {
   const { clinic } = ctx;
   const u = await loadStaff(clinic.id, id);
+  guardAbove(u, ctx.user, 'change the photo');
   if (!u.is_practitioner) throw new HttpError(409, 'NOT_PRACTITIONER', 'Only practitioners have a photo for patients.');
   if (!file) throw new HttpError(400, 'NO_FILE', 'Choose a JPG, PNG or WebP photo.');
   const ext = sniffPhoto(file.buffer);
@@ -685,6 +707,7 @@ export async function setPhoto(ctx, id, file) {
 export async function removePhoto(ctx, id) {
   const { clinic } = ctx;
   const u = await loadStaff(clinic.id, id);
+  guardAbove(u, ctx.user, 'change the photo');
   if (!u.photo_path) return { photoUrl: null };
   await tx(async (t) => {
     await t.query('UPDATE clinic_users SET photo_path = NULL WHERE id = $1', [u.id]);

@@ -10,6 +10,7 @@ import { dueOf, PAYMENT_STATE, paymentStateOf } from './billing.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendChosen } from './messages.js';
+import { signedFormJson } from './clinicForms.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -317,19 +318,8 @@ export async function decidePlan(account, id, body = {}, ip = null) {
 // ---------------------------------------------------------------- signed forms
 /** GET /portal/records/forms/:id: a signed form as it was signed. */
 export async function signedForm(account, id) {
-  const f = isUuid(id) && (await query(
-    `SELECT r.*, c.display_name AS clinic, c.timezone, p.name AS patient FROM patient_form_responses r
-       JOIN patients p ON p.id = r.patient_id JOIN clinics c ON c.id = r.clinic_id WHERE r.id = $1 AND p.account_id = $2`,
-    [id, account.id],
-  )).rows[0];
-  if (!f) throw new HttpError(404, 'NOT_FOUND', 'That form couldn’t be found.');
-  const at = localParts(f.signed_at, f.timezone || 'UTC');
-  return {
-    form: {
-      title: f.title, version: f.version, clinic: f.clinic, patient: f.patient, body: f.body, answers: f.answers ?? [],
-      signedName: f.signed_name, date: at.date, time: at.time,
-    },
-  };
+  const { capturedBy, ...form } = await signedFormJson(id, 'p.account_id = $2', [account.id]);
+  return { form };
 }
 
 // ---------------------------------------------------------------- what the clinic shared
@@ -364,5 +354,27 @@ export async function visitSummary(account, id) {
       service: v.service, practitioner: v.practitioner, clinic: v.clinic, phone: v.clinic_phone, patient: v.patient, date: at.date, time: at.time,
       diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: v.prescription ?? [],
     },
+  };
+}
+
+/** The rest of "Download my data": invoices, receipts, plans, and what the clinics shared (visit summaries in full). */
+export async function exportRecords(account) {
+  const { bills: invoices, records } = await bills(account);
+  const { ids } = await peopleOf(account);
+  const plans = (await query(
+    `SELECT tp.title, tp.version, tp.status, tp.created_at, c.display_name AS clinic, p.name AS patient,
+            (SELECT json_agg(json_build_object('stage', it.stage, 'name', it.name, 'price', it.price, 'status', it.status) ORDER BY it.stage, it.sort)
+               FROM treatment_plan_items it WHERE it.plan_id = tp.id) AS items
+       FROM treatment_plans tp JOIN clinics c ON c.id = tp.clinic_id JOIN patients p ON p.id = tp.patient_id
+      WHERE tp.patient_id = ANY($1) AND tp.status <> 'draft' ORDER BY tp.created_at`,
+    [ids],
+  )).rows;
+  const visits = [];
+  for (const r of records.filter((x) => x.type === 'visit')) visits.push((await visitSummary(account, r.id)).summary);
+  return {
+    invoices: invoices.map(({ id, clinicSlug, paying, receipts, ...i }) => ({ ...i, receipts: receipts.map(({ id: _, ...x }) => x) })),
+    treatmentPlans: plans,
+    documents: records.filter((x) => x.type === 'document').map(({ title, date, clinic, patient }) => ({ title, date, clinic, patient })),
+    visits,
   };
 }

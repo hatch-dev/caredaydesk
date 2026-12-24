@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { BASE, api } from '../api.js';
+import { useTitle } from '../title.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
 import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../components/PhoneInput.jsx';
@@ -115,6 +116,7 @@ export const lastClinicSlug = () => { try { return localStorage.getItem(CLINIC_K
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
 export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
+  useTitle(title);
   const onMyPages = useLocation().pathname.startsWith('/my');
   // Every booking step is wide from the first paint, and steps 1 to 5 keep the "Your booking" column while they load
   // (a placeholder until the summary arrives), so nothing narrows and then stretches once the data is in.

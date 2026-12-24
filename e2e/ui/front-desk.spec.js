@@ -1,7 +1,7 @@
 // Front desk in the browser (R01–R05): register a patient (and a possible duplicate), find them from the top bar, book
 // from their record, a walk-in through the day's queue, and the calendar's side panel with cancel.
 import { test, expect } from '../support/fixtures.js';
-import { resetAuthState } from '../support/db.js';
+import { q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { makeBookable } from '../support/portal.js';
@@ -10,6 +10,9 @@ const C = { name: 'QA Desk UI Dental', slug: 'qa-ui-desk', ownerEmail: 'qa-ui-de
 const HEADERS = { 'X-Requested-With': 'caredaydesk' };
 let adminSecret;
 let svc;
+
+// One long walk through the desk, with real 2-step codes: it needs more than the usual minute.
+test.describe.configure({ timeout: 120_000 });
 
 test.beforeAll(async ({ apiServer }) => {
   await apiServer.restart();
@@ -246,6 +249,11 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await shot(page, 'desk-today.png');
     await row.getByRole('button', { name: 'Send in P Sharma' }).click();
     await expect(row).toContainText('In treatment');
+    // The practitioner completes it by signing; the desk can only where the clinic keeps no clinical records here.
+    await expect(row.getByRole('link', { name: 'Open visit: P Sharma' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Complete P Sharma' })).toHaveCount(0);
+    await q(`UPDATE clinics SET settings = coalesce(settings, '{}') || '{"clinicalRecords": false}' WHERE slug = $1`, [C.slug]);
+    await page.reload();
     await row.getByRole('button', { name: 'Complete P Sharma' }).click();
     await expect(row).toContainText('Completed');
     await expect(page.locator('.today-stats')).toContainText('Completed1');

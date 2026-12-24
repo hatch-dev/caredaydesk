@@ -16,6 +16,7 @@ const waitedFor = (since) => {
 };
 
 const ACTION_LABEL = { check_in: 'Check in', send_in: 'Send in', complete: 'Complete', no_show: 'No-show' };
+const DONE = { check_in: 'checked in', send_in: 'sent in', complete: 'completed', no_show: 'marked no-show', undo_check_in: 'check-in undone, back to scheduled', leave: 'left without being seen' };
 // Each count is also the queue's filter: click one to see only those, click it again for everyone.
 const STATUSES = [
   ['confirmed', 'Scheduled', 'calendar'], ['arrived', 'Arrived', 'users'], ['in_treatment', 'In treatment', 'stethoscope'],
@@ -67,7 +68,7 @@ export function CancelDialog({ appt, reasons, onClose, onDone }) {
         </>
       )}
     >
-      <p className="muted">{appt.service} with {appt.practitioner}. A paid deposit is refunded unless the patient cancels late.</p>
+      <p className="muted">{appt.service} with {appt.practitioner}. A paid deposit goes to Refunds for approval, unless the patient cancels late.</p>
       <div className="field mt-12">
         <label htmlFor="cancel-reason">Reason</label>
         <select id="cancel-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)}>
@@ -80,8 +81,8 @@ export function CancelDialog({ appt, reasons, onClose, onDone }) {
   );
 }
 
-/** The ⋯ menu of a queue row: reschedule and cancel. */
-function RowMenu({ a, onCancel }) {
+/** The ⋯ menu of a queue row: reschedule and cancel, or once here: undo the check-in, or they left. */
+function RowMenu({ a, onCancel, onAct }) {
   const { to } = useClinic();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -94,6 +95,8 @@ function RowMenu({ a, onCancel }) {
   const items = [
     a.actions.includes('reschedule') && <Link key="r" role="menuitem" to={to(`appointments/new?reschedule=${a.id}`)}>Reschedule</Link>,
     a.actions.includes('cancel') && <button key="c" role="menuitem" type="button" onClick={() => { setOpen(false); onCancel(a); }}>Cancel…</button>,
+    a.actions.includes('undo_check_in') && <button key="u" role="menuitem" type="button" onClick={() => { setOpen(false); onAct(a, 'undo_check_in'); }}>Undo check-in</button>,
+    a.actions.includes('leave') && <button key="l" role="menuitem" type="button" onClick={() => { setOpen(false); onAct(a, 'leave'); }}>Left without being seen</button>,
   ].filter(Boolean);
   if (!items.length) return null;
   return (
@@ -147,7 +150,7 @@ export function TodayBoard({ embedded = false }) {
     if (location.state?.notice) navigate('.', { replace: true, state: null });
   }, [location.state, navigate]);
   useEffect(() => {
-    const t = setInterval(reload, 60_000);
+    const t = setInterval(() => reload({ background: true }), 60_000);
     return () => clearInterval(t);
   }, [reload]);
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
@@ -157,8 +160,8 @@ export function TodayBoard({ embedded = false }) {
     setBusy(`${a.id}:${action}`);
     setFailure(null);
     try {
-      await api(`/appointments/${a.id}/status`, { method: 'POST', body: { action } });
-      setMessage(`${a.patient.name}: ${ACTION_LABEL[action].toLowerCase()}${action === 'no_show' ? '' : action === 'check_in' ? 'ed' : action === 'send_in' ? '' : 'd'}.`.replace('check ined', 'checked in').replace('send in.', 'sent in.').replace('no-show.', 'marked no-show.'));
+      const r = await api(`/appointments/${a.id}/status`, { method: 'POST', body: { action } });
+      setMessage(`${a.patient.name}: ${DONE[action]}.${r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`);
       await reload();
     } catch (err) {
       setFailure(err);
@@ -170,7 +173,7 @@ export function TodayBoard({ embedded = false }) {
     setFailure(null);
     try {
       const r = await api(`/waitlist/${w.id}/offer`, { method: 'POST' });
-      setMessage(`Offered ${w.patient} ${r.when} by ${r.sent.join(' and ')}.`);
+      setMessage(r.later ? `${w.patient} will be offered ${r.when} when quiet hours end (${r.later}).` : `Offered ${w.patient} ${r.when} by ${r.sent.join(' and ')}.`);
       await reload();
     } catch (err) {
       setFailure(err);
@@ -210,6 +213,7 @@ export function TodayBoard({ embedded = false }) {
         </div>
         <div className="head-actions">
           {data.canRegister && <Link to={to('patients/new')} className="btn">Register patient</Link>}
+          {data.canSqueeze && <Link to={to('urgent')} className="btn">+ Urgent visit</Link>}
           {data.canBook && <Link to={to('appointments/new?mode=walk_in')} className="btn">+ Walk-in</Link>}
           {data.canBook && <Link to={to('appointments/new')} className="btn primary">+ Book appointment</Link>}
         </div>
@@ -265,6 +269,7 @@ export function TodayBoard({ embedded = false }) {
                     <tr key={a.id} className={`queue-row is-${a.status}`}>
                       <td className="queue-time">
                         <b>{a.time}</b>
+                        {a.urgent && <span className="badge error">Urgent</span>}
                         {a.walkIn && <span className="badge muted">Walk-in</span>}
                       </td>
                       <td>
@@ -299,11 +304,12 @@ export function TodayBoard({ embedded = false }) {
                               {busy === `${a.id}:${x}` ? '…' : ACTION_LABEL[x]}
                             </button>
                           ))}
-                          {(a.visit || a.actions.includes('check_in')) && (a.visit?.signed && !a.visit.closed
+                          {!data.clinicalRecords && a.status === 'completed' && data.canBill && <Link className="btn sm" to={to(`patients/${a.patient.id}/invoice`)} aria-label={`Bill ${a.patient.name}`}>Bill</Link>}
+                          {data.clinicalRecords && (a.visit || a.actions.includes('check_in')) && (a.visit?.signed && !a.visit.closed
                             ? <Link className="btn sm primary" to={to(`visits/${a.id}`)} aria-label={`Bill ${a.patient.name}`}>Bill</Link>
                             : <Link className="btn sm" to={to(`visits/${a.id}`)} aria-label={`Open visit: ${a.patient.name}`}>Visit</Link>)}
                           {a.actions.includes('rebook') && <Link className="btn sm" to={to(`appointments/new?patient=${a.patient.id}`)}>Rebook</Link>}
-                          <RowMenu a={a} onCancel={setCancelling} />
+                          <RowMenu a={a} onCancel={setCancelling} onAct={act} />
                         </div>
                       </td>
                     </tr>,
@@ -316,6 +322,23 @@ export function TodayBoard({ embedded = false }) {
         </section>
 
         <div className="desk-col">
+          {data.urgent?.length > 0 && (
+            <SideCard id="urgent-title" icon="siren" tone="red" title="Urgent requests" count={data.urgent.length} countTone="error">
+              <ul className="side-list">
+                {data.urgent.map((r) => (
+                  <li key={r.id} className="urgent-item">
+                    <span className="side-main">
+                      <b>{r.name}</b>
+                      <span className="side-meta">{r.problem} · pain {r.pain}/10 · waiting {r.waitingMin} min</span>
+                      {r.flags.length > 0 && <span className="badge error">Danger sign</span>}
+                      <span className={`side-meta${r.overdue ? ' late' : ''}`}>{r.status === 'called' ? `Called at ${r.calledAt}` : `Call back ${r.callBy}${r.overdue ? ' · overdue' : ''}`}</span>
+                    </span>
+                    <Link className="btn sm primary" to={to(`urgent?request=${r.id}`)} aria-label={`Handle the request of ${r.name}`}>Handle</Link>
+                  </li>
+                ))}
+              </ul>
+            </SideCard>
+          )}
           {data.newOnline?.length > 0 && (
             <SideCard id="online-title" icon="globe" tone="blue" title="New online bookings" count={data.newOnline.length} countTone="info">
               <ul className="side-list">
@@ -352,7 +375,7 @@ export function TodayBoard({ embedded = false }) {
                               ? <span className="wl-chip muted">Offer ended</span>
                               : <span className="wl-chip warn"><i aria-hidden="true" />Waiting {waitedFor(w.since)}</span>}
                         </div>
-                        <span className="wl-meta">{w.service} · {w.practitioner}</span>
+                        <span className="wl-meta">{w.service} · {w.practitioner}{w.mobile && <> · <a href={`tel:${w.mobile.replace(/[^+0-9]/g, '')}`}>{w.mobile}</a></>}</span>
                         {w.offer && <span className="wl-meta ok"><Icon name="calendar" size={12} />{w.offer.when}</span>}
                       </div>
                       {data.canBook && (

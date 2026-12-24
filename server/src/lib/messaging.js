@@ -33,9 +33,9 @@ export function channelStatus() {
   return { whatsapp: devLog(config.whatsappProvider), sms: devLog(config.smsProvider), email: transporter ? 'connected' : devLog('dev-log') };
 }
 
-// Patient messages (patientId given) keep their subject and text, for the patient's record and for sending again.
+// Patient messages (patientId given, or someone on the waiting list) keep their subject and text, for the patient's record and for sending again.
 async function logMessage({ clinicId, channel, recipient, template, status, error = null, patientId = null, subject = null, body = null, retryOf = null, sentBy = null }) {
-  const keep = patientId != null;
+  const keep = patientId != null || template === 'waitlist_offer';
   return (await query(
     `INSERT INTO message_log (clinic_id, channel, recipient, template, status, error, patient_id, subject, body, retry_of, sent_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,

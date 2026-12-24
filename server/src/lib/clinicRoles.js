@@ -34,12 +34,13 @@ export const PERMISSIONS = [
       { key: 'calendar.view', label: 'Calendar', hint: 'Whose appointments they see', kind: 'scope', options: SCOPE() },
       { key: 'appointments.manage', label: 'Book, reschedule, cancel', hint: 'Including walk-ins and the waiting list', kind: 'scope', options: SCOPE('Own appointments') },
       { key: 'appointments.late_move', label: 'Move bookings inside the cutoff', hint: 'After the free-cancellation time; it is logged', kind: 'bool' },
+      { key: 'appointments.urgent', label: 'Fit in urgent patients', hint: 'Handle urgent requests and squeeze someone in over another booking; it is logged', kind: 'bool' },
     ],
   },
   {
     group: 'Clinical',
     items: [
-      { key: 'clinical.view', label: 'Clinical notes and documents', hint: 'History, attachments, consent', kind: 'scope', options: SCOPE(), sensitive: true },
+      { key: 'clinical.view', label: 'Clinical notes and documents', hint: 'History, attachments, consent. Opening the note of a patient they aren’t treating is logged', kind: 'scope', options: SCOPE(), sensitive: true },
       { key: 'clinical.write', label: 'Write notes and treatment plans', hint: 'Sign visit notes', kind: 'bool' },
       { key: 'clinical.vitals', label: 'Record vitals and intake', hint: 'Before the practitioner sees the patient', kind: 'bool' },
       {
@@ -94,22 +95,23 @@ export const SYSTEM_ROLES = [
   {
     key: 'manager', name: 'Clinic manager', description: 'Day-to-day running: prices, staff, reports, refund approvals', require2fa: true, bookable: false,
     settings: {
-      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
-      'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true, 'tasks.assign': 'all',
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
+      'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true, 'tasks.assign': 'all',
     },
   },
   {
     key: 'practitioner', name: 'Practitioner', description: 'Own calendar, patients, notes and treatment plans. Bookable by patients.', require2fa: true, bookable: true,
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'own', 'calendar.view': 'own', 'appointments.manage': 'own',
-      'clinical.view': 'own', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
-      'billing.invoices': 'view', 'billing.discount': 10, 'reports.view': 'own', 'tasks.assign': 'own',
+      'appointments.urgent': true,
+      'clinical.view': 'all', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
+      'billing.invoices': 'full', 'billing.discount': 10, 'reports.view': 'own', 'tasks.assign': 'own',
     },
   },
   {
     key: 'reception', name: 'Reception', description: 'Registration, bookings, check-in, invoices and payments', require2fa: true, bookable: false,
     settings: {
-      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true,
+      ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'billing.invoices': 'full', 'billing.discount': 5, 'tasks.assign': 'own',
     },
   },
@@ -134,6 +136,23 @@ export function effectiveSettings(key, stored) {
   for (const k of PERMISSION_KEYS) if (stored && stored[k] !== undefined && valid(k, stored[k])) out[k] = stored[k];
   return out;
 }
+
+/**
+ * What one person may do: their role's settings. An owner or manager with a practitioner profile also has everything the
+ * clinic's Practitioner role gives; an owner without one doesn't write clinical notes.
+ * `u`: { role, is_practitioner, role_settings, practitioner_settings } (see PERSON_SETTINGS).
+ */
+export function personSettings(u) {
+  const key = roleKeyOf(u.role);
+  const own = effectiveSettings(key, u.role_settings);
+  if (key !== 'owner' && key !== 'manager') return own;
+  if (!u.is_practitioner) return key === 'owner' ? { ...own, 'clinical.write': false, 'clinical.vitals': false } : own;
+  const also = effectiveSettings('practitioner', u.practitioner_settings);
+  return Object.fromEntries(PERMISSION_KEYS.map((k) => [k, rank(k, also[k]) > rank(k, own[k]) ? also[k] : own[k]]));
+}
+/** SQL for personSettings: the settings of the person's role, and of the clinic's Practitioner role. `u`: clinic_users. */
+export const PERSON_SETTINGS = `(SELECT r.settings FROM clinic_roles r WHERE r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END) AS role_settings,
+  (SELECT r.settings FROM clinic_roles r WHERE r.clinic_id = u.clinic_id AND r.key = 'practitioner') AS practitioner_settings`;
 
 export const defaultSettings = (key) => (SYSTEM_ROLE[key] ? { ...SYSTEM_ROLE[key].settings } : null);
 

@@ -5,6 +5,7 @@ import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ReadOnlyNote } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
+import { Empty, ListTable } from './pageKit.jsx';
 
 export default function SetupForms() {
   const { user, to } = useClinic();
@@ -29,34 +30,32 @@ export default function SetupForms() {
           {can && <Link className="btn sm" to={to('setup/forms/new')}>+ New form</Link>}
         </div>
         {data.forms.length === 0 ? (
-          <p className="rooms-empty muted">No forms yet. Add an intake form or a consent form.</p>
+          <Empty icon="clipboard">No forms yet. Add an intake form or a consent form.</Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">Form</th><th scope="col">Specialty</th><th scope="col">When</th><th scope="col">Status</th>
-                  <th scope="col"><span className="sr-only">Actions</span></th>
+          <ListTable className="compact">
+            <thead>
+              <tr>
+                <th scope="col">Form</th><th scope="col">Specialty</th><th scope="col">When</th><th scope="col">Status</th>
+                <th scope="col"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.forms.map((f) => (
+                <tr key={f.id}>
+                  <td className="name">{f.title}</td>
+                  <td>{f.specialtyLabel}</td>
+                  <td>{f.timingLabel}</td>
+                  <td><span className={`badge ${f.status === 'ready' ? 'ok' : 'warn'}`}>{f.status === 'ready' ? 'Ready' : 'Draft'}</span></td>
+                  <td className="act">
+                    <Link className="btn sm" to={to(`setup/forms/${f.id}`)} aria-label={`${can ? 'Edit' : 'View'} ${f.title}`}>{can ? 'Edit' : 'View'}</Link>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {data.forms.map((f) => (
-                  <tr key={f.id}>
-                    <td className="name">{f.title}</td>
-                    <td>{f.specialtyLabel}</td>
-                    <td>{f.timingLabel}</td>
-                    <td><span className={`badge ${f.status === 'ready' ? 'ok' : 'warn'}`}>{f.status === 'ready' ? 'Ready' : 'Draft'}</span></td>
-                    <td style={{ textAlign: 'right' }}>
-                      <Link className="btn sm" to={to(`setup/forms/${f.id}`)} aria-label={`${can ? 'Edit' : 'View'} ${f.title}`}>{can ? 'Edit' : 'View'}</Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </ListTable>
         )}
       </section>
-      <p className="card setup-form-card mt-16">
+      <p className="muted small mt-12">
         Patients fill these in the portal after booking or on a tablet at check-in. Signed consents are saved to the patient record with date and version.
       </p>
     </>

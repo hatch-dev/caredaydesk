@@ -17,7 +17,7 @@ import { checkAddress, schemas, stateFor } from './clinicSetup.js';
 import { stateCodeOf } from './clinicProfile.js';
 import { DAYS, TIME, minutes, reopenRooms } from './clinicWorkspace.js';
 import { clinicToday } from './staff.js';
-import { loadBookingData, offering } from './availability.js';
+import { clinicalRecordsOn, loadBookingData, offering } from './availability.js';
 import { rulesSummary } from './bookingRules.js';
 import { OFFERED } from '../lib/offered.js';
 
@@ -48,6 +48,7 @@ export async function profileJson(c) {
       postalCode: c.postal_code ?? '', addressLine: c.address_line, addressLine2: c.address_line2 ?? '', phone: c.phone, email: c.email,
     },
     hours: c.opening_hours,
+    clinicalRecords: clinicalRecordsOn(c),
     location: c.latitude == null ? null : { latitude: c.latitude, longitude: c.longitude },
   };
 }
@@ -55,7 +56,7 @@ export async function profileJson(c) {
 const PROFILE_FIELDS = {
   displayName: 'clinic name', phone: 'phone', email: 'email', about: 'about the clinic',
   addressLine: 'address line 1', addressLine2: 'address line 2', city: 'city', state: 'state', postalCode: 'postal code',
-  location: 'map location',
+  location: 'map location', clinicalRecords: 'clinical records',
 };
 /** A coordinate: blank clears it; left out keeps what is saved. */
 const coordinate = (min, max, what) => z.preprocess(
@@ -68,6 +69,7 @@ const profileSchema = schemas[1]
     about: z.string().trim().max(300, 'Use at most 300 characters').default(''),
     latitude: coordinate(-90, 90, 'latitude'),
     longitude: coordinate(-180, 180, 'longitude'),
+    clinicalRecords: z.boolean().optional(),
   });
 
 /** Saves the clinic profile: the name and contact details patients see, and the address (its country stays). */
@@ -98,17 +100,19 @@ export async function saveProfile(ctx, body) {
   const before = {
     displayName: c.display_name, phone: c.phone, email: c.email, about: c.about ?? '', addressLine: c.address_line,
     addressLine2: c.address_line2 ?? '', city: c.city, state: c.state ?? '', postalCode: c.postal_code ?? '',
-    location: c.latitude == null ? '' : `${c.latitude},${c.longitude}`,
+    location: c.latitude == null ? '' : `${c.latitude},${c.longitude}`, clinicalRecords: clinicalRecordsOn(c),
   };
+  value.clinicalRecords ??= before.clinicalRecords;
   value.location = lat == null ? '' : `${lat},${lng}`;
   const changed = Object.keys(PROFILE_FIELDS).filter((k) => (before[k] ?? '') !== (value[k] ?? ''));
   if (!changed.length) return { changed: [] };
   await tx(async (t) => {
     await t.query(
       `UPDATE clinics SET display_name = $2, phone = $3, email = $4, about = $5, address_line = $6, address_line2 = $7, city = $8,
-                          state = $9, postal_code = $10, address_country = $11, latitude = $12, longitude = $13 WHERE id = $1`,
+                          state = $9, postal_code = $10, address_country = $11, latitude = $12, longitude = $13,
+                          settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('clinicalRecords', $14::boolean) WHERE id = $1`,
       [c.id, value.displayName, value.phone, value.email, value.about, value.addressLine, value.addressLine2 || null, value.city,
-        value.state || null, value.postalCode || null, country, lat, lng],
+        value.state || null, value.postalCode || null, country, lat, lng, value.clinicalRecords],
     );
     await logChange(t, ctx, 'Clinic profile', changed.map((k) => PROFILE_FIELDS[k]).join(', '));
   });

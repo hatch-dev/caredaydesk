@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import {
   BOOKING_RULES, CORE_MODULE_KEYS, FORMS,
-  MAX_CUSTOM_SPECIALTIES, MESSAGE_TEMPLATES, MODULES, RESERVED_SLUGS, SERVICE_CATALOG, STEP_LABELS, isCustomSpecialty, normalizeSpecialty, specialtyInfo,
+  MAX_CUSTOM_SPECIALTIES, MESSAGE_TEMPLATES, MODULES, RESERVED_SLUGS, STEP_LABELS, isCustomSpecialty, normalizeSpecialty, specialtyInfo,
 } from '../catalog.js';
 import { WORLD_COUNTRIES, WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { listStates, stateLabelFor } from './geo.js';
@@ -14,6 +14,7 @@ import { ensureRoles } from './roles.js';
 import { audit } from '../lib/audit.js';
 import { checkPhone } from '../lib/phone.js';
 import { sendOwnerInvite } from './invites.js';
+import { isTestSpecialty, starterForms, starterServices } from '../specialtyPacks.js';
 
 export const STEP_KEYS = { 1: 'details', 2: 'workspace', 3: 'plan', 4: 'owner' };
 
@@ -456,10 +457,10 @@ export async function createClinicFromDraft(draftId, admin, { ip }) {
       failedAt = CREATE_STEPS[3];
       if (starter.services) {
         for (const sp of details.specialties) {
-          for (const [name, duration, buffer] of SERVICE_CATALOG[sp] ?? []) {
+          for (const [name, duration, buffer] of starterServices(sp)) {
             await c.query(
-              'INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min) VALUES ($1, $2, $3, $4, $5)',
-              [clinic.id, sp, name, duration, buffer],
+              'INSERT INTO clinic_services (clinic_id, specialty, name, duration_min, buffer_min, test_only) VALUES ($1, $2, $3, $4, $5, $6)',
+              [clinic.id, sp, name, duration, buffer, isTestSpecialty(sp)],
             );
           }
         }
@@ -475,7 +476,7 @@ export async function createClinicFromDraft(draftId, admin, { ip }) {
         }
       }
       if (starter.forms) {
-        const forms = [...FORMS.base, ...details.specialties.flatMap((sp) => FORMS[sp] ?? [])];
+        const forms = [...new Map([...FORMS.base, ...details.specialties.flatMap(starterForms)].map((f) => [f.key, f])).values()];
         for (const f of forms) {
           await c.query('INSERT INTO clinic_forms (clinic_id, key, title, version) VALUES ($1, $2, $3, $4)', [clinic.id, f.key, f.title, f.version]);
         }

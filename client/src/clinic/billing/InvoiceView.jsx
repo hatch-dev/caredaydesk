@@ -5,9 +5,11 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
+import { ListTable } from '../pageKit.jsx';
+import { payMethods } from '../visit/visitKit.jsx';
+import PayLinkButton from './PayLinkButton.jsx';
 
-const METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
-const REF_LABEL = { cash: 'Reference', card: 'Slip or last 4 digits', upi: 'UTR', bank: 'Transfer reference' };
+const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const FieldError = ({ error }) => (error ? <span className="error">{error}</span> : null);
 
@@ -30,7 +32,8 @@ export default function InvoiceView() {
   if (!data) return <Loading />;
   const { invoice: inv, patient: p } = data;
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
-  const row = pay ?? { method: 'cash', amount: String(inv.balance), reference: '' };
+  const METHODS = payMethods(data.payMethods);
+  const row = pay ?? { method: METHODS[0]?.[0] ?? 'cash', amount: String(inv.balance), reference: '' };
   const set = (k, v) => { setPay({ ...row, [k]: v }); setErrors({}); };
   const record = async () => {
     setBusy(true); setFailure(null); setErrors({});
@@ -58,15 +61,15 @@ export default function InvoiceView() {
         </div>
         <p className="muted small">Bill to <Link to={to(`patients/${p.id}`)}>{p.name}</Link>{inv.billToTaxId ? ` · ${inv.billToTaxId}` : ''}{inv.issuedAt ? ` · issued ${when(inv.issuedAt)}` : ''}
           {data.appointmentId && <> · <Link to={to(`visits/${data.appointmentId}/5`)}>Visit</Link></>}</p>
-        <div className="table-wrap mt-8">
-          <table className="table">
+        <div className="mt-8">
+          <ListTable className="compact">
             <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount</th><th scope="col">Tax</th><th scope="col">Amount</th></tr></thead>
             <tbody>
               {inv.items.map((it) => (
                 <tr key={it.id}><td>{it.name}</td><td>{it.qty}</td><td>{money(it.price)}</td><td>{it.discountPct ? `${it.discountPct}%` : '—'}</td><td>{it.taxName} {it.taxRate ? `${it.taxRate}%` : ''}</td><td>{money(it.amount)}</td></tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
         <dl className="kv invoice-totals mt-12">
           <dt>Subtotal</dt><dd>{money(inv.subtotal)}</dd>
@@ -94,7 +97,10 @@ export default function InvoiceView() {
           </div>
           <FieldError error={errors['payments.0.amount'] ?? errors['payments.0.reference'] ?? errors.payments} />
           {failure && <div className="mt-12"><ErrorBox error={failure} /></div>}
-          <button type="button" className="btn primary mt-12" disabled={busy || !(Number(row.amount) > 0)} onClick={record}>{busy ? 'Recording…' : `Record ${money(Number(row.amount) || 0)}`}</button>
+          <div className="row-actions mt-12">
+            <button type="button" className="btn primary" disabled={busy || !(Number(row.amount) > 0)} onClick={record}>{busy ? 'Recording…' : `Record ${money(Number(row.amount) || 0)}`}</button>
+            {data.canSendLink && <PayLinkButton invoiceId={invoiceId} link={data.payLink} onSent={reload} />}
+          </div>
         </section>
       )}
 

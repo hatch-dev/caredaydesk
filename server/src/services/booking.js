@@ -2,12 +2,15 @@
 // booking when their details are saved, or, for a service with a deposit, when the payment provider's verified event
 // arrives. Holds and confirmations take a per-clinic lock and check the slot again, so a time is never double-booked;
 // a payment that succeeds after its hold ran out is refunded automatically.
+import { z } from 'zod';
 import { config } from '../config.js';
+import { checkPhone } from '../lib/phone.js';
+import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { query, tx } from '../db.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
-import { assignPractitioner, clinicNow, combineServices, depositFor, loadBookingData, rulesOf, timesOn } from './availability.js';
+import { assignPractitioner, clinicNow, depositFor, loadBookingData, rulesOf, termsNow, termsOf, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendBalanceReceipts, settleBalance } from './portalBills.js';
@@ -16,11 +19,10 @@ import { refundDeposit } from './billing.js';
 import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
-import { sendForAppointment, sendIntakeRequest } from './messages.js';
+import { queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
-import { OFFERED } from '../lib/offered.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const PENDING_EXTRA_MINUTES = 15;
@@ -93,14 +95,16 @@ export async function placeHold(slug, body, account) {
     return (
       await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
-                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label, reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
+                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label, reason, terms, urgent)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
         [
           clinic.id, account?.id ?? null, original?.patient_id ?? null, service.id, practitionerId, original ? original.chose_practitioner : !!p,
           starts, ends, busy, entry.resources[practitionerId] ?? [], rules.checkoutHoldMinutes, sha256(token),
           service.price, original ? 0 : depositFor(rules, service), original?.id ?? null, service.ids?.slice(1) ?? [], service.ids ? service.name : null,
           // "Others": the service the patient wrote on the list comes with the hold (the details step shows it).
           !original && service.kind !== 'regular' ? String(body?.reason ?? '').trim().slice(0, 300) || null : original?.reason ?? null,
+          original ? original.terms : termsNow(clinic),
+          original ? original.urgent : service.kind === 'emergency',
         ],
       )
     ).rows[0];
@@ -154,9 +158,11 @@ async function holdJson(a, clinic) {
       currency: clinic.currency,
       timezone: clinic.timezone,
     },
-    rules: { holdMinutes: rulesOf(clinic).checkoutHoldMinutes, freeCancellationHours: rulesOf(clinic).freeCancellationHours, policy: policyText(rulesOf(clinic)) },
+    rules: { holdMinutes: rulesOf(clinic).checkoutHoldMinutes, freeCancellationHours: termsOf(clinic, a).freeCancellationHours, policy: policyText(termsOf(clinic, a)) },
     freeUntil: cutoffOf(clinic, a),
     serviceId: a.service_id,
+    // Every service of the visit, as the time step takes them ("id,id").
+    serviceIds: [a.service_id, ...(a.extra_service_ids ?? [])].join(','),
     practitionerId: a.chose_practitioner ? a.practitioner_id : null,
     service: extra.service,
     // regular | emergency | other: the last two ask what the problem is.
@@ -264,6 +270,7 @@ export async function saveDetails(id, token, account, body, ctx = {}) {
     const fresh = (await t.query('SELECT * FROM appointments WHERE id = $1', [a.id])).rows[0];
     if (fresh.status === 'confirmed') return { a: fresh, clinic, already: true };
     if (!liveHold(fresh)) throw new HttpError(409, 'HOLD_EXPIRED', 'Your hold on this time ended. Pick a time again.');
+    await stillOffered(t, clinic, fresh);
     if (guest) {
       const v = parsePerson(body?.details ?? {});
       made = await createAccountForBooking(t, { email, mobile: v.mobile }, ctx);
@@ -307,6 +314,13 @@ export async function saveDetails(id, token, account, body, ctx = {}) {
   };
 }
 
+/** While the time was held: is the clinic still open to bookings, and does the practitioner still work there? */
+async function stillOffered(t, clinic, a) {
+  const p = (await t.query(`SELECT 1 FROM clinic_users WHERE id = $1 AND is_practitioner AND status = 'active'`, [a.practitioner_id])).rows[0];
+  if (clinic.status !== 'active') throw new HttpError(409, 'NOT_PUBLISHED', `${clinic.display_name} has paused online booking. Call ${clinic.phone} to book.`);
+  if (!p) throw new HttpError(409, 'HOLD_EXPIRED', 'That practitioner isn’t taking bookings any more. Pick a time again.');
+}
+
 /** A moved booking keeps its patient, answers and deposit: confirming the new time is all that's left. */
 async function confirmReschedule(a, token, account, id) {
   if (!mayUse(a, token, account) || a.account_id !== account.id) throw new HttpError(404, 'HOLD_NOT_FOUND', 'That booking couldn’t be found. Start again.');
@@ -315,6 +329,7 @@ async function confirmReschedule(a, token, account, id) {
     const fresh = (await t.query('SELECT * FROM appointments WHERE id = $1', [a.id])).rows[0];
     if (fresh.status === 'confirmed') return false;
     if (!liveHold(fresh)) throw new HttpError(409, 'HOLD_EXPIRED', 'Your hold on this time ended. Pick a time again.');
+    await stillOffered(t, (await t.query('SELECT * FROM clinics WHERE id = $1', [a.clinic_id])).rows[0], fresh);
     await finishReschedule(t, fresh);
     await confirm(t, fresh);
     return true;
@@ -325,11 +340,15 @@ async function confirmReschedule(a, token, account, id) {
 
 async function confirm(t, a) {
   await t.query(`UPDATE appointments SET status = 'confirmed', hold_expires_at = NULL, hold_token_hash = NULL, confirmed_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
+  await queueMessage(t, a.clinic_id, a.rescheduled_from ? 'booking_moved' : 'booking_confirmed', { appointmentId: a.id });
   // The patient is now one of the clinic's patients (front desk search and records).
   const { patient_id: patientId } = (await t.query('SELECT patient_id FROM appointments WHERE id = $1', [a.id])).rows[0];
   if (patientId) await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.clinic_id, patientId]);
   // Booked: no longer waiting for this service, and other offers of this time end.
   await settleWaitlist(t, { ...a, patient_id: patientId });
+  if (patientId) {
+    await t.query(`UPDATE patient_recalls SET status = 'booked' WHERE clinic_id = $1 AND patient_id = $2 AND status = 'due' AND (service_id IS NULL OR service_id = $3)`, [a.clinic_id, patientId, a.service_id]);
+  }
   // SY-16: booked (or moved) by the patient online, in the clinic's audit trail.
   const r = (await t.query(
     `SELECT coalesce(a.service_label, s.name) AS service, a.starts_at, a.account_id, a.rescheduled_from, o.starts_at AS old_at, c.timezone
@@ -356,7 +375,8 @@ async function finishReschedule(t, a) {
   await t.query(`UPDATE appointments SET deposit = $2, reschedules = $3, reason = coalesce(reason, $4), intake = coalesce(intake, $5) WHERE id = $1`, [
     a.id, old.deposit, old.reschedules + 1, old.reason, old.intake,
   ]);
-  await t.query(`UPDATE patient_payments SET appointment_id = $2, updated_at = now() WHERE appointment_id = $1 AND status = 'paid'`, [old.id, a.id]);
+  await t.query(`UPDATE patient_payments SET appointment_id = $2, updated_at = now() WHERE appointment_id = $1 AND (status = 'paid' OR link_id IS NOT NULL)`, [old.id, a.id]);
+  await t.query('UPDATE payment_links SET appointment_id = $2 WHERE appointment_id = $1', [old.id, a.id]);
 }
 
 /** Booking confirmed (or moved, for a rescheduled booking): always sent; then the intake form request. */
@@ -405,13 +425,13 @@ export async function testCheckout(paymentId) {
   const c = (await query('SELECT display_name, slug FROM clinics WHERE id = $1', [p.clinic_id])).rows[0];
   return {
     id: p.id, amount: Number(p.amount), currency: p.currency, status: p.status, merchant: c.display_name, slug: c.slug, holdId: p.appointment_id,
-    kind: p.kind, returnTo: p.kind === 'balance' ? '/my/bills' : `/book/hold/${p.appointment_id}`,
+    kind: p.kind, returnTo: p.link_id ? null : p.kind === 'balance' ? '/my/bills' : `/book/hold/${p.appointment_id}`,
   };
 }
 
 /**
  * A verified event from the payment provider: 'paid', 'failed' or 'pending'. A payment that arrives after the hold
- * ran out books the time if it is still free; if the time was taken it is refunded at once: the slot is never double-booked.
+ * ran out is refunded at once and the patient is told: the slot is never double-booked.
  */
 export async function paymentEvent(paymentId, outcome, providerRef = null) {
   const out = await tx(async (t) => {
@@ -433,9 +453,10 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
     }
     if (outcome === 'pending') {
       await t.query(`UPDATE patient_payments SET status = 'pending', provider_ref = coalesce($2, provider_ref), updated_at = now() WHERE id = $1`, [p.id, providerRef]);
-      // The hold is kept while the bank confirms.
+      // The hold is kept while the bank confirms. One that already ran out stays ended: someone else may have the time.
       await t.query(
-        `UPDATE appointments SET hold_expires_at = greatest(hold_expires_at, now() + make_interval(mins => $2)), updated_at = now() WHERE id = $1 AND status = 'held'`,
+        `UPDATE appointments SET hold_expires_at = greatest(hold_expires_at, now() + make_interval(mins => $2)), updated_at = now()
+          WHERE id = $1 AND status = 'held' AND hold_expires_at > now()`,
         [a.id, PENDING_EXTRA_MINUTES],
       );
       return { status: 'pending' };
@@ -450,24 +471,25 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
       await confirm(t, a);
       return { status: 'paid', confirmed: a.id };
     }
-    // Too late: the hold ran out. If the time is still free (and still ahead), it is booked after all.
-    if (a && ['held', 'released'].includes(a.status) && new Date(a.starts_at) > new Date() && (await stillFree(t, a))) {
-      await t.query(
-        `UPDATE patient_payments SET status = 'paid', paid_at = now(), receipt_no = $2, provider_ref = coalesce($3, provider_ref), updated_at = now() WHERE id = $1`,
-        [p.id, receipt, providerRef],
-      );
-      await confirm(t, a);
-      await audit({
-        actorType: 'system', action: 'payment.late_booked', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
-        meta: { amount: Number(p.amount), receipt },
-      }, t);
-      return { status: 'paid', confirmed: a.id };
+    // A deposit asked for by link (FD-17): the booking is already made; it only has to be still on and not paid twice.
+    if (p.link_id && a) {
+      const now = (await t.query('SELECT status FROM appointments WHERE id = $1 FOR UPDATE', [a.id])).rows[0].status;
+      const twice = (await t.query(`SELECT 1 FROM patient_payments WHERE appointment_id = $1 AND kind = 'deposit' AND status = 'paid' LIMIT 1`, [a.id])).rows[0];
+      if (['confirmed', 'arrived', 'in_treatment'].includes(now) && !twice) {
+        await t.query(
+          `UPDATE patient_payments SET status = 'paid', paid_at = now(), receipt_no = $2, provider_ref = coalesce($3, provider_ref), updated_at = now() WHERE id = $1`,
+          [p.id, receipt, providerRef],
+        );
+        await t.query('UPDATE appointments SET deposit = $2, updated_at = now() WHERE id = $1', [a.id, p.amount]);
+        await audit({ actorType: 'system', action: 'payment.online', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id, meta: { deposit: true, amount: Number(p.amount), receipt } }, t);
+        return { status: 'paid' };
+      }
     }
-    // The time was taken meanwhile. Refund in full; the patient sees a refund note.
+    // Too late: the hold ran out, or the patient picked another time. Refund in full and tell them (SY-07).
     await t.query(
-      `UPDATE patient_payments SET status = 'refunded', paid_at = now(), refunded_at = now(), receipt_no = $2, refund_reason = 'The time was no longer held',
+      `UPDATE patient_payments SET status = 'refunded', paid_at = now(), refunded_at = now(), receipt_no = $2, refund_reason = $4,
               provider_ref = coalesce($3, provider_ref), updated_at = now() WHERE id = $1`,
-      [p.id, receipt, providerRef],
+      [p.id, receipt, providerRef, p.link_id ? 'The booking had changed' : 'The time was no longer held'],
     );
     if (a?.status === 'held') await t.query(`UPDATE appointments SET status = 'released', updated_at = now() WHERE id = $1`, [a.id]);
     if (a) {
@@ -476,8 +498,9 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
         meta: { amount: Number(p.amount), receipt },
       }, t);
     }
-    return { status: 'refunded' };
+    return { status: 'refunded', lateRefund: a?.id };
   });
+  if (out.lateRefund) await sendLateRefund(out.lateRefund, paymentId);
   if (out.confirmed) await sendConfirmation(out.confirmed);
   if (out.receipts) await sendBalanceReceipts(out.receipts);
   if (out.rejected) {
@@ -485,25 +508,15 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
     await audit({ actorType: 'system', action: 'payment.event_rejected', clinicId, targetType: 'payment', targetId: id ?? null, meta });
     if (!id) throw new HttpError(404, 'PAYMENT_NOT_FOUND', 'Unknown payment.');
   }
-  const { receipts, rejected, ...rest } = out;
+  const { receipts, rejected, lateRefund, ...rest } = out;
   return rest;
 }
 
-/** A late deposit: is the expired hold's time still free for its practitioner and rooms? */
-async function stillFree(t, a) {
-  const clinic = (await t.query('SELECT * FROM clinics WHERE id = $1', [a.clinic_id])).rows[0];
-  const ids = [a.service_id, ...(a.extra_service_ids ?? [])];
-  const rows = (await t.query(`SELECT * FROM clinic_services WHERE id = ANY($1) AND is_active AND ${OFFERED()}`, [ids])).rows;
-  const list = ids.map((id) => rows.find((r) => r.id === id));
-  if (!clinic || list.some((s) => !s)) return false;
-  const service = combineServices(list);
-  const tz = clinic.timezone || 'UTC';
-  const { date, time } = localParts(a.starts_at, tz);
-  const data = await loadBookingData(clinic, date, date, t);
-  const entry = timesOn(data, service, date, { practitionerId: a.practitioner_id, skip: [a.id], notice: 0 }).times.find((x) => x.time === time);
-  if (!entry?.free) return false;
-  await t.query(`UPDATE appointments SET resource_ids = $2, updated_at = now() WHERE id = $1`, [a.id, entry.resources[a.practitioner_id] ?? a.resource_ids ?? []]);
-  return true;
+/** Tells the patient their late deposit went back, on the first channel that reaches them. */
+async function sendLateRefund(appointmentId, paymentId) {
+  const p = (await query('SELECT amount, currency, clinic_id FROM patient_payments WHERE id = $1', [paymentId])).rows[0];
+  const clinic = (await query('SELECT * FROM clinics WHERE id = $1', [p.clinic_id])).rows[0];
+  await sendForAppointment(clinic, 'late_refund', appointmentId, { amount: `${p.currency} ${Number(p.amount).toFixed(2)}`, book_link: `${config.clinicAppUrl}/book/${clinic.slug}` });
 }
 
 export async function paymentState(paymentId, account) {
@@ -540,11 +553,11 @@ export async function receipt(paymentId, account) {
 }
 
 // ---------------------------------------------------------------- P08 my bookings
-const cutoffOf = (clinic, a) => new Date(new Date(a.starts_at).getTime() - rulesOf(clinic).freeCancellationHours * 3_600_000);
+const cutoffOf = (clinic, a) => new Date(new Date(a.starts_at).getTime() - termsOf(clinic, a).freeCancellationHours * 3_600_000);
 
 /** Why a booking can't be moved online (A02.6: before the cutoff, up to the reschedule limit), or null. */
 function rescheduleBlock(clinic, a) {
-  const rules = rulesOf(clinic);
+  const rules = termsOf(clinic, a);
   if (a.status !== 'confirmed' || new Date(a.starts_at) <= new Date()) return ['NOT_MOVABLE', 'Only upcoming bookings can be rescheduled.'];
   if (!rules.rescheduleLimit) return ['NO_MOVES', `${clinic.display_name ?? 'The clinic'} doesn’t take reschedules online. Call the clinic to change it.`];
   if (new Date() > cutoffOf(clinic, a)) return ['CALL_CLINIC', `It’s less than ${rules.freeCancellationHours} hours to go. Call the clinic to change it.`];
@@ -583,6 +596,8 @@ export async function myBookings(account) {
       status: r.status,
       upcoming,
       serviceId: r.service_id,
+      serviceIds: [r.service_id, ...(r.extra_service_ids ?? [])].join(','),
+      price: r.price == null ? null : Number(r.price),
       practitionerId: r.practitioner_id,
       date: local.date,
       time: local.time,
@@ -595,12 +610,12 @@ export async function myBookings(account) {
       clinic: { name: r.clinic_name, slug: r.slug, currency: r.currency, phone: r.clinic_phone, address: [r.address_line, r.address_line2, r.city].filter(Boolean).join(', ') },
       deposit: r.payment ? { amount: Number(r.payment.amount), status: r.payment.status, paymentId: r.payment.id, receiptNo: r.payment.receiptNo } : null,
       freeUntil: cutoff,
-      freeCancellationHours: rulesOf(clinic).freeCancellationHours,
+      freeCancellationHours: termsOf(clinic, r).freeCancellationHours,
       insideCutoff: now > cutoff,
       canReschedule: upcoming && !rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r),
       rescheduleNote: upcoming ? rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r)?.[1] ?? null : null,
-      lateCancel: rulesOf(clinic).lateCancel,
-      policy: policyText(rulesOf(clinic)),
+      lateCancel: termsOf(clinic, r).lateCancel,
+      policy: policyText(termsOf(clinic, r)),
       cancelledBy: r.cancelled_by,
       depositOutcome: r.deposit_outcome,
     };
@@ -642,7 +657,7 @@ export async function cancelBooking(id, account, body) {
     const paid = (await t.query(`SELECT * FROM patient_payments WHERE appointment_id = $1 AND status = 'paid'`, [a.id])).rows[0];
     let depositOutcome = null;
     if (paid) {
-      depositOutcome = inside && rulesOf(clinic).lateCancel !== 'refund' ? 'kept' : 'refunded';
+      depositOutcome = inside && termsOf(clinic, a).lateCancel !== 'refund' ? 'kept' : 'refunded';
       // Due back: through the gateway at once, or to the clinic's refund queue (B03), by the clinic's rule.
       if (depositOutcome === 'refunded') {
         depositOutcome = await refundDeposit(t, clinic, { appointment: a, payment: paid, why: inside ? 'Cancelled late (the clinic refunds late cancellations)' : 'Cancelled in time' });
@@ -653,11 +668,12 @@ export async function cancelBooking(id, account, body) {
       [a.id, reason, depositOutcome],
     );
     // The "charge" rule: a late cancel is billed at the full price (the deposit counts towards it).
-    const charged = inside && rulesOf(clinic).lateCancel === 'charge' ? await chargeMissed(t, clinic, a, { why: 'cancelled late' }) : null;
+    const charged = inside && termsOf(clinic, a).lateCancel === 'charge' ? await chargeMissed(t, clinic, a, { why: 'cancelled late' }) : null;
     await audit({
       actorType: 'patient', actorId: account.id, action: 'appointment.cancel', clinicId: clinic.id, targetType: 'appointment', targetId: a.id,
       meta: { from: 'confirmed', to: 'cancelled', reason: inside ? `${reason} (late)` : reason, ...(depositOutcome ? { deposit: depositOutcome } : {}) },
     }, t);
+    await queueMessage(t, clinic.id, 'booking_cancelled', { appointmentId: a.id });
     return { depositOutcome, amount: paid ? Number(paid.amount) : 0, ...(charged ? { charged } : {}), clinic, appt: a };
   });
   const { clinic, appt, ...result } = out;
@@ -667,6 +683,13 @@ export async function cancelBooking(id, account, body) {
 }
 
 // ---------------------------------------------------------------- waiting list
+const waitContact = z.object({
+  name: z.string({ error: 'Enter your name' }).trim().min(2, 'Enter your name').max(80, 'Use at most 80 characters'),
+  mobile: z.string({ error: 'Enter your mobile number' }).trim().min(4, 'Enter your mobile number').max(30),
+  email: z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid email address').max(254)]).default(''),
+});
+
+/** Signed in: for the account holder or a family member (patientId). Without an account: a name and a mobile. */
 export async function joinWaitlist(slug, account, body) {
   const clinic = await clinicBySlug(slug);
   if (!rulesOf(clinic).waitlist) throw new HttpError(409, 'NO_WAITLIST', `${clinic.display_name} doesn’t keep a waiting list. Call the clinic.`);
@@ -675,21 +698,45 @@ export async function joinWaitlist(slug, account, body) {
   const today = clinicNow(clinic).date;
   const data = await loadBookingData(clinic, today, addDays(today, 1));
   const p = practitionerFor(data, service, body?.practitionerId);
+  if (!account) return joinAsGuest(clinic, service, p, body);
+  const people = (await query('SELECT id, relation FROM patients WHERE account_id = $1 AND removed_at IS NULL', [account.id])).rows;
+  const who = body?.patientId ? people.find((x) => x.id === body.patientId) : people.find((x) => x.relation === 'self');
+  if (body?.patientId && !who) throw validationError({ patientId: 'Choose who it’s for' });
   const existing = (
     await query(
-      `SELECT id FROM waitlist_entries WHERE account_id = $1 AND service_id = $2 AND practitioner_id IS NOT DISTINCT FROM $3 AND status = 'waiting'`,
-      [account.id, service.id, p?.id ?? null],
+      `SELECT id FROM waitlist_entries WHERE account_id = $1 AND service_id = $2 AND practitioner_id IS NOT DISTINCT FROM $3 AND patient_id IS NOT DISTINCT FROM $4 AND status = 'waiting'`,
+      [account.id, service.id, p?.id ?? null, who?.id ?? null],
     )
   ).rows[0];
   if (existing) return { id: existing.id, already: true };
-  const self = (await query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
   const row = (
     await query(
       `INSERT INTO waitlist_entries (clinic_id, account_id, patient_id, service_id, practitioner_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [clinic.id, account.id, self?.id ?? null, service.id, p?.id ?? null],
+      [clinic.id, account.id, who?.id ?? null, service.id, p?.id ?? null],
     )
   ).rows[0];
   return { id: row.id, already: false };
+}
+
+async function joinAsGuest(clinic, service, p, body) {
+  const r = waitContact.safeParse(body ?? {});
+  if (!r.success) throw validationError(Object.fromEntries(r.error.issues.map((i) => [i.path[0], i.message]).reverse()));
+  const v = r.data;
+  const dial = WORLD_COUNTRY_BY_CODE[clinic.address_country ?? clinic.country]?.dialCode ?? '+91';
+  const checked = checkPhone(v.mobile.startsWith('+') ? v.mobile : `${dial} ${v.mobile.replace(/^0+/, '')}`, { mobile: true });
+  if (checked.error) throw validationError({ mobile: checked.error });
+  const same = (await query(
+    `SELECT id FROM waitlist_entries WHERE clinic_id = $1 AND service_id = $2 AND practitioner_id IS NOT DISTINCT FROM $3 AND contact_mobile = $4 AND status = 'waiting'`,
+    [clinic.id, service.id, p?.id ?? null, checked.phone],
+  )).rows[0];
+  // The answer is the same either way: it doesn't say whose number is already waiting.
+  if (!same) {
+    await query(
+      'INSERT INTO waitlist_entries (clinic_id, service_id, practitioner_id, contact_name, contact_mobile, contact_email) VALUES ($1, $2, $3, $4, $5, $6)',
+      [clinic.id, service.id, p?.id ?? null, v.name, checked.phone, v.email || null],
+    );
+  }
+  return { already: false };
 }
 
 export async function leaveWaitlist(id, account) {

@@ -335,7 +335,11 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
     if (taken) throw validationError({ email: 'Another account signs in with this email' });
   }
   const values = [v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null];
-  const existing = (await db.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
+  const existing = (await db.query(`SELECT id, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
+  // PP-10: a minor is on their parent's or guardian's account.
+  if (age(v.dateOfBirth) < 18 && existing?.dob !== v.dateOfBirth) {
+    throw validationError({ dateOfBirth: 'The account holder must be 18 or over. Ask a parent or guardian to book, with you as their family member' });
+  }
   const row = existing
     ? (await db.query(
         `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, address = $5, allergies = $6, conditions = $7,
@@ -464,7 +468,46 @@ export async function exportData(account, ip = null) {
   };
 }
 
+/** "Close my account": each clinic with records answers first; with no clinic it closes at once. Returns { closed }. */
 export async function requestClose(account, ip = null) {
   const { rowCount } = await query('UPDATE patient_accounts SET close_requested_at = now() WHERE id = $1 AND close_requested_at IS NULL', [account.id]);
   if (rowCount) await auditAccount(account, 'portal.close_requested', { ip });
+  return { ok: true, closed: await closeIfHandled(account.id) };
+}
+
+/**
+ * Closes an account whose closure was asked for, once every clinic that has records of its people has handled the
+ * request: signed out everywhere, no sign-in and no contact details left on it. The clinics keep their records, with the
+ * contact details on the patients. Returns true when it closed.
+ */
+export async function closeIfHandled(accountId) {
+  const closed = await tx(async (t) => {
+    const acc = (await t.query('SELECT * FROM patient_accounts WHERE id = $1 AND close_requested_at IS NOT NULL AND closed_at IS NULL FOR UPDATE', [accountId])).rows[0];
+    if (!acc) return null;
+    const open = (await t.query(
+      `SELECT 1 FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
+        WHERE p.account_id = $1 AND NOT EXISTS (SELECT 1 FROM clinic_data_requests d WHERE d.account_id = $1 AND d.clinic_id = cp.clinic_id AND d.kind = 'close') LIMIT 1`,
+      [acc.id],
+    )).rowCount;
+    if (open) return null;
+    await t.query('UPDATE patients SET mobile = coalesce(mobile, $2), email = coalesce(email, $3), updated_at = now() WHERE account_id = $1', [acc.id, acc.mobile, acc.email]);
+    await t.query(`UPDATE waitlist_entries SET status = 'left', updated_at = now() WHERE account_id = $1 AND status = 'waiting'`, [acc.id]);
+    await t.query('DELETE FROM patient_sessions WHERE account_id = $1', [acc.id]);
+    await t.query('DELETE FROM patient_password_resets WHERE account_id = $1', [acc.id]);
+    await t.query('UPDATE patient_accounts SET email = NULL, mobile = NULL, password_hash = NULL, closed_at = now(), updated_at = now() WHERE id = $1', [acc.id]);
+    await audit({ actorType: 'system', action: 'portal.account_closed', targetType: 'patient_account', targetId: acc.id }, t);
+    return acc;
+  });
+  if (closed?.email) {
+    const subject = 'Your CareDayDesk account is closed';
+    await sendEmail({
+      to: closed.email, subject, template: 'patient_account_closed',
+      ...renderEmail({
+        subject, preheader: 'You’re signed out everywhere and can’t sign in with it any more.', heading: 'Your account is closed', greeting: 'Hello,',
+        paragraphs: ['As you asked, we’ve closed your CareDayDesk patient account and removed your sign-in details.', 'Clinics you visited keep the medical and billing records the law asks them to keep. Contact the clinic with questions about those.'],
+        footer: 'You’re getting this because you asked to close your account.',
+      }),
+    }).catch((err) => console.error('account closed email failed', err));
+  }
+  return !!closed;
 }

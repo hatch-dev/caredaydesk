@@ -8,7 +8,7 @@ import { isUuid } from '../services/overview.js';
 import {
   closeDay, collections, decideCreditNote, flagMismatch, invoicePayments, listInvoices, payOutRefund, reconcile, refundsPage, requestCreditNote,
 } from '../services/billing.js';
-import { getInvoice, invoiceForm, payInvoice, raiseInvoice } from '../services/invoices.js';
+import { getInvoice, invoiceForm, linkInvoice, payInvoice, raiseInvoice } from '../services/invoices.js';
 
 const router = Router({ mergeParams: true });
 for (const name of ['invoiceId', 'creditNoteId']) {
@@ -35,6 +35,9 @@ router.get('/invoices/:invoiceId', async (req, res) => {
 });
 router.post('/invoices/:invoiceId/payments', async (req, res) => {
   res.json(await payInvoice(await ctx(req), req.params.invoiceId, req.body));
+});
+router.post('/invoices/:invoiceId/pay-link', async (req, res) => {
+  res.json(await linkInvoice(await ctx(req), req.params.invoiceId));
 });
 router.get('/invoices/:invoiceId/payments', async (req, res) => {
   res.json(await invoicePayments(req.clinic, req.clinicUser, req.params.invoiceId));

@@ -48,10 +48,12 @@ export function createApp() {
     express.static(UPLOADS_DIR, { fallthrough: false, maxAge: '1d' }),
   );
 
-  const limiter = (limit) =>
+  // Per IP address. Everyone in a clinic usually shares one, so each panel has its own allowance (see below).
+  const limiter = (limit, skip = () => false) =>
     rateLimit({
       windowMs: 15 * 60_000,
       limit,
+      skip,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a few minutes and try again.' } },
@@ -61,14 +63,22 @@ export function createApp() {
   site.use('/api', csrfGuard);
   site.use('/api/auth', limiter(100), authRoutes);
   site.use('/api/invites', limiter(120), inviteRoutes);
-  site.use('/api', limiter(1000), geoRoutes);
+  // The clinic app and the portal have their own limits: counted here too, a busy front desk (several people behind one
+  // address, each page a few requests) would use this one up and lock the whole clinic out.
+  const hasOwnLimit = (req) => /^\/(clinic|portal)\//.test(req.path);
+  site.use('/api', limiter(1000, hasOwnLimit), geoRoutes);
   // The patient portal: browsing and booking (no sign-in), then the patient's own bookings and profile.
   site.use('/api/portal/auth', limiter(60));
   site.use('/api/portal/register', limiter(60), publicSelfRegistration);
+  site.use('/api/portal/pay', limiter(120));
+  site.use('/api/portal/c/:slug/urgent', limiter(20, (req) => req.method === 'GET'));
+  site.use('/api/portal/c/:slug/waitlist', limiter(20));
   site.use('/api/portal', limiter(1500), portalRoutes);
   // The clinic app: /api/clinic/<clinic slug>/...
-  site.use('/api/clinic/:slug', loadClinic);
-  site.use('/api/clinic/:slug/auth', limiter(100), clinicAuthRoutes);
+  site.use('/api/clinic/:slug', limiter(6000), loadClinic);
+  // Sign-in attempts are limited tightly; asking "am I signed in?" (once per page load) isn't an attempt.
+  const isSessionCheck = (req) => req.method === 'GET' && req.path === '/session';
+  site.use('/api/clinic/:slug/auth', limiter(100, isSessionCheck), clinicAuthRoutes);
   site.use('/api/clinic/:slug', clinicWorkspaceRoutes);
   site.use('/api', requireAdmin, draftRoutes, clinicRoutes, platformRoutes);
   site.use('/api', () => {

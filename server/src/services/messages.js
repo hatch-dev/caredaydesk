@@ -4,7 +4,9 @@
 // order) that the patient opted into (R04, P10), has a number or address for, and is connected. If it fails, the next
 // one is tried. Booking confirmations are always sent, on any channel the patient can be reached on. Reminders
 // (24 h and 2 h before) and "follow-up due" (3 days before the date set at the end of the visit) are sent by the
-// scheduler, outside the clinic's quiet hours. Only transactional messages; clinical details are never put in them.
+// scheduler. Messages wait in message_queue: written with the booking they are about, sent right after it, and tried
+// again when every channel failed. In the clinic's quiet hours only confirmations go out; the rest wait for the
+// morning, and a reminder that would fall in them goes the evening before. Only transactional messages; clinical details are never put in them.
 import { z } from 'zod';
 import { config } from '../config.js';
 import { query, tx } from '../db.js';
@@ -12,7 +14,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { channelStatus, sendEmail, sendSms, sendWhatsApp } from '../lib/messaging.js';
 import { patientEmailHtml } from '../lib/patientEmail.js';
-import { addDays, localParts, mins } from '../lib/zonedTime.js';
+import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 
 export const CHANNELS = ['whatsapp', 'sms', 'email'];
 export const CHANNEL_LABEL = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'email' };
@@ -31,24 +33,36 @@ export const MESSAGES = [
     subject: 'Booked: {service} at {clinic}, {date} {time}',
   },
   {
-    key: 'reminder_24h', label: 'Reminder', when: '24 hours before', channels: ['whatsapp', 'sms'], vars: APPT,
+    key: 'reminder_24h', label: 'Reminder', when: '24 hours before', channels: ['whatsapp', 'sms', 'email'], vars: APPT,
     text: `Reminder: {patient_first_name}, your {service} at {clinic} is on {date} at {time} with {practitioner}. ${CHANGE}`,
     subject: 'Reminder: {service} on {date} at {time}',
   },
   {
-    key: 'reminder_2h', label: 'Reminder', when: '2 hours before', channels: ['sms'], vars: APPT,
-    text: 'Reminder: your {service} at {clinic} is today at {time}. See you soon.',
-    subject: 'Today at {time}: {service} at {clinic}',
+    key: 'reminder_2h', label: 'Reminder', when: '2 hours before', channels: ['sms', 'email'], vars: [...APPT, 'day'],
+    text: 'Reminder: your {service} at {clinic} is {day} at {time}. See you soon.',
+    subject: 'Your visit {day} at {time}: {service} at {clinic}',
   },
   {
-    key: 'booking_moved', label: 'Rescheduled', when: 'When the patient or the clinic moves a booking', channels: ['whatsapp', 'email'], vars: APPT,
+    key: 'booking_moved', label: 'Rescheduled', when: 'When the patient or the clinic moves a booking', channels: ['whatsapp', 'sms', 'email'], anyHour: true, vars: APPT,
     text: `{patient_first_name}, your {service} at {clinic} has moved to {date} at {time} with {practitioner}. Ref {ref}. ${CHANGE}`,
     subject: 'Moved: {service} at {clinic}, now {date} {time}',
   },
   {
-    key: 'booking_cancelled', label: 'Cancelled', when: 'When the patient or the clinic cancels', channels: ['whatsapp', 'email'], vars: APPT,
+    key: 'booking_cancelled', label: 'Cancelled', when: 'When the patient or the clinic cancels', channels: ['whatsapp', 'sms', 'email'], vars: APPT,
     text: '{patient_first_name}, your {service} at {clinic} on {date} at {time} is cancelled. To book again: {manage_link}',
     subject: 'Cancelled: {service} at {clinic}, {date} {time}',
+  },
+  {
+    key: 'late_refund', label: 'Late payment refunded', when: 'When a deposit arrives after the time was released', channels: ['whatsapp', 'sms', 'email'], always: true,
+    vars: [...BASE, 'service', 'date', 'time', 'amount', 'book_link'],
+    text: '{patient_first_name}, your payment of {amount} to {clinic} for {date} at {time} came too late, so the full amount is refunded. If you still need a visit, pick another time: {book_link}',
+    subject: 'Refunded: your payment to {clinic} came too late',
+  },
+  {
+    key: 'running_late', label: 'Running late', when: 'When an urgent visit delays the patients after it', channels: ['whatsapp', 'sms', 'email'], anyHour: true,
+    vars: [...BASE, 'service', 'practitioner', 'time', 'minutes', 'new_time'],
+    text: '{patient_first_name}, {practitioner} is running about {minutes} minutes late today because of an urgent visit. Your {time} {service} at {clinic} is now expected at about {new_time}. Sorry for the wait.',
+    subject: 'Running late today: {clinic}, now about {new_time}',
   },
   {
     key: 'intake_form', label: 'Intake form request', when: 'On booking, if forms are due (portal patients)', channels: ['whatsapp', 'email'], off: true, vars: APPT,
@@ -62,18 +76,24 @@ export const MESSAGES = [
     subject: 'Receipt {receipt_number} from {clinic}',
   },
   {
+    key: 'payment_link', label: 'Payment link', when: 'When the desk sends one for a deposit or an invoice', manual: true,
+    vars: [...BASE, 'amount', 'pay_for', 'pay_link'],
+    text: '{patient_first_name}, please pay {amount} to {clinic} for {pay_for}: {pay_link}',
+    subject: 'Payment for {pay_for}, {clinic}',
+  },
+  {
     key: 'estimate', label: 'Treatment estimate', when: 'When the practitioner sends it from the treatment plan', manual: true,
     vars: [...BASE, 'plan_title', 'amount', 'plan_link'],
     text: '{clinic}: your treatment estimate "{plan_title}" comes to {amount}. Review and accept it here: {plan_link}',
     subject: 'Your treatment estimate from {clinic}',
   },
   {
-    key: 'followup_due', label: 'Follow-up due', when: '3 days before the follow-up date', channels: ['whatsapp'], vars: [...BASE, 'service', 'date', 'manage_link'],
+    key: 'followup_due', label: 'Follow-up due', when: '3 days before the follow-up date', channels: ['whatsapp', 'sms', 'email'], vars: [...BASE, 'service', 'date', 'manage_link'],
     text: '{patient_first_name}, your follow-up ({service}) at {clinic} is due on {date}. To book: {manage_link}',
     subject: 'Follow-up due {date}: {service} at {clinic}',
   },
   {
-    key: 'waitlist_offer', label: 'Waiting-list offer', when: 'When a booked time is freed, or the desk offers one', channels: ['whatsapp', 'sms'], vars: [...BASE, 'service', 'date', 'time', 'offer_minutes', 'manage_link'],
+    key: 'waitlist_offer', label: 'Waiting-list offer', when: 'When a booked time is freed, or the desk offers one', channels: ['whatsapp', 'sms', 'email'], vars: [...BASE, 'service', 'date', 'time', 'offer_minutes', 'manage_link'],
     text: '{clinic}: a time opened up for {service}: {date} at {time}. The first to book it in the next {offer_minutes} gets it: {manage_link} or call {clinic_phone}.',
     subject: 'A time opened up at {clinic}',
   },
@@ -113,8 +133,8 @@ export function messageSettings(clinic) {
 
 const sample = (clinic) => ({
   patient_first_name: 'Priya', clinic: clinic.display_name, clinic_phone: clinic.phone || '', service: 'Check-up', date: 'Mon 21 Dec', time: '10:00',
-  practitioner: 'Dr. Mehta', ref: 'CDD-1042', manage_link: `${config.clinicAppUrl}/my`, repeats: '', receipt_number: 'RCP-0001', invoice_number: 'INV-0001',
-  amount: `${clinic.currency || 'INR'} 1500.00`, amount_due: 'Paid in full. Thank you.',
+  day: 'today', practitioner: 'Dr. Mehta', ref: 'CDD-1042', manage_link: `${config.clinicAppUrl}/my`, repeats: '', receipt_number: 'RCP-0001', invoice_number: 'INV-0001',
+  book_link: `${config.clinicAppUrl}/book/${clinic.slug}`, amount: `${clinic.currency || 'INR'} 1500.00`, amount_due: 'Paid in full. Thank you.', minutes: '20', new_time: '10:20',
   plan_title: 'Root canal and crown', plan_link: `${config.clinicAppUrl}/my/plans`,
 });
 
@@ -235,7 +255,7 @@ export const fill = (text, vars) => String(text ?? '').replace(/\{([a-z_]+)\}/g,
 /** Who a patient message goes to: name, mobile, email, their channel choices and their manage link. */
 export async function recipientOf(clinic, patientId) {
   const r = (await query(
-    `SELECT p.name, p.relation, p.account_id, coalesce(p.mobile, acc.mobile, g.mobile, gacc.mobile) AS mobile,
+    `SELECT p.name, p.relation, CASE WHEN acc.closed_at IS NULL THEN p.account_id END AS account_id, coalesce(p.mobile, acc.mobile, g.mobile, gacc.mobile) AS mobile,
             coalesce(p.email, acc.email, g.email, gacc.email) AS email, cp.prefs, acc.prefs AS account_prefs
        FROM patients p LEFT JOIN patient_accounts acc ON acc.id = p.account_id
        LEFT JOIN patients g ON g.id = p.guardian_id LEFT JOIN patient_accounts gacc ON gacc.id = g.account_id
@@ -253,6 +273,12 @@ export async function recipientOf(clinic, patientId) {
     manageLink: r.account_id ? `${config.clinicAppUrl}/my` : clinic.phone ? `call ${clinic.phone}` : 'call the clinic',
   };
 }
+
+/** Someone on the waiting list who isn't a patient yet: { name, mobile, email }. */
+const contactOf = (clinic, c) => ({
+  id: null, name: c.name, firstName: String(c.name).split(/\s+/)[0], mobile: c.mobile ?? null, email: c.email ?? null, prefs: { whatsapp: true, sms: true, email: true },
+  followups: true, manageLink: clinic.phone ? `call ${clinic.phone}` : 'call the clinic',
+});
 
 const reachable = (to, c) => (c === 'email' ? !!to.email : !!to.mobile);
 const addressOf = (to, c) => (c === 'email' ? to.email : to.mobile);
@@ -276,23 +302,121 @@ async function deliver(clinic, channel, to, { text, subject, vars }, extra) {
 
 const baseVars = (clinic, to) => ({ patient_first_name: to.firstName, clinic: clinic.display_name, clinic_phone: clinic.phone || '', manage_link: to.manageLink });
 
+// ---------------------------------------------------------------- the queue
+// Tried again after 5 minutes, then after half an hour; then it stays failed in the log, where the desk can send it again.
+const RETRY_MINUTES = [5, 30];
+
+/**
+ * Writes a message to the queue, in the transaction of what it is about, so a crash right after can't lose it. The
+ * request sends it as soon as the transaction is saved (sendForAppointment); if it doesn't, the scheduler does.
+ */
+export async function queueMessage(t, clinicId, key, { appointmentId = null, patientId = null, vars = {}, inSeconds = 60 } = {}) {
+  return (await t.query(
+    `INSERT INTO message_queue (clinic_id, key, appointment_id, patient_id, vars, send_after) VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING id`,
+    [clinicId, key, appointmentId, patientId, JSON.stringify(vars), inSeconds],
+  )).rows[0].id;
+}
+
+/** When the quiet hours the clinic is in now end, or null: the message can go now. */
+export function quietUntil(clinic, key, now = new Date()) {
+  const m = MSG[key];
+  const s = messageSettings(clinic);
+  if (m.always || m.anyHour || !(clinic.settings?.messages?.quiet || config.quietHoursDefault) || !inQuietHours(clinic, s, now)) return null;
+  const tz = clinic.timezone || 'UTC';
+  const p = localParts(now, tz);
+  return new Date(zonedInstant(p.minutes < mins(s.quiet.to) ? p.date : addDays(p.date, 1), s.quiet.to, tz));
+}
+
+/** Sends one queued message, or puts it back for later. Returns { sent, off?, later? }. */
+async function sendQueuedRow(clinic, id) {
+  const m = (await query(`UPDATE message_queue SET status = 'sending', attempts = attempts + 1, updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING *`, [id])).rows[0];
+  if (!m) return { sent: [] };
+  const end = (status) => query('UPDATE message_queue SET status = $2, updated_at = now() WHERE id = $1', [m.id, status]);
+  const later = (at, logId = m.log_id) => query(
+    `UPDATE message_queue SET status = 'queued', send_after = $2, log_id = $3, updated_at = now() WHERE id = $1`, [m.id, at, logId],
+  );
+  try {
+    let { patient_id: patientId, vars } = m;
+    if (m.appointment_id) {
+      const a = await appointmentVars(clinic, m.appointment_id);
+      // Not about a booking that changed while the message waited.
+      const stale = !a?.patientId || (m.key === 'booking_cancelled' ? a.status !== 'cancelled'
+        : m.key !== 'late_refund' && (['cancelled', 'released', 'no_show'].includes(a.status) || (m.attempts > 1 && a.startsAt <= new Date())));
+      if (stale) {
+        await end('skipped');
+        return { sent: [] };
+      }
+      patientId = a.patientId;
+      vars = { repeats: '', ...a.vars, ...vars };
+      const wait = quietUntil(clinic, m.key);
+      // A cancelled visit that would have been before the quiet hours end is told at once.
+      if (wait && !(m.key === 'booking_cancelled' && a.startsAt <= new Date(wait.getTime() + 2 * 3_600_000))) {
+        await later(wait);
+        return { sent: [], later: wait };
+      }
+    } else {
+      const wait = quietUntil(clinic, m.key);
+      if (wait) {
+        await later(wait);
+        return { sent: [], later: wait };
+      }
+    }
+    const r = await sendNow(clinic, m.key, { patientId, vars, retryOf: m.log_id });
+    if (r.sent.length) await end('sent');
+    else if (r.failed && m.attempts <= RETRY_MINUTES.length) await later(new Date(Date.now() + RETRY_MINUTES[m.attempts - 1] * 60_000), m.log_id ?? r.failed);
+    else await end(r.failed ? 'failed' : 'skipped');
+    return r;
+  } catch (err) {
+    if (m.attempts <= RETRY_MINUTES.length) await later(new Date(Date.now() + RETRY_MINUTES[m.attempts - 1] * 60_000));
+    else await end('failed');
+    throw err;
+  }
+}
+
+/** What waits in the queue and is due: after quiet hours, a retry, or left behind by a restart. Returns how many went out. */
+export async function sendQueued() {
+  await query(`UPDATE message_queue SET status = 'queued' WHERE status = 'sending' AND updated_at < now() - interval '5 minutes'`);
+  const { rows } = await query(
+    `SELECT q.id AS queue_id, c.* FROM message_queue q JOIN clinics c ON c.id = q.clinic_id WHERE q.status = 'queued' AND q.send_after <= now() ORDER BY q.send_after LIMIT 200`,
+  );
+  let sent = 0;
+  for (const { queue_id: id, ...clinic } of rows) {
+    try {
+      if ((await sendQueuedRow(clinic, id)).sent.length) sent++;
+    } catch (err) {
+      console.error('[messages] queued message failed:', err.message);
+    }
+  }
+  return sent;
+}
+
 /**
  * Sends an automatic message to a patient on the first channel that works.
- * Returns { sent: ['WhatsApp'] } (empty when it is turned off, or nobody could be reached), and `off` when turned off.
+ * Returns { sent: ['WhatsApp'] } (empty when it is turned off, waits for the end of quiet hours (`later`), or nobody
+ * could be reached), and `off` when turned off.
  */
 export async function sendAuto(clinic, key, { patientId, vars = {} }) {
+  if (!messageSettings(clinic).auto[key].on) return { sent: [], off: true };
+  return sendQueuedRow(clinic, await queueMessage({ query }, clinic.id, key, { patientId, vars }));
+}
+
+async function sendNow(clinic, key, { patientId, vars = {}, retryOf = null }) {
   const s = messageSettings(clinic);
   if (!s.auto[key].on) return { sent: [], off: true };
-  const to = patientId ? await recipientOf(clinic, patientId) : null;
+  const to = patientId ? await recipientOf(clinic, patientId) : vars._to ? contactOf(clinic, vars._to) : null;
   if (!to) return { sent: [] };
   if (key === 'followup_due' && !to.followups) return { sent: [], optedOut: true };
   const all = { ...baseVars(clinic, to), ...vars };
   const tpl = s.templates[key];
+  // Already sent again by the desk while it waited.
+  if (retryOf && (await query(`SELECT 1 FROM message_log WHERE retry_of = $1 AND status <> 'failed'`, [retryOf])).rowCount) return { sent: [] };
+  let failed = null;
   for (const c of channelsFor(s, key, to)) {
-    const res = await deliver(clinic, c, to, { text: fill(tpl[c], all), subject: fill(tpl.subject, all), vars: all }, { template: key });
+    const res = await deliver(clinic, c, to, { text: fill(tpl[c], all), subject: fill(tpl.subject, all), vars: all }, { template: key, ...(retryOf ? { retryOf } : {}) });
     if (res.status !== 'failed') return { sent: [CHANNEL_LABEL[c]] };
+    failed ??= res.id;
   }
-  return { sent: [] };
+  return { sent: [], ...(failed ? { failed } : {}) };
 }
 
 /** A message the desk sends on a channel it chose (the receipt). Throws if the patient can't be reached on it. */
@@ -307,26 +431,45 @@ export async function sendChosen(clinic, key, { patientId, channel, vars = {}, s
   return { ...res, to: addressOf(to, channel) };
 }
 
+/** A message the desk sends (a payment link): the patient's own channels first, then any other that reaches them. */
+export async function sendFirst(clinic, key, { patientId, vars = {}, sentBy }) {
+  const to = await recipientOf(clinic, patientId);
+  const ready = channelStatus();
+  const order = [...new Set([...CHANNELS.filter((c) => to?.prefs?.[c]), ...CHANNELS])].filter((c) => to && ready[c] !== 'off' && reachable(to, c));
+  if (!order.length) throw new HttpError(409, 'NO_CONTACT', 'This patient has no mobile number or email address the clinic can write to.');
+  for (const channel of order) {
+    if ((await sendChosen(clinic, key, { patientId, channel, vars, sentBy })).status !== 'failed') return CHANNEL_LABEL[channel];
+  }
+  throw new HttpError(502, 'NOT_SENT', 'The message couldn’t be sent. Try again.');
+}
+
 const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Placeholders for an appointment: service, date, time, practitioner, ref. */
 export async function appointmentVars(clinic, appointmentId) {
   const a = (await query(
-    `SELECT a.starts_at, a.ref, a.patient_id, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
+    `SELECT a.starts_at, a.ref, a.patient_id, a.status, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN clinic_users u ON u.id = a.practitioner_id WHERE a.id = $1`,
     [appointmentId],
   )).rows[0];
   if (!a) return null;
   const p = localParts(a.starts_at, clinic.timezone || 'UTC');
-  return { patientId: a.patient_id, vars: { service: a.service, date: dayLabel(p.date), time: p.time, practitioner: a.practitioner || 'the clinic', ref: a.ref } };
+  const today = localParts(new Date(), clinic.timezone || 'UTC').date;
+  const day = p.date === today ? 'today' : p.date === addDays(today, 1) ? 'tomorrow' : `on ${dayLabel(p.date)}`;
+  return { patientId: a.patient_id, status: a.status, startsAt: a.starts_at, vars: { service: a.service, date: dayLabel(p.date), day, time: p.time, practitioner: a.practitioner || 'the clinic', ref: a.ref } };
 }
 
-/** An appointment message (confirmation, moved, cancelled, reminders, intake). Never throws: a booking is never undone by a message. */
+/**
+ * An appointment message (confirmation, moved, cancelled, reminders, intake): sends the one queued with the change, or a
+ * new one. Never throws: a booking is never undone by a message.
+ */
 export async function sendForAppointment(clinic, key, appointmentId, extra = {}) {
   try {
-    const a = await appointmentVars(clinic, appointmentId);
-    if (!a?.patientId) return { sent: [] };
-    return await sendAuto(clinic, key, { patientId: a.patientId, vars: { repeats: '', ...a.vars, ...extra } });
+    const waiting = (await query(
+      `UPDATE message_queue SET vars = vars || $3::jsonb WHERE id = (SELECT id FROM message_queue WHERE appointment_id = $1 AND key = $2 AND status = 'queued' ORDER BY created_at DESC LIMIT 1) RETURNING id`,
+      [appointmentId, key, JSON.stringify(extra)],
+    )).rows[0];
+    return await sendQueuedRow(clinic, waiting?.id ?? await queueMessage({ query }, clinic.id, key, { appointmentId, vars: extra }));
   } catch (err) {
     console.error(`[messages] ${key} for ${appointmentId} failed:`, err.message);
     return { sent: [] };
@@ -355,11 +498,35 @@ const REMINDERS = [
   { key: 'reminder_2h', mark: 'r2', ahead: '2 hours', notBefore: '0 minutes' },
 ];
 
+/**
+ * The last reminder of a visit early in the morning would fall in the quiet hours: it goes in the hour before they
+ * start, the evening before. Returns how many went out.
+ */
+async function sendEveningBefore(clinic, s, now) {
+  if (!s.quiet.on || !s.auto.reminder_2h.on) return 0;
+  const tz = clinic.timezone || 'UTC';
+  const p = localParts(now, tz);
+  const from = mins(s.quiet.from);
+  if (p.minutes < from - 60 || p.minutes >= from) return 0;
+  const start = new Date(zonedInstant(p.date, s.quiet.from, tz));
+  const end = new Date(zonedInstant(mins(s.quiet.to) > from ? p.date : addDays(p.date, 1), s.quiet.to, tz));
+  const { rows } = await query(
+    `UPDATE appointments SET reminders = coalesce(reminders, '{}'::jsonb) || jsonb_build_object('r2', $2::timestamptz)
+      WHERE clinic_id = $1 AND status = 'confirmed' AND patient_id IS NOT NULL AND NOT coalesce(reminders, '{}'::jsonb) ? 'r2'
+        AND starts_at - make_interval(hours => $5) >= $3 AND starts_at - make_interval(hours => $5) < $4
+      RETURNING id`,
+    [clinic.id, now.toISOString(), start, end, s.auto.reminder_2h.timing],
+  );
+  let sent = 0;
+  for (const a of rows) if ((await sendForAppointment(clinic, 'reminder_2h', a.id)).sent.length) sent++;
+  return sent;
+}
+
 /** Sends what is due for one clinic now. Returns how many messages went out. */
 export async function sendDueMessages(clinic, now = new Date()) {
   const s = messageSettings(clinic);
   if (inQuietHours(clinic, s, now)) return { sent: 0, quiet: true };
-  let sent = 0;
+  let sent = await sendEveningBefore(clinic, s, now);
   for (const r0 of REMINDERS) {
     if (!s.auto[r0.key].on) continue;
     // The chosen timings (AD-02): the first reminder isn't sent once the second one is due.
@@ -402,6 +569,7 @@ async function sweep() {
   if (running) return;
   running = true;
   try {
+    await sendQueued();
     const { rows } = await query(`SELECT * FROM clinics WHERE status <> 'suspended'`);
     for (const c of rows) {
       try {
@@ -474,6 +642,7 @@ export async function resendMessage({ clinic, user, ip }, id, body) {
   const res = await deliver(clinic, channel, to, { text: m.body, subject: m.subject || `Message from ${clinic.display_name}` }, {
     template: m.template, retryOf: m.id, sentBy: user.id,
   });
+  if (res.status !== 'failed') await query(`UPDATE message_queue SET status = 'sent', updated_at = now() WHERE log_id = $1 AND status = 'queued'`, [m.id]);
   await audit({
     actorType: 'clinic_user', actorId: user.id, action: 'message.resent', clinicId: clinic.id, targetType: 'patient', targetId: m.patient_id, ip,
     meta: { message: MSG[m.template]?.label ?? m.template, channel, result: res.status },

@@ -37,7 +37,8 @@ export default function DeskFill() {
   const [searchParams] = useSearchParams();
   const { api, to } = useClinic();
   const navigate = useNavigate();
-  const { data, error, reload } = useClinicData(`/patients/${patientId}/forms/${formId}`);
+  const visit = searchParams.get('visit');
+  const { data, error, reload } = useClinicData(`/patients/${patientId}/forms/${formId}${visit ? `?appointment=${encodeURIComponent(visit)}` : ''}`);
   const [answers, setAnswers] = useState(null);
   const [agree, setAgree] = useState(false);
   const [name, setName] = useState('');
@@ -48,7 +49,6 @@ export default function DeskFill() {
   if (!data) return <Loading />;
   const f = data.form;
   const values = answers ?? f.questions.map(() => '');
-  const visit = searchParams.get('visit');
   // Opened from a visit's check-in: back to it.
   const back = visit && /^[0-9a-f-]{36}$/.test(visit) ? to(`visits/${visit}/1`) : to(`patients/${patientId}`);
   const clear = (k) => setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e));
@@ -57,7 +57,7 @@ export default function DeskFill() {
     setBusy(true);
     setFailure(null);
     try {
-      await api(`/patients/${patientId}/forms/${formId}`, { method: 'POST', body: { answers: values, agree, signedName: name } });
+      await api(`/patients/${patientId}/forms/${formId}`, { method: 'POST', body: { answers: values, agree, signedName: name, appointmentId: visit } });
       navigate(back, { state: { notice: `${f.title}: saved.` } });
     } catch (err) {
       setErrors(err.fields ?? {});

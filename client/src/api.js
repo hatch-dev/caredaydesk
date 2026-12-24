@@ -3,7 +3,9 @@ export class ApiError extends Error {
     super(body?.error?.message || `Request failed (${status})`);
     this.status = status;
     this.code = body?.error?.code;
-    this.fields = body?.error?.fields || {};
+    // Only when the server named fields: screens show the message itself when there are none.
+    const fields = body?.error?.fields;
+    this.fields = fields && Object.keys(fields).length ? fields : undefined;
     this.data = body?.error || {};
   }
 }
@@ -19,15 +21,16 @@ export const onUnauthorized = (fn) => {
 export let lastActivityAt = Date.now();
 
 /** fetch wrapper: JSON in/out, CSRF header, ApiError on failure, global handling of expired sessions. */
-export async function api(path, { method = 'GET', body, form, headers: extra } = {}) {
-  const headers = { 'X-Requested-With': 'caredaydesk', ...extra };
+export async function api(path, { method = 'GET', body, form, headers: extra, background = false } = {}) {
+  // A page refreshing itself is not someone using it: neither side counts it against signing out when idle.
+  const headers = { 'X-Requested-With': 'caredaydesk', ...(background && { 'X-Background': '1' }), ...extra };
   let payload;
   if (form) payload = form;
   else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  lastActivityAt = Date.now();
+  if (!background) lastActivityAt = Date.now();
   let res;
   try {
     res = await fetch(`${BASE}/api${path}`, { method, headers, body: payload, credentials: 'same-origin' });

@@ -16,12 +16,13 @@ const LABEL = {
   freeCancellationHours: (h) => (h ? `${hoursLabel(h)} before` : 'Any time before'),
   lateCancel: (k) => ({ keep: 'Keep deposit', refund: 'Refund deposit', charge: 'Keep deposit, charge no-shows in full' })[k],
   rescheduleLimit: (n) => (n ? `${n} free, before cutoff` : 'Not online: call the clinic'),
-  depositRefunds: (k) => ({ queue: 'To Refunds, for a manager to approve', auto: 'Back through the gateway at once' })[k],
   noShowGraceMinutes: (m) => (m ? `${m} minutes after the start` : 'From the start time'),
   waitlistOfferMinutes: (m) => (m >= 60 ? `${m / 60} hour${m > 60 ? 's' : ''}` : `${m} minutes`),
 };
 
 /** The same sentence patients read before they pay (server: bookingRules.js policyText). */
+const minutesText = (m) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
+
 function policyOf(v) {
   const free = v.freeCancellationHours;
   const n = Number(v.rescheduleLimit);
@@ -121,7 +122,6 @@ export default function SetupBooking() {
           {pick('freeCancellationHours', 'Free cancel until')}
           {pick('lateCancel', 'Late cancel or no-show')}
           {pick('rescheduleLimit', 'Patient reschedules')}
-          {pick('depositRefunds', 'Deposit refunds due')}
           {pick('noShowGraceMinutes', 'Mark no-show')}
         </div>
       </section>
@@ -143,10 +143,7 @@ export default function SetupBooking() {
       </p>
 
       {can && (
-        <div className="card setup-form-card mt-16">
-          <p className="muted small">Changes apply to new bookings. Existing ones keep their terms.</p>
-          <SaveRow saver={saver} />
-        </div>
+        <SaveRow saver={saver} note="Changes apply to new bookings. Existing ones keep their terms." />
       )}
     </form>
     <SpecialBookings can={can} />
@@ -218,7 +215,7 @@ function SpecialBookings({ can }) {
           }} />
           <span>
             <span className="title">Take emergency bookings online</span>
-            <span className="desc" style={{ display: 'block' }}>Patients choose a regular or an emergency booking. Emergency visits go only in the times below, and regular bookings never use them.</span>
+            <span className="desc" style={{ display: 'block' }}>Patients choose a regular or an emergency booking. Emergency visits go in the times below, which are kept free of regular bookings. Patients can also ask you to call them back.</span>
           </span>
         </label>
         {v.emergency.enabled && (
@@ -243,6 +240,20 @@ function SpecialBookings({ can }) {
                 {errors[`emergency.windows.${i}`] && <span className="error">{errors[`emergency.windows.${i}`]}</span>}
               </div>
             ))}
+            <div className="form-grid three mt-12">
+              <div className="field">
+                <label htmlFor="emergency-release">Unused times open to regular bookings</label>
+                <select id="emergency-release" className="select" value={v.emergency.releaseMinutes} disabled={!can} onChange={(e) => set('emergency', 'releaseMinutes')(Number(e.target.value))}>
+                  {data.releaseOptions.map((m) => <option key={m} value={m}>{m === 0 ? 'Never' : `${minutesText(m)} before`}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="emergency-callback">Call patients back within</label>
+                <select id="emergency-callback" className="select" value={v.emergency.callbackMinutes} disabled={!can} onChange={(e) => set('emergency', 'callbackMinutes')(Number(e.target.value))}>
+                  {data.callbackOptions.map((m) => <option key={m} value={m}>{minutesText(m)}</option>)}
+                </select>
+              </div>
+            </div>
             {errors['emergency.windows'] && <p className="error mt-8">{errors['emergency.windows']}</p>}
             {can && wins.length < 6 && (
               <button type="button" className="btn sm mt-8" onClick={() => set('emergency', 'windows')([...wins, { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '18:00', to: '19:00' }])}>+ Add a time</button>
@@ -279,10 +290,7 @@ function SpecialBookings({ can }) {
       </section>
 
       {can && (
-        <div className="card setup-form-card mt-16">
-          <p className="muted small">Changes apply to new bookings.</p>
-          <SaveRow saver={saver} label="Save emergency and Others" />
-        </div>
+        <SaveRow saver={saver} label="Save emergency and Others" note="Changes apply to new bookings." />
       )}
     </form>
   );

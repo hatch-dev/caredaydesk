@@ -75,7 +75,7 @@ function HomeBody() {
               </div>
               <div className="ph-next-actions">
                 <Link className="btn primary" to="/my">View booking</Link>
-                {next.canReschedule && <Link className="btn" to={`/book/${next.clinic.slug}/${next.serviceId}/time?with=${next.practitionerId}&reschedule=${next.id}`}><Icon name="calendar" size={15} />Reschedule</Link>}
+                {next.canReschedule && <Link className="btn" to={`/book/${next.clinic.slug}/${next.serviceIds}/time?with=${next.practitionerId}&reschedule=${next.id}`}><Icon name="calendar" size={15} />Reschedule</Link>}
               </div>
             </>
           ) : (

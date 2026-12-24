@@ -22,7 +22,7 @@ router.use((req, res, next) => {
   const own = OWN_SCHEDULE.exec(req.path);
   if (!own || !req.clinicUser?.isPractitioner || own[1].toLowerCase() !== req.clinicUser.id) return requireStaffRole(req, res, next);
   if (req.method !== 'GET' && req.clinic.status === 'suspended') {
-    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended and read-only. Contact CareDayDesk support.');
+    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended. Contact CareDayDesk support.');
   }
   next();
 });

@@ -86,10 +86,7 @@ export default function SetupPayments() {
       </section>
 
       {can && (
-        <div className="card setup-form-card mt-16">
-          <p className="muted small">Refunds go back to the original payment method.</p>
-          <SaveRow saver={saver} />
-        </div>
+        <SaveRow saver={saver} note="Refunds go back to the original payment method." />
       )}
     </form>
   );

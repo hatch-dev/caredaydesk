@@ -11,10 +11,11 @@ import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { checkPhone } from '../lib/phone.js';
 import { clinicToday } from './staff.js';
-import { checkAnswers, ensureStarterForms } from './clinicForms.js';
+import { ONCE, checkAnswers, ensureStarterForms, signedFormJson } from './clinicForms.js';
 import { patientBalance } from './billing.js';
 import { patientMessages } from './messages.js';
 import { ownIds } from './ownScope.js';
+import { measurementsOf } from './measurements.js';
 
 export const RELATIONS = [
   { key: 'child', label: 'Child of' },
@@ -53,7 +54,7 @@ const SELECT = `
          acc.id IS NOT NULL AS has_account, acc.prefs AS account_prefs,
          g.name AS guardian_name, g.patient_no AS guardian_no
     FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
-    LEFT JOIN patient_accounts acc ON acc.id = p.account_id
+    LEFT JOIN patient_accounts acc ON acc.id = p.account_id AND acc.closed_at IS NULL
     LEFT JOIN patients g ON g.id = p.guardian_id`;
 
 function ageOn(dob, today) {
@@ -398,9 +399,10 @@ export async function patientRecord(clinic, user, id) {
   const [appointments, family, signed, forms, consents] = await Promise.all([
     query(
       `SELECT a.id, a.ref, a.status, a.starts_at, a.ends_at, a.source, a.series_no, a.series_of, a.cancel_reason, a.reason, a.intake, coalesce(a.service_label, s.name) AS service,
-              coalesce(u.display_name, u.name) AS practitioner, b.name AS booked_by
+              coalesce(u.display_name, u.name) AS practitioner, b.name AS booked_by, a.practitioner_id,
+              v.notes_signed_at, v.complaint, v.notes, v.diagnoses, v.restricted, v.author_id
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
-         LEFT JOIN clinic_users b ON b.id = a.booked_by
+         LEFT JOIN visits v ON v.appointment_id = a.id LEFT JOIN clinic_users b ON b.id = a.booked_by
         WHERE a.clinic_id = $1 AND a.patient_id = $2 AND a.status NOT IN ('held', 'released') ORDER BY a.starts_at DESC LIMIT 100`,
       [clinic.id, id],
     ),
@@ -426,6 +428,16 @@ export async function patientRecord(clinic, user, id) {
       ? query(`SELECT DISTINCT ON (kind) kind, detail, given_at FROM patient_consents WHERE clinic_id = $1 AND account_id = $2 ORDER BY kind, given_at DESC`, [clinic.id, r.account_id])
       : { rows: [] },
   ]);
+  // Signed notes for those who may read them; a restricted note stays closed to others (CL-15).
+  const view = user.permissions?.['clinical.view'];
+  const mine = view === 'own' ? await ownIds(user) : [];
+  const restricted = user.permissions?.['clinical.restricted'] ?? 'none';
+  const noteOf = (a) => {
+    if (!a.notes_signed_at || !(view === 'all' || mine.includes(a.practitioner_id))) return null;
+    const hidden = a.restricted && !(restricted === 'all' || (restricted === 'author' && a.author_id === user.id));
+    const dx = (a.diagnoses ?? []).map((d) => d.label ?? d.name ?? d.text ?? (typeof d === 'string' ? d : '')).filter(Boolean);
+    return { restricted: !!hidden, diagnoses: hidden ? [] : dx, complaint: hidden ? '' : a.complaint ?? '', notes: hidden ? '' : a.notes ?? '' };
+  };
   const signedKeys = new Set(signed.rows.map((s) => `${s.form_key}@${s.version}`));
   const relationLabel = (rel) => RELATIONS.find((x) => x.key === rel)?.label.replace(/ of$/, '').toLowerCase() ?? rel;
   const billing = ['view', 'full'].includes(user.permissions?.['billing.invoices']) ? await patientBalance(clinic, id) : null;
@@ -433,10 +445,11 @@ export async function patientRecord(clinic, user, id) {
     patient,
     billing,
     messages: await patientMessages(clinic, id),
+    measurements: await measurementsOf(clinic, user, id),
     appointments: appointments.rows.map((a) => ({
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), startsAt: a.starts_at, endsAt: a.ends_at, service: a.service,
       practitioner: a.practitioner, source: a.source, bookedBy: a.booked_by, series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
-      cancelReason: a.cancel_reason, reason: a.reason ?? '',
+      cancelReason: a.cancel_reason, reason: a.reason ?? '', note: noteOf(a),
       intake: a.intake && (a.intake.allergies || a.intake.conditions) ? { allergies: a.intake.allergies ?? '', conditions: a.intake.conditions ?? '' } : null,
     })),
     onlineConsents: consents.rows.map((c) => ({ kind: c.kind, detail: c.detail, givenAt: c.given_at })),
@@ -454,17 +467,31 @@ export async function patientRecord(clinic, user, id) {
 }
 
 /** The form the desk opens for the patient to fill in on a tablet ("Fill now"). */
-async function deskFormOf(clinic, user, patientId, formId) {
+async function deskFormOf(clinic, user, patientId, formId, appointment = null) {
   await ensureStarterForms(clinic.id);
   const r = await loadPatient(clinic, user, patientId);
   const f = isUuid(formId) ? (await query(`SELECT * FROM clinic_forms WHERE clinic_id = $1 AND id = $2 AND status = 'ready'`, [clinic.id, formId])).rows[0] : null;
   if (!f) throw new HttpError(404, 'NOT_FOUND', 'That form isn’t available.');
-  const done = (await query('SELECT 1 FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2 AND form_key = $3 AND version = $4', [clinic.id, r.id, f.key, f.version])).rows.length > 0;
-  return { r, f, done };
+  const appointmentId = isUuid(appointment)
+    ? (await query('SELECT id FROM appointments WHERE id = $1 AND clinic_id = $2 AND patient_id = $3', [appointment, clinic.id, r.id])).rows[0]?.id ?? null
+    : null;
+  // Once per patient (per version), or once per visit for "before procedures" and "every visit".
+  const done = ONCE.includes(f.timing)
+    ? (await query('SELECT 1 FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2 AND form_key = $3 AND version = $4', [clinic.id, r.id, f.key, f.version])).rows.length > 0
+    : !!appointmentId && (await query('SELECT 1 FROM patient_form_responses WHERE clinic_id = $1 AND appointment_id = $2 AND form_key = $3', [clinic.id, appointmentId, f.key])).rows.length > 0;
+  return { r, f, done, appointmentId };
 }
 
-export async function deskForm(clinic, user, patientId, formId) {
-  const { r, f, done } = await deskFormOf(clinic, user, patientId, formId);
+/** GET /patients/:id/signed-forms/:responseId: a form as the patient filled it in, logged. */
+export async function signedPatientForm({ clinic, user, ip }, patientId, responseId) {
+  const r = await loadPatient(clinic, user, patientId);
+  const form = await signedFormJson(responseId, 'r.clinic_id = $2 AND r.patient_id = $3', [clinic.id, r.id]);
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.form_viewed', clinicId: clinic.id, targetType: 'patient', targetId: r.id, ip, meta: { form: form.title, version: form.version } });
+  return { form };
+}
+
+export async function deskForm(clinic, user, patientId, formId, appointment) {
+  const { r, f, done } = await deskFormOf(clinic, user, patientId, formId, appointment);
   return {
     form: { id: f.id, title: f.title, kind: f.kind, version: f.version, body: f.body, questions: f.questions },
     patient: { id: r.id, name: r.name, patientNo: r.patient_no },
@@ -476,13 +503,13 @@ export async function deskForm(clinic, user, patientId, formId) {
 export async function submitDeskForm({ clinic, user, ip }, patientId, formId, body) {
   // The desk, or a nurse or assistant ("Record vitals and intake") completing the forms at check-in.
   if (user.permissions?.['clinical.vitals'] !== true) requirePatientEdit(user);
-  const { r, f, done } = await deskFormOf(clinic, user, patientId, formId);
+  const { r, f, done, appointmentId } = await deskFormOf(clinic, user, patientId, formId, body?.appointmentId);
   if (done) throw new HttpError(409, 'ALREADY_DONE', 'This form is already filled in.');
   const { answers, signedName } = checkAnswers(f, body);
   await query(
-    `INSERT INTO patient_form_responses (clinic_id, patient_id, form_id, form_key, title, version, kind, body, answers, signed_name, captured_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-    [clinic.id, r.id, f.id, f.key, f.title, f.version, f.kind, f.body, JSON.stringify(answers), f.kind === 'consent' ? signedName : null, user.id],
+    `INSERT INTO patient_form_responses (clinic_id, patient_id, form_id, form_key, title, version, kind, body, answers, signed_name, captured_by, appointment_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [clinic.id, r.id, f.id, f.key, f.title, f.version, f.kind, f.body, JSON.stringify(answers), f.kind === 'consent' ? signedName : null, user.id, appointmentId],
   );
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.form_captured', clinicId: clinic.id, targetType: 'patient', targetId: r.id, ip, meta: { form: f.title, version: f.version } });
   return { ok: true };

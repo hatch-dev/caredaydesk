@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../api.js';
 import { Badge, ErrorBox, Loading } from '../components/ui.jsx';
+import { Empty, ListTable } from '../clinic/pageKit.jsx';
 import { fmtDateTime } from '../format.js';
 
 const TONE = { requested: 'warn', approved: 'ok', denied: 'error', expired: 'muted', revoked: 'muted' };
@@ -17,7 +18,7 @@ export default function SupportAccess() {
       <div className="page-head">
         <div>
           <h1>Support access log</h1>
-          <p className="sub">Every request to see inside a clinic workspace. Owners approve for a limited time; clinics see the same log (A05).</p>
+          <p className="sub">Every request to look at a clinic’s setup. The owner allows it for a limited time, view only.</p>
         </div>
       </div>
       <ErrorBox error={error} />
@@ -26,7 +27,7 @@ export default function SupportAccess() {
       ) : (
         <div className="card flush">
           {rows.length ? (
-            <table className="table">
+            <ListTable className="compact">
               <thead><tr><th>Requested</th><th>Clinic</th><th>By</th><th>Reason</th><th>Duration</th><th>Status</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -40,9 +41,9 @@ export default function SupportAccess() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ListTable>
           ) : (
-            <div className="empty">No support access requests yet. Request access from a clinic's page.</div>
+            <Empty icon="support">No support access requests yet. Request access from a clinic’s page.</Empty>
           )}
         </div>
       )}

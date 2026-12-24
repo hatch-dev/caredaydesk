@@ -1,5 +1,5 @@
 // A01 clinic staff sign-in: email + password, then the authenticator code (or a backup code).
-// Same protections as the admin sign-in: failed tries counted per email (5, then locked 30 minutes), the
+// Same protections as the admin sign-in: failed tries counted per email (5, then locked 15 minutes), the
 // password checked in constant time whether or not the account exists, each code accepted once.
 // Forgotten passwords: a one-time link by email (1 hour); the new password follows the clinic rules, signs the person
 // out everywhere and lifts a lock, but the authenticator code is still needed to sign in.
@@ -20,7 +20,7 @@ import { HttpError, clientIp, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { sendClinicPasswordReset } from '../services/clinicPasswordReset.js';
 import {
-  CLINIC_SESSION_COOKIE, clinicCookieOptions, loadClinicSession, publicClinicUser, requireClinicPendingMfa, requireClinicPendingSetup,
+  CLINIC_SESSION_COOKIE, clinicCookieOptions, idleMinutesOf, loadClinicSession, publicClinicUser, requireClinicPendingMfa, requireClinicPendingSetup, requireClinicUser,
 } from '../middleware/clinicAuth.js';
 
 const router = Router({ mergeParams: true });
@@ -45,7 +45,7 @@ const throttleKey = (clinic, email) => `clinic:${clinic.id}:${email}`;
 
 router.get('/session', async (req, res) => {
   const s = await loadClinicSession(req);
-  if (!s || s.expired) return res.json({ stage: 'none', expired: !!s?.expired });
+  if (!s || s.expired) return res.json({ stage: 'none', expired: !!s?.expired, ...(s?.expired && { idleMinutes: idleMinutesOf(req.clinic) }) });
   if (s.stage === 'mfa_pending' || s.stage === 'mfa_setup') return res.json({ stage: s.stage, email: s.email });
   await query('UPDATE clinic_sessions SET last_seen_at = now() WHERE id = $1', [s.id]);
   res.json({ stage: 'active', user: publicClinicUser(s) });
@@ -132,8 +132,18 @@ router.post('/login', async (req, res) => {
 
 async function tooManyAttempts(s) {
   const { rowCount } = await query("DELETE FROM clinic_sessions WHERE id = $1 AND stage IN ('mfa_pending', 'mfa_setup')", [s.id]);
-  if (rowCount) await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.mfa_too_many_attempts', clinicId: s.clinic_id });
-  throw new HttpError(401, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Sign in again.');
+  if (rowCount) {
+    // Someone who knows the password can't go on guessing codes with a new sign-in: it locks like wrong passwords.
+    if (s.stage === 'mfa_pending') {
+      await query(
+        `INSERT INTO login_throttle (email, failed_count, locked_until, updated_at) VALUES ($1, 0, now() + make_interval(mins => $2), now())
+         ON CONFLICT (email) DO UPDATE SET failed_count = 0, locked_until = excluded.locked_until, updated_at = now()`,
+        [`clinic:${s.clinic_id}:${s.email.toLowerCase()}`, config.lockMinutes],
+      );
+    }
+    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.mfa_too_many_attempts', clinicId: s.clinic_id });
+  }
+  throw new HttpError(401, 'TOO_MANY_ATTEMPTS', s.stage === 'mfa_pending' ? `Too many wrong codes. This sign-in is locked for ${config.lockMinutes} minutes.` : 'Too many wrong codes. Sign in again.');
 }
 
 router.post('/mfa', requireClinicPendingMfa, async (req, res) => {
@@ -235,8 +245,7 @@ router.post('/mfa-setup', requireClinicPendingSetup, async (req, res) => {
     if (reserved.mfa_failures >= config.maxMfaFailures) await tooManyAttempts(s);
     throw validationError({ code: "That code didn't work. Codes change every 30 seconds." });
   }
-  const backupCodes = generateBackupCodes();
-  await tx(async (t) => {
+  const backupCodes = await tx(async (t) => {
     const { rowCount } = await t.query(
       `UPDATE clinic_sessions SET stage = 'active', mfa_failures = 0, pending_totp_secret_enc = NULL, last_seen_at = now(),
               expires_at = now() + make_interval(hours => $2)
@@ -244,19 +253,60 @@ router.post('/mfa-setup', requireClinicPendingSetup, async (req, res) => {
       [s.id, config.clinicSessionMaxHours],
     );
     if (!rowCount) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
-    await t.query(
-      'UPDATE clinic_users SET totp_secret_enc = $2, totp_enabled = true, totp_last_counter = $3, last_login_at = now() WHERE id = $1',
-      [s.clinic_user_id, encrypt(secret), counter],
-    );
-    await t.query('DELETE FROM clinic_user_backup_codes WHERE clinic_user_id = $1', [s.clinic_user_id]);
-    for (const code of backupCodes) {
-      await t.query('INSERT INTO clinic_user_backup_codes (clinic_user_id, code_hash) VALUES ($1, $2)', [s.clinic_user_id, hashBackupCode(code)]);
-    }
     const ip = clientIp(req);
-    await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.two_step_set_up', clinicId: s.clinic_id, ip }, t);
+    const codes = await turnOnTwoStep(t, s, { secret, counter, ip });
+    await t.query('UPDATE clinic_users SET last_login_at = now() WHERE id = $1', [s.clinic_user_id]);
     await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.sign_in', clinicId: s.clinic_id, meta: { method: 'totp' }, ip }, t);
+    return codes;
   });
-  res.json({ user: publicClinicUser(s), backupCodes });
+  res.json({ user: publicClinicUser({ ...s, totp_enabled: true }), backupCodes });
+});
+
+/** Saves the authenticator and new backup codes; returns the codes. */
+async function turnOnTwoStep(t, s, { secret, counter, ip }) {
+  const codes = generateBackupCodes();
+  await t.query('UPDATE clinic_users SET totp_secret_enc = $2, totp_enabled = true, totp_last_counter = $3 WHERE id = $1', [s.clinic_user_id, encrypt(secret), counter]);
+  await t.query('DELETE FROM clinic_user_backup_codes WHERE clinic_user_id = $1', [s.clinic_user_id]);
+  for (const code of codes) {
+    await t.query('INSERT INTO clinic_user_backup_codes (clinic_user_id, code_hash) VALUES ($1, $2)', [s.clinic_user_id, hashBackupCode(code)]);
+  }
+  await audit({ actorType: 'clinic_user', actorId: s.clinic_user_id, action: 'clinic_auth.two_step_set_up', clinicId: s.clinic_id, ip }, t);
+  return codes;
+}
+
+// ---------------------------------------------------------------- turning 2-step on later, while signed in
+/** Someone whose role leaves 2-step optional and who hasn't turned it on. */
+const mayTurnOn = (s) => {
+  if (!config.clinicTwoStep || s.support_request_id || s.totp_enabled) throw new HttpError(409, 'TWO_STEP_ON', '2-step sign-in is already on.');
+};
+router.post('/two-step', requireClinicUser, async (req, res) => {
+  const s = req.clinicSession;
+  mayTurnOn(s);
+  const secret = generateTotpSecret();
+  await query('UPDATE clinic_sessions SET pending_totp_secret_enc = $1, mfa_failures = 0 WHERE id = $2', [encrypt(secret), s.id]);
+  res.json({ mfa: await totpEnrollment(secret, s.email, `CareDayDesk ${req.clinic.display_name}`) });
+});
+router.post('/two-step/confirm', requireClinicUser, async (req, res) => {
+  const s = req.clinicSession;
+  mayTurnOn(s);
+  const body = parse(z.object({
+    password: z.string({ error: 'Enter your password' }).min(1, 'Enter your password').max(200),
+    code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app'),
+  }), req.body);
+  if (!s.pending_totp_secret_enc) throw new HttpError(409, 'RELOAD', 'Close this and scan a new QR code.');
+  // Wrong tries are counted; after the last one the QR code has to be asked for again.
+  const { rowCount } = await query('UPDATE clinic_sessions SET mfa_failures = mfa_failures + 1 WHERE id = $1 AND mfa_failures < $2', [s.id, config.maxMfaFailures]);
+  if (!rowCount) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong tries. Sign out and in, then try again.');
+  const user = (await query('SELECT password_hash FROM clinic_users WHERE id = $1', [s.clinic_user_id])).rows[0];
+  if (!(await verifyPassword(body.password, user.password_hash))) throw validationError({ password: 'That isn’t your password' });
+  const secret = decrypt(s.pending_totp_secret_enc);
+  const counter = verifyTotp(secret, body.code);
+  if (counter == null) throw validationError({ code: "That code didn't work. Codes change every 30 seconds." });
+  const backupCodes = await tx(async (t) => {
+    await t.query('UPDATE clinic_sessions SET pending_totp_secret_enc = NULL, mfa_failures = 0 WHERE id = $1', [s.id]);
+    return turnOnTwoStep(t, s, { secret, counter, ip: clientIp(req) });
+  });
+  res.json({ backupCodes });
 });
 
 router.post('/logout', async (req, res) => {

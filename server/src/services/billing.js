@@ -8,8 +8,8 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { checkOwnCode, clinicToday } from './staff.js';
+import { ownIds } from './ownScope.js';
 import { nextNumber } from './taxInvoices.js';
-import { rulesOf } from './availability.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,9 +29,10 @@ export const dueOf = (inv) => r2(Number(inv.total) - Number(inv.credited ?? 0) -
 export function paymentStateOf(inv) {
   const paid = Number(inv.paid);
   const refunded = Number(inv.refunded ?? 0);
+  // Money still owed comes first, also after a refund or a credit note.
+  if (dueOf(inv) > 0.005) return paid - refunded > 0.005 ? 'partially_paid' : 'unpaid';
   if (refunded > 0) return paid - refunded <= 0.005 ? 'refunded' : 'part_refunded';
-  if (paid <= 0) return 'unpaid';
-  return dueOf(inv) <= 0.005 ? 'paid' : 'partially_paid';
+  return paid <= 0 && !(Number(inv.credited ?? 0) > 0) ? 'unpaid' : 'paid';
 }
 
 // ---------------------------------------------------------------- who may do what
@@ -45,6 +46,13 @@ function requireFull(user) {
 const canApprove = (user) => user.permissions?.['billing.refunds'] === true;
 function requireApprover(user, what) {
   if (!canApprove(user)) throw new HttpError(403, 'FORBIDDEN', `Your role can’t ${what}. Ask a manager.`);
+}
+
+/** Whose money: everyone's for those who run the clinic's appointments or approve refunds, else the bills of their own patients' visits. */
+const seesAll = (user) => canApprove(user) || user.permissions?.['calendar.view'] === 'all';
+function requireAll(user) {
+  requireView(user);
+  if (!seesAll(user)) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include the clinic’s refunds and collections.');
 }
 
 // ---------------------------------------------------------------- the Invoices list
@@ -65,8 +73,11 @@ export async function listInvoices(clinic, user, q = {}) {
   requireView(user);
   const text = String(q.q ?? '').trim().slice(0, 60);
   const show = String(q.show ?? '');
-  const where = ['i.clinic_id = $1'];
-  const params = [clinic.id];
+  // One patient's bills are part of their record, which the person can open already.
+  const mine = seesAll(user) || isUuid(q.patient) ? null : await ownIds(user);
+  const OWN = `($2::uuid[] IS NULL OR i.issued_by = $3 OR EXISTS (SELECT 1 FROM visits ov JOIN appointments oa ON oa.id = ov.appointment_id WHERE ov.id = i.visit_id AND oa.practitioner_id = ANY($2)))`;
+  const where = ['i.clinic_id = $1', OWN];
+  const params = [clinic.id, mine, user.id];
   if (text.length >= 2) {
     params.push(`%${text.toLowerCase()}%`);
     where.push(`(lower(coalesce(i.number, '')) LIKE $${params.length} OR lower(p.name) LIKE $${params.length} OR lower(p.patient_no) LIKE $${params.length})`);
@@ -74,7 +85,7 @@ export async function listInvoices(clinic, user, q = {}) {
   if (show === 'owing') where.push(`i.status = 'issued' AND i.payment_state IN ('unpaid', 'partially_paid')`);
   else if (show === 'draft') where.push(`i.status = 'draft'`);
   else if (show === 'paid') where.push(`i.status = 'issued' AND i.payment_state = 'paid'`);
-  else if (show === 'refunded') where.push(`i.payment_state IN ('refunded', 'part_refunded')`);
+  else if (show === 'refunded') where.push('i.refunded > 0');
   if (q.issued === '1') where.push(`i.status = 'issued'`);
   if (isUuid(q.patient)) {
     params.push(q.patient);
@@ -82,21 +93,21 @@ export async function listInvoices(clinic, user, q = {}) {
   }
   const { rows } = await query(`${INVOICE_SELECT} WHERE ${where.join(' AND ')} ORDER BY coalesce(i.issued_at, i.created_at) DESC LIMIT 100`, params);
   const owing = (await query(
-    `SELECT count(*)::int AS n, coalesce(sum(total - credited - (paid - refunded)), 0) AS due FROM invoices
-      WHERE clinic_id = $1 AND status = 'issued' AND payment_state IN ('unpaid', 'partially_paid')`,
-    [clinic.id],
+    `SELECT count(*)::int AS n, coalesce(sum(total - credited - (paid - refunded)), 0) AS due FROM invoices i
+      WHERE clinic_id = $1 AND status = 'issued' AND payment_state IN ('unpaid', 'partially_paid') AND ${OWN}`,
+    [clinic.id, mine, user.id],
   )).rows[0];
   const c = (await query(
     `SELECT count(*)::int AS all_n,
             count(*) FILTER (WHERE status = 'issued' AND payment_state IN ('unpaid', 'partially_paid'))::int AS owing,
             count(*) FILTER (WHERE status = 'draft')::int AS draft,
             count(*) FILTER (WHERE status = 'issued' AND payment_state = 'paid')::int AS paid,
-            count(*) FILTER (WHERE payment_state IN ('refunded', 'part_refunded'))::int AS refunded
-       FROM invoices WHERE clinic_id = $1`,
-    [clinic.id],
+            count(*) FILTER (WHERE refunded > 0)::int AS refunded
+       FROM invoices i WHERE clinic_id = $1 AND ${OWN}`,
+    [clinic.id, mine, user.id],
   )).rows[0];
   const counts = { '': c.all_n, owing: c.owing, draft: c.draft, paid: c.paid, refunded: c.refunded };
-  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, counts, canRefund: level(user) === 'full' };
+  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, counts, canRefund: level(user) === 'full' && seesAll(user) };
 }
 
 /** A patient's balance (R05): what they owe on issued invoices, and advances (credit notes) not used yet. */
@@ -132,6 +143,27 @@ export async function applyAdvances(t, clinic, inv, upTo) {
   return applied;
 }
 
+/** What is left of a booking's paid deposit after the bill stays with the patient as an advance (BL-05). Inside the billing transaction. */
+export async function keepRestOfDeposits(t, clinic, appointment, by) {
+  const { rows } = await t.query(
+    `SELECT pp.id, pp.amount - coalesce((SELECT sum(ip.amount) FROM invoice_payments ip WHERE ip.patient_payment_id = pp.id), 0)
+                             - coalesce((SELECT sum(c.amount) FROM credit_notes c WHERE c.deposit_payment_id = pp.id AND c.status <> 'rejected'), 0) AS rest
+       FROM patient_payments pp WHERE pp.appointment_id = $1 AND pp.kind = 'deposit' AND pp.status = 'paid'`,
+    [appointment.id],
+  );
+  for (const d of rows) {
+    const rest = r2(d.rest);
+    if (rest <= 0) continue;
+    const number = await nextNumber(t, clinic, 'credit');
+    await t.query(
+      `INSERT INTO credit_notes (clinic_id, invoice_id, deposit_payment_id, patient_id, number, kind, amount, reason, note, status, requested_by, decided_at)
+       VALUES ($1, NULL, $2, $3, $4, 'credit', $5, 'Deposit more than the bill', '', 'credited', $6, now())`,
+      [clinic.id, d.id, appointment.patient_id, number, rest, by],
+    );
+    await audit({ actorType: 'clinic_user', actorId: by, action: 'credit_note.kept', clinicId: clinic.id, targetType: 'appointment', targetId: appointment.id, meta: { number, amount: rest } }, t);
+  }
+}
+
 // ---------------------------------------------------------------- B03 credit notes and refunds
 const CN_SELECT = `
   SELECT c.*, i.number AS invoice_no, p.name AS patient, ip.method AS payment_method, ip.reference AS payment_ref,
@@ -143,22 +175,23 @@ function cnStatus(c) {
   if (c.status === 'pending') return 'Waiting for approval';
   if (c.status === 'rejected') return 'Rejected';
   if (c.status === 'credited') return 'Kept as advance';
+  if (c.status === 'applied') return 'Taken off the bill';
   if (c.status === 'approved') return 'Approved · to pay out';
   return c.method === 'gateway' ? 'Refunded · gateway confirmed' : 'Refunded · recorded offline';
 }
 function cnJson(c) {
   return {
-    id: c.id, number: c.number, kind: c.kind, kindLabel: c.kind === 'refund' ? 'Refund to patient' : 'Credit kept as advance',
+    id: c.id, number: c.number, kind: c.kind, kindLabel: c.kind === 'refund' ? 'Refund to patient' : c.kind === 'adjust' ? 'Correction to the bill' : 'Credit kept as advance',
     invoice: c.invoice_id ? { id: c.invoice_id, number: c.invoice_no } : null, deposit: !!c.deposit_payment_id, patient: c.patient, amount: Number(c.amount), reason: c.reason, note: c.note,
     method: c.method, methodLabel: c.method ? REFUND_METHODS[c.method] : null,
-    payment: c.deposit_payment_id ? 'Online deposit' : c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
+    payment: c.kind === 'adjust' ? 'Not paid yet' : c.deposit_payment_id ? 'Online deposit' : c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
     status: c.status, statusLabel: cnStatus(c), requestedBy: c.requested_by_name, requestedAt: c.created_at, decidedBy: c.decided_by_name, decidedAt: c.decided_at,
     rejectReason: c.reject_reason, paidOut: c.gateway_ref ?? (c.payout_ref ? `${REFUND_METHODS[c.method]} · ${c.payout_ref}` : null),
   };
 }
 
 export async function refundsPage(clinic, user) {
-  requireView(user);
+  requireAll(user);
   const [pending, recent] = await Promise.all([
     query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status = 'pending' ORDER BY c.created_at`, [clinic.id]),
     query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status <> 'pending' ORDER BY coalesce(c.decided_at, c.created_at) DESC LIMIT 30`, [clinic.id]),
@@ -174,13 +207,19 @@ export async function refundsPage(clinic, user) {
 async function refundable(db, invoiceId) {
   const { rows } = await db.query(
     `SELECT ip.*, ip.amount - coalesce((SELECT sum(c.amount) FROM credit_notes c WHERE c.payment_id = ip.id AND c.status <> 'rejected'), 0) AS left_amount
-       FROM invoice_payments ip WHERE ip.invoice_id = $1 AND ip.method <> 'credit' ORDER BY ip.collected_at, ip.seq`,
+       FROM invoice_payments ip WHERE ip.invoice_id = $1 ORDER BY ip.collected_at, ip.seq`,
     [invoiceId],
   );
   return rows.map((p) => ({
     id: p.id, method: p.method, label: `${METHOD_LABEL[p.method] ?? p.method} ${Number(p.amount)}${p.reference ? ` · ${p.reference}` : ''}`,
     amount: Number(p.amount), refundable: r2(Math.max(0, Number(p.left_amount))), gateway: GATEWAY_METHODS.includes(p.method),
   }));
+}
+
+/** What is still unpaid on an invoice and not waiting in another correction: a credit note can take it off the bill. */
+async function unpaidPart(db, inv) {
+  const waiting = Number((await db.query(`SELECT coalesce(sum(amount), 0) AS n FROM credit_notes WHERE invoice_id = $1 AND kind = 'adjust' AND status = 'pending'`, [inv.id])).rows[0].n);
+  return r2(Math.max(0, dueOf(inv) - waiting));
 }
 
 async function loadInvoice(clinic, id, db = { query }) {
@@ -191,27 +230,35 @@ async function loadInvoice(clinic, id, db = { query }) {
 
 /** The payments of an invoice that a credit note can go against (B03 "New request"). */
 export async function invoicePayments(clinic, user, invoiceId) {
-  requireView(user);
+  requireAll(user);
   const inv = await loadInvoice(clinic, invoiceId);
-  return { invoice: invoiceRow(inv), payments: inv.status === 'issued' ? await refundable({ query }, inv.id) : [] };
+  if (inv.status !== 'issued') return { invoice: invoiceRow(inv), payments: [] };
+  const payments = await refundable({ query }, inv.id);
+  const unpaid = await unpaidPart({ query }, inv);
+  // The part nobody paid can only be credited: it comes off the bill.
+  if (unpaid > 0) payments.push({ id: 'unpaid', method: 'unpaid', label: `Not paid yet ${unpaid}`, amount: unpaid, refundable: unpaid, gateway: false, creditOnly: true });
+  return { invoice: invoiceRow(inv), payments };
 }
 
 export async function requestCreditNote({ clinic, user, ip }, body) {
   requireFull(user);
+  requireAll(user);
   return tx(async (t) => {
     const errors = {};
     if (!isUuid(body?.invoiceId)) throw validationError({ invoiceId: 'Choose an invoice' });
+    if (isUuid(body.invoiceId)) await t.query('SELECT 1 FROM invoices WHERE id = $1 AND clinic_id = $2 FOR UPDATE', [body.invoiceId, clinic.id]);
     const inv = await loadInvoice(clinic, body.invoiceId, t);
-    await t.query('SELECT 1 FROM invoices WHERE id = $1 FOR UPDATE', [inv.id]);
     if (inv.status !== 'issued') throw validationError({ invoiceId: 'Only an issued invoice can be refunded or credited' });
     const kind = body?.kind;
     if (!['refund', 'credit'].includes(kind)) errors.kind = 'Choose refund or credit';
     const payments = await refundable(t, inv.id);
-    const pay = payments.find((p) => p.id === body?.paymentId);
+    const unpaid = body?.paymentId === 'unpaid';
+    const pay = unpaid ? { id: null, refundable: await unpaidPart(t, inv), gateway: false } : payments.find((p) => p.id === body?.paymentId);
     if (!pay) errors.paymentId = 'Choose the payment';
+    if (unpaid && kind === 'refund') errors.kind = 'Nothing was paid here to refund. Choose a credit note.';
     const amount = r2(Number(body?.amount));
     if (!(amount > 0)) errors.amount = 'Enter the amount';
-    else if (pay && amount > pay.refundable) errors.amount = pay.refundable > 0 ? `At most ${pay.refundable} of this payment is left` : 'This payment is already fully refunded or credited';
+    else if (pay && amount > pay.refundable) errors.amount = pay.refundable > 0 ? `At most ${pay.refundable} ${unpaid ? 'is unpaid on this invoice' : 'of this payment is left'}` : 'This payment is already fully refunded or credited';
     const reason = String(body?.reason ?? '');
     if (!REFUND_REASONS.includes(reason)) errors.reason = 'Choose a reason';
     const note = String(body?.note ?? '').trim();
@@ -228,7 +275,7 @@ export async function requestCreditNote({ clinic, user, ip }, body) {
     const row = (await t.query(
       `INSERT INTO credit_notes (clinic_id, invoice_id, payment_id, patient_id, number, kind, amount, reason, note, method, requested_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-      [clinic.id, inv.id, pay.id, inv.patient_id, number, kind, amount, reason, note, method, user.id],
+      [clinic.id, inv.id, pay.id, inv.patient_id, number, unpaid ? 'adjust' : kind, amount, reason, note, method, user.id],
     )).rows[0];
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { number, invoice: inv.number, kind, amount, reason } }, t);
     return { id: row.id, number };
@@ -259,6 +306,8 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
     }
     if (body?.action !== 'approve') throw validationError({ action: 'Choose approve or reject' });
     await checkOwnCode(t, user.id, String(body?.code ?? '').trim());
+    // Money through the gateway moves now, so not on a closed day.
+    if (c.kind === 'refund' && c.method === 'gateway') await assertDayOpen(t, clinic);
     if (c.deposit_payment_id) {
       // A booking's online deposit: back through the gateway (the test gateway confirms at once).
       const gatewayRef = `rfnd_${crypto.randomBytes(6).toString('hex')}`;
@@ -274,7 +323,10 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
     const inv = (await t.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [c.invoice_id])).rows[0];
     let status;
     let gatewayRef = null;
-    if (c.kind === 'credit') {
+    if (c.kind === 'adjust') {
+      if (Number(c.amount) > dueOf(inv) + 0.005) throw new HttpError(409, 'CHANGED', `Only ${Math.max(0, dueOf(inv))} is still unpaid on ${inv.number}. Reject this request and ask for a new one.`);
+      status = 'applied';
+    } else if (c.kind === 'credit') {
       status = 'credited';
     } else if (c.method === 'gateway') {
       // Sent to the gateway at once (the only gateway so far is the test one, which confirms straight away).
@@ -319,6 +371,8 @@ async function dayClosed(db, clinic, day) {
 }
 /** Money can't move on a closed day. */
 export async function assertDayOpen(db, clinic) {
+  // Shared with the close of day (which takes it alone): a payment is either in the closing totals or refused.
+  await db.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [`day-close:${clinic.id}`]);
   if (await dayClosed(db, clinic, clinicToday(clinic))) throw new HttpError(409, 'DAY_CLOSED', 'Today’s collections are closed. Ask a manager.');
 }
 
@@ -340,14 +394,10 @@ export async function payOutRefund({ clinic, user, ip }, id, body) {
 
 /**
  * A booking's online deposit is due back (cancelled in time, cancelled by the clinic, or the no-show rule refunds it).
- * By the clinic's rule it goes back through the gateway at once, or to the refund queue for a manager to approve (B03).
- * Returns the booking's deposit outcome: 'refunded' or 'refund_pending'. Call inside the cancelling transaction.
+ * Every refund waits in the refund queue for a manager to approve (B03). Returns the booking's deposit outcome,
+ * 'refund_pending'. Call inside the cancelling transaction.
  */
 export async function refundDeposit(t, clinic, { appointment, payment, why, by = null }) {
-  if (rulesOf(clinic).depositRefunds === 'auto') {
-    await t.query(`UPDATE patient_payments SET status = 'refunded', refunded_at = now(), refund_reason = $2, updated_at = now() WHERE id = $1`, [payment.id, why]);
-    return 'refunded';
-  }
   if (!appointment.patient_id) throw new HttpError(409, 'NO_PATIENT', 'This booking has no patient to refund.');
   const number = await nextNumber(t, clinic, 'credit');
   await t.query(
@@ -440,11 +490,12 @@ function totalsOf(rows) {
 }
 
 export async function collections(clinic, user, q = {}) {
-  requireView(user);
+  requireAll(user);
   const today = clinicToday(clinic);
   const day = DATE.test(q.date ?? '') ? q.date : today;
   if (day > today) throw validationError({ date: 'Choose today or an earlier day' });
   let rows = await dayRows(clinic, day);
+  const cashExpected = totalsOf(rows).cash; // the whole day's, whoever is picked
   const staff = [...new Map(rows.filter((r) => r.byId).map((r) => [r.byId, { id: r.byId, name: r.by }])).values()];
   if (isUuid(q.staff)) rows = rows.filter((r) => r.byId === q.staff);
   const closed = (await query(
@@ -453,7 +504,7 @@ export async function collections(clinic, user, q = {}) {
   )).rows[0];
   const pendingOnline = rows.filter((r) => r.state === 'pending');
   return {
-    date: day, today, rows, staff, totals: totalsOf(rows),
+    date: day, today, rows, staff, totals: totalsOf(rows), cashExpected,
     counts: {
       all: rows.length, unreconciled: rows.filter((r) => r.state === 'recorded_offline').length, mismatch: rows.filter((r) => r.state === 'mismatch').length,
       pendingOnline: pendingOnline.length,

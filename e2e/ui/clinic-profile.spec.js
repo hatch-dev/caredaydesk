@@ -65,7 +65,9 @@ test('the Overview shows everything set at creation, and each section can be edi
   for (const gone of ['Owner onboarding', 'Subscription', 'Usage this month', 'Support access']) {
     await expect(page.getByRole('heading', { name: gone, exact: true }), gone).toHaveCount(0);
   }
-  expect((await page.request.post(`/api/clinics/${id}/support-access`, { headers: HEADERS, data: { reason: 'Checking the removed endpoint', hours: 1 } })).status()).toBe(404);
+  // Support access is a button: it only asks, and the clinic's owner decides (chart 2). Opening it unasked is refused.
+  await expect(page.getByRole('button', { name: 'Support access' })).toBeVisible();
+  expect((await page.request.post(`/api/clinics/${id}/support-access/open`, { headers: HEADERS })).status()).toBe(403);
 
   const identity = card(page, 'Clinic identity');
   const contact = card(page, 'Address and contact');

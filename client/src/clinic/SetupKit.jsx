@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import Icon from '../components/Icon.jsx';
+import { useScrollCue } from '../components/scroll.js';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { useClinic } from './session.jsx';
 
@@ -45,13 +46,14 @@ export function SetupShell() {
   const here = pathname.replace(/\/+$/, '');
   const page = [...SETUP_PAGES].reverse().find((p) => here === to(p.path) || here.startsWith(`${to(p.path)}/`)) ?? SETUP_PAGES[0];
   const overview = page.path === 'setup';
+  const menuRef = useScrollCue('a.on', pathname);
   const [head, setHead] = useState(null);
   const crumbs = head?.crumbs ?? [[page.label]];
   return (
     <HeadContext.Provider value={setHead}>
     <div className="page setup-page">
       {!overview && (
-        <nav className="breadcrumbs staff-crumbs" aria-label="Breadcrumb">
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
           <span className="crumb"><Link to={to('setup')}>Clinic setup</Link></span>
           {crumbs.map(([label, path], i) => (
             <span key={i} className="crumb">
@@ -69,7 +71,7 @@ export function SetupShell() {
       </div>
       <div className="setup-layout">
         <aside className="card setup-side">
-          <nav aria-label="Clinic setup">
+          <nav aria-label="Clinic setup" ref={menuRef}>
             {SETUP_PAGES.map((p) => (
               <NavLink key={p.path} to={to(p.path)} end={p.path === 'setup'} className={({ isActive }) => (isActive ? 'on' : '')}>
                 {p.label}
@@ -150,10 +152,11 @@ export function useSaver() {
   return { busy, error, message, run, clear: () => { setError(null); setMessage(null); } };
 }
 
-/** Save button with its result: the general error, or what was saved. */
-export function SaveRow({ saver, label = 'Save changes', disabled }) {
+/** The bar that ends a setup page: what saving does (`note`), the result (the general error, or what was saved), Save. */
+export function SaveRow({ saver, label = 'Save changes', note, disabled }) {
   return (
-    <div className="setup-save">
+    <div className="card staff-bar mt-16">
+      {note && <p>{note}</p>}
       <span className="setup-save-msg" aria-live="polite"><SaveMessage saver={saver} /></span>
       <button type="submit" className="btn primary" disabled={saver.busy || disabled}>{saver.busy ? 'Saving…' : label}</button>
     </div>

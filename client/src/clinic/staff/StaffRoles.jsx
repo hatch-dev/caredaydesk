@@ -9,6 +9,8 @@ import { plural } from '../../format.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Crumbs } from './staffKit.jsx';
 import { StaffHead, StaffTabs, rowClick } from './StaffList.jsx';
+import { useScrollCue } from '../../components/scroll.js';
+import { ListTable } from '../pageKit.jsx';
 
 function Notice({ notice, onDismiss }) {
   if (!notice) return null;
@@ -34,8 +36,8 @@ export function RolesList() {
       <StaffHead sub="Roles decide what each person can see and do" action={<Link to={to('staff/roles/new')} className="btn primary"><Icon name="plus" size={16} /> Create role</Link>} />
       <StaffTabs />
       <Notice notice={notice} onDismiss={() => { setNotice(null); navigate('.', { replace: true, state: null }); }} />
-      <div className="card flush table-wrap">
-        <table className="table roles-list">
+      <div className="card flush">
+        <ListTable className="compact roles-list">
           <thead>
             <tr><th>Role</th><th>People</th><th>2-step sign-in</th><th><span className="sr-only">Action</span></th></tr>
           </thead>
@@ -52,7 +54,7 @@ export function RolesList() {
                 </td>
                 <td>{r.people}</td>
                 <td>{r.require2fa ? 'Required' : 'Optional'}</td>
-                <td className="staff-action">
+                <td className="staff-action act">
                   {r.key === 'owner' ? (
                     <span className="muted small">Can’t edit</span>
                   ) : (
@@ -62,10 +64,26 @@ export function RolesList() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       </div>
       <p className="muted small mt-12">The menu each person sees follows their role. Changes apply at their next action.</p>
     </div>
+  );
+}
+
+/** The roles beside the editor (a scrolling row on phones, with the open one in view). */
+function RoleMenu({ roles, current }) {
+  const { to } = useClinic();
+  const ref = useScrollCue('a.on', current);
+  return (
+    <nav className="card role-side" aria-label="Roles" ref={ref}>
+      {roles.map((r) => (
+        <Link key={r.key} to={to(`staff/roles/${r.key}`)} className={r.key === current ? 'on' : ''} aria-current={r.key === current ? 'page' : undefined}>
+          <span>{r.name}</span>
+          <span className="role-side-n" aria-label={plural(r.people, 'person', 'people')}>{r.people}</span>
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -263,14 +281,7 @@ export function RoleEditor() {
       </div>
 
       <div className="role-layout">
-        <nav className="card role-side" aria-label="Roles">
-          {data.roles.map((r) => (
-            <Link key={r.key} to={to(`staff/roles/${r.key}`)} className={r.key === role.key ? 'on' : ''} aria-current={r.key === role.key ? 'page' : undefined}>
-              <span>{r.name}</span>
-              <span className="role-side-n" aria-label={plural(r.people, 'person', 'people')}>{r.people}</span>
-            </Link>
-          ))}
-        </nav>
+        <RoleMenu roles={data.roles} current={role.key} />
 
         <form id="role-form" className="role-main" onSubmit={save} noValidate>
           {readOnly && <div className="alert info" role="note">{role.editProblem}</div>}

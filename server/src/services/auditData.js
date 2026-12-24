@@ -7,9 +7,11 @@ import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, zonedInstant } from '../lib/zonedTime.js';
 import { idleMinutesOf } from '../middleware/clinicAuth.js';
+import { supportRequests } from './supportAccess.js';
 import { backupStatus } from '../lib/backups.js';
 import { require2faOf } from './roles.js';
 import { clinicToday } from './staff.js';
+import { closeIfHandled } from './patientAccount.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id ?? ''));
 
@@ -24,9 +26,9 @@ export const AREAS = {
   messages: 'Messages', tasks: 'Team and tasks', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
-  ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.', 'patients'],
-  ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
-  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['team.', 'tasks'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
+  ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.form_viewed', 'clinical'], ['patient.', 'patients'],
+  ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['urgent.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
+  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['task_', 'tasks'], ['team.', 'tasks'], ['department.', 'tasks'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
 const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] ?? 'settings';
@@ -39,31 +41,41 @@ const LABELS = {
   'clinic_auth.device_trusted': 'Device trusted for sign-in', 'portal.profile_updated': 'Patient updated their profile',
   'portal.prefs_updated': 'Patient changed contact preferences', 'portal.family_added': 'Patient added a family member',
   'portal.family_updated': 'Patient updated a family member', 'portal.family_removed': 'Patient removed a family member',
-  'portal.data_downloaded': 'Patient downloaded their data', 'portal.close_requested': 'Patient asked to close their account',
+  'portal.password_changed': 'Patient changed their password', 'portal.data_downloaded': 'Patient downloaded their data', 'portal.close_requested': 'Patient asked to close their account',
   'clinic_auth.sign_in': 'Signed in', 'clinic_auth.password_ok': 'Password accepted', 'clinic_auth.failed': 'Sign-in failed', 'clinic_auth.locked': 'Locked out',
   'clinic_auth.sign_out': 'Signed out', 'clinic_auth.mfa_too_many_attempts': 'Too many wrong codes', 'clinic_auth.two_step_set_up': '2-step sign-in set up',
   'clinic_auth.password_reset_requested': 'Password reset requested', 'clinic_auth.password_reset': 'Password reset',
-  'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.rescheduled': 'Appointment rescheduled',
+  'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.squeezed_in': 'Urgent visit squeezed in',
+  'urgent.requested': 'Urgent request from a patient', 'urgent.called': 'Urgent request: patient called back', 'urgent.sent_to_emergency': 'Urgent request: sent to an emergency department', 'urgent.closed': 'Urgent request closed', 'appointment.rescheduled': 'Appointment rescheduled',
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
   'appointment.cancel': 'Appointment cancelled', 'appointment.reassigned': 'Appointment moved to another practitioner',
-  'patient.registered': 'Patient registered', 'patient.registration_link_sent': 'Self-registration link sent', 'patient.self_registered': 'Patient registered themselves', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk',
+  'patient.registered': 'Patient registered', 'patient.registration_link_sent': 'Self-registration link sent', 'patient.self_registered': 'Patient registered themselves', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk', 'patient.form_viewed': 'Signed form opened',
   'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent', 'waitlist.offer_declined': 'Waiting-list offer turned down',
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
   'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
-  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'plan.estimate_sent': 'Estimate sent to the patient', 'payment.online': 'Paid online', 'payment.event_rejected': 'Gateway event rejected', 'visit.notes_changed': 'Clinical note changed', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
+  'plan.propose': 'Treatment plan proposed', 'plan.accept': 'Treatment plan accepted', 'plan.decline': 'Treatment plan declined', 'plan.estimate_sent': 'Estimate sent to the patient', 'payment.online': 'Paid online', 'payment.link_sent': 'Payment link sent', 'payment.event_rejected': 'Gateway event rejected', 'visit.notes_changed': 'Clinical note changed', 'payment.late_booked': 'Late deposit: booked', 'payment.late_refunded': 'Late deposit: refunded',
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
   'message.resent': 'Message sent again',
-  'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.deactivated': 'Staff deactivated',
+  'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.team_details': 'Department or job title changed',
+  'staff.leave': 'Leave or hours changed', 'staff.leave_added': 'Leave or date change added', 'staff.leave_changed': 'Leave or date change edited', 'staff.leave_removed': 'Leave or date change removed', 'staff.deactivated': 'Staff deactivated',
   'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager', 'staff.ownership_transferred': 'Ownership transferred',
   'leave.requested': 'Leave requested', 'leave.approved': 'Leave approved', 'leave.approved_by_lead': 'Leave approved by team lead', 'leave.rejected': 'Leave turned down', 'leave.cancelled': 'Leave cancelled',
   'task.created': 'Task given', 'task.updated': 'Task changed', 'task.done': 'Task done', 'task.reopened': 'Task reopened', 'task.cancelled': 'Task cancelled',
-  'team.updated': 'Team changed',
+  'task.assigned': 'Task given', 'task.reassigned': 'Task passed to someone else', 'task.started': 'Task started', 'task.not_done': 'Task couldn’t be done',
+  'task.deadline': 'Task deadline near', 'task.overdue': 'Task overdue', 'task.reminder': 'Task reminder sent', 'task.generated': 'Repeating task created',
+  'task.file_added': 'File added to a task', 'task.file_removed': 'File removed from a task',
+  'task_category.created': 'Task category added', 'task_category.updated': 'Task category changed',
+  'task_schedule.created': 'Repeating task set up', 'task_schedule.updated': 'Repeating task changed', 'task_schedule.file_added': 'File added to a repeating task',
+  'task_template.created': 'Task template added', 'task_template.updated': 'Task template changed', 'task_template.removed': 'Task template removed',
+  'team.created': 'Team added', 'team.updated': 'Team changed', 'team.removed': 'Team removed',
+  'department.created': 'Department added', 'department.updated': 'Department renamed', 'department.removed': 'Department removed',
   'role.created': 'Role created', 'role.updated': 'Role permissions changed', 'role.reset': 'Role reset to default', 'role.deleted': 'Role deleted',
   'clinic.updated': 'Settings changed', 'clinic.created': 'Workspace created', 'clinic.invite_sent': 'Owner invited', 'clinic.invite_accepted': 'Invite accepted',
-  'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
+  'clinic.modules_changed': 'Specialties changed', 'clinic.activity_viewed': 'Workspace activity viewed by CareDayDesk', 'clinic_auth.two_step_reset': '2-step sign-in reset by CareDayDesk', 'support_access.requested': 'Support access requested', 'support_access.allowed': 'Support access allowed', 'support_access.declined': 'Support access declined', 'support_access.ended': 'Support access ended', 'support_access.opened': 'Workspace opened by CareDayDesk support', 'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
+  'appointment.note': 'Note on an appointment', 'desk.note': 'Desk note changed', 'portal.account_closed': 'Patient account closed',
   'data_request.handled': 'Data request handled', 'audit.exported': 'Audit log exported',
 };
 const SIGN_IN = { password: 'Password only (2-step not required)', totp: '2-step code', backup: 'Backup code', recovery: 'Backup code' };
@@ -80,6 +92,8 @@ function changeOf(r, cur) {
   if (a === 'clinic_auth.sign_in') return SIGN_IN[m.method] ?? '';
   if (a === 'clinic_auth.failed' || a === 'clinic_auth.locked') return m.email ? `Email entered: ${m.email}` : '';
   if (a === 'appointment.rescheduled') return `${m.from} → ${m.when}${m.insideCutoff ? ' (inside the cancellation cutoff)' : ''}${m.reason ? ` · ${m.reason}` : ''}`;
+  if (a === 'appointment.squeezed_in') return [m.service, m.when, m.delayed?.length ? `delays ${list(m.delayed)}` : 'nobody delayed', m.told ? `${m.told} told` : null].filter(Boolean).join(' · ');
+  if (a.startsWith('urgent.')) return [m.name, m.pain != null ? `pain ${m.pain}/10` : null, m.flags ? `${m.flags} danger sign${m.flags === 1 ? '' : 's'}` : null, m.reason].filter(Boolean).join(' · ');
   if (a === 'appointment.booked' || a === 'appointment.walk_in') return [m.service, m.when, m.visits > 1 ? `${m.visits} visits` : null].filter(Boolean).join(' · ');
   if (a.startsWith('appointment.')) return [m.from && m.to ? `${STATUS[m.from] ?? m.from} → ${STATUS[m.to] ?? m.to}` : null, m.reason, m.deposit ? `deposit ${m.deposit}` : null].filter(Boolean).join(' · ');
   if (a === 'visit.viewed_not_treating') return 'Read-only, not the treating practitioner';
@@ -119,7 +133,7 @@ function changeOf(r, cur) {
   if (a === 'patient.registered') return m.patientNo ?? '';
   if (a === 'patient.registration_link_sent') return m.channel === 'sms' ? 'By SMS' : 'By email';
   if (a === 'patient.self_registered') return m.matched ? 'Matched a patient the clinic already has: nothing was changed' : m.patientNo ?? '';
-  if (a === 'patient.form_captured') return `${m.form} ${m.version}`;
+  if (a === 'patient.form_captured' || a === 'patient.form_viewed') return `${m.form} ${m.version}`;
   if (a.startsWith('waitlist.')) return [m.service, m.when].filter(Boolean).join(' · ');
   if (a === 'data_request.handled') return m.note ?? '';
   if (a === 'audit.exported') return `${m.rows} entr${m.rows === 1 ? 'y' : 'ies'} · ${shortDate(m.from)} to ${shortDate(m.to)}`;
@@ -219,10 +233,11 @@ const ANSWER_DAYS = 30;
 
 async function dataRequests(clinic) {
   const { rows } = await query(
-    `SELECT acc.id, acc.mobile, acc.email, acc.close_requested_at, d.handled_at, d.note, coalesce(u.display_name, u.name) AS handled_by,
+    `SELECT acc.id, coalesce(acc.mobile, self.mobile) AS mobile, coalesce(acc.email, self.email) AS email, acc.close_requested_at, d.handled_at, d.note, coalesce(u.display_name, u.name) AS handled_by,
             (SELECT string_agg(p.name, ', ' ORDER BY p.relation <> 'self', p.name) FROM patients p JOIN clinic_patients cp ON cp.patient_id = p.id AND cp.clinic_id = $1
               WHERE p.account_id = acc.id) AS patients
        FROM patient_accounts acc
+       LEFT JOIN patients self ON self.account_id = acc.id AND self.relation = 'self'
        LEFT JOIN clinic_data_requests d ON d.clinic_id = $1 AND d.account_id = acc.id AND d.kind = 'close'
        LEFT JOIN clinic_users u ON u.id = d.handled_by
       WHERE acc.close_requested_at IS NOT NULL
@@ -244,12 +259,13 @@ const backupsOf = (b) => (b.configured
 
 export async function auditDataPage(clinic, user) {
   requireAudit(user);
-  const [roles, sessions, requests] = await Promise.all([
+  const [roles, sessions, requests, support] = await Promise.all([
     query('SELECT key, name, require_2fa FROM clinic_roles WHERE clinic_id = $1 ORDER BY is_system DESC, name', [clinic.id]),
     query(`SELECT count(*)::int AS n FROM clinic_sessions WHERE clinic_id = $1 AND stage = 'active' AND expires_at > now() AND last_seen_at > now() - make_interval(mins => $2)`, [
       clinic.id, idleMinutesOf(clinic),
     ]),
     dataRequests(clinic),
+    supportRequests(clinic.id),
   ]);
   return {
     canManage: !!user.canManageSetup,
@@ -260,6 +276,7 @@ export async function auditDataPage(clinic, user) {
     },
     retention: { ...retentionOf(clinic), clinicalOptions: CLINICAL_YEARS, financialOptions: FINANCIAL_YEARS },
     requests, answerDays: ANSWER_DAYS,
+    support: { requests: support, canDecide: user.role === 'owner' },
   };
 }
 
@@ -302,6 +319,7 @@ export async function handleDataRequest({ clinic, user, ip }, accountId, body) {
     await t.query(`INSERT INTO clinic_data_requests (clinic_id, account_id, kind, handled_by, note) VALUES ($1, $2, 'close', $3, $4)`, [clinic.id, accountId, user.id, note]);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'data_request.handled', clinicId: clinic.id, ip, meta: { request: 'Close account', patients: req.patients, note } }, t);
   });
-  return { ok: true };
+  // The last clinic to answer closes it.
+  return { ok: true, closed: await closeIfHandled(accountId) };
 }
 

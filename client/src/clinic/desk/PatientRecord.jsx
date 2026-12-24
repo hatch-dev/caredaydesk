@@ -5,13 +5,15 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { initials } from '../../components/AdminLayout.jsx';
-import { ErrorBox, Loading } from '../../components/ui.jsx';
+import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { StatusBadge, formatMoney, whenIn } from './deskKit.jsx';
 import PatientDocuments from './PatientDocuments.jsx';
 import { TaskTable } from '../Tasks.jsx';
 import { TaskForm, TaskPanel } from '../tasks/taskKit.jsx';
+import { ListTable } from '../pageKit.jsx';
+import Measurements from '../visit/Measurements.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -48,8 +50,32 @@ function Empty({ icon, text, hint, children }) {
   );
 }
 
+/** A form as the patient filled it in. */
+function SignedForm({ patientId, id, onClose }) {
+  const { data, error, reload } = useClinicData(`/patients/${patientId}/signed-forms/${id}`);
+  const f = data?.form;
+  return (
+    <Modal title={f ? `${f.title} ${f.version}` : 'Form'} onClose={onClose} actions={<button type="button" className="btn" onClick={onClose}>Close</button>}>
+      <ErrorBox error={error} onRetry={reload} />
+      {!f && !error && <Loading />}
+      {f && (
+        <div className="signed-form">
+          {f.body && <p className="consent-text">{f.body}</p>}
+          {f.answers.length > 0 && (
+            <dl className="kv rec-kv">
+              {f.answers.map((a, i) => <div key={i}><dt>{a.label}</dt><dd>{{ yes: 'Yes', no: 'No' }[a.answer] ?? (String(a.answer ?? '') || '—')}</dd></div>)}
+            </dl>
+          )}
+          <p className="muted small">{f.signedName ? `Signed by ${f.signedName}` : 'Filled in'} on {day(`${f.date}T00:00:00`)}, {f.time}{f.capturedBy ? ` · at the desk (${f.capturedBy})` : ''}</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function FormsCard({ forms, canEdit, patientId }) {
   const { to } = useClinic();
+  const [open, setOpen] = useState(null);
   const empty = !forms.due.length && !forms.signed.length;
   return (
     <section className="card rec-card" aria-labelledby="forms-title">
@@ -66,11 +92,15 @@ function FormsCard({ forms, canEdit, patientId }) {
           {forms.signed.map((s) => (
             <li key={s.id}>
               <span className="rec-row-main"><b>{s.title} {s.version}</b><span className="badge ok">{s.kind === 'consent' ? 'Signed' : 'Filled'}</span></span>
-              <span className="muted small">{day(s.signedAt)}{s.capturedBy !== 'Patient' ? ` · at the desk (${s.capturedBy})` : ' · by the patient'}</span>
+              <span className="rec-row-end">
+                <span className="muted small">{day(s.signedAt)}{s.capturedBy !== 'Patient' ? ` · at the desk (${s.capturedBy})` : ' · by the patient'}</span>
+                <button type="button" className="btn sm" onClick={() => setOpen(s.id)} aria-label={`View ${s.title}`}>View</button>
+              </span>
             </li>
           ))}
         </ul>
       )}
+      {open && <SignedForm patientId={patientId} id={open} onClose={() => setOpen(null)} />}
     </section>
   );
 }
@@ -115,22 +145,20 @@ function BillingTab({ patientId, balance, money, canRaise }) {
         {balance?.advance > 0 && <div className="rec-tile"><span>Advance</span><b>{money(balance.advance)}</b></div>}
       </div>
       {data.invoices.length === 0 ? <Empty icon="receipt" text="No invoices yet." hint="Invoices from visits and ones raised here show in this list." /> : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col" className="num">Total</th><th scope="col" className="num">Due</th><th scope="col">State</th></tr></thead>
-            <tbody>
-              {data.invoices.map((i) => (
-                <tr key={i.id}>
-                  <td>{i.appointmentId ? <Link to={to(`visits/${i.appointmentId}/5`)}>{i.number ?? 'Draft'}</Link> : i.number ? <Link to={to(`invoices/${i.id}`)}>{i.number}</Link> : 'Draft'}</td>
-                  <td>{day(i.date)}</td>
-                  <td className="num">{money(i.total)}</td>
-                  <td className="num">{i.status === 'issued' ? money(i.due) : '—'}</td>
-                  <td><span className={`badge ${i.status === 'issued' && i.due > 0 ? 'warn' : 'muted'}`}>{i.status === 'issued' ? i.paymentStateLabel : i.statusLabel}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ListTable className="compact">
+          <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col" className="num">Total</th><th scope="col" className="num">Due</th><th scope="col">State</th></tr></thead>
+          <tbody>
+            {data.invoices.map((i) => (
+              <tr key={i.id}>
+                <td>{i.appointmentId ? <Link to={to(`visits/${i.appointmentId}/5`)}>{i.number ?? 'Draft'}</Link> : i.number ? <Link to={to(`invoices/${i.id}`)}>{i.number}</Link> : 'Draft'}</td>
+                <td>{day(i.date)}</td>
+                <td className="num">{money(i.total)}</td>
+                <td className="num">{i.status === 'issued' ? money(i.due) : '—'}</td>
+                <td><span className={`badge ${i.status === 'issued' && i.due > 0 ? 'warn' : 'muted'}`}>{i.status === 'issued' ? i.paymentStateLabel : i.statusLabel}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </ListTable>
       )}
     </section>
   );
@@ -180,14 +208,12 @@ function ActivityTab({ patientId, tz }) {
     <section className="card rec-card" aria-labelledby="activity-title">
       <CardHead id="activity-title" icon="log" tone="blue" title="Activity log" sub="The last 12 months: changes to this patient, their appointments and their invoices." />
       {data.rows.length === 0 ? <Empty icon="log" text="Nothing recorded." /> : (
-        <div className="table-wrap">
-          <table className="table audit-table">
-            <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Change</th></tr></thead>
-            <tbody>
-              {data.rows.map((r) => <tr key={r.id}><td className="nowrap">{whenIn(tz, r.at)}</td><td>{r.who}</td><td>{r.label}</td><td>{r.change || '—'}</td></tr>)}
-            </tbody>
-          </table>
-        </div>
+        <ListTable className="compact audit-table">
+          <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            {data.rows.map((r) => <tr key={r.id}><td className="nowrap">{whenIn(tz, r.at)}</td><td>{r.who}</td><td>{r.label}</td><td>{r.change || '—'}</td></tr>)}
+          </tbody>
+        </ListTable>
       )}
     </section>
   );
@@ -361,6 +387,8 @@ export default function PatientRecord() {
         )}
 
         {tab === 'visits' && (
+          <>
+          <Measurements list={data.measurements} />
           <section className="card rec-card" aria-labelledby="appts-title">
             <CardHead id="appts-title" icon="calendar" tone="blue" title="Visits and appointments" sub={appointments.length ? `${appointments.length} in all` : null}>
               <Link className="btn sm" to={to('calendar')}>Calendar</Link>
@@ -369,34 +397,36 @@ export default function PatientRecord() {
             {appointments.length === 0 ? (
               <Empty icon="calendar" text="No appointments yet.">{canBook && <Link className="btn sm primary" to={bookTo}>Book an appointment</Link>}</Empty>
             ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Service</th><th scope="col">With</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
-                  <tbody>
-                    {appointments.map((a) => (
-                      <tr key={a.id}>
-                        <td className="nowrap">{whenIn(tz, a.startsAt)}</td>
-                        <td>
-                          {a.service}
-                          {a.source === 'online' && <span className="muted small"> · Booked online</span>}
-                          {a.reason && <div className="small"><span className="muted">Reason:</span> {a.reason}</div>}
-                          {a.intake?.allergies && <div className="small"><span className="muted">Allergies:</span> {a.intake.allergies}</div>}
-                          {a.intake?.conditions && <div className="small"><span className="muted">Medicines or conditions:</span> {a.intake.conditions}</div>}
-                        </td>
-                        <td>{a.practitioner}</td>
-                        <td>
-                          <StatusBadge status={a.status} label={a.statusLabel} />
-                          {a.series && <span className="muted small"> {a.series}</span>}
-                          {a.status === 'cancelled' && a.cancelReason && <span className="muted small"> {a.cancelReason}</span>}
-                        </td>
-                        <td className="num">{['arrived', 'in_treatment', 'completed'].includes(a.status) && <Link className="btn sm" to={to(`visits/${a.id}`)}>Visit</Link>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ListTable className="compact">
+                <thead><tr><th scope="col">Date</th><th scope="col">Service</th><th scope="col">With</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
+                <tbody>
+                  {appointments.map((a) => (
+                    <tr key={a.id}>
+                      <td className="nowrap">{whenIn(tz, a.startsAt)}</td>
+                      <td>
+                        {a.service}
+                        {a.source === 'online' && <span className="muted small"> · Booked online</span>}
+                        {a.reason && <div className="small"><span className="muted">Reason:</span> {a.reason}</div>}
+                        {a.intake?.allergies && <div className="small"><span className="muted">Allergies:</span> {a.intake.allergies}</div>}
+                        {a.intake?.conditions && <div className="small"><span className="muted">Medicines or conditions:</span> {a.intake.conditions}</div>}
+                        {a.note?.restricted && <div className="small muted">Restricted note</div>}
+                        {a.note?.diagnoses.length > 0 && <div className="small"><span className="muted">Diagnosis:</span> {a.note.diagnoses.join(', ')}</div>}
+                        {a.note?.notes && <div className="small rec-note"><span className="muted">Notes:</span> {a.note.notes}</div>}
+                      </td>
+                      <td>{a.practitioner}</td>
+                      <td>
+                        <StatusBadge status={a.status} label={a.statusLabel} />
+                        {a.series && <span className="muted small"> {a.series}</span>}
+                        {a.status === 'cancelled' && a.cancelReason && <span className="muted small"> {a.cancelReason}</span>}
+                      </td>
+                      <td className="act">{['arrived', 'in_treatment', 'completed'].includes(a.status) && <Link className="btn sm" to={to(`visits/${a.id}`)}>Visit</Link>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </ListTable>
             )}
           </section>
+          </>
         )}
 
         {tab === 'plans' && <PlansTab patientId={p.id} money={money} />}
@@ -414,21 +444,19 @@ export default function PatientRecord() {
           <section className="card rec-card" aria-labelledby="messages-title">
             <CardHead id="messages-title" icon="message" tone="violet" title="Messages" sub={data.messages.length ? 'Confirmations, reminders and forms sent to the patient' : null} />
             {data.messages.length === 0 ? <Empty icon="message" text="No messages sent yet." hint="Booking confirmations and reminders show here once they go out." /> : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead><tr><th scope="col">Sent</th><th scope="col">Message</th><th scope="col">Channel</th><th scope="col">Result</th></tr></thead>
-                  <tbody>
-                    {data.messages.map((m) => (
-                      <tr key={m.id}>
-                        <td className="nowrap">{whenIn(tz, m.at)}</td>
-                        <td>{m.message}{m.retry && <span className="muted small"> · sent again{m.by ? ` by ${m.by}` : ''}</span>}</td>
-                        <td>{m.channelLabel}</td>
-                        <td>{m.status === 'failed' ? <span className="badge danger">Failed</span> : m.result}{m.error && <span className="muted small"> {m.error}</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ListTable className="compact">
+                <thead><tr><th scope="col">Sent</th><th scope="col">Message</th><th scope="col">Channel</th><th scope="col">Result</th></tr></thead>
+                <tbody>
+                  {data.messages.map((m) => (
+                    <tr key={m.id}>
+                      <td className="nowrap">{whenIn(tz, m.at)}</td>
+                      <td>{m.message}{m.retry && <span className="muted small"> · sent again{m.by ? ` by ${m.by}` : ''}</span>}</td>
+                      <td>{m.channelLabel}</td>
+                      <td>{m.status === 'failed' ? <span className="badge danger">Failed</span> : m.result}{m.error && <span className="muted small"> {m.error}</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </ListTable>
             )}
           </section>
         )}

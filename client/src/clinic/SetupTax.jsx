@@ -5,6 +5,7 @@ import Icon from '../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { ReadOnlyNote, SaveRow, useSaver } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
+import { ListTable } from './pageKit.jsx';
 
 // Same rules as the server (taxInvoices.js): {YYYY}, {YY}, {MM} and one running number like {0001}.
 const TOKEN = /\{(YYYY|YY|MM|0*1)\}/g;
@@ -114,30 +115,28 @@ export default function SetupTax() {
               {rateMessage && <p className="rooms-message" role="status"><Icon name="check" size={14} /> {rateMessage}</p>}
               {can && <button type="button" className="btn sm" onClick={() => { setRateMessage(null); setRate({}); }}>+ Add rate</button>}
             </div>
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th scope="col">Name</th><th scope="col">Rate</th><th scope="col">Typically for</th>
-                    {can && <th scope="col"><span className="sr-only">Actions</span></th>}
+            <ListTable className="compact">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th><th scope="col">Rate</th><th scope="col">Typically for</th>
+                  {can && <th scope="col"><span className="sr-only">Actions</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {d.rates.map((r) => (
+                  <tr key={r.id}>
+                    <td className="name">{r.name}</td>
+                    <td>{r.rate}%</td>
+                    <td className="meta">{r.note}</td>
+                    {can && (
+                      <td className="act">
+                        <button type="button" className="btn sm" onClick={() => { setRateMessage(null); setRate(r); }} aria-label={`Edit ${r.name}`}>Edit</button>
+                      </td>
+                    )}
                   </tr>
-                </thead>
-                <tbody>
-                  {d.rates.map((r) => (
-                    <tr key={r.id}>
-                      <td className="name">{r.name}</td>
-                      <td>{r.rate}%</td>
-                      <td className="meta">{r.note}</td>
-                      {can && (
-                        <td style={{ textAlign: 'right' }}>
-                          <button type="button" className="btn sm" onClick={() => { setRateMessage(null); setRate(r); }} aria-label={`Edit ${r.name}`}>Edit</button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </ListTable>
           </section>
         )}
 
@@ -159,10 +158,7 @@ export default function SetupTax() {
         </section>
 
         {can && (
-          <div className="card setup-form-card mt-16">
-            <p className="muted small">Issued invoices never change. New settings apply to the next invoice.</p>
-            <SaveRow saver={saver} />
-          </div>
+          <SaveRow saver={saver} note="Issued invoices never change. New settings apply to the next invoice." />
         )}
       </form>
       {rate && <RateDialog rate={rate} onClose={() => setRate(null)} onSaved={ratesSaved} />}

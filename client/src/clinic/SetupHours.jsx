@@ -8,6 +8,7 @@ import { useClinicMeta } from './ClinicLayout.jsx';
 import { ReadOnlyNote, SaveMessage, useSaver } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import WeekEditor, { DAY_KEYS, copyWeek, dayMinutes, fmtMinutes } from './WeekEditor.jsx';
+import { ListTable } from './pageKit.jsx';
 
 // Suggested until the clinic saves its own: Monday to Saturday, 9 to 1 and 5 to 8; Sunday closed.
 const SUGGESTED = Object.fromEntries(
@@ -210,33 +211,31 @@ function Holidays({ holidays, today, canManage, onChange }) {
           </div>
         </div>
       ) : (
-        <div className="table-wrap">
-          <table className="table holiday-table">
-            <thead>
-              <tr><th scope="col">Date</th><th scope="col">Name</th><th scope="col">Hours</th>{canManage && <th scope="col"><span className="sr-only">Actions</span></th>}</tr>
-            </thead>
-            <tbody>
-              {holidays.map((h) => (
-                <tr key={h.id}>
-                  <td>
-                    <span className="holiday-date">
-                      <span className="date-badge" aria-hidden="true"><b>{dayOf(h.date)}</b>{monthOf(h.date)}</span>
-                      <span className="sr-only">{fmtDate(h.date)}</span>
-                      <span aria-hidden="true" className="muted small">{weekdayOf(h.date)}</span>
-                    </span>
+        <ListTable className="compact holiday-table">
+          <thead>
+            <tr><th scope="col">Date</th><th scope="col">Name</th><th scope="col">Hours</th>{canManage && <th scope="col"><span className="sr-only">Actions</span></th>}</tr>
+          </thead>
+          <tbody>
+            {holidays.map((h) => (
+              <tr key={h.id}>
+                <td>
+                  <span className="holiday-date">
+                    <span className="date-badge" aria-hidden="true"><b>{dayOf(h.date)}</b>{monthOf(h.date)}</span>
+                    <span className="sr-only">{fmtDate(h.date)}</span>
+                    <span aria-hidden="true" className="muted small">{weekdayOf(h.date)}</span>
+                  </span>
+                </td>
+                <td className="holiday-name">{h.name}</td>
+                <td>{h.closed ? <span className="tag">Closed</span> : <span className="tag info-tag">{h.from} – {h.to}</span>}</td>
+                {canManage && (
+                  <td className="act">
+                    <button type="button" className="btn sm" aria-label={`Edit ${h.name}`} onClick={() => { setMessage(null); setDialog({ entry: h }); }}>Edit</button>
                   </td>
-                  <td className="holiday-name">{h.name}</td>
-                  <td>{h.closed ? <span className="tag">Closed</span> : <span className="tag info-tag">{h.from} – {h.to}</span>}</td>
-                  {canManage && (
-                    <td className="right">
-                      <button type="button" className="btn sm" aria-label={`Edit ${h.name}`} onClick={() => { setMessage(null); setDialog({ entry: h }); }}>Edit</button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </ListTable>
       )}
       {dialog && (
         <HolidayDialog

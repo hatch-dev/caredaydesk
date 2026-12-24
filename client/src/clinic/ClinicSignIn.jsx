@@ -6,6 +6,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { AuthAlert, AuthBack, AuthInput, AuthPage, AuthSubmit, Icon } from '../components/AuthKit.jsx';
 import { initials } from '../components/AdminLayout.jsx';
 import OtpInput from '../components/OtpInput.jsx';
+import { useTitle } from '../title.js';
 import { Loading } from '../components/ui.jsx';
 import { AuthenticatorSetup, BackupCodes } from '../pages/TwoStep.jsx';
 import { useClinic } from './session.jsx';
@@ -29,7 +30,7 @@ function ClinicAside({ clinic }) {
       <h2>{clinic.name}</h2>
       <ul>
         <li><Icon name="shield" size={18} /> Only {clinic.name}’s team can sign in here.</li>
-        <li><Icon name="clock" size={18} /> You’re signed out after 30 minutes idle, so a shared desk computer stays safe.</li>
+        <li><Icon name="clock" size={18} /> You’re signed out when nobody uses it for a while, so a shared desk computer stays safe.</li>
       </ul>
     </div>
   );
@@ -52,6 +53,7 @@ export function ClinicBrand({ clinic, kicker }) {
 
 /** The clinic's brand row, then what this screen is for. */
 export function ClinicAuthHead({ clinic, kicker, title, children }) {
+  useTitle(title, clinic.name);
   return (
     <div className="clinic-auth-head">
       <ClinicBrand clinic={clinic} kicker={kicker} />

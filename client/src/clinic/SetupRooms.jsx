@@ -6,6 +6,7 @@ import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { ReadOnlyNote } from './SetupKit.jsx';
 import OutsideList from './OutsideList.jsx';
 import { useClinic, useClinicData } from './session.jsx';
+import { Empty, ListTable } from './pageKit.jsx';
 
 // The three types people pick; stored as a category (room or equipment) and how many bookings fit at once.
 const TYPES = [
@@ -286,41 +287,39 @@ export default function SetupRooms() {
           {message && <p className="rooms-message" role="status"><Icon name="check" size={14} /> {message}</p>}
         </div>
         {data.rooms.length === 0 ? (
-          <p className="rooms-empty muted">Nothing added yet. Add your rooms, chairs and machines below, or pick a suggestion.</p>
+          <Empty icon="hospital">Nothing added yet. Add your rooms, chairs and machines below, or pick a suggestion.</Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="table rooms-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th>
-                  {canManage && <th scope="col"><span className="sr-only">Actions</span></th>}
+          <ListTable className="compact rooms-table">
+            <thead>
+              <tr>
+                <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th>
+                {canManage && <th scope="col"><span className="sr-only">Actions</span></th>}
+              </tr>
+            </thead>
+            <tbody>
+              {data.rooms.map((r) => (
+                <tr key={r.id}>
+                  <td className="name">{r.name}</td>
+                  <td>{typeLabel(r)}</td>
+                  <td><Status r={r} /></td>
+                  {canManage && (
+                    <td className="acts">
+                      <span className="rooms-actions">
+                        <button type="button" className="btn sm" aria-label={`Edit ${r.name}`} onClick={() => open({ edit: r })}>Edit</button>
+                        {r.isActive ? (
+                          <button type="button" className="btn sm" aria-label={`Take ${r.name} out of service`} onClick={() => open({ out: r })}>Out of service</button>
+                        ) : (
+                          <button type="button" className="btn sm" aria-label={`Put ${r.name} back in service`} onClick={() => backInService(r)} disabled={busyId === r.id}>
+                            Back in service
+                          </button>
+                        )}
+                      </span>
+                    </td>
+                  )}
                 </tr>
-              </thead>
-              <tbody>
-                {data.rooms.map((r) => (
-                  <tr key={r.id}>
-                    <td className="name">{r.name}</td>
-                    <td>{typeLabel(r)}</td>
-                    <td><Status r={r} /></td>
-                    {canManage && (
-                      <td className="right">
-                        <span className="rooms-actions">
-                          <button type="button" className="btn sm" aria-label={`Edit ${r.name}`} onClick={() => open({ edit: r })}>Edit</button>
-                          {r.isActive ? (
-                            <button type="button" className="btn sm" aria-label={`Take ${r.name} out of service`} onClick={() => open({ out: r })}>Out of service</button>
-                          ) : (
-                            <button type="button" className="btn sm" aria-label={`Put ${r.name} back in service`} onClick={() => backInService(r)} disabled={busyId === r.id}>
-                              Back in service
-                            </button>
-                          )}
-                        </span>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </ListTable>
         )}
       </section>
 

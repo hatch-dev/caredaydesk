@@ -1,7 +1,7 @@
 // Task calendar: the tasks the person sees by day, week or month, filtered by team, person, status or text. A task
 // opens in its panel, where it can be done, rescheduled or reassigned (Edit).
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
@@ -32,7 +32,6 @@ function Chip({ t, onOpen, full = false }) {
 }
 
 export default function TaskCalendar() {
-  const { to } = useClinic();
   const [params, setParams] = useSearchParams();
   const opts = useClinicData('/tasks/options');
   const today = opts.data?.today;
@@ -65,7 +64,6 @@ export default function TaskCalendar() {
     <div className="page desk-page tasks-page">
       <div className="page-head">
         <div>
-          <p className="breadcrumbs"><Link to={to('tasks')}>Tasks</Link></p>
           <h1>Task calendar</h1>
           <p className="sub">Scheduled tasks by date and time. Open one to complete, reschedule or reassign it.</p>
         </div>

@@ -7,6 +7,7 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney, longDate } from '../desk/deskKit.jsx';
 import Icon from '../../components/Icon.jsx';
+import { csvCell } from '../../format.js';
 import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
 
 const CARDS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card (POS)'], ['bank', 'Bank transfer'], ['online', 'Online (gateway)']];
@@ -18,9 +19,8 @@ const EDGE = { reconciled: 'ok', gateway_verified: 'ok', recorded_offline: 'todo
 const TONE = { recorded_offline: 'muted', reconciled: 'ok', gateway_verified: 'ok', mismatch: 'danger', pending: 'warn', refund: 'info' };
 
 function csvOf(rows) {
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['Time', 'Patient', 'Invoice', 'Method', 'Reference', 'Collected by', 'Amount', 'Reconciliation'];
-  return [head, ...rows.map((r) => [r.time, r.patient, r.what, r.methodLabel, r.reference, r.by, r.amount, r.stateLabel])].map((l) => l.map(cell).join(',')).join('\r\n');
+  return [head, ...rows.map((r) => [r.time, r.patient, r.what, r.methodLabel, r.reference, r.by, r.amount, r.stateLabel])].map((l) => l.map(csvCell).join(',')).join('\r\n');
 }
 
 /** Flag a mismatch (note) or close the day (cash counted). */
@@ -219,12 +219,12 @@ export default function Collections() {
         </Ask>
       )}
       {asking?.kind === 'close' && (
-        <Ask title={`Close ${longDate(data.date)}`} label="Cash counted in the drawer" placeholder={`e.g. ${data.totals.cash}`} button="Close the day" field="cashCounted" onClose={() => setAsking(null)}
+        <Ask title={`Close ${longDate(data.date)}`} label="Cash counted in the drawer" placeholder={`e.g. ${data.cashExpected}`} button="Close the day" field="cashCounted" onClose={() => setAsking(null)}
           onSubmit={async (v) => {
             const r = await api('/collections/close', { method: 'POST', body: { date: data.date, cashCounted: v === '' ? '' : Number(v) } });
             await after(`Day closed.${r.cashOver ? ` Cash ${r.cashOver < 0 ? 'short' : 'over'} by ${money(Math.abs(r.cashOver))}.` : ''}`);
           }}>
-          <p className="muted small">Expected cash: {money(data.totals.cash)}. After closing, this day’s payments can’t be changed.</p>
+          <p className="muted small">Expected cash: {money(data.cashExpected)}. After closing, this day’s payments can’t be changed.</p>
         </Ask>
       )}
     </div>

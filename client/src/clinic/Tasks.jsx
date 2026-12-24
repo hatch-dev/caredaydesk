@@ -8,6 +8,7 @@ import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { Person, PriorityTag, StatusBadge, TaskForm, TaskPanel, dueText, plural, stamp, taskSub } from './tasks/taskKit.jsx';
+import { Empty, ListTable } from './pageKit.jsx';
 
 const LIST_TABS = ['mine', 'team', 'patient', 'completed'];
 const FILTER_KEYS = ['department', 'team', 'member', 'priority', 'status', 'date', 'q'];
@@ -82,49 +83,47 @@ export function TaskTable({ tasks, today, onOpen, selected = null, onSelect = nu
   const cols = 5 + (selectable ? 1 : 0) - (hidePatient ? 1 : 0);
   let lastPatient = null;
   return (
-    <div className="table-wrap">
-      <table className="table task-table task-list">
-        <thead>
-          <tr>
-            {selectable && <th scope="col" className="check-col"><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => onSelect(e.target.checked ? allIds : [], e.target.checked)} /></th>}
-            <th scope="col">Task</th>
-            {!hidePatient && <th scope="col">Patient</th>}
-            <th scope="col">Assigned to</th>
-            <th scope="col">{closed ? 'Closed' : 'Schedule / due'}</th>
-            <th scope="col">Status</th>
-            <th scope="col"><span className="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {tasks.map((t) => {
-            const head = groupByPatient && t.patient?.id !== lastPatient;
-            lastPatient = t.patient?.id ?? null;
-            return [
-              head && (
-                <tr key={`p-${t.patient?.id}`} className="task-group"><th colSpan={cols + 1} scope="colgroup">{t.patient ? `${t.patient.patientNo ? `${t.patient.patientNo} – ` : ''}${t.patient.name}` : 'No patient'}</th></tr>
-              ),
-              <tr key={t.id} className={t.overdue ? 'overdue' : ''}>
-                {selectable && <td className="check-col"><input type="checkbox" aria-label={`Select ${t.title}`} checked={selected.has(t.id)} onChange={(e) => onSelect([t.id], e.target.checked)} /></td>}
-                <td>
-                  <button type="button" className="task-name" onClick={() => onOpen(t, 'view')}>{t.title}</button>
-                  <span className="task-sub">{taskSub(t)}</span>
-                  <span className="task-meta">{t.category && <span>{t.category.name}</span>}{t.priority !== 'medium' && <PriorityTag priority={t.priority} />}{t.schedule && <span><Icon name="refund" size={12} /> Repeats</span>}{t.files > 0 && <span><Icon name="file" size={12} /> {t.files}</span>}</span>
-                </td>
-                {!hidePatient && <td>{t.patient ? <span className="task-person"><Icon name="user" size={16} /><span><b>{t.patient.patientNo}</b><small>{t.patient.name}</small></span></span> : <span className="muted">—</span>}</td>}
-                <td><Person name={t.assignedTo.me ? `${t.assignedTo.name} (me)` : t.assignedTo.name} sub={t.assignedTo.jobTitle || t.assignedTo.role} /></td>
-                <td className="task-due-cell">
-                  {closed
-                    ? <span>{t.doneAt ? stamp(t.doneAt) : '—'}<small>{t.doneBy ? `by ${t.doneBy.name}` : ''}</small></span>
-                    : <span><Icon name="calendar" size={14} /> {dueText(t, today)}{t.deadlineDate && <small>Deadline {t.deadlineDate === today ? 'today' : t.deadlineDate}{t.deadlineTime ? `, ${t.deadlineTime}` : ''}</small>}</span>}
-                </td>
-                <td><StatusBadge task={t} />{closed && t.note && <small className="task-note-cell">“{t.note}”</small>}</td>
-                <td className="num task-menu-cell"><RowMenu task={t} onOpen={onOpen} /></td>
-              </tr>,
-            ];
-          })}
-        </tbody>
-      </table>
-    </div>
+    <div className="table-wrap"><table className="table task-table task-list">
+      <thead>
+        <tr>
+          {selectable && <th scope="col" className="check-col"><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => onSelect(e.target.checked ? allIds : [], e.target.checked)} /></th>}
+          <th scope="col">Task</th>
+          {!hidePatient && <th scope="col">Patient</th>}
+          <th scope="col">Assigned to</th>
+          <th scope="col">{closed ? 'Closed' : 'Schedule / due'}</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span className="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {tasks.map((t) => {
+          const head = groupByPatient && t.patient?.id !== lastPatient;
+          lastPatient = t.patient?.id ?? null;
+          return [
+            head && (
+              <tr key={`p-${t.patient?.id}`} className="task-group"><th colSpan={cols + 1} scope="colgroup">{t.patient ? `${t.patient.patientNo ? `${t.patient.patientNo} – ` : ''}${t.patient.name}` : 'No patient'}</th></tr>
+            ),
+            <tr key={t.id} className={t.overdue ? 'overdue' : ''}>
+              {selectable && <td className="check-col"><input type="checkbox" aria-label={`Select ${t.title}`} checked={selected.has(t.id)} onChange={(e) => onSelect([t.id], e.target.checked)} /></td>}
+              <td>
+                <button type="button" className="task-name" onClick={() => onOpen(t, 'view')}>{t.title}</button>
+                <span className="task-sub">{taskSub(t)}</span>
+                <span className="task-meta">{t.category && <span>{t.category.name}</span>}{t.priority !== 'medium' && <PriorityTag priority={t.priority} />}{t.schedule && <span><Icon name="refund" size={12} /> Repeats</span>}{t.files > 0 && <span><Icon name="file" size={12} /> {t.files}</span>}</span>
+              </td>
+              {!hidePatient && <td>{t.patient ? <span className="task-person"><Icon name="user" size={16} /><span><b>{t.patient.patientNo}</b><small>{t.patient.name}</small></span></span> : <span className="muted">—</span>}</td>}
+              <td><Person name={t.assignedTo.me ? `${t.assignedTo.name} (me)` : t.assignedTo.name} sub={t.assignedTo.jobTitle || t.assignedTo.role} /></td>
+              <td className="task-due-cell">
+                {closed
+                  ? <span>{t.doneAt ? stamp(t.doneAt) : '—'}<small>{t.doneBy ? `by ${t.doneBy.name}` : ''}</small></span>
+                  : <span><Icon name="calendar" size={14} /> {dueText(t, today)}{t.deadlineDate && <small>Deadline {t.deadlineDate === today ? 'today' : t.deadlineDate}{t.deadlineTime ? `, ${t.deadlineTime}` : ''}</small>}</span>}
+              </td>
+              <td><StatusBadge task={t} />{closed && t.note && <small className="task-note-cell">“{t.note}”</small>}</td>
+              <td className="num task-menu-cell"><RowMenu task={t} onOpen={onOpen} /></td>
+            </tr>,
+          ];
+        })}
+      </tbody>
+    </table></div>
   );
 }
 
@@ -250,28 +249,26 @@ function Overview({ options, onAssign, onBulk, onMember }) {
           <h2 id="workload-title">Workload today</h2>
           <span className="muted small">Busy: {data.busyAt}+ open tasks, or 3+ overdue</span>
         </div>
-        <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th scope="col">Person</th><th scope="col">Pending</th><th scope="col">In progress</th><th scope="col">Overdue</th><th scope="col">Due today</th><th scope="col">Done today</th><th scope="col">Availability</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>
-              {data.workload.map((w) => (
-                <tr key={w.id} className={w.busy ? 'busy' : ''}>
-                  <td>
-                    <Person name={w.me ? `${w.name} (me)` : w.name} sub={[w.jobTitle || w.role, w.department, w.teams.join(', ')].filter(Boolean).join(' · ')} />
-                    {w.busy && <span className="badge warn task-busy">Busy</span>}
-                  </td>
-                  <td>{w.pending ? <button type="button" className="linklike" onClick={() => onMember(w.id)}>{w.pending}</button> : 0}</td>
-                  <td>{w.inProgress}</td>
-                  <td>{w.overdue ? <span className="badge error">{w.overdue}</span> : 0}</td>
-                  <td>{w.dueToday}</td>
-                  <td>{w.doneToday}</td>
-                  <td><span className={`avail ${w.availability.state}`}>{w.availability.label}</span></td>
-                  <td className="num">{options.canGive && w.availability.state !== 'leave' && <button type="button" className="btn sm" onClick={() => onAssign(w.id)} aria-label={`Assign ${w.name} a task`}>Assign</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ListTable className="compact">
+          <thead><tr><th scope="col">Person</th><th scope="col">Pending</th><th scope="col">In progress</th><th scope="col">Overdue</th><th scope="col">Due today</th><th scope="col">Done today</th><th scope="col">Availability</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            {data.workload.map((w) => (
+              <tr key={w.id} className={w.busy ? 'busy' : ''}>
+                <td>
+                  <Person name={w.me ? `${w.name} (me)` : w.name} sub={[w.jobTitle || w.role, w.department, w.teams.join(', ')].filter(Boolean).join(' · ')} />
+                  {w.busy && <span className="badge warn task-busy">Busy</span>}
+                </td>
+                <td>{w.pending ? <button type="button" className="linklike" onClick={() => onMember(w.id)}>{w.pending}</button> : 0}</td>
+                <td>{w.inProgress}</td>
+                <td>{w.overdue ? <span className="badge error">{w.overdue}</span> : 0}</td>
+                <td>{w.dueToday}</td>
+                <td>{w.doneToday}</td>
+                <td><span className={`avail ${w.availability.state}`}>{w.availability.label}</span></td>
+                <td className="act">{options.canGive && w.availability.state !== 'leave' && <button type="button" className="btn sm" onClick={() => onAssign(w.id)} aria-label={`Assign ${w.name} a task`}>Assign</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </ListTable>
       </section>
 
       <section aria-labelledby="teams-title">
@@ -322,35 +319,33 @@ function Recurring({ options, onEdit, reloadKey }) {
       setBusy(false);
     }
   };
-  if (!data.schedules.length) return <p className="empty">No repeating tasks. Choose “Recurring” when you assign a task.</p>;
+  if (!data.schedules.length) return <Empty icon="refund">No repeating tasks. Choose “Recurring” when you assign a task.</Empty>;
   return (
     <>
       {message && <div className="alert success mb-12" role="status">{message}</div>}
       {failure && <ErrorBox error={failure} />}
-      <div className="table-wrap">
-        <table className="table task-table">
-          <thead><tr><th scope="col">Task</th><th scope="col">Patient</th><th scope="col">Assigned to</th><th scope="col">Repeats</th><th scope="col">Next</th><th scope="col">Done / missed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {data.schedules.map((s) => (
-              <tr key={s.id}>
-                <td><b>{s.title}</b><span className="task-sub">{s.medication ? `${s.medication.name} ${s.medication.dose} · ${s.medication.route}` : s.category?.name ?? ''}</span></td>
-                <td>{s.patient ? `${s.patient.patientNo ?? ''} ${s.patient.name}` : <span className="muted">—</span>}</td>
-                <td><Person name={s.assignedTo.name} /></td>
-                <td className="small">{s.rule}</td>
-                <td className="small">{s.nextDue ?? '—'}</td>
-                <td>{s.done} / {s.missed ? <span className="badge error">{s.missed}</span> : 0}</td>
-                <td><span className={`badge ${s.status === 'active' ? 'ok' : s.status === 'paused' ? 'warn' : 'muted'}`}>{s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Ended'}</span></td>
-                <td className="num task-row-actions">
-                  {s.can.edit && <button type="button" className="btn sm" onClick={() => onEdit(s)}>Edit</button>}
-                  {s.can.pause && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'paused')}>Pause</button>}
-                  {s.can.resume && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'active')}>Resume</button>}
-                  {s.can.end && <button type="button" className="btn sm ghost danger-text" onClick={() => setEnding(s)}>End</button>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ListTable className="compact task-table">
+        <thead><tr><th scope="col">Task</th><th scope="col">Patient</th><th scope="col">Assigned to</th><th scope="col">Repeats</th><th scope="col">Next</th><th scope="col">Done / missed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {data.schedules.map((s) => (
+            <tr key={s.id}>
+              <td><b>{s.title}</b><span className="task-sub">{s.medication ? `${s.medication.name} ${s.medication.dose} · ${s.medication.route}` : s.category?.name ?? ''}</span></td>
+              <td>{s.patient ? `${s.patient.patientNo ?? ''} ${s.patient.name}` : <span className="muted">—</span>}</td>
+              <td><Person name={s.assignedTo.name} /></td>
+              <td className="small">{s.rule}</td>
+              <td className="small">{s.nextDue ?? '—'}</td>
+              <td>{s.done} / {s.missed ? <span className="badge error">{s.missed}</span> : 0}</td>
+              <td><span className={`badge ${s.status === 'active' ? 'ok' : s.status === 'paused' ? 'warn' : 'muted'}`}>{s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Ended'}</span></td>
+              <td className="acts task-row-actions">
+                {s.can.edit && <button type="button" className="btn sm" onClick={() => onEdit(s)}>Edit</button>}
+                {s.can.pause && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'paused')}>Pause</button>}
+                {s.can.resume && <button type="button" className="btn sm" disabled={busy} onClick={() => setStatus(s, 'active')}>Resume</button>}
+                {s.can.end && <button type="button" className="btn sm ghost danger-text" onClick={() => setEnding(s)}>End</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </ListTable>
       {ending && (
         <Modal title="End this repeating task?" onClose={() => setEnding(null)} actions={
           <>

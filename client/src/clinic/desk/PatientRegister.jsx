@@ -86,10 +86,11 @@ function PatientForm({ form, record }) {
   const p = record?.patient;
   const meta = useClinicMeta();
   // A saved number keeps its own country; a new one starts on the clinic's.
-  const [mobileCountry, setMobileCountry] = useState(() => countryOfNumber(p?.mobile, meta.worldCountries, meta.country));
+  const [mobileCountry, setMobileCountry] = useState(() => countryOfNumber(p?.mobile ?? params.get('mobile'), meta.worldCountries, meta.country));
   const country = meta.worldCountries.find((c) => c.code === mobileCountry);
   const start = useRef(null);
-  start.current ??= initialOf(p, country);
+  // An urgent request brings the name and number the patient gave.
+  start.current ??= { ...initialOf(p, country), ...(!editing && params.get('name') ? { name: params.get('name') } : {}), ...(!editing && params.get('mobile') ? { mobile: localNumber(params.get('mobile'), country) } : {}) };
   const { values, set, bind, errors, setErrors } = useForm(start.current);
   const saver = useSaver();
   const [familyOk, setFamilyOk] = useState(false);
@@ -133,6 +134,7 @@ function PatientForm({ form, record }) {
     );
     if (r) {
       const id = r.patient.id;
+      if (!editing && params.get('then') === 'urgent') return navigate(to(`urgent?patient=${id}${params.get('request') ? `&request=${params.get('request')}` : ''}`));
       if (!editing && params.get('then') === 'book') return navigate(to(`appointments/new?patient=${id}`));
       const notice = editing ? (r.changed.length ? `Saved: ${r.changed.join(', ')}.` : 'No changes to save.') : `Registered ${r.patient.name} · ${r.patient.patientNo}.`;
       navigate(to(`patients/${id}`), { state: { notice } });

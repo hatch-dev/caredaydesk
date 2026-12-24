@@ -32,7 +32,7 @@ export function ClinicProvider({ slug, children }) {
   const refresh = useCallback(async () => {
     try {
       const s = await api(`/clinic/${slug}/auth/session`);
-      if (s.expired) setNotice('You were signed out after 30 minutes idle. Sign in again.');
+      if (s.expired) setNotice(`You were signed out after ${s.idleMinutes ?? 30} minutes idle. Sign in again.`);
       setSession(s);
       return s;
     } catch {
@@ -92,11 +92,11 @@ export function useClinicData(path) {
   const [state, setState] = useState({ data: null, error: null });
   // Only the latest request counts: an older one (e.g. the previous day, clicked past quickly) answering last is ignored.
   const seq = useRef(0);
-  const load = useCallback(() => {
+  const load = useCallback((opts) => {
     if (!path) return Promise.resolve(); // nothing to load (yet)
     const n = ++seq.current;
     setState((s) => ({ ...s, error: null }));
-    return capi(path).then(
+    return capi(path, { background: opts?.background === true }).then(
       (data) => n === seq.current && setState({ data, error: null }),
       (error) => n === seq.current && setState({ data: null, error }),
     );

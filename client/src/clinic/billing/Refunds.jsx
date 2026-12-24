@@ -11,11 +11,11 @@ import Icon from '../../components/Icon.jsx';
 import { CardHead, Empty } from '../pageKit.jsx';
 
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const TONE = { pending: 'warn', rejected: 'danger', approved: 'info', refunded: 'ok', credited: 'ok' };
+const TONE = { pending: 'warn', rejected: 'danger', approved: 'info', refunded: 'ok', credited: 'ok', applied: 'ok' };
 const Err = ({ e }) => (e ? <span className="error">{e}</span> : null);
 const KINDS = [['refund', 'Refund to patient', 'Money goes back to the patient', 'refund'], ['credit', 'Credit kept as advance', 'Kept to use at their next visit', 'receipt']];
 const METHOD_ICON = { gateway: 'globe', cash: 'cash', bank: 'building' };
-const EDGE = { approved: 'todo', refunded: 'ok', credited: 'ok', rejected: 'bad' };
+const EDGE = { approved: 'todo', refunded: 'ok', credited: 'ok', applied: 'ok', rejected: 'bad' };
 const STEPS = [['Request', 'Staff choose the payment and why'], ['Approve', 'A manager confirms with their 2-step code'], ['Pay out', 'Cash or bank refunds get a reference']];
 
 function NewRequest({ page, onDone, money }) {
@@ -116,11 +116,11 @@ function NewRequest({ page, onDone, money }) {
         <div className="field">
           <label htmlFor="cn-payment">Payment</label>
           <select id="cn-payment" className="input" value={f.paymentId} disabled={!invoice}
-            onChange={(e) => { const p = payments.find((x) => x.id === e.target.value); set('paymentId', e.target.value); if (p) { set('amount', String(p.refundable)); set('method', p.gateway ? 'gateway' : 'cash'); } }}>
+            onChange={(e) => { const p = payments.find((x) => x.id === e.target.value); set('paymentId', e.target.value); if (p) { set('amount', String(p.refundable)); set('method', p.gateway ? 'gateway' : 'cash'); if (p.creditOnly) set('kind', 'credit'); } }}>
             <option value="">Choose…</option>
             {payments.map((p) => <option key={p.id} value={p.id} disabled={p.refundable <= 0}>{p.label}{p.refundable < p.amount ? ` (${p.refundable} left)` : ''}</option>)}
           </select>
-          {pay ? <span className="muted small">{money(pay.refundable)} can still be refunded</span> : !invoice && <span className="muted small">Choose an invoice first</span>}
+          {pay ? <span className="muted small">{pay.creditOnly ? `Up to ${money(pay.refundable)} can be taken off the bill` : `${money(pay.refundable)} can still be refunded`}</span> : !invoice && <span className="muted small">Choose an invoice first</span>}
           <Err e={errors.paymentId} />
         </div>
         <div className="field">
@@ -263,7 +263,7 @@ export default function Refunds() {
                     <strong className="rf-amt">{money(c.amount)}</strong>
                   </div>
                   <dl className="rf-req-facts">
-                    <div><dt>Type</dt><dd>{c.kind === 'refund' ? `Refund · ${c.methodLabel ?? ''}` : 'Credit kept as advance'}</dd></div>
+                    <div><dt>Type</dt><dd>{c.kind === 'refund' ? `Refund · ${c.methodLabel ?? ''}` : c.kindLabel}</dd></div>
                     <div><dt>Reason</dt><dd>{c.reason}{c.note && <span className="muted small block">{c.note}</span>}</dd></div>
                     <div><dt>Asked by</dt><dd>{c.requestedBy}<span className="muted small block">{when(c.requestedAt)}</span></dd></div>
                   </dl>

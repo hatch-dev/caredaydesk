@@ -2,12 +2,13 @@
 // for that service (and that practitioner, or anyone). Each gets a message with a link; the offer shows in their My
 // bookings for the clinic's offer time (30 minutes unless changed), and the first to book it gets it (booking it places a normal hold, so it can't be taken
 // twice). The desk can also offer the next free time by hand (desk.js offerWaitlist).
+import { config } from '../config.js';
 import { query } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
 import { loadBookingData, rulesOf, timesOn } from './availability.js';
-import { sendAuto } from './messages.js';
+import { quietUntil, sendAuto } from './messages.js';
 
 const MAX_OFFERS = 5;
 const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -19,29 +20,37 @@ const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-
 export async function offerTime(clinic, service, entries, { practitionerId, at, by = null, ip = null }) {
   const { date, time } = localParts(new Date(at).getTime(), clinic.timezone || 'UTC');
   const minutes = rulesOf(clinic).waitlistOfferMinutes;
+  // In quiet hours the message goes out when they end, and the offer's time counts from then.
+  const from = quietUntil(clinic, 'waitlist_offer') ?? new Date();
   let offered = 0;
+  let later = null;
   const sent = [];
   for (const w of entries) {
     const r = await query(
-      `UPDATE waitlist_entries SET offer_at = $2, offer_practitioner_id = $3, offer_expires_at = now() + make_interval(mins => $4), offered_at = now(), updated_at = now()
+      `UPDATE waitlist_entries SET offer_at = $2, offer_practitioner_id = $3, offer_expires_at = $5::timestamptz + make_interval(mins => $4), offered_at = now(), updated_at = now()
         WHERE id = $1 AND status = 'waiting' RETURNING id`,
-      [w.id, at, practitionerId, minutes],
+      [w.id, at, practitionerId, minutes, from],
     );
     if (!r.rowCount) continue;
     offered++;
-    const res = w.patient_id ? await sendAuto(clinic, 'waitlist_offer', { patientId: w.patient_id, vars: { service: service.name, date: dayLabel(date), time, offer_minutes: `${minutes} minutes` } }) : { sent: [] };
+    const vars = { service: service.name, date: dayLabel(date), time, offer_minutes: `${minutes} minutes` };
+    // With an account the offer is in My bookings; without one the link opens the booking page.
+    if (!w.account_id && clinic.onboarding?.booking_published && service.online_booking) vars.manage_link = `${config.clinicAppUrl}/book/${clinic.slug}/${service.id}/time?with=${practitionerId}`;
+    if (!w.patient_id) vars._to = { name: w.contact_name, mobile: w.contact_mobile, email: w.contact_email };
+    const res = w.patient_id || w.contact_name ? await sendAuto(clinic, 'waitlist_offer', { patientId: w.patient_id, vars }) : { sent: [] };
     sent.push(...res.sent);
+    later ??= res.later ?? null;
     await audit({
       actorType: by ? 'clinic_user' : 'system', actorId: by, action: 'waitlist.offered', clinicId: clinic.id, targetType: 'patient', targetId: w.patient_id, ip,
       meta: { service: service.name, when: `${dayLabel(date)}, ${time}`, ...(by ? {} : { auto: 'freed by a cancellation' }) },
     });
   }
-  return { offered, sent, when: `${dayLabel(date)}, ${time}` };
+  return { offered, sent, later, when: `${dayLabel(date)}, ${time}` };
 }
 
 /**
  * A booking was cancelled or moved: if its time is still free online (outside the minimum notice), offer it to up to
- * five people waiting for that service with a portal account, who have no live offer already.
+ * five people waiting for that service who have no live offer already.
  */
 export async function offerFreedTime(clinicId, appt) {
   try {
@@ -49,7 +58,8 @@ export async function offerFreedTime(clinicId, appt) {
     if (!clinic || clinic.status !== 'active' || !clinic.onboarding?.booking_published) return { offered: 0 };
     const rules = rulesOf(clinic);
     const start = new Date(appt.starts_at).getTime();
-    if (!rules.waitlist || start < Date.now() + rules.minNoticeHours * 3_600_000) return { offered: 0 };
+    const tell = (quietUntil(clinic, 'waitlist_offer') ?? new Date()).getTime();
+    if (!rules.waitlist || start < tell + rules.minNoticeHours * 3_600_000) return { offered: 0 };
     const service = (await query('SELECT * FROM clinic_services WHERE id = $1 AND is_active AND online_booking', [appt.service_id])).rows[0];
     if (!service) return { offered: 0 };
     const { date, time } = localParts(start, clinic.timezone || 'UTC');
@@ -58,7 +68,7 @@ export async function offerFreedTime(clinicId, appt) {
     if (!free) return { offered: 0 };
     const { rows } = await query(
       `SELECT * FROM waitlist_entries
-        WHERE clinic_id = $1 AND service_id = $2 AND status = 'waiting' AND account_id IS NOT NULL
+        WHERE clinic_id = $1 AND service_id = $2 AND status = 'waiting'
           AND (practitioner_id IS NULL OR practitioner_id = $3) AND (offer_expires_at IS NULL OR offer_expires_at <= now())
         ORDER BY created_at LIMIT $4`,
       [clinic.id, service.id, appt.practitioner_id, MAX_OFFERS],
@@ -76,7 +86,12 @@ export async function offerFreedTime(clinicId, appt) {
 export async function settleWaitlist(t, a) {
   await t.query(
     `UPDATE waitlist_entries SET status = 'booked', updated_at = now()
-      WHERE clinic_id = $1 AND service_id = $2 AND status = 'waiting' AND (account_id = $3 OR patient_id = $4)`,
+      WHERE clinic_id = $1 AND service_id = $2 AND status = 'waiting'
+        AND (patient_id = $4 OR (patient_id IS NULL AND account_id = $3)
+             OR (patient_id IS NULL AND account_id IS NULL AND EXISTS (
+                  SELECT 1 FROM patients p LEFT JOIN patient_accounts acc ON acc.id = p.account_id
+                   WHERE p.id = $4 AND (regexp_replace(contact_mobile, '\\D', '', 'g') = regexp_replace(coalesce(p.mobile, acc.mobile), '\\D', '', 'g')
+                                     OR lower(contact_email) = lower(coalesce(p.email, acc.email))))))`,
     [a.clinic_id, a.service_id, a.account_id, a.patient_id],
   );
   await t.query(
