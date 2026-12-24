@@ -5505,3 +5505,31 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .mv-page .pk-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 4px; }
   .mv-page .pk-seg button { justify-content: center; }
 }
+
+/* Treatment plans list: status edges, clearer progress and next step, phone cards. */
+.tpl-row.is-proposed td:first-child { box-shadow: inset 3px 0 0 #d08a2a; }
+.tpl-row.is-draft td:first-child { box-shadow: inset 3px 0 0 #98a2b3; }
+.tpl-row.is-in_progress td:first-child, .tpl-row.is-accepted td:first-child { box-shadow: inset 3px 0 0 #2f5be7; }
+.tpl-done > span:first-child { display: block; }
+.plan-bar.tpl-bar { width: 100%; max-width: 140px; height: 8px; border-radius: 4px; }
+.tpl-row.is-completed .tpl-bar > span { background: #15803d; }
+.tpl-when { display: flex; width: fit-content; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; color: var(--text-muted); }
+.tpl-when.late { color: #b45309; font-weight: 600; }
+.tpl-open { gap: 6px; height: 38px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .tpl-page .pk-seg { display: flex; flex-wrap: wrap; width: 100%; gap: 4px; }
+  .tpl-page .pk-seg button { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+  .pk-table.tpl-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
+  .pk-table.tpl-table td { grid-column: 1 / -1; }
+  .pk-table.tpl-table td:nth-child(1) { grid-column: 1; }
+  .pk-table.tpl-table td:nth-child(6) { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .pk-table.tpl-table td:nth-child(3) { grid-column: 1; }
+  .pk-table.tpl-table td:nth-child(4) { grid-column: 2; text-align: right; }
+  .pk-table.tpl-table td:nth-child(1)::before, .pk-table.tpl-table td:nth-child(2)::before, .pk-table.tpl-table td:nth-child(6)::before { display: none; }
+  .pk-table.tpl-table td:nth-child(4)::before { text-align: right; }
+  .pk-table.tpl-table .tpl-row td:first-child { box-shadow: none; }
+  .pk-table.tpl-table .tpl-row.is-proposed { box-shadow: inset 3px 0 0 #d08a2a; }
+  .pk-table.tpl-table .tpl-row.is-draft { box-shadow: inset 3px 0 0 #98a2b3; }
+  .pk-table.tpl-table .tpl-row.is-in_progress, .pk-table.tpl-table .tpl-row.is-accepted { box-shadow: inset 3px 0 0 #2f5be7; }
+  .pk-table.tpl-table td.num .tpl-open { width: 100%; justify-content: center; height: 44px; }
+}
