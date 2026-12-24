@@ -8,7 +8,7 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { AlertChips, StatusBadge, addDays, longDate } from '../desk/deskKit.jsx';
 import { Consultation, Plan, Procedures } from './VisitClinical.jsx';
 import { Invoice, Payment, Receipt } from './VisitBilling.jsx';
-import { Failure, FieldError, NotForRole, moneyIn, useVisitAction } from './visitKit.jsx';
+import { CardTitle, Failure, FieldError, NotForRole, moneyIn, useVisitAction } from './visitKit.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 
@@ -110,7 +110,7 @@ function CheckIn({ data, done, stepTo }) {
     <form className="two-col visit-cols ci" onSubmit={submit} noValidate>
       <div className="desk-col">
         <section className="card rec-card" aria-labelledby="id-title">
-          <CiHead id="id-title" icon="user" tone="blue" title="Confirm identity" sub="Ask the patient to tell you these, then tick below." />
+          <CardTitle id="id-title" icon="user" tone="blue" title="Confirm identity" sub="Ask the patient to tell you these, then tick below." />
           <dl className="ci-facts">
             <div className="ci-fact"><dt>Name</dt><dd>{p.name}</dd></div>
             <div className="ci-fact"><dt>Date of birth</dt><dd>{DOB(p.dateOfBirth)}{p.age != null && <span className="muted"> · {p.age} yrs</span>}</dd></div>
@@ -124,7 +124,7 @@ function CheckIn({ data, done, stepTo }) {
           <FieldError error={act.errors.identityConfirmed} />
         </section>
         <section className="card rec-card" aria-labelledby="before-title">
-          <CiHead id="before-title" icon="clipboardCheck" tone="amber" title="Before the patient goes in"
+          <CardTitle id="before-title" icon="clipboardCheck" tone="amber" title="Before the patient goes in"
             sub={!data.checklist.length ? 'Nothing to check.' : todo ? `${todo} still to do` : 'All done'} />
           {data.checklist.length > 0 && (
             <ul className="ci-list">
@@ -143,7 +143,7 @@ function CheckIn({ data, done, stepTo }) {
       </div>
       <div className="desk-col">
         <section className="card rec-card ci-arrival" aria-labelledby="arrival-title">
-          <CiHead id="arrival-title" icon="clock" tone="teal" title="Arrival" sub={arrived ? 'Checked in. You can still change the room or note.' : 'Choose the room, then check the patient in.'} />
+          <CardTitle id="arrival-title" icon="clock" tone="teal" title="Arrival" sub={arrived ? 'Checked in. You can still change the room or note.' : 'Choose the room, then check the patient in.'} />
           <dl className="ci-facts two">
             <div className="ci-fact"><dt>Booked for</dt><dd>{a.time}</dd></div>
             <div className="ci-fact"><dt>Arrived</dt><dd>{a.arrivedTime ? <>{a.arrivedTime} <span className={a.lateMin > 5 ? 'ci-late' : 'ci-ontime'}>{late}</span></> : <span className="muted">Not yet</span>}</dd></div>
@@ -177,18 +177,6 @@ function CheckIn({ data, done, stepTo }) {
         </section>
       </div>
     </form>
-  );
-}
-
-function CiHead({ id, icon, tone, title, sub }) {
-  return (
-    <div className="rec-card-head">
-      <span className={`pt-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={16} /></span>
-      <div className="rec-card-title">
-        <h2 id={id}>{title}</h2>
-        {sub && <p className="muted small">{sub}</p>}
-      </div>
-    </div>
   );
 }
 

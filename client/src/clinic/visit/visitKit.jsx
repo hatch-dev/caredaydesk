@@ -1,5 +1,6 @@
 // Shared pieces of the visit screens (V01–V08): running an action with its field errors, money, and small inputs.
 import { useCallback, useState } from 'react';
+import Icon from '../../components/Icon.jsx';
 import { ErrorBox } from '../../components/ui.jsx';
 import { useClinic } from '../session.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
@@ -39,6 +40,20 @@ export const moneyIn = (currency) => (n) => formatMoney(n, currency || 'INR');
 /** Read-only for this role: a short line instead of the step. */
 export function NotForRole({ what }) {
   return <p className="alert info">Your role doesn’t include {what}.</p>;
+}
+
+/** A visit card's heading: an icon, the title, one line on what to do, and actions on the right. */
+export function CardTitle({ id, icon, tone = 'blue', title, sub, children }) {
+  return (
+    <div className="rec-card-head">
+      <span className={`pt-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={16} /></span>
+      <div className="rec-card-title">
+        <h2 id={id}>{title}</h2>
+        {sub && <p className="muted small">{sub}</p>}
+      </div>
+      {children && <div className="rec-card-actions">{children}</div>}
+    </div>
+  );
 }
 
 export const FieldError = ({ error }) => (error ? <span className="error">{error}</span> : null);
