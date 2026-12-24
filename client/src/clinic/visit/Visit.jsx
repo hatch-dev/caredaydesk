@@ -317,15 +317,29 @@ const MAP = [
   ['Receipt', 'Reception', 'Receipt issued', 'Print, SMS or email; balance shown', 'send'],
   ['Follow-up', 'Reception', 'Visit closed', 'Next visit booked, reminder set, or none needed', 'calendarCheck'],
 ];
+const TIPS = [
+  ['layers', 'No plan needed?', 'The practitioner can skip step 3 and go from consultation straight to procedures.'],
+  ['stethoscope', 'Only a consultation?', 'Step 4 records the consultation, so the invoice still comes from what was done.'],
+  ['receipt', 'Ready to bill', 'Signing at step 4 puts the visit on the desk’s list to bill: the Bill button in Today.'],
+];
 export function VisitMap() {
   const { to } = useClinic();
   return (
-    <div className="page desk-page pk-page">
+    <div className="page desk-page pk-page vm-page">
       <div className="page-head">
         <div>
           <h1>In-clinic visit</h1>
-          <p className="sub">Every visit moves through these eight steps. Open a visit from <Link to={to('today')}>Today</Link> or the <Link to={to('calendar')}>Calendar</Link>; the same step bar shows where it is.</p>
+          <p className="sub">Every visit moves through these eight steps, in this order. To start one, open Today or the Calendar and press Open visit: it opens at the step the visit has reached.</p>
         </div>
+        <div className="page-actions">
+          <Link className="btn" to={to('calendar')}><Icon name="calendar" size={16} /> Calendar</Link>
+          <Link className="btn primary" to={to('today')}><Icon name="sun" size={16} /> Open Today</Link>
+        </div>
+      </div>
+      <div className="vm-legend" aria-label="Who does each step">
+        <span className="muted small">Who does each step:</span>
+        <span className="vm-who reception">Reception</span><span className="muted small">front desk</span>
+        <span className="vm-who practitioner">Practitioner</span><span className="muted small">clinical work</span>
       </div>
       <ol className="visit-map">
         {MAP.map(([title, who, status, what, icon], i) => (
@@ -337,17 +351,18 @@ export function VisitMap() {
             </span>
             <strong>{title}</strong>
             <span className="muted small">{what}</span>
-            <span className="vm-status"><Icon name="check" size={13} /> {status}</span>
+            <span className="vm-status"><span className="muted small">Status after</span><span><Icon name="check" size={13} /> {status}</span></span>
+            {i < MAP.length - 1 && <span className="vm-arrow" aria-hidden="true"><Icon name="arrow" size={14} /></span>}
           </li>
         ))}
       </ol>
-      <section className="card desk-card mt-16 vm-notes" aria-label="Good to know">
-        <span className="side-ic blue" aria-hidden="true"><Icon name="info" size={16} /></span>
-        <ul>
-          <li>No plan needed: the practitioner goes from step 2 to step 4.</li>
-          <li>Nothing done but a consultation: step 4 records the consultation, so the invoice still comes from what was done.</li>
-          <li>Signing at step 4 puts the visit on the desk’s list to bill (the Bill button in Today).</li>
-        </ul>
+      <section className="vm-tips" aria-label="Good to know">
+        {TIPS.map(([icon, title, text]) => (
+          <div key={title} className="card vm-tip">
+            <span className="pt-ic blue" aria-hidden="true"><Icon name={icon} size={18} /></span>
+            <div><strong>{title}</strong><span className="muted small">{text}</span></div>
+          </div>
+        ))}
       </section>
     </div>
   );

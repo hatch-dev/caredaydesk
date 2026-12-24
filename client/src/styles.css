@@ -5454,3 +5454,32 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .fu .fu-detail { padding-left: 16px; }
   .fu-remind .input { width: 100%; }
 }
+
+/* Visit steps map: who does what, arrows between steps, how to start, tips as cards. */
+.vm-page .page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.vm-page .page-actions .btn { gap: 6px; height: 42px; }
+.vm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -4px 0 14px; }
+.vm-legend .vm-who + .muted { margin-right: 10px; }
+.vm-page .visit-map { gap: 18px; }
+.vm-page .visit-map .vm-step { overflow: visible; }
+.vm-status { flex-direction: column; align-items: flex-start; gap: 2px; }
+.vm-status > span:last-child { display: inline-flex; align-items: center; gap: 5px; }
+.vm-arrow { position: absolute; right: -15px; top: 50%; transform: translateY(-50%); z-index: 2; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; box-shadow: var(--shadow-sm); }
+.vm-page .visit-map li:nth-child(4n) .vm-arrow { display: none; }
+.vm-tips { margin-top: 18px; }
+.vm-start { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 18px; background: #f3fbf9; border-color: #c8ece3; }
+.vm-start > div, .vm-tip > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vm-tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.vm-tip { display: flex; align-items: flex-start; gap: 12px; padding: 16px; }
+@media (max-width: 1100px) {
+  .vm-page .visit-map li:nth-child(4n) .vm-arrow { display: inline-flex; }
+  .vm-page .visit-map li:nth-child(2n) .vm-arrow { display: none; }
+  .vm-tips { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .vm-page .visit-map li .vm-arrow, .vm-page .visit-map li:nth-child(2n) .vm-arrow, .vm-page .visit-map li:nth-child(4n) .vm-arrow { display: inline-flex; right: auto; left: 50%; top: auto; bottom: -15px; transform: translateX(-50%) rotate(90deg); }
+  .vm-start { flex-wrap: wrap; }
+  .vm-start .btn { width: 100%; justify-content: center; }
+  .vm-page .page-actions { width: 100%; }
+  .vm-page .page-actions .btn { flex: 1; justify-content: center; }
+}
