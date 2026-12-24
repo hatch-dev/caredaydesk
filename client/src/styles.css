@@ -5533,3 +5533,38 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .pk-table.tpl-table .tpl-row.is-in_progress, .pk-table.tpl-table .tpl-row.is-accepted { box-shadow: inset 3px 0 0 #2f5be7; }
   .pk-table.tpl-table td.num .tpl-open { width: 100%; justify-content: center; height: 44px; }
 }
+
+/* Invoices list: a coloured edge per state, what is owed in amber, one clear action per row. */
+.inl-row.is-owing td:first-child { box-shadow: inset 3px 0 0 #d08a2a; }
+.inl-row.is-draft td:first-child { box-shadow: inset 3px 0 0 #98a2b3; }
+.inl-row.is-paid td:first-child { box-shadow: inset 3px 0 0 #15803d; }
+.inl-row.is-refunded td:first-child, .inl-row.is-cancelled td:first-child { box-shadow: inset 3px 0 0 #cbd2dc; }
+.inl-due { color: #b45309; font-weight: 700; }
+.inl-clear { display: inline-flex; align-items: center; gap: 4px; color: #15803d; font-weight: 600; }
+.inl-acts { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.inl-table .pk-doc a { white-space: nowrap; }
+.inl-table .pk-person-sub { white-space: nowrap; }
+.inl-btn { gap: 6px; height: 38px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .inl-page .pk-seg { display: flex; flex-wrap: wrap; width: 100%; gap: 4px; }
+  .inl-page .pk-seg button { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+  .pk-table.inl-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
+  .pk-table.inl-table td { grid-column: 1 / -1; }
+  .pk-table.inl-table td:nth-child(1) { grid-column: 1; }
+  .pk-table.inl-table td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .pk-table.inl-table td:nth-child(3) { grid-column: 1; }
+  .pk-table.inl-table td:nth-child(4) { grid-column: 2; text-align: right; }
+  .pk-table.inl-table td:nth-child(1)::before, .pk-table.inl-table td:nth-child(5)::before { display: none; }
+  .pk-table.inl-table td:nth-child(4)::before { text-align: right; }
+  .pk-table.inl-table .inl-row td:first-child { box-shadow: none; }
+  .pk-table.inl-table .inl-row.is-owing { box-shadow: inset 3px 0 0 #d08a2a; }
+  .pk-table.inl-table .inl-row.is-draft { box-shadow: inset 3px 0 0 #98a2b3; }
+  .pk-table.inl-table .inl-row.is-paid { box-shadow: inset 3px 0 0 #15803d; }
+  .pk-table.inl-table .inl-row.is-refunded { box-shadow: inset 3px 0 0 #cbd2dc; }
+  .pk-table.inl-table td.num .inl-acts { display: flex; width: 100%; }
+  .pk-table.inl-table td.num .inl-btn { flex: 1 1 0; justify-content: center; height: 44px; }
+}
+@media (min-width: 761px) and (max-width: 1360px) {
+  .inl-acts { flex-direction: column; align-items: stretch; }
+  .inl-btn { justify-content: center; height: 36px; }
+}

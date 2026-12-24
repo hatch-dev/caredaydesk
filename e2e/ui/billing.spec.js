@@ -55,7 +55,7 @@ test('invoices, a refund approved and paid out, and closing the day', async ({ p
     await expect(page.locator('.table')).toContainText('QA-0001');
     await expect(page.locator('.table')).toContainText('Paid');
     await page.getByRole('button', { name: 'Owing' }).click();
-    await expect(page.getByText('No invoices match.')).toBeVisible();
+    await expect(page.getByText('Nothing is owed right now.')).toBeVisible();
     await page.getByRole('button', { name: 'All' }).click();
     await shot(page, 'b-invoices.png');
   });

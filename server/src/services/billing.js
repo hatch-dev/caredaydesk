@@ -86,7 +86,17 @@ export async function listInvoices(clinic, user, q = {}) {
       WHERE clinic_id = $1 AND status = 'issued' AND payment_state IN ('unpaid', 'partially_paid')`,
     [clinic.id],
   )).rows[0];
-  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, canRefund: level(user) === 'full' };
+  const c = (await query(
+    `SELECT count(*)::int AS all_n,
+            count(*) FILTER (WHERE status = 'issued' AND payment_state IN ('unpaid', 'partially_paid'))::int AS owing,
+            count(*) FILTER (WHERE status = 'draft')::int AS draft,
+            count(*) FILTER (WHERE status = 'issued' AND payment_state = 'paid')::int AS paid,
+            count(*) FILTER (WHERE payment_state IN ('refunded', 'part_refunded'))::int AS refunded
+       FROM invoices WHERE clinic_id = $1`,
+    [clinic.id],
+  )).rows[0];
+  const counts = { '': c.all_n, owing: c.owing, draft: c.draft, paid: c.paid, refunded: c.refunded };
+  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, counts, canRefund: level(user) === 'full' };
 }
 
 /** A patient's balance (R05): what they owe on issued invoices, and advances (credit notes) not used yet. */
