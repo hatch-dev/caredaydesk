@@ -376,130 +376,178 @@ export function Plan({ data, done, stepTo, money }) {
     if (r) await done(null, 4);
   };
 
+  const cur = money(0).replace(/[\d.,\s]/g, '') || '₹';
+  const todayCount = live.filter((r) => r.today && r.status !== 'done').length;
+  const stageTotal = (no) => live.filter((r) => Number(r.stage) === no).reduce((t, r) => t + (Number(r.price) || 0), 0);
+  const tone = plan?.status === 'accepted' || plan?.status === 'in_progress' ? 'ok' : plan?.status === 'proposed' ? 'info' : 'muted';
+
   return (
-    <div className="desk-col">
-      <section className="card desk-card" aria-labelledby="plan-title">
-        <div className="card-title-row">
-          <h2 id="plan-title">Treatment plan</h2>
-          {plan && <span className={`badge ${plan.status === 'accepted' || plan.status === 'in_progress' ? 'ok' : plan.status === 'proposed' ? 'info' : 'muted'}`}>{plan.statusLabel}</span>}
-          {plan && plan.version > 1 && <span className="muted small">version {plan.version}</span>}
-        </div>
-        {plan?.accepted && <p className="muted small">Accepted {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</p>}
-        <fieldset disabled={!editable} className="plain-fieldset">
-          <div className="field mt-8">
-            <label htmlFor="plan-name">Plan name</label>
-            <input id="plan-name" className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          {stages.map((st, si) => {
-            const no = si + 1;
-            const inStage = rows.map((r, i) => [r, i]).filter(([r]) => Number(r.stage) === no && r.status !== 'cancelled');
-            return (
-              <div key={no} className="plan-stage mt-12">
-                <div className="row-actions">
-                  <input className="input stage-title" aria-label={`Stage ${no} name`} maxLength={60} value={st} onChange={(e) => setStages((x) => x.map((t, j) => (j === si ? e.target.value : t)))} />
-                </div>
-                <div className="table-wrap mt-8">
-                  <table className="table edit-table">
-                    <thead><tr><th scope="col">Procedure</th><th scope="col">Tooth / area</th><th scope="col">Practitioner</th><th scope="col">Planned</th><th scope="col">Estimate</th><th scope="col">Today</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
-                    <tbody>
+    <div className="two-col visit-cols tp">
+      <div className="desk-col">
+        <section className="card rec-card" aria-labelledby="plan-title">
+          <CardTitle id="plan-title" icon="clipboard" tone="violet" title="Treatment plan"
+            sub={plan ? (
+              <>
+                <span className={`badge ${tone}`}>{plan.statusLabel}</span>
+                {plan.version > 1 && <span> · version {plan.version}</span>}
+                {plan.accepted && <span> · {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</span>}
+              </>
+            ) : 'Group the procedures into stages. Tick “Do today” for what you do at this visit.'} />
+          <fieldset disabled={!editable} className="plain-fieldset">
+            <div className="field">
+              <label htmlFor="plan-name">Plan name</label>
+              <input id="plan-name" className="input" maxLength={120} placeholder="e.g. Root canal and crown, lower right" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div className="tp-stages">
+              {stages.map((st, si) => {
+                const no = si + 1;
+                const inStage = rows.map((r, i) => [r, i]).filter(([r]) => Number(r.stage) === no && r.status !== 'cancelled');
+                return (
+                  <div key={no} className="tp-stage">
+                    <div className="tp-stage-head">
+                      <span className="tp-stage-no" aria-hidden="true">{no}</span>
+                      <input className="input stage-title" aria-label={`Stage ${no} name`} maxLength={60} value={st} onChange={(e) => setStages((x) => x.map((t, j) => (j === si ? e.target.value : t)))} />
+                      <span className="tp-stage-sum">{inStage.length} procedure{inStage.length === 1 ? '' : 's'} · <strong>{money(stageTotal(no))}</strong></span>
+                    </div>
+                    {inStage.length === 0 && <p className="muted small tp-empty">No procedures in this stage yet.</p>}
+                    <ol className="tp-items">
                       {inStage.map(([r, i]) => (r.status === 'done' ? (
-                        <tr key={r.id}><td>{r.name}</td><td>{r.area}</td><td colSpan={2} className="muted">Done</td><td>{money(Number(r.price))}</td><td /><td /></tr>
+                        <li key={r.id} className="tp-item done">
+                          <span className="tp-done-ic" aria-hidden="true"><Icon name="check" size={14} /></span>
+                          <span className="tp-done-text"><strong>{r.name}</strong>{r.area && <span className="muted"> · {r.area}</span>}</span>
+                          <span className="badge ok">Done</span>
+                          <strong className="tp-done-price">{money(Number(r.price))}</strong>
+                        </li>
                       ) : (
                         // eslint-disable-next-line react/no-array-index-key
-                        <tr key={r.id ?? `new-${i}`}>
-                          <td>
-                            <select className="input" aria-label={`Procedure ${i + 1}`} value={r.serviceId} onChange={(e) => setRow(i, 'serviceId', e.target.value)}>
-                              <option value="">Choose…</option>
-                              {catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                            </select>
-                            <FieldError error={act.errors[`items.${i}.serviceId`]} />
-                          </td>
-                          <td><input className="input narrow" aria-label={`Tooth or area ${i + 1}`} maxLength={60} value={r.area} onChange={(e) => setRow(i, 'area', e.target.value)} /></td>
-                          <td>
-                            <select className="input" aria-label={`Practitioner ${i + 1}`} value={r.practitionerId} onChange={(e) => setRow(i, 'practitionerId', e.target.value)}>
-                              <option value="">Any</option>
-                              {data.practitioners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                          </td>
-                          <td><input type="date" className="input" aria-label={`Planned date ${i + 1}`} value={r.plannedOn} onChange={(e) => setRow(i, 'plannedOn', e.target.value)} /></td>
-                          <td><input className="input narrow" inputMode="decimal" aria-label={`Estimate ${i + 1}`} value={r.price} onChange={(e) => setRow(i, 'price', e.target.value)} /><FieldError error={act.errors[`items.${i}.price`]} /></td>
-                          <td><input type="checkbox" aria-label={`Do today ${i + 1}`} checked={r.today} onChange={(e) => setRow(i, 'today', e.target.checked)} /></td>
-                          <td><button type="button" className="btn sm" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>×</button></td>
-                        </tr>
+                        <li key={r.id ?? `new-${i}`} className={`tp-item${r.today ? ' today' : ''}`}>
+                          <div className="tp-grid">
+                            <div className="tp-f tp-proc">
+                              <span className="tp-label" aria-hidden="true">Procedure</span>
+                              <select className="input" aria-label={`Procedure ${i + 1}`} value={r.serviceId} onChange={(e) => setRow(i, 'serviceId', e.target.value)}>
+                                <option value="">Choose a procedure…</option>
+                                {catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                              </select>
+                              <FieldError error={act.errors[`items.${i}.serviceId`]} />
+                            </div>
+                            <div className="tp-f tp-prac">
+                              <span className="tp-label" aria-hidden="true">Practitioner</span>
+                              <select className="input" aria-label={`Practitioner ${i + 1}`} value={r.practitionerId} onChange={(e) => setRow(i, 'practitionerId', e.target.value)}>
+                                <option value="">Any</option>
+                                {data.practitioners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                              </select>
+                            </div>
+                            <div className="tp-f">
+                              <span className="tp-label" aria-hidden="true">Tooth / area</span>
+                              <input className="input" aria-label={`Tooth or area ${i + 1}`} maxLength={60} placeholder="e.g. 46" value={r.area} onChange={(e) => setRow(i, 'area', e.target.value)} />
+                            </div>
+                            <div className="tp-f">
+                              <span className="tp-label" aria-hidden="true">Planned for</span>
+                              <input type="date" className="input" aria-label={`Planned date ${i + 1}`} value={r.plannedOn} onChange={(e) => setRow(i, 'plannedOn', e.target.value)} />
+                            </div>
+                            <div className="tp-f">
+                              <span className="tp-label" aria-hidden="true">Estimate</span>
+                              <div className="tp-money"><span aria-hidden="true">{cur}</span>
+                                <input className="input" inputMode="decimal" aria-label={`Estimate ${i + 1}`} value={r.price} onChange={(e) => setRow(i, 'price', e.target.value)} /></div>
+                              <FieldError error={act.errors[`items.${i}.price`]} />
+                            </div>
+                          </div>
+                          <div className="tp-item-foot">
+                            <label className={`tp-today${r.today ? ' on' : ''}`}>
+                              <input type="checkbox" aria-label={`Do today ${i + 1}`} checked={r.today} onChange={(e) => setRow(i, 'today', e.target.checked)} />
+                              <span aria-hidden="true">Do today</span>
+                            </label>
+                            {editable && <button type="button" className="btn sm tp-remove" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>}
+                          </div>
+                        </li>
                       )))}
-                    </tbody>
-                  </table>
-                </div>
-                {editable && <button type="button" className="btn sm mt-8" onClick={() => add(no)}>+ Add procedure</button>}
-              </div>
-            );
-          })}
-          {editable && stages.length < 10 && <button type="button" className="btn sm mt-12" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
-        </fieldset>
-        <div className="plan-total mt-16">
-          <span><span className="muted">Estimate</span> <strong>{money(estimate)}</strong></span>
-          {plan && live.length > 0 && <button type="button" className="btn sm" disabled={dirty} title={dirty ? 'Save the plan first' : undefined} onClick={() => printEstimate()}>Print estimate</button>}
-          {plan && live.length > 0 && can.write && (
-            <span className="send-estimate">
-              <select className="input sm" aria-label="Send estimate by" value={sendBy} onChange={(e) => setSendBy(e.target.value)} disabled={dirty}>
-                <option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option>
-              </select>
-              <button type="button" className="btn sm" disabled={dirty || !!act.busy} title={dirty ? 'Save the plan first' : undefined}
-                aria-busy={act.busy === 'send' || undefined}
-                onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
-                Send estimate
-              </button>
-            </span>
-          )}
-        </div>
-        {plan && <EstimatePrint data={data} plan={plan} rows={live} money={money} />}
-        <Failure failure={act.failure} />
+                    </ol>
+                    {editable && <button type="button" className="btn sm tp-add" onClick={() => add(no)}>+ Add procedure</button>}
+                  </div>
+                );
+              })}
+              {editable && stages.length < 10 && <button type="button" className="btn tp-add-stage" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
+            </div>
+          </fieldset>
+          <Failure failure={act.failure} />
+          {!editable && <Link className="btn mt-12" to={stepTo(4)}>Procedures</Link>}
+        </section>
         {editable && (
-          <div className="row-actions mt-12">
+          <div className="cs-bar">
+            <span className="muted small autosave">{dirty ? 'Unsaved changes' : plan ? 'All changes saved' : 'Not saved yet'}</span>
             <button type="button" className="btn" disabled={!!act.busy || !dirty} onClick={() => save(false)}>{act.busy === 'save' ? 'Saving…' : 'Save plan'}</button>
             {!plan && !rows.length && <button type="button" className="btn" disabled={!!act.busy} onClick={skip}>No plan needed</button>}
-            <button type="button" className="btn primary" disabled={!!act.busy || (!rows.length && !plan)} onClick={() => save(true)}>Next: procedures</button>
+            <button type="button" className="btn primary" disabled={!!act.busy || (!rows.length && !plan)} onClick={() => save(true)}>Next: procedures <Icon name="arrow" size={16} /></button>
           </div>
         )}
-        {!editable && <Link className="btn mt-12" to={stepTo(4)}>Procedures</Link>}
-      </section>
+      </div>
 
-      {plan && editable && ['draft', 'proposed'].includes(plan.status) && (
-        <section className="card desk-card" aria-labelledby="accept-title">
-          <h2 id="accept-title">Patient acceptance</h2>
-          {dirty && <p className="muted small mt-8">Save the plan first.</p>}
-          <div className="row-actions mt-8">
-            {plan.status === 'draft' && <button type="button" className="btn" disabled={dirty || !!act.busy} onClick={() => status('propose')}>Propose to patient</button>}
-            <button type="button" className="btn" disabled={dirty} onClick={() => setAccepting('accept')}>Record acceptance</button>
-            <button type="button" className="btn danger" disabled={dirty} onClick={() => setAccepting('decline')}>Patient declined</button>
-          </div>
-          {accepting === 'accept' && (
-            <div className="mt-12">
-              <fieldset className="plain-fieldset">
-                <legend className="field-legend">How the patient accepted</legend>
-                <div className="inline-checks">
-                  <label><input type="radio" name="how" checked={how === 'in_clinic'} onChange={() => setHow('in_clinic')} /> Signed in the clinic</label>
-                  <label><input type="radio" name="how" checked={how === 'verbal'} onChange={() => setHow('verbal')} /> Verbal consent</label>
+      <div className="desk-col">
+        <section className="card rec-card" aria-labelledby="est-title">
+          <CardTitle id="est-title" icon="receipt" tone="teal" title="Estimate" sub={live.length ? `${live.length} procedure${live.length === 1 ? '' : 's'}${todayCount ? ` · ${todayCount} today` : ''}` : 'Add procedures to build the estimate.'} />
+          <div className="plan-total tp-total"><span className="muted">Total estimate</span> <strong>{money(estimate)}</strong></div>
+          {stages.length > 1 && (
+            <ul className="tp-stage-list">
+              {stages.map((st, si) => <li key={si}><span>{si + 1}. {st || `Stage ${si + 1}`}</span><strong>{money(stageTotal(si + 1))}</strong></li>)}
+            </ul>
+          )}
+          {plan && live.length > 0 && (
+            <div className="tp-share">
+              {dirty && <p className="muted small">Save the plan first to print or send it.</p>}
+              <button type="button" className="btn block" disabled={dirty} onClick={() => printEstimate()}><Icon name="download" size={15} /> Print estimate</button>
+              {can.write && (
+                <div className="send-estimate">
+                  <select className="input" aria-label="Send estimate by" value={sendBy} onChange={(e) => setSendBy(e.target.value)} disabled={dirty}>
+                    <option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option>
+                  </select>
+                  <button type="button" className="btn" disabled={dirty || !!act.busy}
+                    aria-busy={act.busy === 'send' || undefined}
+                    onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
+                    <Icon name="send" size={15} /> Send estimate
+                  </button>
                 </div>
-              </fieldset>
-              <div className="field mt-8">
-                <label htmlFor="acc-name">Accepted by (patient or guardian)</label>
-                <input id="acc-name" className="input" maxLength={120} value={name} onChange={(e) => { setName(e.target.value); act.clear('name'); }} />
-                <FieldError error={act.errors.name} />
-              </div>
-              <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => status('accept')}>Record acceptance of {money(plan.estimate)}</button>
+              )}
             </div>
           )}
-          {accepting === 'decline' && (
-            <div className="mt-12 field">
-              <label htmlFor="decline">Why the patient declined</label>
-              <input id="decline" className="input" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); act.clear('reason'); }} />
-              <FieldError error={act.errors.reason} />
-              <button type="button" className="btn danger mt-8" disabled={!!act.busy} onClick={() => status('decline')}>Mark declined</button>
-            </div>
-          )}
+          {plan && <EstimatePrint data={data} plan={plan} rows={live} money={money} />}
         </section>
-      )}
+
+        {plan && editable && ['draft', 'proposed'].includes(plan.status) && (
+          <section className="card rec-card" aria-labelledby="accept-title">
+            <CardTitle id="accept-title" icon="shieldCheck" tone="blue" title="Patient acceptance" sub={dirty ? 'Save the plan first.' : 'Record the patient’s answer once they have seen the estimate.'} />
+            <div className="tp-accept-actions">
+              {plan.status === 'draft' && <button type="button" className="btn block" disabled={dirty || !!act.busy} onClick={() => status('propose')}>Propose to patient</button>}
+              <button type="button" className={`btn block${accepting === 'accept' ? ' primary' : ''}`} disabled={dirty} onClick={() => setAccepting('accept')}>Record acceptance</button>
+              <button type="button" className="btn block danger" disabled={dirty} onClick={() => setAccepting('decline')}>Patient declined</button>
+            </div>
+            {accepting === 'accept' && (
+              <div className="tp-panel">
+                <fieldset className="plain-fieldset">
+                  <legend className="cs-legend">How the patient accepted</legend>
+                  <div className="cs-options">
+                    <label className={`check cs-option${how === 'in_clinic' ? ' on' : ''}`}><input type="radio" name="how" checked={how === 'in_clinic'} onChange={() => setHow('in_clinic')} /><span><span className="title">Signed in the clinic</span></span></label>
+                    <label className={`check cs-option${how === 'verbal' ? ' on' : ''}`}><input type="radio" name="how" checked={how === 'verbal'} onChange={() => setHow('verbal')} /><span><span className="title">Verbal consent</span></span></label>
+                  </div>
+                </fieldset>
+                <div className="field mt-12">
+                  <label htmlFor="acc-name">Accepted by (patient or guardian)</label>
+                  <input id="acc-name" className="input" maxLength={120} value={name} onChange={(e) => { setName(e.target.value); act.clear('name'); }} />
+                  <FieldError error={act.errors.name} />
+                </div>
+                <button type="button" className="btn primary block mt-12" disabled={!!act.busy} onClick={() => status('accept')}>Record acceptance of {money(plan.estimate)}</button>
+              </div>
+            )}
+            {accepting === 'decline' && (
+              <div className="tp-panel field">
+                <label htmlFor="decline">Why the patient declined</label>
+                <input id="decline" className="input" maxLength={300} placeholder="e.g. Wants to think about the cost" value={reason} onChange={(e) => { setReason(e.target.value); act.clear('reason'); }} />
+                <FieldError error={act.errors.reason} />
+                <button type="button" className="btn danger block mt-12" disabled={!!act.busy} onClick={() => status('decline')}>Mark declined</button>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

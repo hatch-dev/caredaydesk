@@ -5191,3 +5191,59 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .cs-bar .autosave { flex-basis: 100%; order: 5; font-size: 12px; }
   .cs-bar .btn.primary { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Visit step 3, treatment plan */
+.tp .rec-card { padding: 18px 20px; }
+.tp .rec-card-title .badge { vertical-align: 1px; }
+.tp .field { margin-bottom: 0; }
+.tp-stages { display: grid; gap: 14px; margin-top: 16px; }
+.tp-stage { border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: var(--surface-muted); }
+.tp-stage-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tp-stage-no { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #f1ebff; color: #6d3fd6; font-weight: 700; font-size: 14px; }
+.tp-stage-head .stage-title { flex: 1 1 200px; height: 40px; font-weight: 600; background: var(--surface); }
+.tp-stage-sum { font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+.tp-stage-sum strong { color: var(--text); }
+.tp-empty { margin: 12px 0 0 40px; }
+.tp-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tp-items:not(:empty) { margin-top: 12px; }
+.tp-item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.tp-item.today { border-color: #9fdcc9; box-shadow: inset 3px 0 0 #0f9f84; }
+.tp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tp-grid .tp-proc { grid-column: span 2; }
+.tp-label { display: block; font-size: 12px; color: var(--text-soft); margin-bottom: 4px; }
+.tp-f .input { height: 40px; }
+.tp-money { position: relative; }
+.tp-money span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-soft); font-size: 14px; pointer-events: none; }
+.tp-money .input { padding-left: 24px; }
+.tp-item-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.tp-today { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; background: var(--surface); }
+.tp-today input { width: 16px; height: 16px; margin: 0; accent-color: #0f9f84; }
+.tp-today.on { background: #e1f5f2; border-color: #9fdcc9; color: #0f766e; }
+.tp-remove { color: var(--text-muted); }
+.tp-item.done { display: flex; align-items: center; gap: 10px; background: #f3fbf6; border-color: #cdebd8; }
+.tp-done-ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #e7f7ee; color: #15803d; flex: 0 0 auto; }
+.tp-done-text { flex: 1; min-width: 0; }
+.tp-add { margin-top: 12px; }
+.tp-add-stage { width: 100%; height: 46px; border-style: dashed; justify-content: center; }
+.tp-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: 12px; background: #e1f5f2; margin: 0; }
+.tp-total strong { font-size: 24px; color: #0f766e; }
+.tp-stage-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.tp-stage-list li { display: flex; justify-content: space-between; gap: 10px; }
+.tp-stage-list li span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-share { display: grid; gap: 8px; margin-top: 16px; }
+.tp-share .btn { height: 42px; justify-content: center; }
+.tp-share .send-estimate { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.tp-share .send-estimate .input { height: 42px; }
+.tp-accept-actions { display: grid; gap: 8px; }
+.tp-accept-actions .btn { height: 42px; justify-content: center; }
+.tp-panel { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tp-panel .btn { height: 44px; justify-content: center; }
+@media (max-width: 1100px) {
+  .tp-grid { grid-template-columns: 1fr 1fr; }
+  .tp-grid .tp-proc, .tp-grid .tp-prac { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .tp .rec-card { padding: 16px; }
+  .tp-stage { padding: 10px; }
+  .tp-empty { margin-left: 0; }
+}
