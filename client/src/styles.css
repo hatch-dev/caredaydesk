@@ -5083,3 +5083,48 @@ a.pk-person-name:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .pt .pt-sk, .pt .pt-skeleton, .pt .pt-content > *, .pt .pt-main > * { animation: none; }
 }
+
+/* Visit step 1, check-in */
+.ci .rec-card { padding: 18px 20px; }
+.ci-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0; }
+.ci-facts.two { grid-template-columns: 1fr 1fr; }
+.ci-fact { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.ci-fact.wide { grid-column: 1 / -1; }
+.ci-fact dt { font-size: 12px; color: var(--text-soft); margin: 0 0 2px; }
+.ci-fact dd { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.ci-fact dd .muted { font-weight: 500; }
+.ci-late, .ci-ontime { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 4px; }
+.ci-late { background: #fff1de; color: #b45309; }
+.ci-ontime { background: #e7f7ee; color: #15803d; }
+.check.ci-confirm { align-items: center; margin-top: 14px; padding: 14px 16px; border: 1.5px dashed var(--border-strong); border-radius: 12px; background: var(--surface); transition: background .15s, border-color .15s; }
+.check.ci-confirm:hover { border-color: var(--primary); }
+.check.ci-confirm input { width: 20px; height: 20px; margin: 0; accent-color: #16a34a; }
+.check.ci-confirm .title { font-weight: 600; }
+.check.ci-confirm.on { border-style: solid; border-color: #86d5a5; background: #effaf3; }
+.check.ci-confirm.invalid { border-style: solid; border-color: #f0a7a1; background: #fef2f2; }
+.ci-list { list-style: none; margin: 0; padding: 0; }
+.ci-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ci-list li:first-child { border-top: 0; padding-top: 2px; }
+.ci-state { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
+.ci-state.done { background: #e7f7ee; color: #15803d; }
+.ci-state.missing { background: #fff1de; color: #b45309; }
+.ci-state.info { background: #eaf1ff; color: #2f5be7; }
+.ci-text { flex: 1; min-width: 0; }
+.ci-text strong { display: block; font-size: 14px; font-weight: 600; }
+.ci-text > span:last-child { display: block; font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.ci-actions { display: grid; gap: 8px; margin-top: 16px; }
+.ci-actions .btn { height: 46px; justify-content: center; font-size: 15px; }
+.ci-hint { text-align: center; margin: 0; }
+@media (max-width: 560px) {
+  .ci .rec-card { padding: 16px; }
+  .ci-facts { grid-template-columns: 1fr 1fr; }
+  .ci-list li { flex-wrap: wrap; }
+  .ci-list li .btn, .ci-list li .badge { margin-left: 42px; }
+}
+.ci-arrival .field + .field { margin-top: 14px; }
+@media (max-width: 560px) {
+  .visit-head { flex-wrap: wrap; padding: 14px 16px; }
+  .visit-head .visit-who { flex: 1 1 100%; min-width: 0; order: 2; }
+  .visit-head > .badge, .visit-head > .status-badge, .visit-head > span:last-child { order: 1; }
+  .ci-facts:not(.two) .ci-fact:first-child { grid-column: 1 / -1; }
+}

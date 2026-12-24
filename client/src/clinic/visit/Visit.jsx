@@ -103,45 +103,51 @@ function CheckIn({ data, done, stepTo }) {
   };
   if (!data.can.checkIn) return <NotForRole what="checking patients in" />;
   if (!arrived && !a.isToday) return <p className="alert info">Only today’s appointments can be checked in. This one is on {longDate(a.date)}.</p>;
+  const todo = data.checklist.filter((r) => r.state === 'missing').length;
+  const STATE = { done: ['check', 'Done'], missing: ['alert', 'To do'], info: ['info', 'Note'] };
+  const late = a.arrivedTime ? (a.lateMin > 5 ? `${a.lateMin} min late` : 'on time') : null;
   return (
-    <form className="two-col visit-cols" onSubmit={submit} noValidate>
+    <form className="two-col visit-cols ci" onSubmit={submit} noValidate>
       <div className="desk-col">
-        <section className="card desk-card" aria-labelledby="id-title">
-          <h2 id="id-title">Confirm identity</h2>
-          <dl className="kv left mt-8">
-            <dt>Name</dt><dd>{p.name}</dd>
-            <dt>Date of birth</dt><dd>{DOB(p.dateOfBirth)}</dd>
-            <dt>Mobile</dt><dd>{p.mobile || '—'}</dd>
-            {p.guardian && <><dt>Guardian</dt><dd>{p.guardian.name}</dd></>}
+        <section className="card rec-card" aria-labelledby="id-title">
+          <CiHead id="id-title" icon="user" tone="blue" title="Confirm identity" sub="Ask the patient to tell you these, then tick below." />
+          <dl className="ci-facts">
+            <div className="ci-fact"><dt>Name</dt><dd>{p.name}</dd></div>
+            <div className="ci-fact"><dt>Date of birth</dt><dd>{DOB(p.dateOfBirth)}{p.age != null && <span className="muted"> · {p.age} yrs</span>}</dd></div>
+            <div className="ci-fact"><dt>Mobile</dt><dd>{p.mobile || '—'}</dd></div>
+            {p.guardian && <div className="ci-fact"><dt>Guardian</dt><dd>{p.guardian.name}</dd></div>}
           </dl>
-          <label className={`check mt-12${act.errors.identityConfirmed ? ' invalid' : ''}`}>
+          <label className={`check ci-confirm${confirmed ? ' on' : ''}${act.errors.identityConfirmed ? ' invalid' : ''}`}>
             <input type="checkbox" checked={confirmed} onChange={(e) => { setConfirmed(e.target.checked); act.clear('identityConfirmed'); }} />
             <span className="title">The patient confirmed their name, date of birth and mobile</span>
           </label>
           <FieldError error={act.errors.identityConfirmed} />
         </section>
-        <section className="card desk-card" aria-labelledby="before-title">
-          <h2 id="before-title">Before the patient goes in</h2>
-          <ul className="record-list mt-8">
-            {data.checklist.map((r) => (
-              <li key={r.key}>
-                <span>{r.label} <span className="muted small">· {r.detail}</span></span>
-                {r.state === 'missing' && r.formId
-                  ? <Link className="btn sm" to={to(`patients/${p.id}/forms/${r.formId}?visit=${a.id}`)}>Fill now</Link>
-                  : <span className={`badge ${r.state === 'done' ? 'ok' : r.state === 'missing' ? 'warn' : 'muted'}`}>{r.state === 'done' ? 'Done' : r.state === 'missing' ? 'Missing' : 'Note'}</span>}
-              </li>
-            ))}
-            {!data.checklist.length && <li className="muted">Nothing to check.</li>}
-          </ul>
+        <section className="card rec-card" aria-labelledby="before-title">
+          <CiHead id="before-title" icon="clipboardCheck" tone="amber" title="Before the patient goes in"
+            sub={!data.checklist.length ? 'Nothing to check.' : todo ? `${todo} still to do` : 'All done'} />
+          {data.checklist.length > 0 && (
+            <ul className="ci-list">
+              {data.checklist.map((r) => (
+                <li key={r.key} className={r.state}>
+                  <span className={`ci-state ${r.state}`} aria-hidden="true"><Icon name={STATE[r.state]?.[0] ?? 'info'} size={15} /></span>
+                  <span className="ci-text"><strong>{r.label}</strong> <span className="sr-only">· </span><span>{r.detail}</span></span>
+                  {r.state === 'missing' && r.formId
+                    ? <Link className="btn sm primary" to={to(`patients/${p.id}/forms/${r.formId}?visit=${a.id}`)}>Fill now</Link>
+                    : <span className={`badge ${r.state === 'done' ? 'ok' : r.state === 'missing' ? 'warn' : 'muted'}`}>{STATE[r.state]?.[1] ?? 'Note'}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
       <div className="desk-col">
-        <section className="card desk-card" aria-labelledby="arrival-title">
-          <h2 id="arrival-title">Arrival</h2>
-          <dl className="kv left mt-8">
-            <dt>Booked for</dt><dd>{a.time}</dd>
-            {a.arrivedTime && <><dt>Arrived</dt><dd>{a.arrivedTime}{a.lateMin > 5 ? ` · ${a.lateMin} min late` : ' · on time'}</dd></>}
-            <dt>Practitioner</dt><dd>{a.practitioner}</dd>
+        <section className="card rec-card ci-arrival" aria-labelledby="arrival-title">
+          <CiHead id="arrival-title" icon="clock" tone="teal" title="Arrival" sub={arrived ? 'Checked in. You can still change the room or note.' : 'Choose the room, then check the patient in.'} />
+          <dl className="ci-facts two">
+            <div className="ci-fact"><dt>Booked for</dt><dd>{a.time}</dd></div>
+            <div className="ci-fact"><dt>Arrived</dt><dd>{a.arrivedTime ? <>{a.arrivedTime} <span className={a.lateMin > 5 ? 'ci-late' : 'ci-ontime'}>{late}</span></> : <span className="muted">Not yet</span>}</dd></div>
+            <div className="ci-fact wide"><dt>Practitioner</dt><dd>{a.practitioner}</dd></div>
           </dl>
           <div className="field mt-12">
             <label htmlFor="room">Room</label>
@@ -153,17 +159,36 @@ function CheckIn({ data, done, stepTo }) {
           </div>
           <div className="field">
             <label htmlFor="desk-note">Note for the practitioner <span className="muted">(optional)</span></label>
-            <textarea id="desk-note" className="textarea" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+            <textarea id="desk-note" className="textarea" rows={3} maxLength={300} placeholder="e.g. Nervous about needles, came with a family member" value={note} onChange={(e) => setNote(e.target.value)} />
             <FieldError error={act.errors.note} />
           </div>
           <Failure failure={act.failure} />
-          <div className="row-actions mt-12">
-            <button type="submit" className="btn primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : arrived ? 'Save' : 'Check in: mark Arrived'}</button>
-            {arrived && <Link className="btn" to={stepTo(2)}>Next: consultation</Link>}
-          </div>
+          {arrived ? (
+            <div className="ci-actions">
+              <Link className="btn primary block" to={stepTo(2)}>Next: consultation <Icon name="arrow" size={16} /></Link>
+              <button type="submit" className="btn block" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save'}</button>
+            </div>
+          ) : (
+            <div className="ci-actions">
+              <button type="submit" className="btn primary block" disabled={!!act.busy}><Icon name="check" size={16} /> {act.busy ? 'Saving…' : 'Check in: mark Arrived'}</button>
+              {!confirmed && <p className="muted small ci-hint">Tick the identity check first.</p>}
+            </div>
+          )}
         </section>
       </div>
     </form>
+  );
+}
+
+function CiHead({ id, icon, tone, title, sub }) {
+  return (
+    <div className="rec-card-head">
+      <span className={`pt-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={16} /></span>
+      <div className="rec-card-title">
+        <h2 id={id}>{title}</h2>
+        {sub && <p className="muted small">{sub}</p>}
+      </div>
+    </div>
   );
 }
 
