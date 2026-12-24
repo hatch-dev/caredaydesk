@@ -200,52 +200,107 @@ function FollowUp({ data, done, money }) {
   };
   const closed = visit.closedAt;
   const KIND = { booked: 'Next visit booked', remind: 'Reminder to book later', none: 'No follow-up needed' };
+  const OPTIONS = [
+    ['booked', 'calendar', 'Book the next visit now', 'Book it while the patient is still here'],
+    ['remind', 'bell', 'Remind to book later', 'Listed in Today’s “Follow-ups to book” from the date you choose'],
+    ['none', 'check', 'No follow-up needed', 'The visit closes with nothing more to do'],
+  ];
+  const QUICK = [['1 week', 7], ['1 month', 30], ['3 months', 91], ['6 months', 182]];
+  const fmt = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const summary = [
+    { ok: true, label: 'Notes signed', value: fmt(visit.signedAt) },
+    invoice && { ok: invoice.status !== 'draft', label: 'Invoice', value: `${invoice.number ?? 'Draft'} · ${money(invoice.total)} · ${invoice.status === 'draft' ? 'not issued' : invoice.paymentStateLabel}` },
+    invoice && invoice.status !== 'draft' && { ok: invoice.balance <= 0, warn: invoice.balance > 0, label: 'Balance due', value: invoice.balance > 0 ? `${money(invoice.balance)} on the patient’s account` : 'Nothing owed' },
+    invoice?.receipts.length > 0 && { ok: true, label: invoice.receipts.length > 1 ? 'Receipts' : 'Receipt', value: invoice.receipts.map((r) => r.number).join(', ') },
+    !invoice && { ok: true, label: 'Invoice', value: 'Nothing to bill' },
+  ].filter(Boolean);
+
   return (
-    <div className="two-col visit-cols">
-      <section className="card desk-card" aria-labelledby="fu-title">
-        <h2 id="fu-title">Follow-up</h2>
+    <div className="two-col visit-cols fu">
+      <section className="card rec-card" aria-labelledby="fu-title">
+        <CardTitle id="fu-title" icon="calendarCheck" tone="teal" title="Follow-up"
+          sub={closed ? 'The visit is closed' : 'Choose what happens next, then close the visit'} />
         {closed ? (
-          <p className="mt-8">{KIND[visit.followUp?.kind]}{visit.followUp?.kind === 'remind' && f?.recall ? `: ${f.recall.label}, from ${longDate(f.recall.remindOn)} (listed in Today’s follow-ups to book)` : ''}.
-            {visit.followUp?.kind === 'booked' && f?.upcoming ? ` ${f.upcoming.when}, ${f.upcoming.service}.` : ''}</p>
+          <div className="fu-closed">
+            <span className="ci-state done" aria-hidden="true"><Icon name="check" size={16} /></span>
+            <div>
+              <strong>{KIND[visit.followUp?.kind] ?? 'Visit closed'}</strong>
+              <span className="muted small">
+                {visit.followUp?.kind === 'remind' && f?.recall ? `${f.recall.label}, from ${longDate(f.recall.remindOn)}. Listed in Today’s follow-ups to book.` : ''}
+                {visit.followUp?.kind === 'booked' && f?.upcoming ? `${f.upcoming.when}, ${f.upcoming.service}.` : ''}
+                {visit.followUp?.kind === 'none' ? 'Nothing more to do for this visit.' : ''}
+              </span>
+            </div>
+          </div>
         ) : (
-          <form onSubmit={save} noValidate>
-            {next && <p className="muted small mt-8">Next in the treatment plan: <strong>{next.name}</strong>{next.plannedOn ? `, planned ${longDate(next.plannedOn)}` : ''}</p>}
-            <fieldset className="plain-fieldset mt-12">
-              <legend className="field-legend">What happens next</legend>
-              <label className="check"><input type="radio" name="fu" checked={kind === 'booked'} onChange={() => setKind('booked')} />
-                <span className="title">Book the next visit now</span></label>
-              {kind === 'booked' && (
-                <div className="fu-detail">
-                  {f?.upcoming ? <p>Booked: {f.upcoming.when}, {f.upcoming.service} with {f.upcoming.practitioner}.</p> : <p className="muted small">Not booked yet.</p>}
-                  <Link className="btn sm mt-8" to={to(`appointments/new?${book}`)}>{f?.upcoming ? 'Book another' : 'Book next visit'}</Link>
-                </div>
-              )}
-              <label className="check"><input type="radio" name="fu" checked={kind === 'remind'} onChange={() => setKind('remind')} />
-                <span className="title">Remind to book later</span></label>
-              {kind === 'remind' && (
-                <div className="fu-detail field">
-                  <label htmlFor="remind-on">List in “Follow-ups to book” from</label>
-                  <input id="remind-on" type="date" className="input" value={remindOn} onChange={(e) => { setRemindOn(e.target.value); act.clear('remindOn'); }} />
-                  <FieldError error={act.errors.remindOn} />
-                </div>
-              )}
-              <label className="check"><input type="radio" name="fu" checked={kind === 'none'} onChange={() => setKind('none')} />
-                <span className="title">No follow-up needed</span></label>
+          <form id="fu-form" onSubmit={save} noValidate>
+            {next && (
+              <div className="fu-plan">
+                <span className="pt-ic violet" aria-hidden="true"><Icon name="layers" size={18} /></span>
+                <p>Next in the treatment plan: <strong>{next.name}</strong>{next.plannedOn ? `, planned ${longDate(next.plannedOn)}` : ''}</p>
+              </div>
+            )}
+            <fieldset className="plain-fieldset">
+              <legend className="sr-only">What happens next</legend>
+              <div className="fu-options">
+                {OPTIONS.map(([k, icon, title, desc]) => (
+                  <div key={k} className={`fu-option${kind === k ? ' on' : ''}`}>
+                    <label className="fu-option-head">
+                      <input type="radio" name="fu" checked={kind === k} onChange={() => { setKind(k); act.clear('kind'); }} />
+                      <span className="fu-ic" aria-hidden="true"><Icon name={icon} size={18} /></span>
+                      <span><span className="title">{title}</span><span className="desc">{desc}</span></span>
+                    </label>
+                    {kind === k && k === 'booked' && (
+                      <div className="fu-detail">
+                        {f?.upcoming
+                          ? <p className="fu-booked"><Icon name="calendarCheck" size={16} /> Booked: {f.upcoming.when}, {f.upcoming.service} with {f.upcoming.practitioner}.</p>
+                          : <p className="muted small">Not booked yet.{next ? ` The booking opens with ${next.name}.` : ''}</p>}
+                        <Link className="btn primary sm" to={to(`appointments/new?${book}`)}>{f?.upcoming ? 'Book another' : 'Book next visit'} <Icon name="arrow" size={14} /></Link>
+                      </div>
+                    )}
+                    {kind === k && k === 'remind' && (
+                      <div className="fu-detail">
+                        <label className="tp-label" htmlFor="remind-on">List in “Follow-ups to book” from</label>
+                        <div className="fu-remind">
+                          <input id="remind-on" type="date" className="input" value={remindOn} onChange={(e) => { setRemindOn(e.target.value); act.clear('remindOn'); }} />
+                          <div className="fu-quick" role="group" aria-label="Quick dates">
+                            {QUICK.map(([l, d]) => {
+                              const v = addDays(a.date, d);
+                              return <button key={l} type="button" className={`fu-chip${remindOn === v ? ' on' : ''}`} onClick={() => { setRemindOn(v); act.clear('remindOn'); }}>In {l}</button>;
+                            })}
+                          </div>
+                        </div>
+                        <FieldError error={act.errors.remindOn} />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </fieldset>
             <FieldError error={act.errors.kind} />
-            <Failure failure={act.failure} />
-            <button type="submit" className="btn primary mt-16" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save and close visit'}</button>
           </form>
         )}
       </section>
-      <section className="card desk-card" aria-labelledby="sum-title">
-        <h2 id="sum-title">Visit summary</h2>
-        <dl className="kv left mt-8">
-          <dt>Signed</dt><dd>{new Date(visit.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
-          {invoice && <><dt>Invoice</dt><dd>{invoice.number ?? 'Draft'} · {money(invoice.total)} · {invoice.status === 'draft' ? 'not issued' : invoice.paymentStateLabel}</dd></>}
-          {invoice && invoice.balance > 0 && invoice.status !== 'draft' && <><dt>Balance due</dt><dd>{money(invoice.balance)}</dd></>}
-          {invoice?.receipts.length > 0 && <><dt>Receipts</dt><dd>{invoice.receipts.map((r) => r.number).join(', ')}</dd></>}
-        </dl>
+      <section className="card rec-card fu-side" aria-labelledby="sum-title">
+        <CardTitle id="sum-title" icon="clipboardCheck" tone="blue" title="Visit summary" sub={`${p.name} · ${longDate(a.date)}`} />
+        <ul className="fu-sum">
+          {summary.map((x) => (
+            <li key={x.label}>
+              <span className={`ci-state ${x.warn ? 'missing' : x.ok ? 'done' : 'info'}`} aria-hidden="true"><Icon name={x.warn ? 'alert' : x.ok ? 'check' : 'info'} size={14} /></span>
+              <span className="fu-sum-text"><span className="muted small">{x.label}</span><strong>{x.value}</strong></span>
+            </li>
+          ))}
+        </ul>
+        {!closed && (
+          <>
+            <Failure failure={act.failure} />
+            <button type="submit" form="fu-form" className="btn primary block pr-big" disabled={!!act.busy}>
+              {act.busy ? 'Saving…' : 'Save and close visit'}{!act.busy && <Icon name="check" size={16} />}
+            </button>
+            <p className="muted small mt-12">Closing finishes the visit. The follow-up you chose is saved with it.</p>
+          </>
+        )}
+        {closed && <Link className="btn block iv-save" to={to('today')}>Back to Today</Link>}
       </section>
     </div>
   );

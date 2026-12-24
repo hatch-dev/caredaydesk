@@ -5420,3 +5420,37 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .clinic-shell .shell-main, .shell-main { margin-left: 0 !important; }
   .rc-main { display: block; }
 }
+
+/* Visit step 8: follow-up. Three choice cards with icons; the visit summary and Save and close on the right. */
+.fu-plan { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; background: #f5f3ff; border: 1px solid #e4defc; }
+.fu-plan p { margin: 0; }
+.fu-options { display: grid; gap: 10px; }
+.fu-option { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); transition: border-color .15s, background .15s; }
+.fu-option.on { border-color: #0f9f84; box-shadow: 0 0 0 1px #0f9f84 inset; background: #f6fcfb; }
+.fu-option-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; }
+.fu-option-head input { width: 18px; height: 18px; accent-color: #0f9f84; flex: none; margin: 0; }
+.fu-option-head .title { display: block; font-weight: 600; }
+.fu-option-head .desc { display: block; font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.fu-ic { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-muted); color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.fu-option.on .fu-ic { background: #e1f5f2; color: #0f766e; }
+.fu .fu-detail { margin: 0; padding: 0 16px 16px 76px; display: grid; gap: 10px; justify-items: start; }
+.fu-detail p { margin: 0; }
+.fu-booked { display: flex; align-items: center; gap: 8px; color: #0f766e; font-weight: 600; }
+.fu-remind { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fu-remind .input { width: 200px; height: 44px; }
+.fu-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.fu-chip { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 13.5px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.fu-chip:hover { border-color: #9fdcc9; color: var(--text); }
+.fu-chip.on { border-color: #0f9f84; background: #e1f5f2; color: #0f766e; }
+.fu-closed { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; background: #e9f8f1; }
+.fu-closed div { display: flex; flex-direction: column; gap: 2px; }
+.fu-sum { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fu-sum li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.fu-sum li:last-child { border-bottom: 0; }
+.fu-sum-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fu-sum-text strong { font-size: 14px; overflow-wrap: anywhere; }
+.fu-side .pr-big { gap: 8px; }
+@media (max-width: 560px) {
+  .fu .fu-detail { padding-left: 16px; }
+  .fu-remind .input { width: 100%; }
+}
