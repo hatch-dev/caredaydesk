@@ -5755,3 +5755,103 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .pk-table.rp-ap td:nth-child(6) { grid-column: 1; grid-row: 4; font-size: 12.5px; color: var(--text-muted); }
   .rp-range > span { flex: 1 1 200px; }
 }
+
+/* Messages: channel cards, one row per automatic message with channel chips and an on/off switch, a save bar. */
+.msg-ic { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; margin-right: 10px; border-radius: 9px; background: #e9f0ff; color: #2f5be7; vertical-align: middle; }
+.msg-ic.teal { background: #e3f6f1; color: #0f8a72; }
+.msg-ic.violet { background: #f0ebff; color: #6d4ad6; }
+.msg-ic.grey { background: var(--surface-muted); color: var(--text-muted); }
+.msg-page .card-title-row h2 { display: flex; align-items: center; }
+.msg-channels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.msg-channel { display: flex; align-items: center; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.msg-channel-text { display: flex; flex-direction: column; min-width: 0; }
+.msg-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.msg-dot::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #98a2b3; }
+.msg-dot.ok::before { background: #15803d; }
+.msg-dot.info::before { background: #2f5be7; }
+.msg-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.msg-item { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1.4fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.msg-item .msg-ic { margin-right: 0; }
+.msg-item.is-off { background: var(--surface-muted); }
+.msg-item.is-off .msg-ic { background: #eef0f3; color: var(--text-muted); }
+.msg-item.is-off .msg-name { color: var(--text-muted); }
+.msg-main { min-width: 0; }
+.msg-name { display: block; font-size: 14.5px; }
+.msg-when { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.msg-when .input.sm { height: 32px; width: auto; }
+.msg-chans { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--text-muted); cursor: pointer; user-select: none; }
+.msg-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.msg-chip.on { border-color: #b9ccff; background: #eef3ff; color: #2f5be7; font-weight: 600; }
+.msg-chip:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.msg-chip.ro { cursor: default; }
+.msg-side { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.msg-side .btn { gap: 5px; }
+.msg-always { font-size: 12.5px; font-weight: 600; color: #15803d; white-space: nowrap; }
+.msg-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; }
+.msg-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.msg-switch-ui { position: relative; flex: none; width: 38px; height: 22px; border-radius: 999px; background: #cfd5de; transition: background 0.15s; }
+.msg-switch-ui::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 0.15s; }
+.msg-switch.on .msg-switch-ui { background: var(--primary); }
+.msg-switch.on .msg-switch-ui::after { transform: translateX(16px); }
+.msg-switch:focus-within .msg-switch-ui { outline: 2px solid var(--primary); outline-offset: 2px; }
+.msg-switch input:disabled ~ .msg-switch-ui { opacity: 0.5; }
+.msg-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 0; border-top: 1px solid var(--border); }
+.msg-rule:first-of-type { border-top: 0; }
+.msg-rule .msg-switch { align-items: flex-start; flex: 1 1 320px; }
+.msg-rule .msg-switch-ui { margin-top: 2px; }
+.msg-quiet .input { width: 130px; }
+.msg-savebar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 6px 20px rgba(16,24,40,.08); }
+.msg-savebar > span { margin-right: auto; font-size: 13.5px; color: var(--text-muted); }
+.msg-savebar.dirty { border-color: #f1d9a8; background: #fffbf3; }
+.msg-savebar.dirty > span { color: #b45309; font-weight: 600; }
+.msg-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.msg-var { height: 28px; padding: 0 9px; border: 1px dashed #b9ccff; border-radius: 8px; background: #f5f8ff; color: #2f5be7; font: 500 12.5px/1 var(--font, inherit); cursor: pointer; }
+.msg-var:hover { background: #e9f0ff; }
+.msg-preview { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #eef2f6; }
+.msg-preview-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.msg-bubble { max-width: 520px; margin: 8px 0 0; padding: 10px 12px; border-radius: 4px 14px 14px 14px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.08); font-size: 14px; white-space: pre-wrap; }
+.msg-bubble.whatsapp { background: #e7f8e9; }
+.msg-warn { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12.5px; color: #b45309; }
+.msg-ch { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.msg-err { display: block; margin-top: 3px; font-size: 12.5px; color: #b42318; }
+.msg-log tr.msg-failed td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+@media (max-width: 1100px) {
+  .msg-item { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .msg-chans { grid-column: 2 / -1; grid-row: 2; }
+}
+@media (max-width: 760px) {
+  .msg-channels { grid-template-columns: 1fr; gap: 8px; }
+  .msg-item { grid-template-columns: auto minmax(0, 1fr); }
+  .msg-chans { grid-column: 1 / -1; grid-row: auto; }
+  .msg-side { grid-column: 1 / -1; justify-content: space-between; }
+  .msg-savebar { flex-wrap: wrap; bottom: 8px; }
+  .msg-savebar > span { width: 100%; }
+  .msg-savebar .btn { flex: 1; justify-content: center; }
+}
+.msg-bubble { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .msg-wording .card-title-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .msg-wording .card-title-row .seg { width: 100%; display: flex; }
+  .msg-wording .card-title-row .seg button { flex: 1; justify-content: center; }
+  .msg-wording .row-actions .btn { flex: 1; justify-content: center; }
+  .msg-page .table-wrap { overflow: visible; }
+  .msg-log thead { display: none; }
+  .msg-log, .msg-log tbody { display: block; width: 100%; }
+  .msg-log tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+  .msg-log td { display: block; padding: 0; border: 0; min-width: 0; }
+  .msg-log td:nth-child(2) { grid-column: 1; grid-row: 1; font-weight: 600; }
+  .msg-log td:nth-child(5) { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+  .msg-log td:nth-child(3) { grid-column: 1; grid-row: 2; }
+  .msg-log td:nth-child(3) b { font-weight: 500; }
+  .msg-log td:nth-child(1) { grid-column: 1; grid-row: 3; font-size: 12.5px; }
+  .msg-log td:nth-child(4) { grid-column: 2; grid-row: 3; text-align: right; font-size: 12.5px; color: var(--text-muted); }
+  .msg-log td:nth-child(6) { grid-column: 1 / -1; }
+  .msg-log td:nth-child(6):empty { display: none; }
+  .msg-log td:nth-child(6) .row-actions { display: flex; gap: 8px; }
+  .msg-log td:nth-child(6) .btn { flex: 1; justify-content: center; height: 40px; }
+  .msg-log tr.msg-failed td:first-child { box-shadow: none; }
+  .msg-log tr.msg-failed { box-shadow: inset 3px 0 0 #dc2626; padding-left: 12px; }
+}
+.msg-switch input, .msg-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; z-index: 1; cursor: pointer; pointer-events: auto; }
+.msg-switch input:disabled, .msg-chip input:disabled { cursor: default; }

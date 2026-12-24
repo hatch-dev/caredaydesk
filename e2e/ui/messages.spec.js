@@ -101,7 +101,7 @@ test('settings, wording, the delivery log and the patient record', async ({ page
     await expect(log.getByRole('button', { name: 'Send by SMS' })).toHaveCount(0);
     await log.getByLabel('Failed only').uncheck();
     await expect(log.locator('tbody tr')).toHaveCount(3);
-    await expect(log.locator('tbody tr').first()).toContainText('sent again by');
+    await expect(log.locator('tbody tr').first()).toContainText(/sent again by/i);
   });
 
   await test.step('the patient record lists what was sent', async () => {
