@@ -10,7 +10,11 @@ import Icon from '../../components/Icon.jsx';
 import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
 
 const CARDS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card (POS)'], ['bank', 'Bank transfer'], ['online', 'Online (gateway)']];
-const LOOK = { cash: ['receipt', 'teal'], upi: ['phone', 'violet'], card: ['card', 'blue'], bank: ['building', 'amber'], online: ['globe', 'blue'] };
+const LOOK = { cash: ['cash', 'teal'], upi: ['upi', 'violet'], card: ['card', 'blue'], bank: ['building', 'amber'], online: ['globe', 'blue'] };
+const METHOD_ICON = { cash: 'cash', upi: 'upi', card: 'card', bank: 'building', online: 'globe', refund: 'refund' };
+const EMPTY = { all: 'No payments on this day.', open: 'Everything is reconciled.', mismatch: 'No mismatches.' };
+/** The row's look: matched (green), to check (amber), mismatch (red), not counted yet (grey). */
+const EDGE = { reconciled: 'ok', gateway_verified: 'ok', recorded_offline: 'todo', mismatch: 'bad', pending: 'wait' };
 const TONE = { recorded_offline: 'muted', reconciled: 'ok', gateway_verified: 'ok', mismatch: 'danger', pending: 'warn', refund: 'info' };
 
 function csvOf(rows) {
@@ -20,7 +24,7 @@ function csvOf(rows) {
 }
 
 /** Flag a mismatch (note) or close the day (cash counted). */
-function Ask({ title, label, button, field, initial = '', onClose, onSubmit, children }) {
+function Ask({ title, label, button, field, initial = '', placeholder, onClose, onSubmit, children }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -42,7 +46,7 @@ function Ask({ title, label, button, field, initial = '', onClose, onSubmit, chi
       {children}
       <div className={`field mt-12${error ? ' invalid' : ''}`}>
         <label htmlFor="ask-value">{label}</label>
-        <input id="ask-value" className="input" autoFocus value={value} onChange={(e) => setValue(e.target.value)} inputMode={field === 'cashCounted' ? 'decimal' : 'text'} />
+        <input id="ask-value" className="input" autoFocus value={value} onChange={(e) => setValue(e.target.value)} inputMode={field === 'cashCounted' ? 'decimal' : 'text'} placeholder={placeholder} />
         {error && <span className="error">{error}</span>}
       </div>
       {failure && <ErrorBox error={failure} />}
@@ -103,9 +107,12 @@ export default function Collections() {
   };
   const toggle = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   const pickable = rows.filter((r) => r.reconcilable && r.state !== 'reconciled');
+  const toCheck = desk.filter((r) => r.state === 'recorded_offline').length;
+  const collected = CARDS.reduce((n, [k]) => n + (data.totals[k] || 0), 0);
+  const refunds = data.rows.filter((r) => r.kind === 'refund').reduce((n, r) => n + Math.abs(r.amount), 0);
 
   return (
-    <div className="page desk-page pk-page">
+    <div className="page desk-page pk-page col-page">
       <div className="page-head">
         <div>
           <h1>Daily collections</h1>
@@ -114,7 +121,6 @@ export default function Collections() {
         <div className="head-actions no-print">
           <button type="button" className="btn" onClick={exportCsv} disabled={!data.rows.length}><Icon name="download" size={15} /> Export CSV</button>
           <button type="button" className="btn" onClick={() => window.print()} disabled={!data.rows.length}><Icon name="file" size={15} /> Export PDF</button>
-          {can && <button type="button" className="btn primary" onClick={() => setAsking({ kind: 'close' })}><Icon name="lock" size={15} /> Close the day</button>}
         </div>
       </div>
       <Toolbar>
@@ -129,12 +135,31 @@ export default function Collections() {
         </label>
       </Toolbar>
       <p className="print-only"><strong>Daily collections · {longDate(data.date)}</strong>{staff ? ` · ${data.staff.find((s) => s.id === staff)?.name ?? ''}` : ''}</p>
-      {locked && <p className="alert info mb-16">{longDate(data.date)} was closed by {data.closed.by} on {new Date(data.closed.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Its payments are locked.</p>}
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
-      <div className="pk-tiles five">
+      <section className={`card col-day${locked ? ' is-closed' : toCheck ? ' is-todo' : ' is-ready'}`} aria-label="The day">
+        <div className="col-day-total">
+          <span className="col-day-label">Collected · {longDate(data.date)}{staff ? ` · ${data.staff.find((x) => x.id === staff)?.name ?? ''}` : ''}</span>
+          <strong>{money(collected)}</strong>
+          <span className="muted small">{data.counts.all} payment{data.counts.all === 1 ? '' : 's'}{refunds ? ` · ${money(refunds)} refunded` : ''}</span>
+        </div>
+        <div className="col-day-state">
+          <span className={`col-day-ic${locked ? ' muted' : toCheck ? ' warn' : ' ok'}`} aria-hidden="true"><Icon name={locked ? 'lock' : toCheck ? 'alert' : 'check'} size={18} /></span>
+          <div>
+            <strong>{locked ? 'Day closed' : toCheck ? `${toCheck} payment${toCheck === 1 ? '' : 's'} to check` : desk.length ? 'Everything matches' : 'Nothing to check'}</strong>
+            <span className="muted small block">{locked ? `${longDate(data.date)} was closed by ${data.closed.by} on ${new Date(data.closed.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Its payments are locked.`
+              : toCheck ? 'Tick the ones that match the drawer, POS slips or bank, then mark them reconciled. Flag any that don’t.'
+                : 'Count the cash drawer and close the day.'}</span>
+            {desk.length > 0 && (
+              <span className="col-day-bar" aria-hidden="true"><span style={{ width: `${Math.round(((desk.length - toCheck) / desk.length) * 100)}%` }} /></span>
+            )}
+          </div>
+          {can && <button type="button" className={`btn${toCheck ? '' : ' primary'} col-close`} onClick={() => setAsking({ kind: 'close' })}><Icon name="lock" size={15} /> Close the day</button>}
+        </div>
+      </section>
+      <div className="pk-tiles five col-tiles">
         {CARDS.map(([k, l]) => (
-          <section key={k} className="pk-tile" aria-label={l}>
+          <section key={k} className={`pk-tile${data.totals[k] ? '' : ' is-zero'}`} aria-label={l}>
             <span className="pk-tile-top">
               <span className="pk-tile-label">{l}</span>
               <span className={`side-ic ${LOOK[k][1]}`} aria-hidden="true"><Icon name={LOOK[k][0]} size={15} /></span>
@@ -146,47 +171,55 @@ export default function Collections() {
       </div>
       <section className="card desk-card mt-16" aria-labelledby="pay-title">
         <CardHead id="pay-title" icon="card" title="Payments">
-          {can && <button type="button" className="btn sm" disabled={!picked.length} onClick={reconcileSelected}><Icon name="check" size={14} /> Mark selected reconciled</button>}
-        </CardHead>
-        <div className="mb-16">
           <Seg label="Show" value={show} onChange={setShow}
             options={[['all', 'All', data.counts.all], ['open', 'Unreconciled', data.counts.unreconciled], ['mismatch', 'Mismatch', data.counts.mismatch]]} />
-        </div>
-        {rows.length === 0 ? <Empty icon="card">No payments.</Empty> : (
-          <ListTable>
+        </CardHead>
+        {can && pickable.length > 0 && (
+          <div className={`col-bulk${picked.length ? ' on' : ''}`}>
+            <span>{picked.length ? `${picked.length} selected · ${money(rows.filter((r) => picked.includes(r.id)).reduce((n, r) => n + r.amount, 0))}` : 'Tick the payments that match, then mark them reconciled.'}</span>
+            <button type="button" className="btn primary sm" disabled={!picked.length} onClick={reconcileSelected}><Icon name="check" size={14} /> Mark selected reconciled</button>
+          </div>
+        )}
+        {rows.length === 0 ? <Empty icon="card">{EMPTY[show] ?? 'No payments.'}</Empty> : (
+          <ListTable className="col-table">
               <thead><tr>
                 {can && <th scope="col"><input type="checkbox" aria-label="Select all" checked={pickable.length > 0 && pickable.every((r) => picked.includes(r.id))}
                   onChange={(e) => setPicked(e.target.checked ? pickable.map((r) => r.id) : [])} /></th>}
-                <th scope="col">Time</th><th scope="col">Patient · invoice</th><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Collected by</th>
+                <th scope="col">Time</th><th scope="col">Patient · invoice</th><th scope="col">Method</th><th scope="col">Collected by</th>
                 <th scope="col" className="num">Amount</th><th scope="col">Reconciliation</th>{can && <th scope="col"><span className="sr-only">Flag</span></th>}
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={`${r.kind}-${r.id}`} className={r.counted ? '' : 'muted'}>
-                    {can && <td>{r.reconcilable && r.state !== 'reconciled' && <input type="checkbox" aria-label={`Select ${r.methodLabel} ${r.amount} ${r.patient}`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />}</td>}
-                    <td>{r.time}</td>
-                    <td>{r.patient} · {r.what}</td>
-                    <td>{r.methodLabel}</td>
-                    <td>{r.reference || '—'}</td>
-                    <td>{r.by}</td>
-                    <td className="num">{money(r.amount)}</td>
-                    <td><span className={`badge ${TONE[r.state] ?? 'muted'}`}>{r.stateLabel}</span></td>
-                    {can && <td>{r.reconcilable && <button type="button" className="btn sm" aria-label={`Flag mismatch: ${r.methodLabel} ${r.amount} ${r.patient}`} onClick={() => setAsking({ kind: 'mismatch', row: r })}>Flag</button>}</td>}
+                  <tr key={`${r.kind}-${r.id}`} className={`col-row is-${EDGE[r.state] ?? 'info'}${r.counted ? '' : ' muted'}${picked.includes(r.id) ? ' is-picked' : ''}`}>
+                    {can && <td className="col-pick">{r.reconcilable && r.state !== 'reconciled' && <input type="checkbox" aria-label={`Select ${r.methodLabel} ${r.amount} ${r.patient}`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />}</td>}
+                    <td className="nowrap muted col-time">{r.time}</td>
+                    <td className="col-pat"><b>{r.patient}</b><span className="muted small block">{r.what}</span></td>
+                    <td className="col-meth">
+                      <span className="col-method"><span className={`col-mic ${LOOK[r.method]?.[1] ?? 'blue'}`} aria-hidden="true"><Icon name={METHOD_ICON[r.method] ?? 'card'} size={14} /></span>{r.methodLabel}</span>
+                      {r.reference && <span className="col-ref">{r.reference}</span>}
+                    </td>
+                    <td className="col-by">{r.by || '—'}</td>
+                    <td className="num nowrap col-amt"><b>{money(r.amount)}</b></td>
+                    <td className="col-state">
+                      <span className={`badge ${TONE[r.state] ?? 'muted'}`}>{r.stateLabel.split(' · ')[0]}</span>
+                      {r.stateLabel.includes(' · ') && <span className="col-note">{r.stateLabel.split(' · ').slice(1).join(' · ')}</span>}
+                    </td>
+                    {can && <td className="num col-act">{r.reconcilable && <button type="button" className="btn sm col-flag" aria-label={`Flag mismatch: ${r.methodLabel} ${r.amount} ${r.patient}`} onClick={() => setAsking({ kind: 'mismatch', row: r })}><Icon name="alert" size={13} /> Flag</button>}</td>}
                   </tr>
                 ))}
               </tbody>
             </ListTable>
         )}
-        <p className="muted small mt-8">Closing the day locks its payments and notes who closed it. Corrections are new entries.</p>
+        <p className="muted small mt-12">Closing the day locks its payments and notes who closed it. Corrections are new entries.</p>
       </section>
       {asking?.kind === 'mismatch' && (
-        <Ask title="Flag a mismatch" label="What doesn’t match" button="Flag mismatch" field="note" onClose={() => setAsking(null)}
+        <Ask title="Flag a mismatch" label="What doesn’t match" placeholder="e.g. Bank statement shows ₹90" button="Flag mismatch" field="note" onClose={() => setAsking(null)}
           onSubmit={async (note) => { await api('/collections/mismatch', { method: 'POST', body: { id: asking.row.id, note } }); await after('Flagged as a mismatch.'); }}>
           <p className="muted small">{asking.row.methodLabel} · {asking.row.reference || 'no reference'} · {money(asking.row.amount)} · {asking.row.patient}</p>
         </Ask>
       )}
       {asking?.kind === 'close' && (
-        <Ask title={`Close ${longDate(data.date)}`} label="Cash counted in the drawer" button="Close the day" field="cashCounted" onClose={() => setAsking(null)}
+        <Ask title={`Close ${longDate(data.date)}`} label="Cash counted in the drawer" placeholder={`e.g. ${data.totals.cash}`} button="Close the day" field="cashCounted" onClose={() => setAsking(null)}
           onSubmit={async (v) => {
             const r = await api('/collections/close', { method: 'POST', body: { date: data.date, cashCounted: v === '' ? '' : Number(v) } });
             await after(`Day closed.${r.cashOver ? ` Cash ${r.cashOver < 0 ? 'short' : 'over'} by ${money(Math.abs(r.cashOver))}.` : ''}`);
