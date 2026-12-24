@@ -5370,3 +5370,53 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .pa-methods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pa-fields { grid-template-columns: 1fr; }
 }
+
+/* Visit step 7: the receipt as a slip, with print and send as tiles; Next on the right. */
+.rc-main { display: grid; gap: 16px; }
+.rc-slip { padding: 0; overflow: hidden; position: relative; }
+.rc-slip::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #19a28f, #0f7b6f); }
+.rc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 16px; border-bottom: 1px solid var(--border); }
+.rc-clinic { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rc-clinic > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-clinic b { font-size: 16px; }
+.rc-clinic small { font-size: 12.5px; color: var(--text-muted); }
+.rc-mark { width: 40px; height: 40px; border-radius: 12px; background: #e1f5f2; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+.rc-mark img { width: 100%; height: 100%; object-fit: cover; }
+.rc-stamp { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #e6f6eb; color: #15803d; font-weight: 700; font-size: 13px; border: 1px solid #bfe6cb; letter-spacing: .04em; }
+.rc-stamp.part { background: var(--warn-soft); color: #b45309; border-color: #f4dcb5; }
+.rc-amount { padding: 20px 24px; text-align: center; background: linear-gradient(180deg, #f5fbfa, #fff); border-bottom: 2px dashed rgba(15, 123, 111, .18); }
+.rc-amount .muted { margin: 0; }
+.rc-no { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-muted); letter-spacing: .02em; }
+.rc-total { margin: 8px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rc-total small { font-size: 12.5px; color: var(--text-muted); }
+.rc-total b { font-size: 32px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.rc-rows { margin: 0; padding: 6px 24px 10px; }
+.rc-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.rc-rows > div:last-child { border-bottom: 0; }
+.rc-rows dt { color: var(--text-muted); font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
+.rc-rows dd { margin: 0; text-align: right; font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
+.rc-rows dd .muted { font-weight: 400; }
+.rc-rows .ok dd { color: #15803d; }
+.rc-rows .due dd { color: #b45309; }
+.rc-rows .ok dt, .rc-rows .due dt { color: var(--text); font-weight: 600; }
+.rc-foot { margin: 0; padding: 12px 24px; border-top: 1px solid var(--border); }
+.rc-send { padding: 16px 24px 20px; border-top: 1px solid var(--border); background: var(--surface-muted); }
+.rc-send-title { margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.rc-send-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.rc-send-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
+.rc-send-btn:hover:not(:disabled) { border-color: #9fdcc9; background: #f3fbf9; }
+.rc-send-btn:disabled { opacity: .6; cursor: default; }
+.rc-send-btn.sent { border-color: #9fdcc9; color: #0f766e; }
+.rc-send-btn:focus-visible { outline: 2px solid #0f9f84; outline-offset: 2px; }
+.rc-side .pa-left { margin-top: 0; }
+@media (max-width: 560px) {
+  .rc-top, .rc-amount, .rc-rows, .rc-foot, .rc-send { padding-left: 16px; padding-right: 16px; }
+  .rc-send-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media print {
+  .rc.two-col { display: block; }
+  .rc-slip::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rc-slip { width: 100%; max-width: 620px; margin: 0 auto; box-shadow: none; }
+  .clinic-shell .shell-main, .shell-main { margin-left: 0 !important; }
+  .rc-main { display: block; }
+}

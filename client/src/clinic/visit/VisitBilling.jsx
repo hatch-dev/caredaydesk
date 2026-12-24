@@ -2,6 +2,7 @@
 // Invoice state and payment state are separate: an issued invoice is never edited.
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { useClinic } from '../session.jsx';
 import Icon from '../../components/Icon.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 
@@ -330,44 +331,64 @@ export function Payment({ data, done, stepTo, money }) {
 }
 
 // ---------------------------------------------------------------- V07 receipt
-function ReceiptCard({ r, inv, data, money, act }) {
+const SEND = [['whatsapp', 'WhatsApp', 'message'], ['sms', 'SMS', 'phone'], ['email', 'Email', 'mail']];
+const SENT_NAME = { sms: 'SMS', whatsapp: 'WhatsApp', email: 'email' };
+
+function ReceiptCard({ r, inv, data, money, act, clinic }) {
   const [sent, setSent] = useState(null);
   const send = async (channel) => {
     setSent(null);
     const res = await act.run(`${r.id}:${channel}`, `/receipts/${r.id}/send`, { channel });
     if (res) setSent(`Sent to ${res.to}.`);
   };
+  const paidUp = r.balance <= 0;
   return (
-    <section className="card desk-card receipt-card" aria-label={`Receipt ${r.number}`}>
-      <div className="card-title-row"><h2>Receipt {r.number}</h2><span className="muted small">{when(r.createdAt)}</span></div>
-      <p className="muted small">{data.patient.name} · invoice {inv.number} · total {money(inv.total)}</p>
-      <table className="table mt-8">
-        <thead><tr><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Date</th><th scope="col">Amount</th></tr></thead>
-        <tbody>
-          {r.payments.map((x) => <tr key={x.id}><td>{x.methodLabel}</td><td>{x.reference || '—'}</td><td>{when(x.collectedAt)}</td><td>{money(x.amount)}</td></tr>)}
-        </tbody>
-      </table>
-      <dl className="kv invoice-totals mt-12">
-        <dt>Received now</dt><dd>{money(r.total)}</dd>
-        <dt><strong>Balance due</strong></dt><dd><strong>{money(r.balance)}</strong></dd>
+    <section className="card rc-slip receipt-card" aria-label={`Receipt ${r.number}`}>
+      <div className="rc-top">
+        <span className="rc-clinic">
+          <span className="rc-mark" aria-hidden="true">{clinic?.logoUrl ? <img src={clinic.logoUrl} alt="" /> : <Icon name="receipt" size={20} />}</span>
+          <span><b>{clinic?.name ?? 'Receipt'}</b><small>Payment receipt</small></span>
+        </span>
+        <span className={`rc-stamp${paidUp ? '' : ' part'}`}><Icon name={paidUp ? 'check' : 'clock'} size={14} />{paidUp ? 'PAID' : 'PART PAID'}</span>
+      </div>
+      <div className="rc-amount">
+        <h2 className="rc-no">Receipt {r.number}</h2>
+        <p className="rc-total"><small>Received now</small><b>{money(r.total)}</b></p>
+        <p className="muted small">{when(r.createdAt)}{r.by ? ` · by ${r.by}` : ''}</p>
+      </div>
+      <dl className="rc-rows">
+        <div><dt>Patient</dt><dd>{data.patient.name}</dd></div>
+        <div><dt>Invoice</dt><dd>{inv.number} · total {money(inv.total)}</dd></div>
+        {r.payments.map((x) => (
+          <div key={x.id}>
+            <dt>{x.method === 'deposit' ? x.methodLabel : `Paid by ${x.methodLabel}`}<span className="muted small">{when(x.collectedAt)}</span></dt>
+            <dd>{money(x.amount)}{x.reference ? <span className="muted small">{x.reference}</span> : null}</dd>
+          </div>
+        ))}
+        <div className={paidUp ? 'ok' : 'due'}><dt>Balance due</dt><dd>{paidUp ? `${money(0)} · Paid in full` : money(r.balance)}</dd></div>
       </dl>
-      {inv.footer && <p className="muted small mt-8">{inv.footer}</p>}
+      {inv.footer && <p className="muted small rc-foot">{inv.footer}</p>}
       {data.can.billing && (
-        <div className="row-actions mt-12 no-print">
-          <button type="button" className="btn sm" onClick={() => window.print()}>Print</button>
-          <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('whatsapp')}>Send by WhatsApp</button>
-          <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('sms')}>Send by SMS</button>
-          <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => send('email')}>Send by email</button>
-          {r.sentBy.length > 0 && <span className="muted small">Sent by {r.sentBy.map((c) => ({ sms: 'SMS', whatsapp: 'WhatsApp' }[c] ?? c)).join(' and ')}</span>}
+        <div className="rc-send no-print">
+          <p className="rc-send-title"><strong>Give the patient their receipt</strong>{r.sentBy.length > 0 && <span className="muted small">Already sent by {r.sentBy.map((c) => SENT_NAME[c] ?? c).join(' and ')}</span>}</p>
+          <div className="rc-send-row">
+            <button type="button" className="rc-send-btn" onClick={() => window.print()}><Icon name="file" size={18} /><span>Print</span></button>
+            {SEND.map(([k, l, ic]) => (
+              <button key={k} type="button" className={`rc-send-btn${r.sentBy.includes(k) ? ' sent' : ''}`} disabled={!!act.busy} onClick={() => send(k)} aria-label={`Send by ${k === 'email' ? 'email' : l}`}>
+                <Icon name={act.busy === `${r.id}:${k}` ? 'clock' : ic} size={18} /><span>{l}</span>{r.sentBy.includes(k) && <Icon name="check" size={14} />}
+              </button>
+            ))}
+          </div>
+          {sent && <p className="alert success mt-8" role="status">{sent}</p>}
         </div>
       )}
-      {sent && <p className="alert success mt-8" role="status">{sent}</p>}
     </section>
   );
 }
 
 export function Receipt({ data, done, stepTo, money }) {
   const { appointment: a, invoice: inv, can } = data;
+  const { info } = useClinic();
   const act = useVisitAction(a.id, null);
   if (!can.billingView) return <NotForRole what="receipts" />;
   if (!inv || inv.status === 'draft') return <p className="alert info">Issue the invoice first. <Link to={stepTo(5)}>Go to invoice</Link></p>;
@@ -375,12 +396,32 @@ export function Receipt({ data, done, stepTo, money }) {
     const r = await act.run('next', '/step', { step: 7 });
     if (r) await done(null, 8);
   };
+  const paidUp = inv.balance <= 0;
   return (
-    <div className="desk-col">
-      {inv.receipts.length ? [...inv.receipts].reverse().map((r) => <ReceiptCard key={r.id} r={r} inv={inv} data={data} money={money} act={act} />)
-        : <p className="alert info">No payment was taken at the desk, so there is no receipt. Balance due: {money(inv.balance)}.</p>}
-      <Failure failure={act.failure} />
-      {can.billing && <div className="no-print"><button type="button" className="btn primary" disabled={!!act.busy} onClick={next}>Next: follow-up</button></div>}
+    <div className="two-col visit-cols rc">
+      <div className="rc-main">
+        {inv.receipts.length ? [...inv.receipts].reverse().map((r) => <ReceiptCard key={r.id} r={r} inv={inv} data={data} money={money} act={act} clinic={info?.clinic} />)
+          : (
+            <section className="card rec-card">
+              <CardTitle id="rc-none" icon="receipt" tone="blue" title="No receipt yet" sub="No payment was taken at the desk, so there is nothing to give the patient." />
+              <Link className="btn" to={stepTo(6)}>Take a payment</Link>
+            </section>
+          )}
+      </div>
+      <section className="card rec-card rc-side no-print" aria-labelledby="rc-next-title">
+        <CardTitle id="rc-next-title" icon="calendarCheck" tone="teal" title="Next" sub="Set a follow-up or close the visit" />
+        <div className={`pa-left ${paidUp ? 'ok' : 'warn'}`}>
+          <Icon name={paidUp ? 'check' : 'info'} size={16} />
+          {paidUp ? 'Invoice paid in full' : <span><strong>{money(inv.balance)}</strong> stays on the patient’s account</span>}
+        </div>
+        <Failure failure={act.failure} />
+        {can.billing && (
+          <button type="button" className="btn primary block pr-big" disabled={!!act.busy} onClick={next}>
+            {act.busy === 'next' ? 'Moving on…' : 'Next: follow-up'}{act.busy !== 'next' && <Icon name="arrow" size={16} />}
+          </button>
+        )}
+        {!paidUp && can.billing && <Link className="btn block iv-save" to={stepTo(6)}>Take another payment</Link>}
+      </section>
     </div>
   );
 }
