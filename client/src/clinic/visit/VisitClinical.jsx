@@ -585,23 +585,33 @@ export function Procedures({ data, done, stepTo, money }) {
   const act = useVisitAction(a.id, null);
   if (!can.clinicalView) return <NotForRole what="clinical notes" />;
   if (visit.signedAt) {
+    const doneList = data.procedures.filter((p) => p.done);
     return (
-      <section className="card desk-card">
-        <h2>Procedures</h2>
-        <p className="muted small">Signed {new Date(visit.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The visit is completed.</p>
-        <div className="table-wrap mt-8">
-          <table className="table">
-            <thead><tr><th scope="col">Procedure</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Materials</th><th scope="col">Charge</th><th scope="col">Done</th></tr></thead>
-            <tbody>
-              {data.procedures.map((p) => (
-                <tr key={p.id}><td>{p.name}{p.area ? ` (${p.area})` : ''}</td><td>{p.by}</td><td>{p.notes}</td><td>{p.materials}</td><td>{money(p.price)}</td><td>{p.done ? 'Done' : 'Not done'}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {data.signoff?.note && <p className="mt-12">{data.signoff.note}</p>}
-        <Link className="btn primary mt-12" to={stepTo(5)}>Invoice</Link>
-      </section>
+      <div className="two-col visit-cols pr">
+        <section className="card rec-card" aria-labelledby="proc-title">
+          <CardTitle id="proc-title" icon="clipboardCheck" tone="teal" title="Procedures"
+            sub={`Signed ${new Date(visit.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The visit is completed.`} />
+          <ul className="pr-done-list">
+            {data.procedures.map((p) => (
+              <li key={p.id} className={p.done ? 'done' : 'skipped'}>
+                <span className={`ci-state ${p.done ? 'done' : 'info'}`} aria-hidden="true"><Icon name={p.done ? 'check' : 'info'} size={14} /></span>
+                <span className="pr-done-text">
+                  <strong>{p.name}{p.area ? <span className="muted"> · {p.area}</span> : ''}</strong>
+                  <span className="muted small">{[p.by, p.materials && `Materials: ${p.materials}`, p.notes].filter(Boolean).join(' · ')}</span>
+                </span>
+                <span className={`badge ${p.done ? 'ok' : 'muted'}`}>{p.done ? 'Done' : 'Not done'}</span>
+                <strong className="pr-done-price">{money(p.price)}</strong>
+              </li>
+            ))}
+          </ul>
+          {data.signoff?.note && <p className="pr-note"><span className="muted small">Procedure note</span><br />{data.signoff.note}</p>}
+        </section>
+        <section className="card rec-card" aria-labelledby="bill-title">
+          <CardTitle id="bill-title" icon="receipt" tone="blue" title="To billing" sub={`${doneList.length} item${doneList.length === 1 ? '' : 's'} done`} />
+          <div className="plan-total tp-total"><span className="muted">Total</span> <strong>{money(doneList.reduce((t, p) => t + Number(p.price || 0), 0))}</strong></div>
+          <Link className="btn primary block mt-12 pr-big" to={stepTo(5)}>Go to invoice <Icon name="arrow" size={16} /></Link>
+        </section>
+      </div>
     );
   }
   if (!can.write && !assisting) return <NotForRole what="signing visit notes" />;
@@ -631,69 +641,97 @@ export function Procedures({ data, done, stepTo, money }) {
     if (r) await done(r.billed ? 'Signed. The visit is completed and ready to bill.' : 'Signed. Nothing to bill.', r.billed ? 5 : 8);
   };
 
+  const cur = money(0).replace(/[\d.,\s]/g, '') || '₹';
+  const addUnplanned = () => setRows((x) => [...x, { planItemId: null, serviceId: '', name: '', area: '', performedBy: assisting ? data.me?.id : a.practitionerId, notes: '', materials: '', price: '0', done: true }]);
+
   return (
-    <div className="desk-col">
-      <section className="card desk-card" aria-labelledby="proc-title">
-        <div className="card-title-row">
-          <h2 id="proc-title">Done today</h2>
-          <button type="button" className="btn sm" onClick={() => setRows((x) => [...x, { planItemId: null, serviceId: '', name: '', area: '', performedBy: assisting ? data.me?.id : a.practitionerId, notes: '', materials: '', price: '0', done: true }])}>+ Add unplanned</button>
-        </div>
-        <p className="muted small">Only ticked procedures go to the invoice.</p>
-        {data.procedureDraft && !assisting && <p className="alert info mt-8">Recorded by {data.procedureDraft.by}. Check it and sign.</p>}
-        <div className="table-wrap mt-8">
-          <table className="table edit-table">
-            <thead><tr><th scope="col">Done</th><th scope="col">Procedure</th><th scope="col">Tooth / area</th><th scope="col">By</th><th scope="col">Notes</th><th scope="col">Materials</th><th scope="col">Charge</th></tr></thead>
-            <tbody>
-              {rows.map((r, i) => (
-                // eslint-disable-next-line react/no-array-index-key
-                <tr key={r.planItemId ?? `u-${i}`}>
-                  <td><input type="checkbox" aria-label={`Done: ${r.name || `procedure ${i + 1}`}`} checked={r.done} onChange={(e) => setRow(i, 'done', e.target.checked)} /></td>
-                  <td>
-                    {r.planItemId ? <>{r.name} <span className="muted small">planned</span></> : (
-                      <select className="input" aria-label={`Procedure ${i + 1}`} value={r.serviceId} onChange={(e) => setRow(i, 'serviceId', e.target.value)}>
-                        <option value="">Choose…</option>
-                        {data.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    )}
-                    <FieldError error={act.errors[`items.${i}.serviceId`] ?? act.errors[`items.${i}.planItemId`]} />
-                  </td>
-                  <td><input className="input narrow" aria-label={`Tooth or area ${i + 1}`} maxLength={60} value={r.area} onChange={(e) => setRow(i, 'area', e.target.value)} /></td>
-                  <td>
-                    <select className="input" aria-label={`Done by ${i + 1}`} value={r.performedBy} onChange={(e) => setRow(i, 'performedBy', e.target.value)}>
-                      {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+    <div className="two-col visit-cols pr">
+      <section className="card rec-card" aria-labelledby="proc-title">
+        <CardTitle id="proc-title" icon="clipboardCheck" tone="teal" title="Done today" sub="Tick what was done at this visit. Only ticked procedures go to the invoice.">
+          <button type="button" className="btn sm" onClick={addUnplanned}>+ Add unplanned</button>
+        </CardTitle>
+        {data.procedureDraft && !assisting && <p className="alert info">Recorded by {data.procedureDraft.by}. Check it and sign.</p>}
+        {rows.length === 0 && <p className="muted small">Nothing listed yet. Add what was done.</p>}
+        <ol className="pr-list">
+          {rows.map((r, i) => (
+            // eslint-disable-next-line react/no-array-index-key
+            <li key={r.planItemId ?? `u-${i}`} className={`pr-item${r.done ? ' on' : ''}`}>
+              <div className="pr-top">
+                <label className={`pr-tick${r.done ? ' on' : ''}`}>
+                  <input type="checkbox" aria-label={`Done: ${r.name || `procedure ${i + 1}`}`} checked={r.done} onChange={(e) => setRow(i, 'done', e.target.checked)} />
+                  <span aria-hidden="true">{r.done ? 'Done' : 'Not done'}</span>
+                </label>
+                <div className="pr-name">
+                  {r.planItemId ? (
+                    <><strong>{r.name}</strong> <span className="badge info">From the plan</span></>
+                  ) : (
+                    <select className="input" aria-label={`Procedure ${i + 1}`} value={r.serviceId} onChange={(e) => setRow(i, 'serviceId', e.target.value)}>
+                      <option value="">Choose a procedure…</option>
+                      {data.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
-                  </td>
-                  <td><input className="input" aria-label={`Notes ${i + 1}`} maxLength={500} value={r.notes} onChange={(e) => setRow(i, 'notes', e.target.value)} /></td>
-                  <td><input className="input" aria-label={`Materials ${i + 1}`} placeholder="e.g. Composite A2" maxLength={300} value={r.materials} onChange={(e) => setRow(i, 'materials', e.target.value)} /><FieldError error={act.errors[`items.${i}.materials`]} /></td>
-                  <td><input className="input narrow" inputMode="decimal" aria-label={`Charge ${i + 1}`} value={r.price} onChange={(e) => setRow(i, 'price', e.target.value)} /><FieldError error={act.errors[`items.${i}.price`]} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  )}
+                  <FieldError error={act.errors[`items.${i}.serviceId`] ?? act.errors[`items.${i}.planItemId`]} />
+                </div>
+                <div className="pr-charge">
+                  <span className="tp-label" aria-hidden="true">Charge</span>
+                  <div className="tp-money"><span aria-hidden="true">{cur}</span>
+                    <input className="input" inputMode="decimal" aria-label={`Charge ${i + 1}`} value={r.price} onChange={(e) => setRow(i, 'price', e.target.value)} /></div>
+                  <FieldError error={act.errors[`items.${i}.price`]} />
+                </div>
+              </div>
+              {r.done && <div className="pr-grid">
+                <div className="tp-f">
+                  <span className="tp-label" aria-hidden="true">Tooth / area</span>
+                  <input className="input" aria-label={`Tooth or area ${i + 1}`} maxLength={60} placeholder="e.g. 46" value={r.area} onChange={(e) => setRow(i, 'area', e.target.value)} />
+                </div>
+                <div className="tp-f">
+                  <span className="tp-label" aria-hidden="true">Done by</span>
+                  <select className="input" aria-label={`Done by ${i + 1}`} value={r.performedBy} onChange={(e) => setRow(i, 'performedBy', e.target.value)}>
+                    {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </div>
+                <div className="tp-f">
+                  <span className="tp-label" aria-hidden="true">Materials</span>
+                  <input className="input" aria-label={`Materials ${i + 1}`} placeholder="e.g. Composite A2" maxLength={300} value={r.materials} onChange={(e) => setRow(i, 'materials', e.target.value)} />
+                  <FieldError error={act.errors[`items.${i}.materials`]} />
+                </div>
+                <div className="tp-f pr-notes">
+                  <span className="tp-label" aria-hidden="true">Notes</span>
+                  <input className="input" aria-label={`Notes ${i + 1}`} maxLength={500} placeholder="What you did, anything to watch" value={r.notes} onChange={(e) => setRow(i, 'notes', e.target.value)} />
+                </div>
+              </div>}
+            </li>
+          ))}
+        </ol>
       </section>
-      {assisting ? (
-        <section className="card desk-card" aria-labelledby="sign-title">
-          <h2 id="sign-title">For the practitioner</h2>
-          <p className="muted small mt-8">The practitioner checks this list and signs the visit. Nothing is billed until then.</p>
-          <Failure failure={act.failure} />
-          <button type="button" className="btn primary mt-12" disabled={!!act.busy} onClick={saveDraft}>{act.busy ? 'Saving…' : 'Save procedures'}</button>
-        </section>
-      ) : (
-      <section className="card desk-card" aria-labelledby="sign-title">
-        <h2 id="sign-title">Sign-off</h2>
-        <div className="field mt-8">
-          <label htmlFor="sign-note">Procedure note <span className="muted">(optional)</span></label>
-          <textarea id="sign-note" className="textarea" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-        </div>
-        <label className="check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span className="title">Consent on file</span></label>
-        <label className="check"><input type="checkbox" checked={aftercare} onChange={(e) => setAftercare(e.target.checked)} /><span className="title">Aftercare instructions given</span></label>
-        <p className="mt-12">{ticked.length ? <>To billing: {ticked.length} item{ticked.length === 1 ? '' : 's'}, <strong>{money(total)}</strong></> : 'Nothing ticked: nothing to bill.'}</p>
-        <p className="muted small">Signing locks the notes and marks the appointment completed.</p>
-        <Failure failure={act.failure} />
-        <button type="button" className="btn primary mt-12" disabled={!!act.busy} onClick={sign}>{act.busy ? 'Signing…' : 'Sign & complete visit'}</button>
-      </section>
-      )}
+      <div className="desk-col">
+        {assisting ? (
+          <section className="card rec-card" aria-labelledby="sign-title">
+            <CardTitle id="sign-title" icon="user" tone="blue" title="For the practitioner" sub="The practitioner checks this list and signs the visit. Nothing is billed until then." />
+            <Failure failure={act.failure} />
+            <button type="button" className="btn primary block pr-big" disabled={!!act.busy} onClick={saveDraft}>{act.busy ? 'Saving…' : 'Save procedures'}</button>
+          </section>
+        ) : (
+          <section className="card rec-card pr-sign" aria-labelledby="sign-title">
+            <CardTitle id="sign-title" icon="shieldCheck" tone="blue" title="Sign-off" sub="Signing locks the notes and marks the appointment completed." />
+            <div className={`pr-bill${ticked.length ? '' : ' none'}`}>
+              {ticked.length ? <><span>To billing: {ticked.length} item{ticked.length === 1 ? '' : 's'}</span><strong>{money(total)}</strong></> : <span>Nothing ticked: nothing to bill.</span>}
+            </div>
+            <div className="field">
+              <label htmlFor="sign-note">Procedure note <span className="muted">(optional)</span></label>
+              <textarea id="sign-note" className="textarea" rows={3} maxLength={2000} placeholder="How it went, what the patient should know" value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+            <div className="cs-options">
+              <label className={`check cs-option${consent ? ' on' : ''}`}><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                <span><span className="title">Consent on file</span><span className="desc">The patient agreed to today’s procedures</span></span></label>
+              <label className={`check cs-option${aftercare ? ' on' : ''}`}><input type="checkbox" checked={aftercare} onChange={(e) => setAftercare(e.target.checked)} />
+                <span><span className="title">Aftercare instructions given</span><span className="desc">Told or handed to the patient</span></span></label>
+            </div>
+            <Failure failure={act.failure} />
+            <button type="button" className="btn primary block pr-big" disabled={!!act.busy} onClick={sign}><Icon name="check" size={16} /> {act.busy ? 'Signing…' : 'Sign & complete visit'}</button>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
