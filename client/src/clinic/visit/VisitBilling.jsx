@@ -2,7 +2,8 @@
 // Invoice state and payment state are separate: an issued invoice is never edited.
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
+import Icon from '../../components/Icon.jsx';
+import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 
 const METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
 const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
@@ -19,7 +20,7 @@ function Totals({ inv, money, draft }) {
       {inv.deposit > 0 && <><dt>Deposit paid</dt><dd>− {money(inv.deposit)}</dd></>}
       {!draft && inv.paid - inv.deposit > 0 && <><dt>Paid since</dt><dd>− {money(inv.paid - inv.deposit)}</dd></>}
       {inv.refunded > 0 && <><dt>Refunded</dt><dd>+ {money(inv.refunded)}</dd></>}
-      <dt><strong>{draft ? 'To collect' : 'Balance due'}</strong></dt><dd><strong>{money(inv.balance)}</strong></dd>
+      <dt className="iv-due">{draft ? 'To collect' : 'Balance due'}</dt><dd className="iv-due">{money(inv.balance)}</dd>
     </dl>
   );
 }
@@ -39,14 +40,14 @@ function AddLine({ data, act, onAdded }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ serviceId: '', name: '', price: '', qty: '1' });
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
-  if (!open) return <button type="button" className="btn sm mt-8" onClick={() => setOpen(true)}>+ Add item</button>;
+  if (!open) return <button type="button" className="btn tp-add-stage mt-12" onClick={() => setOpen(true)}>+ Add item</button>;
   const add = async (e) => {
     e.preventDefault();
     const r = await act.run('add', '/invoice/lines', { serviceId: f.serviceId || undefined, name: f.name, price: f.price, qty: Number(f.qty) });
     if (r) { setOpen(false); setF({ serviceId: '', name: '', price: '', qty: '1' }); await onAdded(); }
   };
   return (
-    <form className="add-line mt-8" onSubmit={add} noValidate>
+    <form className="add-line mt-12" onSubmit={add} noValidate>
       <div className="field">
         <label htmlFor="line-service">Item</label>
         <select id="line-service" className="input" value={f.serviceId} onChange={(e) => {
@@ -60,13 +61,13 @@ function AddLine({ data, act, onAdded }) {
       {!f.serviceId && (
         <div className="field">
           <label htmlFor="line-name">Name</label>
-          <input id="line-name" className="input" maxLength={200} value={f.name} onChange={(e) => set('name', e.target.value)} />
+          <input id="line-name" className="input" maxLength={200} placeholder="e.g. Toothbrush kit" value={f.name} onChange={(e) => set('name', e.target.value)} />
           <FieldError error={act.errors.name} />
         </div>
       )}
       <div className="field">
         <label htmlFor="line-price">Price</label>
-        <input id="line-price" className="input narrow" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} />
+        <input id="line-price" className="input narrow" inputMode="decimal" placeholder="0" value={f.price} onChange={(e) => set('price', e.target.value)} />
         <FieldError error={act.errors.price} />
       </div>
       <div className="field">
@@ -119,72 +120,95 @@ export function Invoice({ data, done, stepTo, money }) {
     if (r) await done('Item removed.');
   };
 
+  const dirty = Object.keys(edits).length > 0 || taxId !== (inv.billToTaxId ?? '');
+  const paid = inv.paymentState === 'paid';
+  const cell = (label, node, cls = '') => <div className={`iv-cell ${cls}`}><span className="iv-lab">{label}</span>{node}</div>;
+
   return (
-    <section className="card desk-card invoice-card" aria-labelledby="inv-title">
-      <div className="card-title-row">
-        <h2 id="inv-title">{inv.number ? `Invoice ${inv.number}` : 'Invoice (draft)'}</h2>
-        <Stateline inv={inv} />
-      </div>
-      <p className="muted small">Bill to {p.name}{inv.issuedAt ? ` · issued ${when(inv.issuedAt)}` : ''}</p>
-      <div className="table-wrap mt-8">
-        <table className="table edit-table">
-          <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount %</th><th scope="col">Tax</th><th scope="col">Amount</th>{editable && <th scope="col"><span className="sr-only">Remove</span></th>}</tr></thead>
-          <tbody>
-            {inv.items.map((it, i) => (
-              <tr key={it.id}>
-                <td>{it.name}</td>
-                <td>{editable ? <><input className="input tiny" inputMode="numeric" aria-label={`Quantity: ${it.name}`} value={valueOf(it, 'qty')} onChange={(e) => setLine(it, i, 'qty', e.target.value)} /><FieldError error={act.errors[`items.${i}.qty`]} /></> : it.qty}</td>
-                <td>{money(it.price)}</td>
-                <td>{editable ? <><input className="input tiny" inputMode="decimal" aria-label={`Discount: ${it.name}`} value={valueOf(it, 'discountPct')} onChange={(e) => setLine(it, i, 'discountPct', e.target.value)} /><FieldError error={act.errors[`items.${i}.discountPct`]} /></> : `${it.discountPct}%`}</td>
-                <td>{it.taxName} {it.taxRate ? `${it.taxRate}%` : ''}<div className="muted small">{money(it.tax)}</div></td>
-                <td>{money(it.amount)}</td>
-                {editable && <td><button type="button" className="btn sm ghost danger" aria-label={`Remove ${it.name}`} disabled={!!act.busy || inv.items.length < 2} title={inv.items.length < 2 ? 'An invoice needs at least one item' : undefined} onClick={() => remove(it)}>×</button></td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {editable && <AddLine data={data} act={act} onAdded={() => done('Item added.')} />}
-      {editable && <p className="muted small mt-8">Your discount limit is {can.discountLimit}%. Totals update when you save.</p>}
-      {overLimit && (
-        <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
-          <h3 id="approve-title">Manager approval</h3>
-          <p className="muted small">A discount above {can.discountLimit}% needs a manager’s 2-step code.</p>
-          {approvers.length ? (
-            <div className="form-grid mt-8">
-              <div className="field">
-                <label htmlFor="approve-by">Approved by</label>
-                <select id="approve-by" className="input" value={approval.by} onChange={(e) => { setApproval((x) => ({ ...x, by: e.target.value })); act.clear('approval.by'); }}>
-                  <option value="">Choose…</option>
-                  {approvers.map((u) => <option key={u.id} value={u.id}>{u.name} (up to {u.limit}%)</option>)}
-                </select>
-                <FieldError error={act.errors['approval.by']} />
+    <div className="two-col visit-cols iv">
+      <section className="card rec-card invoice-card" aria-labelledby="inv-title">
+        <CardTitle id="inv-title" icon="receipt" tone="blue" title={inv.number ? `Invoice ${inv.number}` : 'Invoice (draft)'}
+          sub={`Bill to ${p.name}${inv.issuedAt ? ` · issued ${when(inv.issuedAt)}` : ''}`}>
+          <span className="iv-badges"><Stateline inv={inv} /></span>
+        </CardTitle>
+        {editable && <p className="muted small iv-help">Check the items, change a quantity or discount if needed, then issue the invoice.</p>}
+        <div className="iv-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>Price</span><span>Discount</span><span>Amount</span>{editable && <span />}</div>
+        <ol className="iv-items">
+          {inv.items.map((it, i) => (
+            <li key={it.id} className="iv-item">
+              <div className="iv-name">
+                <strong>{it.name}</strong>
+                <span className="muted small">{it.taxName}{it.taxRate ? ` ${it.taxRate}%` : ''}{it.tax ? ` · tax ${money(it.tax)}` : ''}</span>
               </div>
-              <div className="field">
-                <label htmlFor="approve-code">Their 2-step code</label>
-                <input id="approve-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={approval.code}
-                  onChange={(e) => { setApproval((x) => ({ ...x, code: e.target.value.replace(/\D/g, '') })); act.clear('approval.code'); }} />
-                <FieldError error={act.errors['approval.code']} />
+              {cell('Qty', editable ? <><input className="input" inputMode="numeric" aria-label={`Quantity: ${it.name}`} value={valueOf(it, 'qty')} onChange={(e) => setLine(it, i, 'qty', e.target.value)} /><FieldError error={act.errors[`items.${i}.qty`]} /></> : <span>{it.qty}</span>)}
+              {cell('Price', <span>{money(it.price)}</span>)}
+              {cell('Discount', editable ? <><span className="iv-pct"><input className="input" inputMode="decimal" aria-label={`Discount: ${it.name}`} placeholder="0" value={valueOf(it, 'discountPct')} onChange={(e) => setLine(it, i, 'discountPct', e.target.value)} /><span>%</span></span><FieldError error={act.errors[`items.${i}.discountPct`]} /></> : <span>{it.discountPct}%</span>)}
+              {cell('Amount', <strong>{money(it.amount)}</strong>, 'iv-amt')}
+              {editable && (
+                <div className="iv-rm">
+                  <button type="button" className="btn sm ghost danger" aria-label={`Remove ${it.name}`} disabled={!!act.busy || inv.items.length < 2}
+                    title={inv.items.length < 2 ? 'An invoice needs at least one item' : 'Remove this item'} onClick={() => remove(it)}><Icon name="close" size={16} /></button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+        {editable && <AddLine data={data} act={act} onAdded={() => done('Item added.')} />}
+        {editable && <p className="muted small mt-12 iv-limit"><Icon name="info" size={14} /> Your discount limit is {can.discountLimit}%. Totals update when you save.</p>}
+        {overLimit && (
+          <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
+            <h3 id="approve-title">Manager approval</h3>
+            <p className="muted small">A discount above {can.discountLimit}% needs a manager’s 2-step code.</p>
+            {approvers.length ? (
+              <div className="form-grid mt-8">
+                <div className="field">
+                  <label htmlFor="approve-by">Approved by</label>
+                  <select id="approve-by" className="input" value={approval.by} onChange={(e) => { setApproval((x) => ({ ...x, by: e.target.value })); act.clear('approval.by'); }}>
+                    <option value="">Choose…</option>
+                    {approvers.map((u) => <option key={u.id} value={u.id}>{u.name} (up to {u.limit}%)</option>)}
+                  </select>
+                  <FieldError error={act.errors['approval.by']} />
+                </div>
+                <div className="field">
+                  <label htmlFor="approve-code">Their 2-step code</label>
+                  <input id="approve-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={approval.code}
+                    onChange={(e) => { setApproval((x) => ({ ...x, code: e.target.value.replace(/\D/g, '') })); act.clear('approval.code'); }} />
+                  <FieldError error={act.errors['approval.code']} />
+                </div>
               </div>
-            </div>
-          ) : <p className="warn-text small mt-8">No one with 2-step sign-in can approve a discount this size.</p>}
-        </div>
-      )}
-      <Totals inv={inv} money={money} draft={draft} />
-      <div className="field mt-12">
-        <label htmlFor="gstin">Patient’s tax number for the invoice <span className="muted">(optional, e.g. GSTIN)</span></label>
-        <input id="gstin" className="input" maxLength={20} value={taxId} disabled={!editable} onChange={(e) => { setTaxId(e.target.value); act.clear('billToTaxId'); }} />
-        <FieldError error={act.errors.billToTaxId} />
-      </div>
-      <Failure failure={act.failure} />
-      {editable ? (
-        <div className="row-actions mt-12">
-          <button type="button" className="btn" disabled={!!act.busy} onClick={save}>{act.busy === 'save' ? 'Saving…' : 'Save'}</button>
-          <button type="button" className="btn primary" disabled={!!act.busy} onClick={issue}>{act.busy === 'issue' ? 'Issuing…' : 'Issue invoice and take payment'}</button>
-        </div>
-      ) : !draft && <Link className="btn primary mt-12" to={stepTo(inv.paymentState === 'paid' ? 7 : 6)}>{inv.paymentState === 'paid' ? 'Receipt' : 'Take payment'}</Link>}
-      {draft && <p className="muted small mt-8">Issuing gives the invoice its number; after that it can’t be changed.</p>}
-    </section>
+            ) : <p className="warn-text small mt-8">No one with 2-step sign-in can approve a discount this size.</p>}
+          </div>
+        )}
+        {editable ? (
+          <div className="field mt-16 iv-tax">
+            <label htmlFor="gstin">Patient’s tax number for the invoice <span className="muted">(optional)</span></label>
+            <input id="gstin" className="input" maxLength={20} placeholder="e.g. GSTIN 29ABCDE1234F1Z5" value={taxId} onChange={(e) => { setTaxId(e.target.value); act.clear('billToTaxId'); }} />
+            <FieldError error={act.errors.billToTaxId} />
+          </div>
+        ) : inv.billToTaxId && <p className="small mt-12"><span className="muted">Patient’s tax number:</span> {inv.billToTaxId}</p>}
+      </section>
+
+      <section className="card rec-card iv-side" aria-labelledby="iv-sum-title">
+        <CardTitle id="iv-sum-title" icon="card" tone="teal" title="Summary"
+          sub={draft ? 'What the patient pays today' : paid ? 'Paid in full' : 'What is still owed'} />
+        <Totals inv={inv} money={money} draft={draft} />
+        <Failure failure={act.failure} />
+        {editable ? (
+          <>
+            {dirty && <p className="iv-dirty small"><Icon name="alert" size={14} /> Unsaved changes. Save to update the totals.</p>}
+            <button type="button" className="btn primary block pr-big" disabled={!!act.busy} onClick={issue}>
+              {act.busy === 'issue' ? 'Issuing…' : 'Issue invoice and take payment'}{act.busy !== 'issue' && <Icon name="arrow" size={16} />}
+            </button>
+            <button type="button" className="btn block iv-save" disabled={!!act.busy} onClick={save}>{act.busy === 'save' ? 'Saving…' : 'Save'}</button>
+            <p className="muted small mt-12">Issuing gives the invoice its number. After that it can’t be changed.</p>
+          </>
+        ) : draft ? (
+          <p className="muted small mt-12">Waiting for reception to issue this invoice.</p>
+        ) : (
+          <Link className="btn primary block pr-big" to={stepTo(paid ? 7 : 6)}>{paid ? 'Receipt' : 'Take payment'} <Icon name="arrow" size={16} /></Link>
+        )}
+      </section>
+    </div>
   );
 }
 

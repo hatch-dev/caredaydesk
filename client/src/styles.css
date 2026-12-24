@@ -5290,3 +5290,50 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .visit-cols .rec-card-head { flex-wrap: wrap; }
   .visit-cols .rec-card-head .rec-card-actions { flex-basis: 100%; padding-left: 44px; }
 }
+
+/* Visit step 5: the invoice. Items as rows on the left, the summary and the big action on the right. */
+.iv .iv-badges { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.iv .iv-help { margin: -4px 0 12px; }
+.iv-head, .iv-item { display: grid; grid-template-columns: minmax(0, 2.2fr) 84px 110px 104px 120px 40px; gap: 12px; align-items: center; }
+.iv:not(:has(.iv-rm)) .iv-head, .iv:not(:has(.iv-rm)) .iv-item { grid-template-columns: minmax(0, 2.2fr) 84px 110px 104px 120px; }
+.iv-head { padding: 0 14px 6px; font-size: 12px; color: var(--text-soft); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.iv-head span:nth-child(n+2) { text-align: right; }
+.iv-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.iv-item { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.iv-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.iv-name strong { overflow-wrap: anywhere; }
+.iv-cell { text-align: right; min-width: 0; }
+.iv-cell .input { height: 40px; text-align: right; width: 100%; }
+.iv-lab { display: none; }
+.iv-pct { position: relative; display: block; }
+.iv-pct .input { padding-right: 26px; }
+.iv-pct span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--text-soft); font-size: 14px; pointer-events: none; }
+.iv-amt strong { font-size: 15px; }
+.iv-rm { display: flex; justify-content: flex-end; }
+.iv-rm .btn { width: 36px; height: 36px; padding: 0; justify-content: center; }
+.iv-limit { display: flex; align-items: center; gap: 6px; }
+.iv-tax { max-width: 420px; }
+.iv .invoice-totals { max-width: none; margin: 0; grid-template-columns: 1fr auto; }
+.iv .invoice-totals dt.iv-due, .iv .invoice-totals dd.iv-due { margin-top: 6px; padding: 14px 0; border-top: 1px solid var(--border); font-weight: 700; color: #0f766e; }
+.iv .invoice-totals dt.iv-due { padding-left: 14px; background: #e1f5f2; border-radius: 12px 0 0 12px; border-top-color: transparent; font-size: 15px; }
+.iv .invoice-totals dd.iv-due { padding-right: 14px; background: #e1f5f2; border-radius: 0 12px 12px 0; border-top-color: transparent; font-size: 24px; line-height: 1.1; }
+.iv .invoice-totals { column-gap: 0; }
+.iv .invoice-totals dt:not(.iv-due) { padding-left: 2px; }
+.iv-side .pr-big { margin-top: 18px; gap: 8px; }
+.iv-save { margin-top: 10px; height: 44px; justify-content: center; }
+.iv-dirty { display: flex; align-items: center; gap: 6px; margin: 14px 0 -6px; color: #b45309; }
+@media (max-width: 1360px) {
+  .iv-head { display: none; }
+  .iv-item, .iv:not(:has(.iv-rm)) .iv-item { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: start; position: relative; }
+  .iv-name { grid-column: 1 / -1; padding-right: 40px; }
+  .iv-rm { position: absolute; top: 8px; right: 8px; }
+  .iv-cell { text-align: left; }
+  .iv-cell .input { text-align: left; }
+  .iv-lab { display: block; font-size: 12px; color: var(--text-soft); margin-bottom: 4px; }
+  .iv-cell > span:not(.iv-lab):not(.iv-pct), .iv-cell > strong { display: flex; align-items: center; min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .iv-item, .iv:not(:has(.iv-rm)) .iv-item { grid-template-columns: 1fr 1fr; }
+  .iv-tax { max-width: none; }
+  .iv-tax label { display: block; }
+}
