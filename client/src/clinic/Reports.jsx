@@ -17,6 +17,8 @@ const TABS = [
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank', 'Bank'], ['online', 'Online']];
 const shortDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const pct = (n) => `${n}%`;
+const STATUS_TONE = { completed: 'ok', confirmed: 'info', arrived: 'info', in_treatment: 'info', no_show: 'warn', cancelled: 'muted' };
+const ageTone = (days) => (days > 60 ? 'old' : days > 30 ? 'late' : '');
 
 function rangeOf(preset, today, custom) {
   if (preset === 'today') return { from: today, to: today };
@@ -74,9 +76,17 @@ function CollectionsChart({ rows, money }) {
   if (!max) return <Empty icon="card">No payments in this range.</Empty>;
   const every = Math.ceil(rows.length / 16);
   const h = rows[hover];
+  const total = rows.reduce((n, r) => n + r.collected, 0);
+  const best = rows.reduce((b, r) => (r.collected > (b?.collected ?? 0) ? r : b), null);
+  const days = rows.filter((r) => r.collected).length;
   return (
     <div className="bars-wrap">
-      <div className="bars" role="img" aria-label={`Collections per day, highest ${money(max)}`}>
+      <div className="rp-chart-sum">
+        <span><b>{money(total)}</b> collected</span>
+        <span>{days} day{days === 1 ? '' : 's'} with payments</span>
+        {best && <span>Best day {best.label} · {money(best.collected)}</span>}
+      </div>
+      <div className="bars rp-bars" role="img" aria-label={`Collections per day, highest ${money(max)}`}>
         {rows.map((r, i) => (
           <div
             key={r.date}
@@ -91,6 +101,8 @@ function CollectionsChart({ rows, money }) {
             <span className="bar" style={{ height: `${(r.collected / max) * 100}%` }} />
           </div>
         ))}
+        <span className="rp-grid top" aria-hidden="true"><i>{money(max)}</i></span>
+        <span className="rp-grid mid" aria-hidden="true"><i>{money(Math.round(max / 2))}</i></span>
         {h && (
           <div className="bar-tip" role="tooltip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%` }}>
             <strong>{h.label} · {money(h.collected)}</strong>
@@ -122,8 +134,8 @@ function Mix({ rows }) {
   );
 }
 
-const Table = ({ head, children, foot }) => (
-  <ListTable>
+const Table = ({ head, children, foot, className }) => (
+  <ListTable className={className}>
       <thead><tr>{head.map(([l, num]) => <th key={l} scope="col" className={num ? 'num' : undefined}>{l}</th>)}</tr></thead>
       <tbody>{children}</tbody>
       {foot}
@@ -133,11 +145,11 @@ const Table = ({ head, children, foot }) => (
 function PractitionerTable({ rows, money }) {
   if (!rows.length) return <Empty icon="users">Nothing in this range.</Empty>;
   return (
-    <Table head={[['Practitioner'], ['Appointments', 1], ['Completed', 1], ['No-shows', 1], ['Cancelled', 1], ['Invoiced', 1], ['Collected', 1]]}>
+    <Table className="rp-pr" head={[['Practitioner'], ['Appointments', 1], ['Completed', 1], ['No-shows', 1], ['Cancelled', 1], ['Invoiced', 1], ['Collected', 1]]}>
       {rows.map((p) => (
         <tr key={p.id}>
-          <td><b>{p.name}</b></td><td className="num">{p.appointments}</td><td className="num">{p.completed}</td><td className="num">{p.noShows}</td>
-          <td className="num">{p.cancelled}</td><td className="num">{money(p.invoiced)}</td><td className="num">{money(p.collected)}</td>
+          <td className="rp-name"><b>{p.name}</b>{p.appointments > 0 && <span className="rp-done-bar" aria-hidden="true"><span style={{ width: `${Math.round((p.completed / p.appointments) * 100)}%` }} /></span>}</td><td className="num">{p.appointments}</td><td className="num">{p.completed}</td><td className="num">{p.noShows}</td>
+          <td className="num">{p.cancelled}</td><td className="num">{money(p.invoiced)}</td><td className="num"><b>{money(p.collected)}</b></td>
         </tr>
       ))}
     </Table>
@@ -147,11 +159,11 @@ function PractitionerTable({ rows, money }) {
 function ApptTable({ rows, empty }) {
   if (!rows.length) return <Empty icon="calendar">{empty}</Empty>;
   return (
-    <Table head={[['Date'], ['Time'], ['Patient'], ['Service'], ['Practitioner'], ['Source'], ['Status']]}>
+    <Table className="rp-ap" head={[['Date'], ['Time'], ['Patient'], ['Service'], ['Practitioner'], ['Source'], ['Status']]}>
       {rows.map((a) => (
         <tr key={a.id}>
           <td className="nowrap">{shortDay(a.date)}</td><td className="nowrap muted">{a.time}</td><td><b>{a.patient}</b></td><td>{a.service}</td><td>{a.practitioner}</td><td>{a.sourceLabel}</td>
-          <td><span className="badge muted">{a.statusLabel}</span>{a.depositOutcome === 'kept' && <span className="muted small"> · deposit kept</span>}</td>
+          <td><span className={`badge ${STATUS_TONE[a.status] ?? 'muted'}`}>{a.statusLabel}</span>{a.depositOutcome === 'kept' && <span className="muted small block">Deposit kept</span>}</td>
         </tr>
       ))}
     </Table>
@@ -253,6 +265,14 @@ export default function Reports() {
           </select>
         </div>
       </div>
+      {tab !== 'receivables' && <div className="rp-range no-print">
+        <Icon name="calendar" size={15} />
+        <span><b>{shortDay(data.range.from)}{data.range.from !== data.range.to ? ` – ${longDate(data.range.to)}` : `, ${data.range.from.slice(0, 4)}`}</b>
+          {(data.filters.practitioner || data.filters.service || data.filters.source) ? ` · ${filterLine.split(' · ').slice(1).join(' · ')}` : ' · everyone, all services and sources'}</span>
+        {(filters.practitioner || filters.service || filters.source || preset !== 'this_month') && (
+          <button type="button" className="linklike small" onClick={() => { setFilters({ practitioner: '', service: '', source: '' }); setPreset('this_month'); }}>Clear filters</button>
+        )}
+      </div>}
       {error && <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>}
 
       {tab === 'overview' && (
@@ -284,11 +304,11 @@ export default function Reports() {
       {tab === 'appointments' && (
         <section className="card" aria-labelledby="ap-title">
           <CardHead id="ap-title" icon="calendar" title={`Appointments · ${data.appointments.total}`} />
-          <p className="muted small">
-            {data.appointments.byStatus.filter((s) => s.count).map((s) => `${s.label} ${s.count}`).join(' · ') || 'None'}
-            {' — '}
-            {data.appointments.bySource.map((s) => `${s.label} ${s.count}`).join(' · ')}
-          </p>
+          <div className="rp-chips">
+            {data.appointments.byStatus.filter((s) => s.count).map((s) => <span key={s.label} className="rp-chip">{s.label} <b>{s.count}</b></span>)}
+            {data.appointments.bySource.length > 0 && <span className="rp-chip-sep" aria-hidden="true" />}
+            {data.appointments.bySource.map((s) => <span key={s.label} className="rp-chip src">{s.label} <b>{s.count}</b></span>)}
+          </div>
           <ApptTable rows={data.appointments.rows} empty="No appointments in this range." />
           {data.appointments.truncated && <p className="muted small mt-8">Showing the first 1,000. Export CSV has the same rows; narrow the range for the rest.</p>}
         </section>
@@ -330,11 +350,11 @@ export default function Reports() {
             { label: b.label, value: money(b.amount), sub: `${b.count} invoice${b.count === 1 ? '' : 's'}` }
           ))} />
           {data.receivables.rows.length === 0 ? <Empty icon="check">Nothing is owed.</Empty> : (
-            <Table head={[['Invoice'], ['Patient'], ['Practitioner'], ['Issued'], ['Days', 1], ['Total', 1], ['Due', 1]]}>
+            <Table className="rp-rc" head={[['Invoice'], ['Patient'], ['Practitioner'], ['Issued'], ['Days', 1], ['Total', 1], ['Due', 1]]}>
               {data.receivables.rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.number}</td><td><Link to={to(`patients/${r.patientId}`)}>{r.patient}</Link></td><td>{r.practitioner}</td><td>{shortDay(r.issued)}</td>
-                  <td className="num">{r.days}</td><td className="num">{money(r.total)}</td><td className="num">{money(r.due)}</td>
+                  <td><b>{r.number}</b></td><td><Link to={to(`patients/${r.patientId}`)}>{r.patient}</Link></td><td>{r.practitioner}</td><td>{shortDay(r.issued)}</td>
+                  <td className="num"><span className={`rp-age ${ageTone(r.days)}`}>{r.days} day{r.days === 1 ? '' : 's'}</span></td><td className="num">{money(r.total)}</td><td className="num"><b className="pk-owed">{money(r.due)}</b></td>
                 </tr>
               ))}
             </Table>
@@ -357,7 +377,7 @@ export default function Reports() {
           {data.serviceMix.length === 0 ? <Empty icon="layers">Nothing in this range.</Empty> : (
             <Table head={[['Service'], ['Appointments', 1], ['Share', 1], ['Invoiced', 1]]}>
               {data.serviceMix.map((s) => (
-                <tr key={s.id}><td>{s.name}</td><td className="num">{s.appointments}</td><td className="num">{pct(s.share)}</td><td className="num">{money(s.invoiced)}</td></tr>
+                <tr key={s.id}><td className="rp-name"><b>{s.name}</b><span className="rp-done-bar violet" aria-hidden="true"><span style={{ width: `${s.share}%` }} /></span></td><td className="num">{s.appointments}</td><td className="num">{pct(s.share)}</td><td className="num">{money(s.invoiced)}</td></tr>
               ))}
             </Table>
           )}

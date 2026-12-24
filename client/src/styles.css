@@ -5705,3 +5705,53 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
 .rf-tiles.three .rf-tile { flex-direction: column; align-items: flex-start; gap: 6px; }
 @media (max-width: 1100px) { .rf-page .two-col.refunds-cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .rf-tiles.three .rf-tile { flex-direction: row; align-items: center; } }
+
+/* Reports: the range in words, a chart summary and gridlines, coloured statuses and ages, compact phone cards. */
+.rp-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; font-size: 13.5px; color: var(--text-muted); }
+.rp-range > svg { color: var(--primary); }
+.rp-range b { color: var(--text); font-weight: 600; }
+.rp-range .linklike { margin-left: auto; }
+.rp-chart-sum { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 10px; font-size: 13px; color: var(--text-muted); }
+.rp-chart-sum b { font-size: 20px; color: var(--text); margin-right: 2px; }
+.rp-chart-sum span:first-child { margin-right: auto; }
+.rp-bars { margin-left: 56px; }
+.rp-grid { position: absolute; left: 0; right: 0; border-top: 1px dashed #e3e7ee; pointer-events: none; }
+.rp-grid.top { top: 0; }
+.rp-grid.mid { top: 50%; }
+.rp-grid i { position: absolute; right: calc(100% + 8px); top: -8px; font-style: normal; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.rp-bars ~ .bars-axis { margin-left: 56px; }
+.rp-name { min-width: 140px; }
+.rp-done-bar { display: block; width: 100%; max-width: 160px; height: 5px; margin-top: 6px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
+.rp-done-bar > span { display: block; height: 100%; border-radius: 3px; background: #15803d; }
+.rp-done-bar.violet > span { background: #6d4ad6; }
+.rp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
+.rp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-muted); font-size: 13px; color: var(--text-muted); }
+.rp-chip b { color: var(--text); }
+.rp-chip.src { background: #eef3ff; }
+.rp-chip-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.rp-age { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--surface-muted); font-size: 12.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.rp-age.late { background: #fdf3e2; color: #b45309; }
+.rp-age.old { background: #fde8e8; color: #b42318; }
+@media (max-width: 760px) {
+  .report-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .report-filters .field { min-width: 0; }
+  .rp-range .linklike { margin-left: 0; }
+  .rp-bars, .rp-bars ~ .bars-axis { margin-left: 44px; }
+  .pk-table.rp-pr tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }
+  .pk-table.rp-pr td { text-align: left !important; }
+  .pk-table.rp-pr td:first-child { grid-column: 1 / -1; }
+  .pk-table.rp-pr td:first-child::before { display: none; }
+  .pk-table.rp-rc tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
+  .pk-table.rp-rc td { text-align: left !important; }
+  .pk-table.rp-ap tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .pk-table.rp-ap td { padding: 0; }
+  .pk-table.rp-ap td::before { display: none; }
+  .pk-table.rp-ap td:nth-child(3) { grid-column: 1; grid-row: 1; }
+  .pk-table.rp-ap td:nth-child(7) { grid-column: 2; grid-row: 1; text-align: right; }
+  .pk-table.rp-ap td:nth-child(4) { grid-column: 1; grid-row: 2; }
+  .pk-table.rp-ap td:nth-child(1) { grid-column: 2; grid-row: 2; text-align: right; }
+  .pk-table.rp-ap td:nth-child(5) { grid-column: 1; grid-row: 3; font-size: 13px; color: var(--text-muted); }
+  .pk-table.rp-ap td:nth-child(2) { grid-column: 2; grid-row: 3; text-align: right; font-size: 13px; }
+  .pk-table.rp-ap td:nth-child(6) { grid-column: 1; grid-row: 4; font-size: 12.5px; color: var(--text-muted); }
+  .rp-range > span { flex: 1 1 200px; }
+}
