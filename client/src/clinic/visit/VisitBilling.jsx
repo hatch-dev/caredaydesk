@@ -7,6 +7,8 @@ import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './vi
 
 const METHODS = [['cash', 'Cash'], ['card', 'Card (POS)'], ['upi', 'UPI'], ['bank', 'Bank transfer']];
 const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
+const METHOD_ICON = { cash: 'cash', card: 'card', upi: 'upi', bank: 'building' };
+const REF_HINT = { cash: 'e.g. Cash memo 112 (optional)', card: 'e.g. 004512 from the POS slip', upi: 'e.g. 412345678901', bank: 'e.g. NEFT ref N3456789' };
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
 function Totals({ inv, money, draft }) {
@@ -231,58 +233,98 @@ export function Payment({ data, done, stepTo, money }) {
     if (r) await done(`${money(inv.balance)} stays on the patient’s account.`, 7);
   };
 
+  const cur = money(0).replace(/[\d.,\s]/g, '') || '₹';
+  const taking = inv.balance > 0 && can.billing;
+  const tooMuch = left < 0;
+
   return (
-    <div className="two-col visit-cols">
-      <section className="card desk-card" aria-labelledby="pay-title">
-        <div className="card-title-row"><h2 id="pay-title">Payment</h2><Stateline inv={inv} /></div>
-        <p>Invoice {inv.number} · total {money(inv.total)} · <strong>due {money(inv.balance)}</strong></p>
-        {inv.balance > 0 && can.billing ? (
+    <div className="two-col visit-cols pa">
+      <section className="card rec-card" aria-labelledby="pay-title">
+        <CardTitle id="pay-title" icon="card" tone="teal" title="Payment"
+          sub={`Invoice ${inv.number} · total ${money(inv.total)}`}>
+          <span className="iv-badges"><Stateline inv={inv} /></span>
+        </CardTitle>
+        {taking ? (
           <>
-            <div className="table-wrap mt-8">
-              <table className="table edit-table">
-                <thead><tr><th scope="col">Method</th><th scope="col">Amount</th><th scope="col">Reference</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    // eslint-disable-next-line react/no-array-index-key
-                    <tr key={i}>
-                      <td>
-                        <select className="input" aria-label={`Method ${i + 1}`} value={r.method} onChange={(e) => setRow(i, 'method', e.target.value)}>
-                          {METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                        </select>
-                      </td>
-                      <td><input className="input narrow" inputMode="decimal" aria-label={`Amount ${i + 1}`} value={r.amount} onChange={(e) => setRow(i, 'amount', e.target.value)} /><FieldError error={act.errors[`payments.${i}.amount`]} /></td>
-                      <td><input className="input" aria-label={`${REF_LABEL[r.method]} ${i + 1}`} placeholder={REF_LABEL[r.method]} maxLength={60} value={r.reference} onChange={(e) => setRow(i, 'reference', e.target.value)} /><FieldError error={act.errors[`payments.${i}.reference`]} /></td>
-                      <td>{rows.length > 1 && <button type="button" className="btn sm" aria-label={`Remove payment ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>×</button>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {rows.length < 6 && <button type="button" className="btn sm mt-8" onClick={() => setRows((x) => [...x, { method: 'upi', amount: left > 0 ? String(left) : '', reference: '' }])}>+ Add another method</button>}
-            <p className="mt-12">Taking {money(sum)}{left > 0 ? <> · <strong>{money(left)}</strong> stays on the patient’s account</> : ''}</p>
+            <p className="muted small pa-help">Choose how the patient pays. To split it, for example part cash and part UPI, add another method.</p>
+            <ol className="pa-list">
+              {rows.map((r, i) => (
+                // eslint-disable-next-line react/no-array-index-key
+                <li key={i} className="pa-item">
+                  <div className="pa-item-head">
+                    <span className="pa-no">{i + 1}</span>
+                    <strong>{rows.length > 1 ? `Payment ${i + 1}` : 'How the patient pays'}</strong>
+                    {rows.length > 1 && <button type="button" className="btn sm ghost danger pa-rm" aria-label={`Remove payment ${i + 1}`} title="Remove this payment" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>}
+                  </div>
+                  <div className="pa-methods" role="radiogroup" aria-label={`Method ${i + 1}`}>
+                    {METHODS.map(([k, l]) => (
+                      <button key={k} type="button" role="radio" aria-checked={r.method === k} className={`pa-method${r.method === k ? ' on' : ''}`} onClick={() => setRow(i, 'method', k)}>
+                        <Icon name={METHOD_ICON[k]} size={20} /><span>{l}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pa-fields">
+                    <div>
+                      <label className="tp-label" htmlFor={`pay-amt-${i}`}>Amount</label>
+                      <div className="tp-money"><span>{cur}</span><input id={`pay-amt-${i}`} className="input" inputMode="decimal" aria-label={`Amount ${i + 1}`} placeholder="0" value={r.amount} onChange={(e) => setRow(i, 'amount', e.target.value)} /></div>
+                      <FieldError error={act.errors[`payments.${i}.amount`]} />
+                    </div>
+                    <div>
+                      <label className="tp-label" htmlFor={`pay-ref-${i}`}>{REF_LABEL[r.method]}</label>
+                      <input id={`pay-ref-${i}`} className="input" aria-label={`${REF_LABEL[r.method]} ${i + 1}`} placeholder={REF_HINT[r.method]} maxLength={60} value={r.reference} onChange={(e) => setRow(i, 'reference', e.target.value)} />
+                      <FieldError error={act.errors[`payments.${i}.reference`]} />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {rows.length < 6 && <button type="button" className="btn tp-add-stage mt-12" onClick={() => setRows((x) => [...x, { method: 'upi', amount: left > 0 ? String(left) : '', reference: '' }])}>+ Add another method</button>}
             <FieldError error={act.errors.payments} />
-            <Failure failure={act.failure} />
-            <div className="row-actions mt-12">
-              <button type="button" className="btn primary" disabled={!!act.busy || sum <= 0} onClick={record}>{act.busy === 'pay' ? 'Recording…' : `Record ${money(sum)}`}</button>
-              <button type="button" className="btn" disabled={!!act.busy} onClick={leave}>Pay later (leave on account)</button>
-            </div>
           </>
-        ) : inv.balance <= 0 ? <p className="alert success mt-8">Paid in full.</p> : <p className="muted mt-8">Your role can view payments only.</p>}
-        {inv.balance <= 0 && <Link className="btn primary mt-12" to={stepTo(7)}>Receipt</Link>}
+        ) : inv.balance <= 0 ? (
+          <div className="pa-paid"><span className="ci-state done" aria-hidden="true"><Icon name="check" size={16} /></span><div><strong>Paid in full</strong><span className="muted small">Nothing more to collect on this invoice.</span></div></div>
+        ) : <p className="muted mt-8">Your role can view payments only.</p>}
       </section>
-      <section className="card desk-card" aria-labelledby="paid-title">
-        <h2 id="paid-title">Received</h2>
-        {inv.payments.length ? (
-          <ul className="record-list mt-8">
-            {inv.payments.map((x) => (
-              <li key={x.id}>
-                <span>{x.methodLabel}{x.reference ? ` · ${x.reference}` : ''}<span className="muted small"><br />{x.collectedBy} · {when(x.collectedAt)} · {x.stateLabel}</span></span>
-                <strong>{money(x.amount)}</strong>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="muted small mt-8">Nothing yet.</p>}
-      </section>
+
+      <div className="pa-side">
+        <section className="card rec-card" aria-labelledby="pay-sum-title">
+          <CardTitle id="pay-sum-title" icon="receipt" tone="blue" title="Summary" sub={taking ? 'Check the amounts, then record' : inv.balance <= 0 ? 'Paid in full' : 'What is still owed'} />
+          <dl className="kv pa-sum">
+            <dt>Due</dt><dd>{money(inv.balance)}</dd>
+            {taking && <><dt>Taking now</dt><dd>{money(sum)}</dd></>}
+          </dl>
+          {taking && (tooMuch
+            ? <p className="pa-left warn"><Icon name="alert" size={16} /> {money(-left)} more than is due. Lower an amount.</p>
+            : left > 0
+              ? <p className="pa-left warn"><Icon name="info" size={16} /> <span><strong>{money(left)}</strong> stays on the patient’s account</span></p>
+              : <p className="pa-left ok"><Icon name="check" size={16} /> Pays the invoice in full</p>)}
+          <Failure failure={act.failure} />
+          {taking ? (
+            <>
+              <button type="button" className="btn primary block pr-big" disabled={!!act.busy || sum <= 0} onClick={record}>
+                {act.busy === 'pay' ? 'Recording…' : `Record ${money(sum)}`}{act.busy !== 'pay' && <Icon name="arrow" size={16} />}
+              </button>
+              <button type="button" className="btn block iv-save" disabled={!!act.busy} onClick={leave}>Pay later (leave on account)</button>
+              <p className="muted small mt-12">A receipt is made as soon as the payment is recorded.</p>
+            </>
+          ) : inv.balance <= 0 && <Link className="btn primary block pr-big" to={stepTo(7)}>Receipt <Icon name="arrow" size={16} /></Link>}
+        </section>
+        <section className="card rec-card" aria-labelledby="paid-title">
+          <CardTitle id="paid-title" icon="calendarCheck" tone="teal" title="Received"
+            sub={inv.payments.length ? `${inv.payments.length} payment${inv.payments.length === 1 ? '' : 's'}` : 'Nothing yet'} />
+          {inv.payments.length > 0 && (
+            <ul className="pa-received">
+              {inv.payments.map((x) => (
+                <li key={x.id}>
+                  <span className="pa-r-ic" aria-hidden="true"><Icon name={METHOD_ICON[x.method] ?? 'card'} size={16} /></span>
+                  <span className="pa-r-text"><strong>{x.methodLabel}{x.reference ? <span className="muted"> · {x.reference}</span> : ''}</strong><span className="muted small">{x.collectedBy} · {when(x.collectedAt)} · {x.stateLabel}</span></span>
+                  <strong>{money(x.amount)}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

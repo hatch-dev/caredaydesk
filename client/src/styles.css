@@ -5337,3 +5337,36 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
   .iv-tax { max-width: none; }
   .iv-tax label { display: block; }
 }
+
+/* Visit step 6: payment. Each payment a card with method tiles; the summary and Record on the right. */
+.pa .pa-help { margin: -4px 0 12px; }
+.pa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pa-item { border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: var(--surface); }
+.pa-item-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.pa-item-head strong { flex: 1; }
+.pa-no { width: 26px; height: 26px; border-radius: 50%; background: #e1f5f2; color: #0f766e; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.pa-rm { width: 36px; height: 36px; padding: 0; justify-content: center; }
+.pa-methods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pa-method { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); color: var(--text-muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.pa-method:hover { border-color: #9fdcc9; color: var(--text); }
+.pa-method.on { border-color: #0f9f84; background: #e1f5f2; color: #0f766e; box-shadow: 0 0 0 1px #0f9f84 inset; }
+.pa-method:focus-visible { outline: 2px solid #0f9f84; outline-offset: 2px; }
+.pa-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; margin-top: 12px; }
+.pa-fields .input { height: 44px; }
+.pa-paid { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; background: #e9f8f1; }
+.pa-paid div { display: flex; flex-direction: column; }
+.pa-side { display: grid; gap: 16px; align-content: start; }
+.pa-sum { grid-template-columns: 1fr auto; }
+.pa-sum dt:first-child, .pa-sum dt:first-child + dd { font-weight: 600; color: var(--text); }
+.pa-left { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; font-size: 14px; }
+.pa-left.ok { background: #e1f5f2; color: #0f766e; font-weight: 600; }
+.pa-left.warn { background: var(--warn-soft); color: #92400e; }
+.pa-received { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pa-received li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.pa-r-ic { width: 32px; height: 32px; border-radius: 10px; background: #e1f5f2; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.pa-r-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pa-r-text strong { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .pa-methods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pa-fields { grid-template-columns: 1fr; }
+}
