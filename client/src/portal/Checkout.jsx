@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
+import OtpInput from '../components/OtpInput.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
@@ -66,6 +67,90 @@ function HoldSummary({ hold, locked = false }) {
         ...(hold.patient ? [{ label: 'Patient', value: hold.patient }] : []),
       ]}
     />
+  );
+}
+
+/** "Send a new code", after a short wait. */
+function NewCode({ after, onSend }) {
+  const wait = useCountdown(after);
+  return wait > 0 ? <>New code in {wait} s</> : <button type="button" className="linklike" onClick={onSend}>Send a new code</button>;
+}
+
+/**
+ * The email of a first booking, verified before booking: "Verify" sends a 6-digit code to it, and the code is checked
+ * once its last digit is typed. Another email starts again. `onExists`: the email has an account (sign in instead).
+ */
+function VerifiedEmail({ hold, email, setEmail, error, setError, onExists, onExpired }) {
+  const [step, setStep] = useState('type'); // type | code | done
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [resend, setResend] = useState({ n: 0, after: 0 });
+  const [tries, setTries] = useState(0); // a wrong code empties the boxes and starts at the first again
+  const call = async (path, body, failed) => {
+    setBusy(true);
+    try {
+      return await portal(`/holds/${hold.id}/${path}`, { method: 'POST', body: { email, ...body }, hold: hold.id });
+    } catch (e) {
+      if (e.code === 'HOLD_EXPIRED') onExpired();
+      else if (e.code === 'ACCOUNT_EXISTS') onExists();
+      else failed(e);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async () => {
+    if (busy) return;
+    setError(null);
+    setCodeError(null);
+    const show = (r) => {
+      setCode('');
+      setStep(r.verified ? 'done' : 'code');
+      setResend((x) => ({ n: x.n + 1, after: r.resendAfter ?? 0 }));
+    };
+    const r = await call('email-code', {}, (e) => {
+      if (e.code === 'TOO_SOON') show(e.data); // the code just sent to this email still works
+      else (step === 'code' ? setCodeError : setError)(e.fields?.email ?? e.message);
+    });
+    if (r) show(r);
+  };
+  const check = async (typed) => {
+    setCode(typed);
+    setCodeError(null);
+    if (typed.length < 6 || busy) return;
+    const r = await call('email-verify', { code: typed }, (e) => { setCode(''); setTries((n) => n + 1); setCodeError(e.fields?.code ?? e.message); });
+    if (r?.verified) { setStep('done'); setError(null); }
+  };
+  const type = (e) => {
+    setEmail(e.target.value.trim());
+    setError(null);
+    setStep('type');
+  };
+  return (
+    <div className="field">
+      <label htmlFor="d-email">Email <span className="req" aria-hidden="true">*</span></label>
+      <div className="pt-verify">
+        <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true"
+          value={email} onChange={type} onKeyDown={(e) => { if (e.key === 'Enter' && step === 'type') { e.preventDefault(); send(); } }}
+          readOnly={busy} aria-invalid={!!error} aria-describedby="d-email-hint" />
+        {step === 'type' && <button type="button" className="btn sm" disabled={busy || !email} onClick={send}>{busy ? 'Sending…' : 'Verify'}</button>}
+        {step === 'done' && <span className="pt-verified" role="status"><Icon name="check" size={15} strokeWidth={2.4} />Verified</span>}
+      </div>
+      <FieldErr msg={error} />
+      {!error && step !== 'code' && <p id="d-email-hint" className="hint">{step === 'done' ? 'Your booking and sign-in details are sent here.' : 'Press Verify and we’ll email you a code to check it’s yours.'}</p>}
+      {step === 'code' && (
+        <div className="pt-code" role="group" aria-label="Email code" onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); }}>
+          <p id="d-email-hint">Enter the 6-digit code we sent to <b>{email}</b>.</p>
+          <OtpInput key={tries} value={code} onChange={check} autoFocus />
+          <FieldErr msg={codeError} />
+          <p className="muted small">
+            {busy ? 'One moment…' : 'Not there? Check your spam folder.'}{' '}
+            <span hidden={busy}><NewCode key={resend.n} after={resend.after} onSend={send} /></span>
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -133,14 +218,17 @@ function Details({ hold, reload }) {
       else reload();
     } catch (err) {
       if (err.code === 'HOLD_EXPIRED') return reload();
-      if (err.code === 'ACCOUNT_EXISTS') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return setSigningIn({ email, note: 'You already have an account with this email. Sign in to finish booking.' });
-      }
+      if (err.code === 'ACCOUNT_EXISTS') return signInInstead();
       setErrors(err.fields ?? { form: err.message });
+      // The email is far up the form from the button: go to it when it is what's missing.
+      if (err.fields?.email) document.getElementById('d-email')?.focus();
     } finally {
       setBusy(false);
     }
+  };
+  const signInInstead = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSigningIn({ email, note: 'You already have an account with this email. Sign in to finish booking.' });
   };
 
   const end = hold.endTime ? ` to ${hold.endTime}` : '';
@@ -234,14 +322,19 @@ function Details({ hold, reload }) {
                 <div className="pt-two">
                   <MobileField id="d-mobile" required country={hold.clinic.country} value={v.mobile} error={errors.mobile}
                     onChange={(m) => { setV((x) => ({ ...x, mobile: m })); clearError('mobile'); }} />
+                  {guest ? (
+                    <VerifiedEmail hold={hold} email={email} setEmail={setEmail} error={errors.email} onExists={signInInstead} onExpired={reload}
+                      setError={(msg) => (msg ? setErrors((x) => ({ ...x, email: msg })) : clearError('email'))} />
+                  ) : (
                   <div className="field">
                     <label htmlFor="d-email">Email <span className="req" aria-hidden="true">*</span></label>
                     {/* Signed in: the sign-in email is changed on the Profile page, with the password. */}
-                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true" readOnly={!guest && !!me.account.email}
+                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true" readOnly={!!me.account.email}
                       value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} aria-invalid={!!errors.email} aria-describedby="d-email-hint" />
-                    {!errors.email && <p id="d-email-hint" className="hint">{guest ? 'Your booking and sign-in details are sent here.' : 'You sign in with this email.'}</p>}
+                    {!errors.email && <p id="d-email-hint" className="hint">You sign in with this email.</p>}
                     <FieldErr msg={errors.email} />
                   </div>
+                  )}
                 </div>
               ) : (
                 <MobileField id="d-mobile" optional hint="Leave empty to use yours" country={hold.clinic.country} value={v.mobile} error={errors.mobile}

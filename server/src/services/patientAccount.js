@@ -29,7 +29,7 @@ export const RELATIONS = [
 const RELATION_LABEL = Object.fromEntries(RELATIONS.map((r) => [r.key, r.label]));
 export const GENDERS = ['Female', 'Male'];
 
-const emailOf = (value) => {
+export const emailOf = (value) => {
   const email = String(value ?? '').trim().toLowerCase();
   if (!email) throw validationError({ email: 'Enter your email address' });
   if (!z.string().email().max(254).safeParse(email).success) throw validationError({ email: 'Enter a valid email address' });
@@ -167,15 +167,19 @@ function temporaryPassword() {
   return out;
 }
 
+const accountExists = (email) => new HttpError(409, 'ACCOUNT_EXISTS', 'This email already has an account. Sign in with it to book, or use “Forgot password?”.', { email });
+/** For a first booking: 409 ACCOUNT_EXISTS when the email already has an account. */
+export async function requireNewEmail(email) {
+  if (await accountByEmail({ query }, email)) throw accountExists(email);
+}
+
 /**
  * A first booking without signing in makes the account from its email (409 ACCOUNT_EXISTS when the email already has
  * one: the patient signs in instead). Inside the booking's transaction. Returns { account, tempPassword, token }.
  */
 export async function createAccountForBooking(t, { email: typed, mobile }, ctx) {
   const email = emailOf(typed);
-  if (await accountByEmail(t, email)) {
-    throw new HttpError(409, 'ACCOUNT_EXISTS', 'This email already has an account. Sign in with it to book, or use “Forgot password?”.', { email });
-  }
+  if (await accountByEmail(t, email)) throw accountExists(email);
   const tempPassword = temporaryPassword();
   // The mobile goes on the account unless an older account already has it.
   const free = mobile && !(await t.query('SELECT 1 FROM patient_accounts WHERE mobile = $1', [mobile])).rows.length;

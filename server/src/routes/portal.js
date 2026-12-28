@@ -9,7 +9,7 @@ import { clientIp, HttpError } from '../lib/http.js';
 import { loadPatient, PATIENT_COOKIE, patientCookieOptions, patientStillIn, requirePatient } from '../middleware/patientAuth.js';
 import {
   CANCEL_REASONS, calendarFile, cancelBooking, getHold, joinWaitlist, leaveWaitlist, myBookings, ownSkips, paymentEvent, paymentState, placeHold,
-  receipt, releaseHold, saveDetails, startCheckout, testCheckout,
+  receipt, releaseHold, checkEmailCode, saveDetails, sendEmailCode, startCheckout, testCheckout,
 } from '../services/booking.js';
 import {
   addFamily, changePassword, consents, exportData, forgotPassword, login, me, removeFamily, requestClose, resetPassword, saveSelf, savePrefs, signOut,
@@ -107,6 +107,13 @@ router.get('/holds/:id', async (req, res) => {
 router.delete('/holds/:id', async (req, res) => {
   await releaseHold(req.params.id, holdToken(req), req.patient);
   res.json({ ok: true });
+});
+// A first booking confirms its email: a code is sent to it, then typed back.
+router.post('/holds/:id/email-code', async (req, res) => {
+  res.json(await sendEmailCode(req.params.id, holdToken(req), req.body, clientIp(req)));
+});
+router.post('/holds/:id/email-verify', async (req, res) => {
+  res.json(await checkEmailCode(req.params.id, holdToken(req), req.body));
 });
 // Signed in, or a first booking: then the account is made from the email on the form, and the patient is signed in.
 router.post('/holds/:id/details', async (req, res) => {

@@ -73,6 +73,7 @@ export function createApp() {
   site.use('/api/portal/pay', limiter(120));
   site.use('/api/portal/c/:slug/urgent', limiter(20, (req) => req.method === 'GET'));
   site.use('/api/portal/c/:slug/waitlist', limiter(20));
+  site.use('/api/portal/holds/:id/email-code', limiter(40));
   site.use('/api/portal', limiter(1500), portalRoutes);
   // The clinic app: /api/clinic/<clinic slug>/...
   site.use('/api/clinic/:slug', limiter(6000), loadClinic);

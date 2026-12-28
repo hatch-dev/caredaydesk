@@ -3,11 +3,11 @@
 // then paid), and the profile & family page.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { q, resetAuthState } from '../support/db.js';
-import { enrollAdmin, signIn } from '../support/flows.js';
+import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { PATIENT_PASSWORD, makeBookable, patientLogin, publish, removePatients } from '../support/portal.js';
+import { PATIENT_PASSWORD, makeBookable, patientLogin, publish, removePatients, bookingCodeIn } from '../support/portal.js';
 
 const C = { name: 'QA Portal Smile', slug: 'qa-e2e-portal-ui', ownerEmail: 'qa-portal-ui-owner@example.test' };
 const MOBILE = '98450 10003';
@@ -124,6 +124,29 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await page.getByLabel(/^Date of birth/).fill('1990-05-14');
   await page.getByLabel(/^Gender/).selectOption('Female');
   await page.getByLabel(/I agree to the clinic's terms/).check();
+  // The email isn't verified yet: booking goes back to it. A wrong code is refused, the one emailed is taken.
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+  await expect(page.getByText('Verify your email: press Verify')).toBeVisible();
+  await expect(page.getByLabel(/^Email \*/)).toBeFocused();
+  const codes = watchOutbox();
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  const box = page.getByRole('group', { name: 'Email code' });
+  await expect(box).toContainText('Enter the 6-digit code we sent to qa-portal-ui-priya@example.test.');
+  await expect(box).toContainText(/New code in \d+ s/);
+  const code = bookingCodeIn(codes, 'qa-portal-ui-priya@example.test');
+  await page.getByLabel('Digit 1').fill(code === '000000' ? '111111' : '000000');
+  await expect(box.getByText('That code doesn’t match.')).toBeVisible();
+  await expect(page.getByLabel('Digit 1')).toBeFocused();
+  // The wait for a new code goes on; it doesn't start again with each try.
+  await expect(box).toContainText(/New code in [12]\d s/);
+  await expect(box).not.toContainText('New code in 30 s');
+  await shot(page, 'p05-code.png');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot(page, 'p05-code-wide.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Typed digit by digit.
+  await page.keyboard.type(code);
+  await expect(page.locator('.pt-verified')).toHaveText('Verified');
   await stripGap(page);
   await shot(page, 'p05-details.png');
   await page.getByRole('button', { name: 'Confirm booking' }).click();

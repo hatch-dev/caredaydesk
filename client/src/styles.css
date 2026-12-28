@@ -4492,6 +4492,18 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-emer .btn.pt-emergency-btn { justify-content: center; min-height: 54px; font-size: 15.5px; }
 .pt-emer .pt-cta { margin-top: 0; }
 
+/* The email of a first booking: "Verify" inside the box, then the code's six boxes under it. */
+.pt-verify { position: relative; }
+.pt .pt-verify .input { width: 100%; }
+.pt .pt-verify:has(.btn, .pt-verified) .input { padding-right: 104px; }
+.pt .pt-verify .btn { position: absolute; top: 6px; right: 6px; background: var(--primary-soft); border-color: transparent; color: var(--pt-teal); }
+.pt .pt-verify .btn:disabled { opacity: 0.6; }
+.pt-verified { position: absolute; top: 0; right: 14px; height: 100%; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; color: #15803d; pointer-events: none; }
+.pt-code { display: grid; gap: 10px; margin-top: 4px; padding: 14px; border: 1px solid var(--pt-ring); border-radius: 14px; background: #f5fbfa; font-size: 14px; }
+.pt-code p { margin: 0; overflow-wrap: anywhere; }
+.pt-code .otp { gap: 7px; max-width: 340px; }
+.pt-code .otp input { height: 48px; padding: 0; font-size: 20px; border-radius: 10px; }
+
 /* Booking done page: the confirmation and ticket on the left, what to do next on the right (one column on phones). */
 .pt-done-grid { display: grid; gap: 14px; align-items: start; }
 .pt-done-main, .pt-done-side { display: grid; gap: 14px; min-width: 0; }

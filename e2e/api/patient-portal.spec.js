@@ -7,7 +7,7 @@ import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { P, PATIENT_PASSWORD, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
+import { P, PATIENT_PASSWORD, freeTime, hold, makeBookable, publish, bookingCodeIn, removePatients, signInPatient, verifyEmail } from '../support/portal.js';
 
 freshApiServerPerFile();
 
@@ -147,6 +147,27 @@ test('a held time is not offered to anyone else; a first booking makes the accou
   expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ email: 'not-an-email' }), { headers: h.headers })).error.fields.email).toBeTruthy();
   expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ agree: false }), { headers: h.headers })).error.fields.agree).toBeTruthy();
   expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ patientId: 'new', newMember: { name: 'Kid' } }), { headers: h.headers })).error.code).toBe('SIGN_IN');
+  // The email is verified first: a code sent to it, typed back. Wrong ones are refused, and only this booking's counts.
+  const EMAIL = 'qa-priya@example.test';
+  const say = (path, body, who = priya, headers = h.headers) => who.post(P(`/holds/${h.hold.id}/${path}`), body, { headers });
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails(), { headers: h.headers })).error.fields).toEqual({ email: expect.stringContaining('Verify your email') });
+  expect((await say('email-code', { email: 'nope' })).error.fields.email).toBe('Enter a valid email address');
+  expect((await say('email-code', { email: EMAIL }, other, {})).error.code).toBe('HOLD_NOT_FOUND');
+  const codes = watchOutbox();
+  expect((await say('email-code', { email: ' QA-Priya@example.test ' })).json).toEqual({ sentTo: EMAIL, resendAfter: 30 });
+  expect((await say('email-code', { email: EMAIL })).error).toMatchObject({ code: 'TOO_SOON', resendAfter: expect.any(Number) });
+  const code = bookingCodeIn(codes, EMAIL);
+  expect(code).toMatch(/^\d{6}$/);
+  const bad = code === '000000' ? '111111' : '000000';
+  expect((await say('email-verify', { email: EMAIL, code: '12' })).error.fields.code).toBe('Enter the 6-digit code');
+  for (let i = 0; i < 5; i++) expect((await say('email-verify', { email: EMAIL, code: bad })).error.fields.code).toContain('doesn’t match');
+  expect((await say('email-verify', { email: EMAIL, code })).error.fields.code).toBe('Too many tries. Send a new code.');
+  await q("UPDATE patient_otps SET created_at = created_at - interval '1 minute' WHERE destination = $1", [EMAIL]);
+  await verifyEmail(priya, h, EMAIL);
+  expect((await say('email-code', { email: EMAIL })).json).toEqual({ verified: true });
+  // Verified for that address only.
+  expect((await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ email: 'qa-other@example.test' }), { headers: h.headers })).error.fields.email).toContain('Verify your email');
+
   const outbox = watchOutbox();
   const booked = await priya.post(P(`/holds/${h.hold.id}/details`), guestDetails({ reminders: { whatsapp: true, sms: true } }), { headers: h.headers });
   expect(booked.status, JSON.stringify(booked.json)).toBe(200);
@@ -191,6 +212,20 @@ test('a held time is not offered to anyone else; a first booking makes the accou
   const h2 = await hold(other, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot2 });
   const dup = await other.post(P(`/holds/${h2.hold.id}/details`), guestDetails({ details: { ...details().details, mobile: RAVI } }), { headers: h2.headers });
   expect(dup.error.code).toBe('ACCOUNT_EXISTS');
+  expect((await other.post(P(`/holds/${h2.hold.id}/email-code`), { email: EMAIL }, { headers: h2.headers })).error.code).toBe('ACCOUNT_EXISTS');
+  // An old code, and more than five an hour to one address, are refused.
+  const NEW = 'qa-late@example.test';
+  const late = watchOutbox();
+  const ask = () => other.post(P(`/holds/${h2.hold.id}/email-code`), { email: NEW }, { headers: h2.headers });
+  expect((await ask()).status).toBe(200);
+  await q("UPDATE patient_otps SET expires_at = now() - interval '1 second' WHERE destination = $1", [NEW]);
+  expect((await other.post(P(`/holds/${h2.hold.id}/email-verify`), { email: NEW, code: bookingCodeIn(late, NEW) }, { headers: h2.headers })).error.fields.code).toContain('expired');
+  for (let i = 0; i < 4; i++) {
+    await q("UPDATE patient_otps SET created_at = created_at - interval '1 minute' WHERE destination = $1", [NEW]);
+    expect((await ask()).status).toBe(200);
+  }
+  await q("UPDATE patient_otps SET created_at = created_at - interval '1 minute' WHERE destination = $1", [NEW]);
+  expect((await ask()).error.code).toBe('TOO_MANY');
   await other.del(P(`/holds/${h2.hold.id}`), { headers: h2.headers });
   expect(booked.json.hold).toEqual(expect.objectContaining({ status: 'confirmed', ref: expect.stringMatching(/^CDD-\d+$/), practitioner: 'Dr. QA Owner', patient: 'Priya Sharma' }));
 
@@ -546,6 +581,7 @@ test('everything the patient gave when booking online shows on the clinic’s pa
     details: { ...details().details, mobile: PRIYA, allergies: 'Penicillin, Latex', conditions: 'Type 2 diabetes; takes metformin' },
     email: 'qa-priya@example.test', reason: 'Tooth pain on the left',
   });
+  await verifyEmail(priya, h, 'qa-priya@example.test');
   expect((await priya.post(P(`/holds/${h.hold.id}/details`), body, { headers: h.headers })).status).toBe(200);
 
   const owner = await newClient();
