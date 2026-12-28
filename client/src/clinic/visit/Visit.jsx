@@ -6,6 +6,7 @@ import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { AlertChips, StatusBadge, addDays, longDate } from '../desk/deskKit.jsx';
+import { SignedForm } from '../desk/PatientRecord.jsx';
 import { Consultation, Plan, Procedures } from './VisitClinical.jsx';
 import { Invoice, Payment, Receipt } from './VisitBilling.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, moneyIn, useVisitAction } from './visitKit.jsx';
@@ -94,6 +95,7 @@ function CheckIn({ data, done, stepTo }) {
   const [confirmed, setConfirmed] = useState(!!visit?.identityConfirmed);
   const [roomId, setRoomId] = useState(a.roomId ?? '');
   const [note, setNote] = useState(a.note);
+  const [viewing, setViewing] = useState(null); // a form on file, opened to read
   const act = useVisitAction(a.id, null);
   const arrived = a.status !== 'confirmed';
   const submit = async (e) => {
@@ -132,6 +134,7 @@ function CheckIn({ data, done, stepTo }) {
                 <li key={r.key} className={r.state}>
                   <span className={`ci-state ${r.state}`} aria-hidden="true"><Icon name={STATE[r.state]?.[0] ?? 'info'} size={15} /></span>
                   <span className="ci-text"><strong>{r.label}</strong> <span className="sr-only">· </span><span>{r.detail}</span></span>
+                  {r.responseId && <button type="button" className="btn sm" onClick={() => setViewing(r.responseId)} aria-label={`View ${r.label}`}>View</button>}
                   {r.state === 'missing' && r.formId
                     ? <Link className="btn sm primary" to={to(`patients/${p.id}/forms/${r.formId}?visit=${a.id}`)}>Fill now</Link>
                     : <span className={`badge ${r.state === 'done' ? 'ok' : r.state === 'missing' ? 'warn' : 'muted'}`}>{STATE[r.state]?.[1] ?? 'Note'}</span>}
@@ -139,6 +142,7 @@ function CheckIn({ data, done, stepTo }) {
               ))}
             </ul>
           )}
+          {viewing && <SignedForm patientId={p.id} id={viewing} onClose={() => setViewing(null)} />}
         </section>
       </div>
       <div className="desk-col">

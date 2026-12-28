@@ -54,11 +54,12 @@ export default function MyVisits() {
               <tbody>
                 {list.map((v) => (
                   <tr key={v.id} className={`pk-row is-${v.status}${v.status === 'cancelled' ? ' muted-row' : ''}`}>
-                    <td className="nowrap pk-time"><b>{v.time}</b><span>–{v.endTime}</span>{v.urgent && <span className="badge error">Urgent</span>}{v.status === 'arrived' && <span className="mv-tag waiting">Waiting</span>}{v.status === 'in_treatment' && <span className="mv-tag now">With you</span>}</td>
+                    <td className="nowrap pk-time"><b>{v.time}</b><span>–{v.endTime}</span>{v.urgent && <span className="badge error">Urgent</span>}{v.status === 'arrived' && <span className="mv-tag waiting">Waiting{v.waitingMin != null ? ` ${v.waitingMin} min` : ''}</span>}{v.status === 'in_treatment' && <span className="mv-tag now">With you</span>}</td>
                     <td>
                       <Person name={v.patient.name} to={to(`patients/${v.patient.id}`)} tone={`tone-${v.status}`}
-                        sub={[v.service, v.practitioner && `with ${v.practitioner}`, v.patient.age != null ? `${v.patient.age} y` : null].filter(Boolean).join(' · ')}>
+                        sub={[v.token != null && `No. ${v.token}`, v.service, v.practitioner && `with ${v.practitioner}`, v.patient.age != null ? `${v.patient.age} y` : null].filter(Boolean).join(' · ')}>
                         <AlertChips alerts={v.patient.alerts} />
+                        {v.reason && <span className="mv-note"><Icon name="info" size={13} /> <span>Reason: {v.reason}</span></span>}
                         {v.note && <span className="mv-note"><Icon name="message" size={13} /> <span>Desk: {v.note}</span></span>}
                       </Person>
                     </td>

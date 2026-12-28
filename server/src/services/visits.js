@@ -26,7 +26,7 @@ import { billCharges, openCharges } from './charges.js';
 import { listOrders } from './lab.js';
 import { notify } from './notifications.js';
 import { ROUTES, activeRx, checkRx, listPrescriptions, recordPrescription, retirePrescription } from './pharmacy.js';
-import { giveToken } from './waitingRoom.js';
+import { letterhead } from './letters.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -198,10 +198,10 @@ async function checklist(clinic, a, patient) {
   const [forms, signed, deposit, balance] = await Promise.all([
     query(
       `SELECT id, key, title, version, kind, timing FROM clinic_forms
-        WHERE clinic_id = $1 AND status = 'ready' AND (specialty IS NULL OR specialty = $2) ORDER BY kind = 'consent', created_at`,
-      [clinic.id, a.specialty],
+        WHERE clinic_id = $1 AND status = 'ready' AND (specialty IS NULL OR specialty IN (SELECT s.specialty FROM clinic_services s WHERE s.id = ANY($2))) ORDER BY kind = 'consent', created_at`,
+      [clinic.id, [a.service_id, ...(a.extra_service_ids ?? [])]],
     ),
-    query(`SELECT form_key, version, appointment_id, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
+    query(`SELECT id, form_key, version, appointment_id, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
       clinic.id, a.patient_id, clinic.timezone || 'UTC',
     ]),
     query(`SELECT amount, status, receipt_no FROM patient_payments WHERE appointment_id = $1 AND kind = 'deposit' AND status IN ('paid', 'pending') ORDER BY created_at DESC LIMIT 1`, [a.id]),
@@ -212,11 +212,9 @@ async function checklist(clinic, a, patient) {
     ),
   ]);
   const rows = forms.rows.map((f) => {
-    const mine = signed.rows.filter((s) => s.form_key === f.key && s.version === f.version);
     // "Before procedures" and "every visit" are for this visit: filled in for it, or at the desk today.
-    const done = ONCE.includes(f.timing) ? mine.length > 0
-      : signed.rows.some((s) => s.form_key === f.key && (s.appointment_id === a.id || (!s.appointment_id && s.day === today)));
-    return { key: `form:${f.id}`, label: f.title, formId: f.id, state: done ? 'done' : 'missing', detail: done ? 'On file' : 'Not filled in' };
+    const hit = signed.rows.find((s) => s.form_key === f.key && (ONCE.includes(f.timing) ? s.version === f.version : s.appointment_id === a.id || (!s.appointment_id && s.day === today)));
+    return { key: `form:${f.id}`, label: f.title, formId: f.id, state: hit ? 'done' : 'missing', detail: hit ? 'On file' : 'Not filled in', ...(hit ? { responseId: hit.id } : {}) };
   });
   const d = deposit.rows[0];
   if (d) rows.push({ key: 'deposit', label: 'Deposit', state: d.status === 'paid' ? 'done' : 'info', detail: d.status === 'paid' ? `${Number(d.amount)} paid online${d.receipt_no ? `, receipt ${d.receipt_no}` : ''}` : 'Pending at the payment gateway' });
@@ -384,7 +382,7 @@ export async function getVisit(clinic, user, id, ip) {
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), date, time: w.time, when: w.label,
       service: a.service, serviceId: a.service_id, extraServiceIds: a.extra_service_ids ?? [], testOnly: a.test_only, urgent: a.urgent, practitionerId: a.practitioner_id, practitioner: a.practitioner,
       rooms: roomNames(data, a.resource_ids), roomId: (a.resource_ids ?? []).find((r) => rooms.some((x) => x.id === r)) ?? null, note: a.desk_note ?? '',
-      token: a.token ?? null, arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
+      token: a.token_no, arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
       lateMin: a.arrived_at ? Math.round((new Date(a.arrived_at) - new Date(a.starts_at)) / 60_000) : null, startedAt: a.started_at, completedAt: a.completed_at, isToday: date === clinicNow(clinic).date,
     },
     patient,
@@ -400,15 +398,22 @@ export async function getVisit(clinic, user, id, ip) {
     out.measurements = await measurementsOf(clinic, user, a.patient_id);
     out.plan = await planJson(plan);
     const prev = await query(
-      `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at,
+              -- The prescription in force, not the note's: one replaced or cancelled since must never be repeated.
+              CASE WHEN EXISTS (SELECT 1 FROM prescriptions x WHERE x.visit_id = v.id) THEN (
+                SELECT coalesce(json_agg(json_strip_nulls(json_build_object('medicine', i.medicine, 'medicineId', i.medicine_id, 'dose', i.dose, 'route', i.route, 'frequency', i.frequency,
+                                                                            'duration', i.duration, 'quantity', i.quantity, 'instructions', i.instructions)) ORDER BY i.sort), '[]')
+                  FROM prescriptions x JOIN prescription_items i ON i.prescription_id = x.id WHERE x.visit_id = v.id AND x.status = 'active') ELSE v.prescription::json END AS prescription,
+              coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.appointment_id <> $3 AND v.signed_at IS NOT NULL ORDER BY a.starts_at DESC LIMIT 5`,
       [clinic.id, a.patient_id, a.id],
     );
     out.previous = prev.rows.map((p) => {
       const n = notesJson(p, can, user);
-      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: n.diagnoses, notes: n.notes };
+      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: n.diagnoses, notes: n.notes, prescription: n.hidden ? [] : n.prescription };
     });
+    out.letterhead = await letterhead(clinic, a.practitioner_id);
     out.practitioners = data.practitioners.map((p) => ({ id: p.id, name: p.display_name || p.name }));
     // Who can be named as having done a procedure: the practitioners, and the person signed in (a nurse or assistant).
     out.me = { id: user.id, name: user.display_name || user.name };
@@ -518,7 +523,6 @@ export async function checkIn(ctx, id, body) {
     if (a.status === 'confirmed') {
       if (whenOf(clinic, a.starts_at).date !== clinicNow(clinic).date) throw new HttpError(409, 'NOT_TODAY', 'Only today’s appointments can be checked in.');
       await t.query(`UPDATE appointments SET status = 'arrived', arrived_at = now(), resource_ids = $2, desk_note = $3, updated_at = now() WHERE id = $1`, [a.id, rooms, note || null]);
-      await giveToken(t, clinic, a.id);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'appointment.check_in', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, from: 'confirmed', to: 'arrived' } }, t);
     } else if (['arrived', 'in_treatment'].includes(a.status)) {
       await t.query('UPDATE appointments SET resource_ids = $2, desk_note = $3, updated_at = now() WHERE id = $1', [a.id, rooms, note || null]);
@@ -538,7 +542,7 @@ const VITALS = {
   temp: { min: 30, max: 110, msg: 'Enter a temperature' },
   weight: { min: 0.5, max: 400, msg: 'Enter kilograms' },
   height: { min: 20, max: 250, msg: 'Enter centimetres' },
-  spo2: { min: 40, max: 100, msg: 'Enter 40 to 100' },
+  spo2: { min: 50, max: 100, msg: 'Enter 50 to 100' },
   resp: { min: 4, max: 90, msg: 'Enter breaths per minute' },
   glucose: { min: 10, max: 900, msg: 'Enter mg/dL' },
   pain: { min: 0, max: 10, msg: 'Enter 0 to 10' },

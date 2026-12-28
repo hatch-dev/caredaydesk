@@ -7,7 +7,8 @@ import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { initials } from '../components/AdminLayout.jsx';
 import AdminCharts from './AdminCharts.jsx';
-import { fmtShortDate, greeting, STATUS_LABEL } from '../format.js';
+import { fmtNumber, fmtShortDate, greeting, STATUS_LABEL } from '../format.js';
+import '../styles/platform.css';
 
 export function DraftList({ drafts, compact }) {
   const total = Object.keys(useMeta().stepLabels).length;
@@ -77,26 +78,38 @@ export default function Dashboard() {
         !error && <Loading />
       ) : (
         <>
-          <div className="stats kpis">
-            <Stat icon="building" tone="primary" label="Active clinics" value={data.stats.live} hint={`${data.stats.addedThisMonth} added this month`} />
+          <div className="stats kpis hc-counts">
+            <Link to="/clinics?status=active" className="stat-link">
+              <Stat icon="building" tone="primary" label="Active clinics" value={data.stats.active} hint={`${data.stats.addedThisMonth} added this month`} />
+            </Link>
+            <Link to="/clinics?status=attention" className="stat-link">
+              <Stat icon="alert" tone="danger" label="Needs attention" value={data.stats.needAttention} hint={data.stats.needAttention ? 'stuck or gone quiet' : 'nothing to follow up'} />
+            </Link>
             <Link to="/clinics?status=invite_pending" className="stat-link">
               <Stat icon="mail" tone="warn" label="Invite pending" value={data.stats.invitePending} hint={data.stats.invitePending ? 'owner hasn’t set up yet' : 'all owners set up'} />
             </Link>
-            <Link to="/clinics?status=suspended" className="stat-link">
-              <Stat icon="lock" tone="danger" label="Suspended" value={data.stats.suspended} hint={data.stats.suspended ? 'signed out, booking closed' : 'none'} />
+            <Link to="/clinics#setups" className="stat-link">
+              <Stat icon="file" tone="violet" label="Setups in draft" value={data.stats.drafts.count} hint={data.stats.drafts.oldest ? `oldest ${fmtShortDate(data.stats.drafts.oldest)}` : 'none'} />
             </Link>
-            <Stat icon="file" tone="violet" label="Setups in draft" value={data.stats.drafts.count} hint={data.stats.drafts.oldest ? `oldest ${fmtShortDate(data.stats.drafts.oldest)}` : 'none'} />
-            <Link to="/clinics?status=trial" className="stat-link">
+            {/* Shown only while a clinic is in it: the Free plan has no trial and no bill. */}
+            {data.stats.suspended > 0 && <Link to="/clinics?status=suspended" className="stat-link">
+              <Stat icon="lock" tone="danger" label="Suspended" value={data.stats.suspended} hint="signed out, booking closed" />
+            </Link>}
+            {data.stats.onTrial > 0 && <Link to="/clinics?status=trial" className="stat-link">
               <Stat icon="clock" tone="primary" label="On trial" value={data.stats.onTrial}
                 hint={data.stats.trialEndingSoon.count ? `${data.stats.trialEndingSoon.count} ending within 3 days` : 'none ending soon'} />
+            </Link>}
+            {data.stats.pastDue > 0 && <Link to="/clinics?status=past_due" className="stat-link">
+              <Stat icon="card" tone="danger" label="Past due" value={data.stats.pastDue} hint={data.stats.pastDueNames.join(', ')} />
+            </Link>}
+            <Link to="/clinics?sort=patients" className="stat-link">
+              <Stat icon="users" tone="success" label="Patients, all clinics" value={fmtNumber(data.stats.patients.count)}
+                hint={data.stats.patients.newThisMonth ? `+${fmtNumber(data.stats.patients.newThisMonth)} this month` : 'none new this month'} />
             </Link>
-            <Link to="/clinics?status=past_due" className="stat-link">
-              <Stat icon="card" tone="danger" label="Past due" value={data.stats.pastDue} hint={data.stats.pastDue ? data.stats.pastDueNames.join(', ') : 'all paid up'} />
+            <Link to="/clinics?sort=bookings" className="stat-link">
+              <Stat icon="calendar" tone="violet" label="Bookings this month" value={fmtNumber(data.stats.bookingsThisMonth.count)}
+                hint={data.stats.bookingsThisMonth.count ? `${Math.round((data.stats.bookingsThisMonth.online / data.stats.bookingsThisMonth.count) * 100)}% booked online` : 'none yet this month'} />
             </Link>
-            <Stat icon="users" tone="success" label="Patients, all clinics" value={data.stats.patients.count.toLocaleString('en-GB')}
-              hint={data.stats.patients.newThisMonth ? `+${data.stats.patients.newThisMonth.toLocaleString('en-GB')} this month` : 'none new this month'} />
-            <Stat icon="calendar" tone="violet" label="Bookings this month" value={data.stats.bookingsThisMonth.count.toLocaleString('en-GB')}
-              hint={data.stats.bookingsThisMonth.count ? `${Math.round((data.stats.bookingsThisMonth.online / data.stats.bookingsThisMonth.count) * 100)}% booked online` : 'none yet this month'} />
           </div>
 
           {data.charts && <AdminCharts charts={data.charts} />}

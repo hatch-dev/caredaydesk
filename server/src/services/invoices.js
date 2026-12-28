@@ -10,6 +10,7 @@ import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { approveDiscount, discountApprovers, invoiceJson, recompute, taxRates } from './visits.js';
 import { deskMethodsOf, onlinePaymentsOn } from './clinicPayments.js';
 import { lastLink, sendInvoiceLink } from './payLinks.js';
+import { mayTouchInvoice } from './invoiceList.js';
 import { OFFERED } from '../lib/offered.js';
 import { billCharges, openCharges } from './charges.js';
 
@@ -119,6 +120,8 @@ export async function getInvoice(clinic, user, id) {
     patient: { id: p.id, name: p.name, patientNo: p.patient_no }, appointmentId: visit?.appointment_id ?? null,
     canPay: level(user) === 'full', payMethods: deskMethodsOf(clinic),
     canSendLink: level(user) === 'full' && onlinePaymentsOn(clinic), payLink: await lastLink({ invoiceId: inv.id }),
+    canRemind: level(user) === 'full' && inv.status === 'issued' && dueOf(inv) > 0.005 && await mayTouchInvoice(clinic, user, inv.id),
+    remindedAt: inv.reminded_at, remindedVia: inv.reminded_via,
   };
 }
 

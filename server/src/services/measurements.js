@@ -35,6 +35,7 @@ export async function measurementsOf(clinic, user, patientId) {
     put('Blood pressure', 'mmHg', 'Upper', date, upper, 0);
     put('Blood pressure', 'mmHg', 'Lower', date, lower, 0);
     put('Weight', 'kg', 'Weight', date, v.vitals?.weight, 1);
+    put('Oxygen level', '%', 'SpO₂', date, v.vitals?.spo2, 1);
     const hidden = v.restricted && !(level === 'all' || (level === 'author' && v.author_id === user.id));
     if (hidden || !v.notes_signed_at || v.assessment?.form !== 'pack') continue;
     for (const t of packTracks(v.specialty)) for (const l of t.lines) put(t.label, t.unit, l.label, date, v.assessment.answers?.[l.key], 2);

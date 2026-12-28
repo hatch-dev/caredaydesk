@@ -8,6 +8,7 @@ import { audit } from '../lib/audit.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { checkPhone } from '../lib/phone.js';
+import { itemsOf } from '../lib/portalAlerts.js';
 import { channelStatus, sendEmail, sendSms } from '../lib/messaging.js';
 import { renderEmail } from '../lib/emailTemplate.js';
 import { ensureStarterForms } from './clinicForms.js';
@@ -98,8 +99,8 @@ const schema = z.object({
   email: z.string().trim().toLowerCase().max(120).default('').refine((e) => !e || EMAIL.test(e), 'Enter a valid email'),
   address: text(200),
   emergencyContact: text(120),
-  allergies: text(80),
-  conditions: text(80),
+  allergies: text(300),
+  conditions: text(500),
   privacyAccepted: z.literal(true, { error: 'Agree to the privacy notice to continue' }),
 });
 
@@ -134,13 +135,24 @@ export async function submitSelfRegistration(token, body, ip) {
         LIMIT 1`,
       [r.clinic_id, v.dateOfBirth, name, digits(mobile)],
     )).rows[0];
+    // One alert per item, as the desk's own form saves them.
+    const alerts = [['allergy', v.allergies], ['condition', v.conditions]]
+      .flatMap(([kind, x]) => itemsOf(x).slice(0, 10).map((item, i) => ({ id: sha256(`${r.id}:${kind}:${i}`).slice(0, 8), kind, text: item.slice(0, 80) })));
     if (same) {
+      // Already a patient: what they typed isn't lost. New health answers become alerts, and empty details are filled in.
+      const cp = (await t.query('SELECT alerts FROM clinic_patients WHERE clinic_id = $1 AND patient_id = $2 FOR UPDATE', [r.clinic_id, same.id])).rows[0];
+      const known = new Set((cp?.alerts ?? []).map((a) => String(a.text).trim().toLowerCase()));
+      const fresh = alerts.filter((a) => !known.has(a.text.toLowerCase()));
+      if (fresh.length) await t.query('UPDATE clinic_patients SET alerts = $3, updated_at = now() WHERE clinic_id = $1 AND patient_id = $2', [r.clinic_id, same.id, JSON.stringify([...(cp?.alerts ?? []), ...fresh].slice(0, 20))]);
+      await t.query(
+        `UPDATE patients SET email = coalesce(email, $2), address = coalesce(address, $3), emergency_contact = coalesce(emergency_contact, $4), gender = coalesce(gender, $5), updated_at = now()
+          WHERE id = $1 AND account_id IS NULL`,
+        [same.id, v.email || null, v.address || null, v.emergencyContact || null, v.gender || null],
+      );
       await t.query('UPDATE patient_self_registrations SET patient_id = $2, matched = true WHERE id = $1', [r.id, same.id]);
       await audit({ actorType: 'patient', action: 'patient.self_registered', clinicId: r.clinic_id, targetType: 'patient', targetId: same.id, ip, meta: { matched: true } }, t);
       return { matched: true };
     }
-    const alerts = [['allergy', v.allergies], ['condition', v.conditions]].filter(([, x]) => x)
-      .map(([kind, x]) => ({ id: sha256(`${r.id}:${kind}`).slice(0, 8), kind, text: x }));
     const prefs = { whatsapp: true, sms: false, email: !!v.email, marketing: false };
     const { rows: [p] } = await t.query(
       `INSERT INTO patients (clinic_id, relation, name, date_of_birth, gender, address, mobile, email, emergency_contact)

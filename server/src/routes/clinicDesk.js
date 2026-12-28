@@ -2,10 +2,10 @@
 // /api/clinic/:slug after sign-in. Each service checks the person's role: patients.view / patients.edit for records,
 // calendar.view for the day and the calendar, appointments.manage to book and change appointments.
 import { Router } from 'express';
+import { takeFile } from '../lib/takeFile.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { listDocuments, openDocument, removeDocument, shareDocument, uploadDocument } from '../services/documents.js';
 import { HttpError, clientIp } from '../lib/http.js';
-import { takeFile } from '../lib/takeFile.js';
 import { isUuid } from '../services/overview.js';
 import { query } from '../db.js';
 import {

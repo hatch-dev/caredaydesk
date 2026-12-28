@@ -39,6 +39,14 @@ router.get('/plans', async (_req, res) => {
   res.json({ plans: rows.map((p) => ({ ...planJson(p), clinics: p.clinics })) });
 });
 
+/** Messages to patients failed to someone the admin has no business knowing: enough of the address to spot a typo, no more. */
+const TO_STAFF = /^(admin|clinic|security|staff)\./;
+const masked = (to) => (String(to).includes('@') ? String(to).replace(/^(.)[^@]*/, '$1•••') : `••• ${String(to).slice(-3)}`);
+function failureJson(f) {
+  const to = TO_STAFF.test(f.template ?? '') ? f.recipient : masked(f.recipient);
+  return { id: f.id, channel: f.channel, recipient: to, error: f.recipient ? f.error?.replaceAll(f.recipient, to) : f.error, clinic: f.clinic, createdAt: f.created_at };
+}
+
 router.get('/system-health', async (_req, res) => {
   const started = Date.now();
   const db = (await query('SELECT version() AS v, now() AS t')).rows[0];
@@ -72,7 +80,7 @@ router.get('/system-health', async (_req, res) => {
     backups: backupStatus(),
     payments: { mode: 'Not connected', ok: null },
     messages24h: totals,
-    recentFailures: failures.map((f) => ({ ...f, createdAt: f.created_at })),
+    recentFailures: failures.map(failureJson),
     activeAdminSessions: sessions,
   });
 });

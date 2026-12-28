@@ -1,0 +1,30 @@
+/* Patient questions and feedback in the clinic app (desk/Questions.jsx, Feedback.jsx). */
+.qn-switch { align-self: center; }
+.qn-split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.qn-list { padding: 0; overflow: hidden; }
+.qn-list ul { list-style: none; margin: 0; padding: 0; }
+.qn-list li + li { border-top: 1px solid var(--border); }
+.qn-list a { display: grid; gap: 4px; padding: 12px 16px; color: inherit; text-decoration: none; }
+.qn-list a:hover { background: var(--surface-muted); }
+.qn-list a.on { background: var(--primary-soft); box-shadow: inset 3px 0 0 var(--primary); }
+.qn-list a > .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qn-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.qn-thread { display: grid; gap: 14px; padding: 18px; }
+.qn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.qn-head h2 { flex: 1; margin: 0; font-size: 17px; }
+.qn-back { display: none; }
+.qn-messages { list-style: none; margin: 0; padding: 2px; display: grid; gap: 12px; max-height: 50vh; overflow-y: auto; }
+.qn-messages li { max-width: 80%; justify-self: start; }
+.qn-messages li.clinic { justify-self: end; text-align: right; }
+.qn-messages p { margin: 0 0 3px; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: var(--surface-muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qn-messages li.clinic p { border-radius: 14px 14px 4px 14px; background: var(--primary-soft); }
+.qn-messages small { color: var(--text-muted); }
+.qn-end { height: 1px; }
+.fb-stars { color: #b45309; letter-spacing: 1px; white-space: nowrap; }
+.fb-stars i { font-style: normal; color: #c3cad9; }
+.fb-comment { max-width: 46ch; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .qn-split { grid-template-columns: minmax(0, 1fr); }
+  .qn-split.open .qn-list, .qn-none { display: none; }
+  .qn-back { display: inline-flex; }
+}

@@ -45,7 +45,8 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
     go(v.flags.length ? 'danger' : 'options');
   };
   // What the clinic reads with the booking.
-  const reason = [v.problem, `pain ${v.pain}/10`, v.description.trim()].filter(Boolean).join(' · ').slice(0, 300);
+  const signs = data.flags.filter((f) => v.flags.includes(f.key)).map((f) => f.label);
+  const reason = [signs.length > 0 && `Danger signs: ${signs.join('; ')}`, v.problem, `pain ${v.pain}/10`, v.description.trim()].filter(Boolean).join(' · ').slice(0, 1000);
   const book = async (time) => {
     setBusy(time);
     setFailure(null);

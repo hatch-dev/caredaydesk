@@ -14,6 +14,7 @@ const LOOK = {
   booking_cancelled: ['Your booking is cancelled', 'Book again'],
   intake_form: ['Forms to fill before your visit', 'Fill in my forms'],
   receipt: ['Thank you for your payment', null],
+  payment_due: ['A bill is still to pay', null],
   estimate: ['Your treatment estimate', 'Review the estimate'],
   followup_due: ['Your follow-up is due', 'Book my follow-up'],
   waitlist_offer: ['A time opened up for you', 'Book this time'],
@@ -53,6 +54,9 @@ function detailsOf(key, v) {
     add('Receipt', v.receipt_number);
     add('Invoice', v.invoice_number);
     add('Amount paid', v.amount);
+  } else if (key === 'payment_due') {
+    add('Invoice', v.invoice_number);
+    add('Still to pay', v.amount);
   } else if (key === 'estimate') {
     add('Plan', v.plan_title);
     add('Total', v.amount);

@@ -41,7 +41,9 @@ export const NAV = [
     items: [
       { path: 'patients', label: 'Patients', icon: 'users', perm: 'patients.view' },
       { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
+      { path: 'appointments', label: 'Appointments', icon: 'calendarCheck', perm: 'calendar.view' },
       { path: 'today', label: 'Today', icon: 'sun', end: true, when: (u) => granted(u.permissions?.['calendar.view']) || u.canManageSetup },
+      { path: 'questions', label: 'Patient questions', icon: 'headset', perm: 'messages.reply' },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'leave', label: 'Leave', icon: 'sunrise' },
     ],
@@ -97,6 +99,7 @@ export const NAV = [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
       { path: 'finance', label: 'Finance summary', icon: 'billDuo', when: (u) => u.permissions?.['reports.view'] === 'all' && (u.permissions?.['finance.expenses'] === 'all' || granted(u.permissions?.['finance.approve'])), module: 'expenses' },
       { path: 'tasks/reports', label: 'Task reports', icon: 'clipboard', when: (u) => u.tracksTeam || granted(u.permissions?.['reports.view']) },
+      { path: 'feedback', label: 'Patient feedback', icon: 'sparkle', when: (u) => u.isPractitioner || (granted(u.permissions?.['reports.view']) && granted(u.permissions?.['patients.view'])) },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
   },

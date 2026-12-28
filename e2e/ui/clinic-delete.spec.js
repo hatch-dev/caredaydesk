@@ -103,27 +103,35 @@ test('the clinic page has only Overview and Activity log tabs; old tab links ope
   expect(put.status(), 'modules endpoint removed').toBe(404);
 });
 
-test('the clinics list shows Active, On trial and Past due cards, with no message-failure card', async ({ page }) => {
-  await createClinic(page);
+test('the clinics list has On trial and Past due cards and filters only while a clinic is in them', async ({ page }) => {
+  const id = await createClinic(page);
   await page.goto('/clinics');
   const cards = page.locator('.stats.kpis > *');
-  await expect(cards).toHaveCount(3);
-  await expect(cards.nth(0)).toContainText('Active');
-  await expect(cards.nth(1)).toContainText('On trial');
-  await expect(cards.nth(2)).toContainText('Past due');
+  const filters = page.getByRole('tablist', { name: 'Filter by status' }).getByRole('tab');
+  await expect(filters).toHaveText([/^All/, /^Active/, /^Invite pending/, /^Needs attention/, /^Suspended/]);
+  await expect(cards, 'the Free plan has no trial and no bill').toHaveCount(0);
+  await q(`UPDATE clinics SET status = 'past_due' WHERE id = $1`, [id]);
+  await q(`UPDATE clinic_users SET status = 'active' WHERE clinic_id = $1`, [id]);
+  await page.reload();
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toContainText('On trial');
+  await expect(cards.nth(1)).toContainText('Past due');
+  await expect(filters).toHaveText([/^All/, /^Active/, /^Invite pending/, /^Needs attention/, /^Past due1$/, /^Suspended/]);
   await expect(page.getByText('Message failures')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('clinics-cards.png') });
 });
 
-test('the dashboard has no platform-alerts card, no Needs attention list and no sidebar Create clinic button', async ({ page }) => {
+test('the dashboard: tiles that open the list, no platform-alerts card, no Needs attention list and no sidebar Create clinic button', async ({ page }) => {
   await createClinic(page);
   await page.goto('/');
   await expect(page.locator('.hero')).toContainText('Set up a clinic workspace in 5 steps.');
   const cards = page.locator('.stats.kpis > *');
   // Clinic counts, then platform totals: patients on every clinic's list and bookings made this month (counts only).
-  const labels = ['Active clinics', 'Invite pending', 'Suspended', 'Setups in draft', 'On trial', 'Past due', 'Patients, all clinics', 'Bookings this month'];
+  // Suspended, On trial and Past due show only while a clinic is in them.
+  const labels = ['Active clinics', 'Needs attention', 'Invite pending', 'Setups in draft', 'Patients, all clinics', 'Bookings this month'];
   await expect(cards).toHaveCount(labels.length);
   for (const [i, label] of labels.entries()) await expect(cards.nth(i)).toContainText(label);
+  await expect(page.locator('.stats.kpis > a'), 'every tile opens a list').toHaveCount(labels.length);
   await expect(page.getByText('Platform alerts')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Continue a setup' })).toBeVisible();
@@ -135,7 +143,7 @@ test('the dashboard has no platform-alerts card, no Needs attention list and no 
   // The overview charts: clinic counts only, no patient or clinical figures.
   expect(Object.keys(body.charts).sort()).toEqual(['liveCount', 'months', 'onboarding', 'plans', 'seats', 'statuses', 'total']);
   expect(body.charts.months).toHaveLength(12);
-  await expect(page.getByRole('heading', { level: 3 })).toContainText(['Clinics added, last 12 months', 'Clinics by status', 'Clinics by plan', 'Owner onboarding']);
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Clinics added, last 12 months', 'Owner onboarding']);
   expect(body.stats).not.toHaveProperty('failures24h');
   await page.screenshot({ path: test.info().outputPath('dashboard.png') });
 });

@@ -18,6 +18,7 @@ const NAV = [
   { to: '/plans', label: 'Plans', icon: 'layers' },
   { to: '/system-health', label: 'System health', icon: 'activity' },
   { to: '/support-access', label: 'Support access', icon: 'support' },
+  { to: '/audit-log', label: 'Audit log', icon: 'log' },
 ];
 
 export const initials = (name = '') =>

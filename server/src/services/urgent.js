@@ -5,7 +5,6 @@
 // emergency department. A clinic is not an emergency department: every screen shows the number of its country.
 import { z } from 'zod';
 import { query, tx } from '../db.js';
-import { giveToken } from './waitingRoom.js';
 import { audit } from '../lib/audit.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
@@ -15,6 +14,8 @@ import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { assignPractitioner, clinicNow, freeRoom, loadBookingData, offering, sessionsOn, termsNow, timesOn } from './availability.js';
 import { clashes, limitOf, manageScope, mayTouch, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
+import { notify } from './notifications.js';
+import { whoMay } from './ownScope.js';
 import { loadPatient, patientBrief, searchPatients } from './patients.js';
 import { settleWaitlist } from './waitlist.js';
 
@@ -111,13 +112,19 @@ export async function requestCallback(clinic, account, body, ip) {
   const token = randomToken(24);
   const due = await callbackDue(clinic);
   await tx(async (t) => {
-    const self = account ? (await t.query(`SELECT id FROM patients WHERE account_id = $1 AND relation = 'self' AND removed_at IS NULL`, [account.id])).rows[0]?.id : null;
+    // Asked for someone else ("Your name" can be changed): matched to that person on the account, or left for the desk to find.
+    const self = account
+      ? (await t.query(`SELECT id FROM patients WHERE account_id = $1 AND removed_at IS NULL AND lower(btrim(name)) = lower($2) ORDER BY relation <> 'self' LIMIT 1`, [account.id, v.name])).rows[0]?.id
+      : null;
     const id = (await t.query(
       `INSERT INTO urgent_requests (clinic_id, token_hash, account_id, patient_id, name, mobile, problem, description, pain, red_flags, due_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [clinic.id, sha256(token), account?.id ?? null, self ?? null, v.name, checked.phone, v.problem, v.description, v.pain, v.flags, due],
     )).rows[0].id;
     await audit({ actorType: account ? 'patient' : 'system', actorId: account?.id ?? null, action: 'urgent.requested', clinicId: clinic.id, targetType: 'urgent_request', targetId: id, ip, meta: { pain: v.pain, flags: v.flags.length } }, t);
+    await notify(t, clinic.id, await whoMay(t, clinic.id, 'appointments.manage'), {
+      kind: 'urgent', title: `Urgent: ${v.name} asked for a call back`, body: `Call ${callbackLabel(clinic, due)}. Pain ${v.pain} of 10${v.flags.length ? ', with danger signs' : ''}.`, path: `urgent?request=${id}`,
+    });
   });
   return { token };
 }
@@ -148,13 +155,13 @@ const rowOf = (clinic, r) => ({
   flags: r.red_flags.map((k) => FLAG_LABEL[k] ?? k), status: r.status, patientId: r.patient_id,
   waitingMin: Math.max(0, Math.floor((Date.now() - new Date(r.created_at)) / 60_000)),
   callBy: callbackLabel(clinic, r.due_at), overdue: r.status === 'waiting' && new Date(r.due_at) < new Date(),
-  calledAt: r.called_at ? whenOf(clinic, r.called_at).time : null,
+  calledAt: r.called_at ? whenOf(clinic, r.called_at).time : null, outcome: r.outcome ?? '', handledBy: r.handled_by_name ?? null,
 });
 
 /** The open requests for Today: danger signs first, then the longest waiting. */
 export async function openRequests(clinic) {
   const { rows } = await query(
-    `SELECT * FROM urgent_requests WHERE clinic_id = $1 AND status IN ('waiting', 'called') AND created_at > now() - interval '3 days'
+    `SELECT * FROM urgent_requests WHERE clinic_id = $1 AND status IN ('waiting', 'called') AND created_at > now() - CASE WHEN status = 'waiting' THEN interval '30 days' ELSE interval '3 days' END
       ORDER BY status = 'called', cardinality(red_flags) = 0, created_at LIMIT 50`,
     [clinic.id],
   );
@@ -168,7 +175,7 @@ export async function urgentDesk(clinic, user, { request, patient } = {}) {
   const limit = await limitOf(user, manageScope(user));
   let r = null;
   if (request) {
-    r = isUuid(request) ? (await query('SELECT * FROM urgent_requests WHERE id = $1 AND clinic_id = $2', [request, clinic.id])).rows[0] : null;
+    r = isUuid(request) ? (await query('SELECT r.*, u.name AS handled_by_name FROM urgent_requests r LEFT JOIN clinic_users u ON u.id = r.handled_by WHERE r.id = $1 AND r.clinic_id = $2', [request, clinic.id])).rows[0] : null;
     if (!r) throw new HttpError(404, 'NOT_FOUND', 'That request couldn’t be found.');
   }
   const now = clinicNow(clinic);
@@ -294,18 +301,20 @@ export async function bookUrgent({ clinic, user, ip }, body) {
       x = { service, practitionerId, practitioner: p.display_name || p.name, start: zonedInstant(date, entry.time, data.tz).getTime(), resources: entry.resources[practitionerId] ?? [] };
     }
     const ends = new Date(x.start + x.service.duration_min * 60_000);
-    const reason = request ? [request.problem, `pain ${request.pain}/10`, request.description].filter(Boolean).join(' · ').slice(0, 300) : null;
+    // The danger signs come first: the practitioner must not miss them.
+    const signs = (request?.red_flags ?? []).map((k) => FLAG_LABEL[k] ?? k);
+    const reason = request ? [signs.length && `Danger signs: ${signs.join('; ')}`, request.problem, `pain ${request.pain}/10`, request.description].filter(Boolean).join(' · ').slice(0, 1000) : note;
     const a = (await t.query(
       `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until, resource_ids, status,
                                  confirmed_at, arrived_at, price, deposit, source, booked_by, desk_note, reason, terms, overlap_ok, urgent)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, 0, $14, $15, $16, $17, $18, $19, true) RETURNING *`,
       [
         clinic.id, patient.account_id ?? null, patient.id, x.service.id, x.practitionerId, squeeze, new Date(x.start), ends, new Date(ends.getTime() + x.service.buffer_min * 60_000),
-        x.resources, here ? 'arrived' : 'confirmed', here ? new Date() : null, x.service.price, here ? 'walk_in' : 'desk', user.id, note, reason,
+        // At the desk the note is what the problem is; with a request it is the desk's own remark next to the patient's words.
+        x.resources, here ? 'arrived' : 'confirmed', here ? new Date() : null, x.service.price, here ? 'walk_in' : 'desk', user.id, request ? note : null, reason,
         JSON.stringify(termsNow(clinic)), overlap,
       ],
     )).rows[0];
-    if (here) a.token = await giveToken(t, clinic, a.id);
     await settleWaitlist(t, a);
     await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [clinic.id, patient.id]);
     if (request) {
@@ -316,7 +325,7 @@ export async function bookUrgent({ clinic, user, ip }, body) {
     if (!here) await queueMessage(t, clinic.id, 'booking_confirmed', { appointmentId: a.id });
     // Those not in the clinic yet get a message; those in the waiting room are told by the desk.
     const told = x.tell ? delays.filter((d) => !d.here && d.minutes >= 5) : [];
-    for (const d of told) await queueMessage(t, clinic.id, 'running_late', { appointmentId: d.id, vars: { minutes: String(d.minutes), new_time: d.newTime } });
+    for (const d of told) await queueMessage(t, clinic.id, 'running_late', { appointmentId: d.id, vars: { minutes: String(d.minutes), new_time: d.newTime, reason: ' because of an urgent visit' } });
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: squeeze ? 'appointment.squeezed_in' : 'appointment.booked', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: {

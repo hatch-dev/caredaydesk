@@ -73,7 +73,7 @@ test('a lab test from the consultation to the patient portal', async ({ page, br
   await test.step('Today shows the waiting number and "Ready"; the desk calls', async () => {
     await page.goto(url('today'));
     const row = page.locator('.queue-row', { hasText: 'Asha Rao' });
-    await expect(row.locator('.op-token')).toContainText('1');
+    await expect(row.getByTitle('Queue number')).toHaveText('No. 1');
     await expect(row).toContainText('Ready');
     await row.getByRole('button', { name: 'Call Asha Rao' }).click();
     await expect(page.getByRole('status').first()).toContainText('Number 1, Asha Rao: called.');

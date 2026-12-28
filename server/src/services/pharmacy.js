@@ -36,9 +36,11 @@ export function checkRx(list, errors, at = 'prescription') {
     for (const k of ['route', 'instructions']) if (!row[k]) delete row[k];
     if (quantity != null) row.quantity = quantity;
     if (isUuid(r?.medicineId)) row.medicineId = r.medicineId;
-    return row;
-  }).filter((r) => Object.entries(r).some(([k, v]) => k !== 'medicineId' && v));
-  rows.forEach((r, i) => { if (!r.medicine) errors[`${at}.${i}.medicine`] = 'Enter the medicine'; });
+    const used = Object.entries(row).some(([k, v]) => k !== 'medicineId' && v);
+    // Checked here, by its place on the page: empty rows above it are dropped below.
+    if (used && !row.medicine) errors[`${at}.${i}.medicine`] = 'Enter the medicine';
+    return used ? row : null;
+  }).filter(Boolean);
   if (rows.length > 30) errors[at] = 'Up to 30 medicines';
   return rows;
 }

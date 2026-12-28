@@ -2,9 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Badge, ErrorBox, Loading, Stat } from '../components/ui.jsx';
 import { Empty, ListTable } from '../clinic/pageKit.jsx';
-import { fmtDateTime } from '../format.js';
-
-const size = (n) => (n == null ? '' : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+import { fmtBytes, fmtDateTime } from '../format.js';
 
 export default function SystemHealth() {
   const [data, setData] = useState(null);
@@ -63,14 +61,14 @@ export default function SystemHealth() {
               <div className="mt-4"><Badge tone={tone(data.backups.ok)}>{!data.backups.configured ? 'Not set up' : data.backups.ok ? 'Up to date' : 'Needs attention'}</Badge></div>
               <div className="hint mt-4">
                 {!data.backups.configured ? 'See deploy/README.md, Backups'
-                  : data.backups.lastAt ? `Last ${fmtDateTime(data.backups.lastAt)}${data.backups.lastOk ? '' : ' (failed)'} · ${size((data.backups.dbBytes ?? 0) + (data.backups.filesBytes ?? 0))}`
+                  : data.backups.lastAt ? `Last ${fmtDateTime(data.backups.lastAt)}${data.backups.lastOk ? '' : ' (failed)'} · ${fmtBytes((data.backups.dbBytes ?? 0) + (data.backups.filesBytes ?? 0))}`
                     : data.backups.error}
               </div>
               {data.backups.configured && (
                 <div className="hint">{data.backups.restoreTestAt ? `Restore tested ${fmtDateTime(data.backups.restoreTestAt)}${data.backups.restoreTestOk ? '' : ' (failed)'}` : 'Restore not tested yet'}</div>
               )}
             </div>
-            <Stat label="Patient documents" value={data.documents.count} hint={data.documents.count ? `${size(data.documents.bytes)}, encrypted` : null} />
+            <Stat label="Patient documents" value={data.documents.count} hint={data.documents.count ? `${fmtBytes(data.documents.bytes)}, encrypted` : null} />
             <Stat label="Messages sent (24 h)" value={data.messages24h.sent + data.messages24h.logged} hint={data.messages24h.logged ? `${data.messages24h.logged} in dev log` : null} />
             <Stat label="Failed (24 h)" value={data.messages24h.failed} />
             <Stat label="Admin sessions active" value={data.activeAdminSessions} />

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { BASE } from '../api.js';
+import { DayStatus, RateDialog } from './VisitDay.jsx';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Modal } from '../components/ui.jsx';
@@ -144,6 +145,7 @@ function Bookings() {
   const { data, error, reload } = usePortal('/bookings');
   const [tab, setTab] = useState('upcoming');
   const [cancelling, setCancelling] = useState(null);
+  const [rating, setRating] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
   const [notice, setNotice] = useState(location.state?.notice ?? null); // e.g. after filling in a form
@@ -152,14 +154,24 @@ function Bookings() {
   }, [location, navigate]);
   const list = data?.[tab] ?? [];
   const leave = async (id) => {
-    await portal(`/waitlist/${id}`, { method: 'DELETE' }).catch(() => {});
+    setOfferError(null);
+    try {
+      await portal(`/waitlist/${id}`, { method: 'DELETE' });
+      setNotice('You’re off the waiting list.');
+    } catch (e) {
+      setOfferError(e.message);
+    }
     reload();
   };
   const last = data?.past[0] ?? data?.upcoming.at(-1);
   const decline = async (id) => {
     setOfferError(null);
-    await portal(`/waitlist/${id}/decline`, { method: 'POST' }).catch(() => {});
-    setNotice('Offer turned down. You stay on the waiting list.');
+    try {
+      await portal(`/waitlist/${id}/decline`, { method: 'POST' });
+      setNotice('Offer turned down. You stay on the waiting list.');
+    } catch (e) {
+      setOfferError(e.message);
+    }
     reload();
   };
   // A waiting-list offer: booking it holds the time like any other booking (the first to do so gets it).
@@ -195,7 +207,7 @@ function Bookings() {
           {notice && <p className="alert success mt-12" role="status">{notice}</p>}
           <div className={`pt-list pt-my-list mt-12 ${list.length ? '' : 'empty'}`}>
             {list.map((b) => (
-              <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onBookAgain={() => navigate(`/book/${b.clinic.slug}`)} />
+              <BookingCard key={b.id} b={b} onCancel={() => setCancelling(b)} onChange={reload} onRate={() => setRating(b)} />
             ))}
             {!list.length && (
               <div className="pt-card pt-empty-card">
@@ -246,6 +258,7 @@ function Bookings() {
           )}
         </>
       )}
+      {rating && <RateDialog b={rating} onClose={() => setRating(null)} onDone={() => { setRating(null); setNotice('Thank you. The clinic sees your answer.'); reload(); }} />}
       {cancelling && (
         <CancelDialog
           b={cancelling}
@@ -266,7 +279,7 @@ function Bookings() {
 const STATUS = { cancelled: ['Cancelled', 'danger'], completed: ['Completed', 'ok'], no_show: ['Missed', 'warn'], confirmed: ['Booked', 'ok'],
   arrived: ['Checked in', 'ok'], in_treatment: ['In treatment', 'ok'] };
 
-function BookingCard({ b, onCancel, onBookAgain }) {
+function BookingCard({ b, onCancel, onChange, onRate }) {
   const [label, tone] = STATUS[b.status] ?? [b.status, 'muted'];
   const cur = b.clinic.currency;
   return (
@@ -311,15 +324,22 @@ function BookingCard({ b, onCancel, onBookAgain }) {
           </span>
         )}
       </div>
+      {b.upcoming && b.isToday && <DayStatus b={b} onChange={onChange} />}
       <div className="pt-actions pt-booking-actions">
         {b.upcoming ? (
           <>
             {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceIds}/time?with=${b.practitionerId}&reschedule=${b.id}`}><Icon name="calendar" size={14} />Reschedule</Link>}
-            <button type="button" className="btn sm danger" onClick={onCancel}><Icon name="close" size={14} />Cancel</button>
+            {b.canCancel && <button type="button" className="btn sm danger" onClick={onCancel}><Icon name="close" size={14} />Cancel</button>}
           </>
         ) : (
-          <button type="button" className="btn sm" onClick={onBookAgain}><Icon name="refund" size={14} />Book again</button>
+          <>
+            {/* The same service and practitioner, straight to the times, while the clinic still offers both. */}
+            <Link className="btn sm" to={b.sameAgain ? `/book/${b.clinic.slug}/${b.serviceIds}/time?with=${b.practitionerId}` : `/book/${b.clinic.slug}`}><Icon name="refund" size={14} />Book again</Link>
+            {b.canRate && <button type="button" className="btn sm" onClick={onRate}><Icon name="sparkle" size={14} />Rate this visit</button>}
+            {b.rating && <span className="muted small">You gave {b.rating} of 5 stars</span>}
+          </>
         )}
+        <Link className="btn sm ghost" to={`/my/messages?clinic=${b.clinic.slug}`}><Icon name="message" size={14} />Ask the clinic</Link>
       </div>
     </article>
   );
@@ -426,14 +446,21 @@ function Profile() {
   const [closing, setClosing] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
   const [pwSaved, setPwSaved] = useState(false);
+  const [prefError, setPrefError] = useState(null);
+  const [closeError, setCloseError] = useState(null);
   const signOut = async () => {
     await portal('/auth/sign-out', { method: 'POST' }).catch(() => {});
     setMe({ signedIn: false });
     navigate('/book');
   };
   const savePref = async (k, on) => {
-    const r = await portal('/me/prefs', { method: 'PUT', body: { [k]: on } });
-    setMe((m) => ({ ...m, account: { ...m.account, prefs: r.prefs } }));
+    setPrefError(null);
+    try {
+      const r = await portal('/me/prefs', { method: 'PUT', body: { [k]: on } });
+      setMe((m) => ({ ...m, account: { ...m.account, prefs: r.prefs } }));
+    } catch (e) {
+      setPrefError(e);
+    }
   };
   const self = me.self;
   const prefs = me.account.prefs;
@@ -465,6 +492,7 @@ function Profile() {
               ['mail', 'Email', me.account.email, 'Not added'],
               ['mapPin', 'Address', self?.address, 'Not added'],
               ['alert', 'Allergies', self?.allergies, 'None noted'],
+              ['activity', 'Medicines or conditions', self?.conditions, 'None noted'],
             ].map(([icon, label, value, none]) => (
               <div key={label}>
                 <span className="pt-row-ic blue" aria-hidden="true"><Icon name={icon} size={15} /></span>
@@ -513,6 +541,7 @@ function Profile() {
       <section className="pt-card" aria-labelledby="prefs-title">
         <h2 id="prefs-title" className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Contact preferences</h2>
         <p className="muted small pt-card-sub">Booking confirmations are always sent, even with these off.</p>
+        {prefError && <p className="alert error mt-8" role="alert">That wasn’t saved: {prefError.message}</p>}
         <div className="pt-switches mt-12">
           {[['whatsapp', 'Reminders by WhatsApp', 'message'], ['sms', 'Reminders by SMS', 'phone'], ['email', 'Receipts and reminders by email', 'mail'], ['followups', 'Follow-up reminders from my clinic', 'bell']].map(([k, label, icon]) => (
             <label key={k} className="pt-switch-row">
@@ -570,11 +599,12 @@ function Profile() {
           actions={
             <>
               <button type="button" className="btn" onClick={() => setClosing(false)}>Keep account</button>
-              <button type="button" className="btn danger-solid" onClick={async () => { await portal('/me/close', { method: 'POST' }); await reload(); setClosing(false); }}>Request closure</button>
+              <button type="button" className="btn danger-solid" onClick={async () => { try { await portal('/me/close', { method: 'POST' }); await reload(); setClosing(false); } catch (e) { setCloseError(e); } }}>Request closure</button>
             </>
           }
         >
           <p>We'll close your account and remove your details. Clinics keep the medical records they must keep by law.</p>
+          <ErrorBox error={closeError} />
         </Modal>
       )}
     </PortalPage>
@@ -585,6 +615,8 @@ function Profile() {
 function PersonForm({ person, self = false, email: emailNow = '', accountMobile = '', relations, genders, onCancel, onSaved }) {
   const [v, setV] = useState(personForm(person, accountMobile));
   const [email, setEmail] = useState(emailNow ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const emailChanged = self && !!emailNow && email.toLowerCase() !== emailNow.toLowerCase();
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState(null);
@@ -596,7 +628,7 @@ function PersonForm({ person, self = false, email: emailNow = '', accountMobile 
     setBusy(true);
     setErrors({});
     try {
-      if (self) await portal('/me', { method: 'PUT', body: { ...v, email } });
+      if (self) await portal('/me', { method: 'PUT', body: { ...v, email, ...(emailChanged ? { currentPassword } : {}) } });
       else if (person) await portal(`/me/family/${person.id}`, { method: 'PUT', body: v });
       else await portal('/me/family', { method: 'POST', body: v });
       await onSaved();
@@ -648,11 +680,19 @@ function PersonForm({ person, self = false, email: emailNow = '', accountMobile 
           <div className="pt-two">
             <MobileField id="self-mobile" required value={v.mobile} error={errors.mobile} onChange={(m) => setV((x) => ({ ...x, mobile: m }))} />
             <div className="field">
-              <label htmlFor="self-email">Email <span className="opt">Optional</span></label>
-              <input id="self-email" className="input" type="email" placeholder="e.g. priya@gmail.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
+              <label htmlFor="self-email">Email {emailNow ? <span className="req" aria-hidden="true">*</span> : <span className="opt">Optional</span>}</label>
+              <input id="self-email" className="input" type="email" placeholder="e.g. priya@gmail.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} aria-invalid={!!errors.email} />
               <FieldErr msg={errors.email} />
             </div>
           </div>
+          {emailChanged && (
+            <div className="field">
+              <label htmlFor="self-password">Your password <span className="req" aria-hidden="true">*</span></label>
+              <input id="self-password" className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} aria-invalid={!!errors.currentPassword} aria-describedby="self-password-hint" />
+              {!errors.currentPassword && <p id="self-password-hint" className="hint">To change the email you sign in with. We’ll tell your old address.</p>}
+              <FieldErr msg={errors.currentPassword} />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="self-address">Address <span className="opt">Optional</span></label>
             <input id="self-address" className="input" placeholder="e.g. 14, 2nd Cross, Indiranagar, Bengaluru" value={v.address} onChange={set('address')} />
@@ -664,6 +704,10 @@ function PersonForm({ person, self = false, email: emailNow = '', accountMobile 
       <div className="field">
         <label htmlFor={`${idp}-allergies`}>Allergies <span className="opt">Optional</span></label>
         <TagInput id={`${idp}-allergies`} placeholder="Type one and press Enter" maxLength={300} value={v.allergies} onChange={(t) => set('allergies')({ target: { value: t } })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${idp}-conditions`}>Current medicines or conditions <span className="opt">Optional</span></label>
+        <TagInput id={`${idp}-conditions`} placeholder="Type one and press Enter" maxLength={500} value={v.conditions} onChange={(t) => set('conditions')({ target: { value: t } })} />
       </div>
       {errors.form && <p className="alert error">{errors.form}</p>}
       {removeError && <p className="alert error">{removeError.message}</p>}

@@ -1,6 +1,6 @@
 // What the visit and the patient record show of the lab, the pharmacy and referrals, and the forms to order tests, to
 // write the rows of a prescription and to change one after signing.
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
@@ -129,48 +129,79 @@ export const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '', r
 const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', duration: 'For how long', route: 'How to take', quantity: 'Quantity', instructions: 'Instructions' };
 const RX_PH = { medicine: 'e.g. Amoxicillin', dose: 'e.g. 500 mg', frequency: 'e.g. Twice a day', duration: 'e.g. 5 days', quantity: 'e.g. 10', instructions: 'e.g. After food' };
 
-/** The rows of a prescription. Medicines on the clinic's list are suggested; anything else can still be typed. */
-export function RxRows({ rows, routes = [], errors, onChange, locked = false }) {
+const RX_USUAL = {
+  frequency: ['Once a day', 'Twice a day', '3 times a day', '4 times a day', 'Every 6 hours', 'Every 8 hours', 'At night', 'In the morning', 'When needed'],
+  instructions: ['After food', 'Before food', 'With food', 'On an empty stomach', 'At bedtime', 'Apply on the skin'],
+};
+/** What the record says the patient reacts to, and the entry that names this medicine. */
+export const allergiesOf = (alerts = []) => alerts.filter((a) => /^allerg/i.test(a));
+const clashOf = (medicine, allergies) => {
+  const words = medicine.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
+  return allergies.find((a) => words.some((w) => a.toLowerCase().includes(w)));
+};
+
+/**
+ * The rows of a prescription. Medicines on the clinic's list, and those the practitioner has written before (`known`), are
+ * suggested; anything else can still be typed. A medicine the patient's `alerts` name as an allergy is marked.
+ */
+export function RxRows({ rows, routes = [], errors, onChange, locked = false, known = [], alerts = [] }) {
   const meta = useClinicMeta();
+  const id = useId();
   const suggest = meta.modules?.pharmacy !== false && !locked;
-  const set = (i, patch, k) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)), `prescription.${i}.${k}`);
+  const allergies = allergiesOf(alerts);
+  const set = (i, patch, k) => onChange(rows.map((r, j) => {
+    if (j !== i) return r;
+    const next = { ...r, ...patch };
+    // Written before: its usual dose, how often and for how long, unless something is there already.
+    const usual = k === 'medicine' && known.find((m) => m.medicine.toLowerCase() === next.medicine.trim().toLowerCase());
+    if (usual) for (const f of ['dose', 'frequency', 'duration', 'route', 'instructions']) next[f] ||= usual[f] ?? '';
+    return next;
+  }), `prescription.${i}.${k}`);
   return (
+    <>
     <ol className="cs-rx">
-      {rows.map((r, i) => (
+      {rows.map((r, i) => {
+        const clash = clashOf(r.medicine ?? '', allergies);
+        return (
         // eslint-disable-next-line react/no-array-index-key
-        <li key={i}>
+        <li key={i} className={clash ? 'rx-clash' : undefined}>
           <span className="cs-rx-no" aria-hidden="true">{i + 1}</span>
           <div className="cs-rx-fields">
             {Object.keys(EMPTY_RX).map((k) => {
-              const props = { 'aria-label': `${RX_LABEL[k]} ${i + 1}`, maxLength: k === 'instructions' ? 300 : 120, placeholder: RX_PH[k] };
+              const props = { 'aria-label': `${RX_LABEL[k]} ${i + 1}`, maxLength: k === 'instructions' ? 300 : 120, placeholder: locked ? '' : RX_PH[k], autoComplete: 'off', list: RX_USUAL[k] && `${id}-${k}` };
               return (
                 <div key={k} className={`cs-rx-field rx-${k}`}>
                   <span className="cs-rx-label" aria-hidden="true">{RX_LABEL[k]}</span>
                   {k === 'medicine' && suggest ? (
-                    <MedicineSearch inputProps={props} placeholder={RX_PH.medicine} value={r.medicine ?? ''} onText={(v) => set(i, { medicine: v, medicineId: undefined }, k)} onPick={(m) => set(i, { medicine: m.name, medicineId: m.id }, k)} />
+                    <MedicineSearch inputProps={props} known={known} value={r.medicine ?? ''} onText={(v) => set(i, { medicine: v, medicineId: undefined }, k)} onPick={(m) => set(i, { medicine: m.name, medicineId: m.id }, k)} />
                   ) : k === 'route' ? (
                     <select className="input" aria-label={props['aria-label']} value={r.route ?? ''} onChange={(e) => set(i, { route: e.target.value }, k)}><option value="">Not said</option>{routes.map((x) => <option key={x}>{x}</option>)}</select>
-                  ) : <input className="input" {...props} inputMode={k === 'quantity' ? 'decimal' : undefined} value={r[k] ?? ''} onChange={(e) => set(i, { [k]: e.target.value }, k)} />}
+                  ) : <input className="input" {...props} list={k === 'medicine' ? `${id}-medicines` : props.list} inputMode={k === 'quantity' ? 'decimal' : undefined} value={r[k] ?? ''} onChange={(e) => set(i, { [k]: e.target.value }, k)} />}
                   <FieldError error={errors[`prescription.${i}.${k}`]} />
                 </div>
               );
             })}
+            {clash && <p className="rx-clash-text" role="alert">Check first. The record says: {clash}</p>}
           </div>
           {!locked && <button type="button" className="btn sm cs-rx-x" aria-label={`Remove medicine ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>×</button>}
         </li>
-      ))}
+        );
+      })}
     </ol>
+    <datalist id={`${id}-medicines`}>{known.map((m) => <option key={m.medicine} value={m.medicine} />)}</datalist>
+    {Object.entries(RX_USUAL).map(([k, list]) => <datalist key={k} id={`${id}-${k}`}>{list.map((x) => <option key={x} value={x} />)}</datalist>)}
+    </>
   );
 }
 
 /** After signing: a new prescription takes the place of the one in force, with the reason. */
-export function RevisePrescription({ appointmentId, routes, inForce, onClose, onDone }) {
+export function RevisePrescription({ appointmentId, routes, alerts, inForce, onClose, onDone }) {
   const now = useClinicData(inForce ? `/prescriptions/${inForce.id}` : null);
   if (inForce && !now.data) return now.error ? <ErrorBox error={now.error} /> : null;
   const start = (now.data?.items ?? []).map((i) => ({ ...EMPTY_RX, ...Object.fromEntries(Object.keys(EMPTY_RX).map((k) => [k, i[k] ?? ''])), medicineId: i.listed?.id }));
-  return <ReviseForm {...{ appointmentId, routes, inForce, onClose, onDone, start }} />;
+  return <ReviseForm {...{ appointmentId, routes, alerts, inForce, onClose, onDone, start }} />;
 }
-function ReviseForm({ appointmentId, routes, inForce, onClose, onDone, start }) {
+function ReviseForm({ appointmentId, routes, alerts, inForce, onClose, onDone, start }) {
   const [rows, setRows] = useState(start.length ? start : [{ ...EMPTY_RX }]);
   const [reason, setReason] = useState('');
   const act = useAct();
@@ -181,7 +212,7 @@ function ReviseForm({ appointmentId, routes, inForce, onClose, onDone, start }) 
   return (
     <Modal wide title={inForce ? 'Change the prescription' : 'Write a prescription'} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : 'Sign prescription'}</button></>}>
       {inForce && <p className="muted small mb-16">The one in force is kept on the record as replaced.</p>}
-      <RxRows rows={rows} routes={routes} errors={act.errors} onChange={(v, k) => { setRows(v); if (k) act.clear(k); }} />
+      <RxRows rows={rows} routes={routes} alerts={alerts} errors={act.errors} onChange={(v, k) => { setRows(v); if (k) act.clear(k); }} />
       <button type="button" className="btn sm mt-12" onClick={() => setRows((x) => [...x, { ...EMPTY_RX }])}>+ Add medicine</button>
       {inForce && <Field label="Why is it changed?" error={act.errors.reason} htmlFor="rx-why" className="mt-12"><input id="rx-why" className="input" maxLength={200} value={reason} onChange={(e) => { setReason(e.target.value); act.clear('reason'); }} /></Field>}
       <ErrorBox error={act.failure} />

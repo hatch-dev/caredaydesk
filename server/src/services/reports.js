@@ -1,6 +1,8 @@
 // Reports (A01) for owners and managers; practitioners with "own only" see their own figures. One date range (in the
 // clinic's time zone) and filters by practitioner, service and booking source apply to every section:
-// Overview, Appointments, No-shows, Daily collections, Receivables, Practitioner revenue and Service mix.
+// Overview, Appointments, No-shows, Daily collections, Receivables, Practitioner revenue and Service mix. The other
+// sections of the page (tax, discounts, cancellations, new patients, busiest hours, waiting, booked hours) are in
+// reportSections.js, with the same filters.
 //
 // Money counts only confirmed payments: desk payments (recorded offline, reconciled or flagged) and online payments
 // the gateway confirmed. Pending online payments are left out. Refunds are the ones paid out or confirmed by the
@@ -23,7 +25,7 @@ const LIST_LIMIT = 1000;
 const scopeOf = (user) => user.permissions?.['reports.view'] ?? 'none';
 
 /** The range and filters, checked. A practitioner with "own only" is always filtered to themself. */
-function filtersOf(clinic, user, q) {
+export function filtersOf(clinic, user, q) {
   const scope = scopeOf(user);
   if (!['all', 'own'].includes(scope)) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include reports.');
   const today = clinicToday(clinic);
@@ -43,20 +45,22 @@ function filtersOf(clinic, user, q) {
 }
 
 /** SQL conditions on an appointment alias, with their parameters numbered from `n`. */
-function apptWhere(f, alias, n) {
+export function apptWhere(f, alias, n) {
   const parts = [];
   const params = [];
   for (const [col, v] of [['practitioner_id', f.practitioner], ['service_id', f.service], ['source', f.source]]) {
     if (v) {
       params.push(v);
-      parts.push(`${alias}.${col} = $${n + params.length - 1}`);
+      const p = `$${n + params.length - 1}`;
+      // A visit with several services counts for each of them.
+      parts.push(col === 'service_id' ? `(${alias}.service_id = ${p}::uuid OR ${p}::uuid = ANY(${alias}.extra_service_ids))` : `${alias}.${col} = ${p}`);
     }
   }
   return { sql: parts.length ? ` AND ${parts.join(' AND ')}` : '', params };
 }
 
-const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-function daysOf(from, to) {
+export const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+export function daysOf(from, to) {
   const out = [];
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
@@ -75,8 +79,8 @@ export async function reports(clinic, user, q = {}) {
   const [appts, desk, online, creditRefunds, gatewayRefunds, invoiced, items, open, options] = await Promise.all([
     query(
       `SELECT a.id, a.starts_at, to_char(a.starts_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, to_char(a.starts_at AT TIME ZONE $4, 'HH24:MI') AS time,
-              a.status, a.source, a.ref, a.deposit_outcome, a.cancel_reason, a.practitioner_id, a.service_id,
-              p.name AS patient, s.name AS service, coalesce(u.display_name, u.name) AS practitioner
+              a.status, a.source, a.ref, a.deposit_outcome, a.cancel_reason, a.practitioner_id, a.service_id, a.extra_service_ids,
+              p.name AS patient, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
          LEFT JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE a.clinic_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3 AND a.status NOT IN ('held', 'released')
@@ -151,6 +155,7 @@ export async function reports(clinic, user, q = {}) {
     id: a.id, date: a.day, time: a.time, patient: a.patient ?? '—', service: a.service, practitioner: a.practitioner ?? '—',
     source: a.source, sourceLabel: SOURCES[a.source] ?? a.source, status: a.status, statusLabel: STATUS[a.status] ?? a.status,
     ref: a.ref, depositOutcome: a.deposit_outcome, cancelReason: a.cancel_reason, practitionerId: a.practitioner_id, serviceId: a.service_id,
+    serviceIds: [a.service_id, ...(a.extra_service_ids ?? [])],
   }));
   const count = (pred) => rows.filter(pred).length;
   const cancelled = count((a) => a.status === 'cancelled');
@@ -212,9 +217,9 @@ export async function reports(clinic, user, q = {}) {
 
   // ---------------------------------------------------------------- service mix (booked, not cancelled)
   const serviceNames = new Map(services.rows.map((s) => [s.id, s.name]));
-  const mixIds = [...new Set([...rows.filter((a) => a.status !== 'cancelled').map((a) => a.serviceId), ...items.rows.map((i) => i.service_id).filter(Boolean)])];
+  const mixIds = [...new Set([...rows.filter((a) => a.status !== 'cancelled').flatMap((a) => a.serviceIds), ...items.rows.map((i) => i.service_id).filter(Boolean)])];
   const serviceMix = mixIds.map((id) => {
-    const n = rows.filter((a) => a.status !== 'cancelled' && a.serviceId === id).length;
+    const n = rows.filter((a) => a.status !== 'cancelled' && a.serviceIds.includes(id)).length;
     return { id, name: serviceNames.get(id) ?? items.rows.find((i) => i.service_id === id)?.name ?? 'Service', appointments: n, share: rate(n, booked),
       invoiced: sum(items.rows.filter((i) => i.service_id === id), 'amount') };
   }).sort((a, b) => b.appointments - a.appointments || b.invoiced - a.invoiced || a.name.localeCompare(b.name));
@@ -271,7 +276,7 @@ export async function homeStats(clinic, user) {
   // The count tiles above the charts. Own scope: the practitioner's own bookings, patients and bills.
   const me = f.practitioner;
   const ownA = me ? ' AND a.practitioner_id = $2' : '';
-  const next7 = zonedInstant(addDays(today, 8), '00:00', tz);
+  const next7 = zonedInstant(addDays(today, 7), '00:00', tz);
   const countsQ = Promise.all([
     query(`SELECT count(*)::int AS n FROM appointments a WHERE a.clinic_id = $1 AND a.status = 'confirmed' AND a.starts_at >= now() AND a.starts_at < $${me ? 3 : 2}${ownA}`,
       me ? [clinic.id, me, next7] : [clinic.id, next7]),

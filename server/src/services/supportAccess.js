@@ -38,7 +38,7 @@ export async function requestSupport({ clinic, admin, ip }, body) {
     await t.query('SELECT 1 FROM clinics WHERE id = $1 FOR UPDATE', [clinic.id]);
     if ((await t.query(`SELECT 1 FROM support_access_requests WHERE clinic_id = $1 AND ${LIVE}`, [clinic.id])).rowCount) throw conflict('There is already a request for this clinic.');
     const r = (await t.query('INSERT INTO support_access_requests (clinic_id, requested_by, reason, hours) VALUES ($1, $2, $3, $4) RETURNING *', [clinic.id, admin.id, v.reason, v.hours])).rows[0];
-    await audit({ actorId: admin.id, action: 'support_access.requested', clinicId: clinic.id, meta: v, ip }, t);
+    await audit({ actorId: admin.id, action: 'support_access.requested', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, meta: v, ip }, t);
     return json(r);
   });
 }
@@ -81,13 +81,13 @@ export async function openSupport({ clinic, admin, ip, userAgent }) {
       `INSERT INTO clinic_sessions (token_hash, clinic_id, clinic_user_id, stage, ip, user_agent, expires_at, support_request_id) VALUES ($1, $2, $3, 'active', $4, $5, least($6, now() + make_interval(hours => $7)), $8)`,
       [sha256(token), clinic.id, owner.id, ip, userAgent, r.expires_at, config.clinicSessionMaxHours, r.id],
     );
-    await audit({ actorId: admin.id, action: 'support_access.opened', clinicId: clinic.id, meta: { reason: r.reason }, ip }, t);
+    await audit({ actorId: admin.id, action: 'support_access.opened', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, meta: { reason: r.reason }, ip }, t);
   });
   return token;
 }
 
 // What support may open: the clinic's setup and its staff, not the pages that show patients.
-const SUPPORT_PATHS = /^\/(meta|alerts|notifications|setup|booking-rules|special-bookings|tax|payments|forms(\/[^/]+)?|profile(\/specialties)?|hours|rooms|services(\/[^/]+)?|service-form|schedules|staff(\/roles(\/[^/]+)?|\/[^/]+(\/hours)?)?)\/?$/;
+const SUPPORT_PATHS = /^\/(meta|alerts|notifications|setup|booking-rules|special-bookings|tax|payments|day-summary|forms(\/[^/]+)?|profile(\/specialties)?|hours|rooms|services(\/[^/]+)?|service-form|schedules|staff(\/roles(\/[^/]+)?|\/[^/]+(\/hours)?)?)\/?$/;
 /** Refuses everything else, and every change. */
 export function guardSupport(req) {
   if (req.method !== 'GET') throw new HttpError(403, 'SUPPORT_VIEW_ONLY', 'Support access is view only.');

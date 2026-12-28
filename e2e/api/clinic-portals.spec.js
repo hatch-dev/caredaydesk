@@ -84,7 +84,7 @@ test('each portal opens only for its role, and never for another clinic', async 
   }
   // Lab, pharmacy and finance staff have no patients, calendar or notes.
   for (const role of ['lab', 'pharmacy', 'finance']) {
-    for (const path of ['/patients', '/today', `/patients/${patient}`]) expect((await who[role].get(at(path))).status, `${role} ${path}`).toBe(403);
+    for (const path of ['/patients', '/today', '/feedback', '/questions', '/appointments', '/prescribing', `/patients/${patient}`]) expect((await who[role].get(at(path))).status, `${role} ${path}`).toBe(403);
   }
   expect((await who.lab.get(at('/home/mine'))).json.kind).toBe('lab');
   expect((await who.pharmacy.get(at('/home/mine'))).json.kind).toBe('pharmacy');
@@ -275,6 +275,13 @@ test('a prescription: signed with the note, dispensed from batches, a different 
   expect(form.charges.map((x2) => x2.name)).toEqual(['Azithromycin 500 mg × 5']);
   const inv = ok(await who.reception.post(at(`/patients/${patient}/invoices`), { items: [], charges: [form.charges[0].id] }), 201);
   expect(ok(await who.finance.get(at(`/invoices/${inv.id}`))).invoice).toMatchObject({ subtotal: 125 });
+
+  // The next visit repeats the prescription in force, never the one it replaced; once cancelled there is nothing to repeat.
+  const later = await walkIn();
+  const before = async () => ok(await who.owner.get(at(`/visits/${later}`))).previous.flatMap((p) => p.prescription);
+  expect(await before()).toEqual([{ ...row, quantity: 6 }]);
+  ok(await who.owner.post(at(`/prescriptions/${next.id}/cancel`), { reason: 'Allergic' }));
+  expect(await before()).toEqual([]);
 });
 
 test('expenses: submitted with a bill, decided by someone else, counted against collections', async () => {
@@ -317,10 +324,10 @@ test('referrals to a colleague and outside, the waiting room, and modules turned
   // Numbers in the order they arrive; the nurse says who is ready; a call is shown.
   const id = await walkIn();
   let a = ok(await who.reception.get(at('/today'))).queue.find((x) => x.id === id);
-  expect(a.token).toBe(3);
+  expect(a.token).toBe(4);
   ok(await who.nurse.post(at(`/visits/${id}/check-in`), { identityConfirmed: true }));
   ok(await who.nurse.post(at(`/visits/${id}/notes`), { vitals: { spo2: '97', resp: '18', pain: '0', height: '165' } }));
-  expect((await who.nurse.post(at(`/visits/${id}/notes`), { vitals: { spo2: '20', pain: '11' } })).error.fields).toEqual({ 'vitals.spo2': 'Enter 40 to 100', 'vitals.pain': 'Enter 0 to 10' });
+  expect((await who.nurse.post(at(`/visits/${id}/notes`), { vitals: { spo2: '20', pain: '11' } })).error.fields).toEqual({ 'vitals.spo2': 'Enter 50 to 100', 'vitals.pain': 'Enter 0 to 10' });
   ok(await who.nurse.post(at(`/visits/${id}/ready`), { note: 'In room 1' }));
   expect((await who.owner.get(at('/notifications'))).json.items[0]).toMatchObject({ title: 'Ready for you: Asha Rao', body: 'In room 1' });
   ok(await who.reception.post(at(`/appointments/${id}/call`)));

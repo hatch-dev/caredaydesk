@@ -135,7 +135,11 @@ function PatientForm({ form, record }) {
     if (r) {
       const id = r.patient.id;
       if (!editing && params.get('then') === 'urgent') return navigate(to(`urgent?patient=${id}${params.get('request') ? `&request=${params.get('request')}` : ''}`));
-      if (!editing && params.get('then') === 'book') return navigate(to(`appointments/new?patient=${id}`));
+      if (!editing && params.get('then') === 'book') {
+        const q = new URLSearchParams(params.get('with') ?? '');
+        q.set('patient', id);
+        return navigate(to(`appointments/new?${q}`));
+      }
       const notice = editing ? (r.changed.length ? `Saved: ${r.changed.join(', ')}.` : 'No changes to save.') : `Registered ${r.patient.name} · ${r.patient.patientNo}.`;
       navigate(to(`patients/${id}`), { state: { notice } });
     }
@@ -153,6 +157,8 @@ function PatientForm({ form, record }) {
     setFamilyOk(true);
   };
   const prefs = values.prefs;
+  // The account holder's own choices win over the desk's, so they are only shown here.
+  const ownPrefs = !!p?.hasAccount && p.relation === 'self';
   const setPref = (k, v) => set('prefs', { ...prefs, [k]: v });
   const invalid = (k) => ({ 'aria-invalid': !!errors[k] });
   const cancelTo = editing ? to(`patients/${p.id}`) : to('patients');
@@ -281,15 +287,15 @@ function PatientForm({ form, record }) {
 
         <section className="pt-card">
           <h2 className="pt-card-h"><span className="pt-ic amber"><Icon name="bell" size={16} /></span>Reminders</h2>
-          <p className="muted small pt-card-sub">How the patient gets booking reminders.</p>
+          <p className="muted small pt-card-sub">{ownPrefs ? 'The patient chooses this in their portal account.' : 'How the patient gets booking reminders.'}</p>
           <div className="pt-remind mt-12">
             <label className={`pt-radio ${prefs.whatsapp ? 'on' : ''}`}>
-              <input type="checkbox" checked={!!prefs.whatsapp} onChange={(e) => setPref('whatsapp', e.target.checked)} />
+              <input type="checkbox" checked={!!prefs.whatsapp} disabled={ownPrefs} onChange={(e) => setPref('whatsapp', e.target.checked)} />
               <Icon name="message" size={17} />
               <span>WhatsApp</span>
             </label>
             <label className={`pt-radio ${prefs.sms ? 'on' : ''}`}>
-              <input type="checkbox" checked={!!prefs.sms} onChange={(e) => setPref('sms', e.target.checked)} />
+              <input type="checkbox" checked={!!prefs.sms} disabled={ownPrefs} onChange={(e) => setPref('sms', e.target.checked)} />
               <Icon name="phone" size={17} />
               <span>SMS</span>
             </label>

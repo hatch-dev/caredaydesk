@@ -87,7 +87,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await phone.getByLabel(/^Gender/).selectOption('Female');
     await phone.getByLabel(/I agree to the clinic's terms/).check();
     // What they answered comes along.
-    await expect(phone.getByLabel('What’s the emergency?')).toHaveValue('Bleeding · pain 7/10 · Broken tooth');
+    await expect(phone.getByLabel('What’s the emergency?')).toHaveValue('Danger signs: Heavy bleeding that doesn’t stop · Bleeding · pain 7/10 · Broken tooth');
     await phone.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(phone.getByRole('heading', { name: "You're booked" }).first()).toBeVisible();
     await expect(phone.locator('.pt-ticket-main')).toContainText('13:00');

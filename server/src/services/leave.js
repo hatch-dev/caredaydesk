@@ -20,7 +20,7 @@ import { sendEmail } from '../lib/messaging.js';
 import { renderEmail } from '../lib/emailTemplate.js';
 import { clinicAppLink } from '../config.js';
 import { clinicToday } from './staff.js';
-import { outsideHours } from './affected.js';
+import { outsideHoursFor } from './affected.js';
 import { DAYS } from './clinicWorkspace.js';
 import { loadRoles } from './roles.js';
 
@@ -372,7 +372,7 @@ export async function decideLeave(ctx, id, decision, body) {
     });
   }
   // Approved for a practitioner: the bookings that no longer fit, to move or hand to a colleague.
-  const outside = saved.status === 'approved' && saved.person_practitioner ? await outsideHours(clinic, { practitionerId: saved.clinic_user_id }) : [];
+  const outside = saved.status === 'approved' && saved.person_practitioner ? await outsideHoursFor(clinic, ctx.user, { practitionerId: saved.clinic_user_id }) : [];
   const message = saved.status === 'pending' ? `Approved. It now goes to a manager.` : saved.status === 'approved' ? `Approved ${saved.person_name}'s leave.` : `Turned down ${saved.person_name}'s leave.`;
   return { request: requestJson(saved, clinic, user, next), message, outside };
 }

@@ -296,8 +296,10 @@ export async function inviteStaff(ctx, body) {
 const inviteJson = (sent) => ({ status: sent.status, expiresAt: sent.expiresAt, email: sent.email?.status, sms: sent.sms?.status ?? null, link: sent.link });
 
 /** The link of someone's open invite, to copy and pass on (A03.3). */
-export async function inviteLink(clinic, id) {
+export async function inviteLink(clinic, id, user) {
   const u = await loadStaff(clinic.id, id);
+  // The link sets the password of the account, so the same people may copy it as may send it.
+  if (managesClinic(roleRowOf(u)) && user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can copy the invite of someone who manages the clinic.');
   if (u.status !== 'invited') throw new HttpError(409, 'NOT_INVITED', u.status === 'active' ? 'They have already joined.' : 'Reactivate them first.');
   const inv = (
     await query(

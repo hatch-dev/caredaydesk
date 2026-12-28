@@ -12,6 +12,7 @@ import { backupStatus } from '../lib/backups.js';
 import { require2faOf } from './roles.js';
 import { clinicToday } from './staff.js';
 import { closeIfHandled } from './patientAccount.js';
+import { sharedChange, sharedLabel } from './auditLabels.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id ?? ''));
 
@@ -37,21 +38,21 @@ const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] 
 const AREA_SQL = `(CASE ${AREA_PREFIX.map(([p, a]) => `WHEN l.action LIKE '${p}%' THEN '${a}'`).join(' ')} ELSE 'settings' END)`;
 
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
+// Workspace, staff, role, sign-in and support-access entries are named in auditLabels.js (the platform admin shows them too).
 const LABELS = {
   'visit.addendum': 'Addendum to signed notes', 'invoice.line_added': 'Invoice item added', 'invoice.line_removed': 'Invoice item removed',
-  'clinic_auth.device_trusted': 'Device trusted for sign-in', 'portal.profile_updated': 'Patient updated their profile',
+  'portal.profile_updated': 'Patient updated their profile',
   'portal.prefs_updated': 'Patient changed contact preferences', 'portal.family_added': 'Patient added a family member',
   'portal.family_updated': 'Patient updated a family member', 'portal.family_removed': 'Patient removed a family member',
   'portal.password_changed': 'Patient changed their password', 'portal.data_downloaded': 'Patient downloaded their data', 'portal.close_requested': 'Patient asked to close their account',
-  'clinic_auth.sign_in': 'Signed in', 'clinic_auth.password_ok': 'Password accepted', 'clinic_auth.failed': 'Sign-in failed', 'clinic_auth.locked': 'Locked out',
-  'clinic_auth.sign_out': 'Signed out', 'clinic_auth.mfa_too_many_attempts': 'Too many wrong codes', 'clinic_auth.two_step_set_up': '2-step sign-in set up',
-  'clinic_auth.password_reset_requested': 'Password reset requested', 'clinic_auth.password_reset': 'Password reset', 'clinic_auth.password_changed': 'Password changed', 'clinic_auth.signed_out_others': 'Signed out on other devices',
   'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.squeezed_in': 'Urgent visit squeezed in',
   'urgent.requested': 'Urgent request from a patient', 'urgent.called': 'Urgent request: patient called back', 'urgent.sent_to_emergency': 'Urgent request: sent to an emergency department', 'urgent.closed': 'Urgent request closed', 'appointment.rescheduled': 'Appointment rescheduled',
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
   'appointment.cancel': 'Appointment cancelled', 'appointment.reassigned': 'Appointment moved to another practitioner',
   'patient.registered': 'Patient registered', 'patient.registration_link_sent': 'Self-registration link sent', 'patient.self_registered': 'Patient registered themselves', 'patient.updated': 'Patient details changed', 'patient.form_captured': 'Form filled at the desk', 'patient.form_viewed': 'Signed form opened',
-  'waitlist.added': 'Added to the waiting list', 'waitlist.offered': 'Waiting-list offer sent', 'waitlist.offer_declined': 'Waiting-list offer turned down',
+  'waitlist.added': 'Added to the waiting list', 'waitlist.removed': 'Taken off the waiting list', 'appointment.undo_no_show': 'No-show undone', 'day.reopened': 'Day reopened', 'waitlist.offered': 'Waiting-list offer sent', 'waitlist.offer_declined': 'Waiting-list offer turned down',
+  'document.letter_issued': 'Letter issued', 'document.letter_withdrawn': 'Letter withdrawn', 'visit.rx_set_saved': 'Prescription set saved', 'visit.rx_set_removed': 'Prescription set removed',
+  'desk.queue_screen': 'Waiting-room screen link',
   'visit.viewed_not_treating': 'Clinical record viewed', 'visit.summary_shared': 'Visit summary shared', 'visit.summary_unshared': 'Visit summary unshared',
   'document.uploaded': 'Document added', 'document.viewed': 'Document opened', 'document.shared': 'Document shared with the patient',
   'document.unshared': 'Document no longer shared', 'document.removed': 'Document removed', 'document.blocked': 'Upload blocked (virus)', 'visit.signed': 'Visit signed', 'visit.closed': 'Visit closed', 'plan.revised': 'Treatment plan revised',
@@ -59,10 +60,9 @@ const LABELS = {
   'invoice.issued': 'Invoice issued', 'invoice.discount': 'Discount changed', 'payment.recorded': 'Payment recorded', 'payments.reconciled': 'Payments reconciled',
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
-  'message.resent': 'Message sent again',
-  'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.own_mobile': 'Own mobile number changed', 'staff.team_details': 'Department or job title changed',
-  'staff.leave': 'Leave or hours changed', 'staff.leave_added': 'Leave or date change added', 'staff.leave_changed': 'Leave or date change edited', 'staff.leave_removed': 'Leave or date change removed', 'staff.deactivated': 'Staff deactivated',
-  'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager', 'staff.ownership_transferred': 'Ownership transferred',
+  'message.question_asked': 'Question from a patient', 'message.question_answered': 'Question answered', 'message.question_done': 'Question marked done', 'message.questions_switched': 'Patient questions',
+  'appointment.patient_said': 'Patient said they’re here or late', 'appointment.rated': 'Visit rated by the patient',
+  'message.resent': 'Message sent again', 'invoice.reminded': 'Payment reminder sent', 'invoice.exported': 'Invoices downloaded', 'day.summary_sent': 'End-of-day summary emailed',
   'leave.requested': 'Leave requested', 'leave.approved': 'Leave approved', 'leave.approved_by_lead': 'Leave approved by team lead', 'leave.rejected': 'Leave turned down', 'leave.cancelled': 'Leave cancelled',
   'task.created': 'Task given', 'task.updated': 'Task changed', 'task.done': 'Task done', 'task.reopened': 'Task reopened', 'task.cancelled': 'Task cancelled',
   'task.assigned': 'Task given', 'task.reassigned': 'Task passed to someone else', 'task.started': 'Task started', 'task.not_done': 'Task couldn’t be done',
@@ -73,10 +73,8 @@ const LABELS = {
   'task_template.created': 'Task template added', 'task_template.updated': 'Task template changed', 'task_template.removed': 'Task template removed',
   'team.created': 'Team added', 'team.updated': 'Team changed', 'team.removed': 'Team removed',
   'department.created': 'Department added', 'department.updated': 'Department renamed', 'department.removed': 'Department removed',
-  'role.created': 'Role created', 'role.updated': 'Role permissions changed', 'role.reset': 'Role reset to default', 'role.deleted': 'Role deleted',
-  'clinic.updated': 'Settings changed', 'clinic.created': 'Workspace created', 'clinic.invite_sent': 'Owner invited', 'clinic.invite_accepted': 'Invite accepted',
-  'clinic.modules_changed': 'Specialties changed', 'clinic.activity_viewed': 'Workspace activity viewed by CareDayDesk', 'clinic_auth.two_step_reset': '2-step sign-in reset by CareDayDesk', 'support_access.requested': 'Support access requested', 'support_access.allowed': 'Support access allowed', 'support_access.declined': 'Support access declined', 'support_access.ended': 'Support access ended', 'support_access.opened': 'Workspace opened by CareDayDesk support', 'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
-  'appointment.note': 'Note on an appointment', 'desk.note': 'Desk note changed', 'portal.account_closed': 'Patient account closed',
+  'appointment.note': 'Note on an appointment', 'appointment.exported': 'Appointments list downloaded', 'appointment.running_late': 'Patients told of a delay',
+  'patient.merged': 'Duplicate patient merged', 'desk.note': 'Desk note changed', 'portal.account_closed': 'Patient account closed',
   'appointment.called': 'Patient called from the waiting room', 'visit.ready': 'Ready for the practitioner', 'visit.note_signed': 'Clinical note signed', 'invoice.charges_added': 'Lab tests and medicines added to an invoice',
   'lab.ordered': 'Lab tests ordered', 'lab.accepted': 'Lab order accepted', 'lab.rejected': 'Lab order rejected', 'lab.cancelled': 'Lab order cancelled', 'lab.collected': 'Samples collected', 'lab.sample_rejected': 'Sample rejected',
   'lab.results_entered': 'Results entered', 'lab.returned': 'Results sent back to check', 'lab.released': 'Results released', 'lab.amended': 'Released result corrected', 'lab.reviewed': 'Results reviewed', 'lab.viewed': 'Results opened',
@@ -90,6 +88,7 @@ const LABELS = {
   'referral.sent': 'Referral sent', 'referral.accepted': 'Referral accepted', 'referral.declined': 'Referral declined', 'referral.completed': 'Referral completed', 'referral.cancelled': 'Referral cancelled',
   'data_request.handled': 'Data request handled', 'audit.exported': 'Audit log exported',
 };
+export const labelOf = (r) => sharedLabel(r.action, r.actor_type) ?? LABELS[r.action] ?? r.action;
 const SIGN_IN = { password: 'Password only (2-step not required)', totp: '2-step code', backup: 'Backup code', recovery: 'Backup code' };
 
 const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -97,16 +96,19 @@ const list = (v) => (Array.isArray(v) ? v.join('; ') : v ?? '');
 const money = (n, cur) => (n == null ? '' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: cur, maximumFractionDigits: 2 }).format(Number(n)));
 
 /** The "Change" column: what changed, from the entry's details. */
-function changeOf(r, cur) {
+export function changeOf(r, cur) {
   const m = r.meta ?? {};
   const a = r.action;
-  if (a === 'clinic.updated') return [m.section, list(m.changed)].filter(Boolean).join(': ');
+  const shared = sharedChange(a, m);
+  if (shared != null) return shared;
   if (a === 'clinic_auth.sign_in') return SIGN_IN[m.method] ?? '';
   if (a === 'clinic_auth.failed' || a === 'clinic_auth.locked') return m.email ? `Email entered: ${m.email}` : '';
   if (a === 'appointment.rescheduled') return `${m.from} → ${m.when}${m.insideCutoff ? ' (inside the cancellation cutoff)' : ''}${m.reason ? ` · ${m.reason}` : ''}`;
   if (a === 'appointment.squeezed_in') return [m.service, m.when, m.delayed?.length ? `delays ${list(m.delayed)}` : 'nobody delayed', m.told ? `${m.told} told` : null].filter(Boolean).join(' · ');
   if (a.startsWith('urgent.')) return [m.name, m.pain != null ? `pain ${m.pain}/10` : null, m.flags ? `${m.flags} danger sign${m.flags === 1 ? '' : 's'}` : null, m.reason].filter(Boolean).join(' · ');
   if (a === 'appointment.booked' || a === 'appointment.walk_in') return [m.service, m.when, m.visits > 1 ? `${m.visits} visits` : null].filter(Boolean).join(' · ');
+  if (a === 'appointment.exported') return `${m.rows} row${m.rows === 1 ? '' : 's'}${m.to ? ` · ${m.from ? `${shortDate(m.from)} to ` : 'up to '}${shortDate(m.to)}` : ''}`;
+  if (a === 'appointment.running_late') return `${m.minutes} min late · ${m.patients} patient${m.patients === 1 ? '' : 's'}`;
   if (a.startsWith('appointment.')) return [m.from && m.to ? `${STATUS[m.from] ?? m.from} → ${STATUS[m.to] ?? m.to}` : null, m.reason, m.deposit ? `deposit ${m.deposit}` : null].filter(Boolean).join(' · ');
   if (a === 'visit.viewed_not_treating') return 'Read-only, not the treating practitioner';
   if (a.startsWith('document.')) return [m.title, m.by === 'patient' ? 'by the patient, in the portal' : null].filter(Boolean).join(' · ');
@@ -115,6 +117,9 @@ function changeOf(r, cur) {
   if (a === 'plan.revised') return `${m.title} → v${m.version}`;
   if (a === 'invoice.issued') return money(m.total, cur);
   if (a === 'invoice.discount') return list(m.lines);
+  if (a === 'invoice.reminded') return `${money(m.amount, cur)} still to pay · by ${m.by}`;
+  if (a === 'invoice.exported') return `${m.rows} invoice${m.rows === 1 ? '' : 's'}${m.from ? ` · from ${shortDate(m.from)}` : ''}${m.to ? ` · to ${shortDate(m.to)}` : ''}`;
+  if (a === 'day.summary_sent') return `${shortDate(m.day)} · to ${m.to} ${m.to === 1 ? 'person' : 'people'}`;
   if (a === 'plan.accept' || a === 'plan.propose') return `${m.title} · v${m.version}${m.how ? ` · ${m.how === 'portal' ? 'in the patient portal' : m.how}` : ''}`;
   if (a === 'plan.estimate_sent') return `${m.title} · v${m.version} · ${m.channel === 'whatsapp' ? 'WhatsApp' : m.channel === 'sms' ? 'SMS' : 'email'}`;
   if (a === 'plan.decline') return `${m.title} · v${m.version}${m.reason ? ` · reason: ${m.reason}` : ''}`;
@@ -143,6 +148,7 @@ function changeOf(r, cur) {
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;
   if (a === 'patient.updated') return list(m.changed);
   if (a === 'patient.registered') return m.patientNo ?? '';
+  if (a === 'patient.merged') return [`${m.removedNo} into ${m.keptNo}`, m.moved].filter(Boolean).join(' · ');
   if (a === 'patient.registration_link_sent') return m.channel === 'sms' ? 'By SMS' : 'By email';
   if (a === 'patient.self_registered') return m.matched ? 'Matched a patient the clinic already has: nothing was changed' : m.patientNo ?? '';
   if (a === 'patient.form_captured' || a === 'patient.form_viewed') return `${m.form} ${m.version}`;
@@ -157,8 +163,6 @@ function changeOf(r, cur) {
   if (a === 'medicine.added' || a === 'medicine.updated' || a.startsWith('lab_test.')) return m.price == null ? 'No price' : money(m.price, cur);
   if (a === 'data_request.handled') return m.note ?? '';
   if (a === 'audit.exported') return `${m.rows} entr${m.rows === 1 ? 'y' : 'ies'} · ${shortDate(m.from)} to ${shortDate(m.to)}`;
-  if (a === 'clinic.invite_sent' || a === 'clinic.invite_accepted') return m.role ? `Role: ${m.role[0].toUpperCase()}${m.role.slice(1)}` : '';
-  if (a === 'clinic.created') return m.plan ? `Plan: ${m.plan}` : '';
   // Anything else: its plain details.
   return Object.entries(m).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).map(([k, v]) => `${k}: ${v}`).join(' · ');
 }
@@ -181,7 +185,7 @@ const ENTRY_SELECT = `
     FROM audit_log l LEFT JOIN clinic_users u ON l.actor_type = 'clinic_user' AND u.id = l.actor_id`;
 
 const entryOf = (cur) => (r) => ({
-  id: String(r.id), at: r.created_at, action: r.action, label: LABELS[r.action] ?? r.action, area: areaOf(r.action), areaLabel: AREAS[areaOf(r.action)],
+  id: String(r.id), at: r.created_at, action: r.action, label: labelOf(r), area: areaOf(r.action), areaLabel: AREAS[areaOf(r.action)],
   who: r.actor_type === 'patient' ? `${r.meta?.by ?? 'Patient'} (patient portal)` : r.actor_type === 'system' ? 'System' : r.actor_type === 'admin' ? 'CareDayDesk admin' : r.actor_name ?? 'Former staff',
   record: r.record ?? (r.action.startsWith('clinic_auth.') ? r.actor_name ?? '' : r.target_type === 'clinic' ? 'Clinic' : ''),
   change: changeOf(r, cur), ip: r.ip ?? '',
@@ -205,7 +209,7 @@ function auditFilters(clinic, q) {
   if (isUuid(q.patient)) {
     params.push(q.patient);
     const n = params.length;
-    where.push(`((l.target_type = 'patient' AND l.target_id = $${n}::text)
+    where.push(`((l.target_type = 'patient' AND (l.target_id = $${n}::text OR l.target_id IN (SELECT id::text FROM patients WHERE merged_into = $${n}::uuid)))
       OR (l.target_type = 'appointment' AND l.target_id IN (SELECT id::text FROM appointments WHERE clinic_id = $1 AND patient_id = $${n}::uuid))
       OR (l.target_type = 'invoice' AND l.target_id IN (SELECT id::text FROM invoices WHERE clinic_id = $1 AND patient_id = $${n}::uuid)))`);
   }

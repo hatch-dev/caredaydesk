@@ -76,7 +76,8 @@ test('someone without an account, and a family member, can wait; a freed time re
   expect((await join(ravi, { patientId: '00000000-0000-4000-8000-000000000000' })).status).toBe(422);
 
   const list = async () => (await owner.get(at('/today'))).json.waitlist.map((w) => [w.patient, w.mobile, !!w.offer]);
-  expect(await list()).toEqual([['Guest Waiting', '+91 98450 41009', false], ['Asha Kumar', null, false]]);
+  // A child on their parent's account has no number of their own: the desk sees the parent's, to call.
+  expect(await list()).toEqual([['Guest Waiting', '+91 98450 41009', false], ['Asha Kumar', MOBILES[1], false]]);
 
   expect((await priya.post(P(`/bookings/${id}/cancel`), { reason: 'Feeling better' })).status).toBe(200);
   expect((await list()).map((w) => w[2])).toEqual([true, true]);

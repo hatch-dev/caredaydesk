@@ -7,6 +7,8 @@ import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { AlertChips, StatusBadge, formatMoney } from './deskKit.jsx';
+import QueueScreenDialog from './QueueScreenDialog.jsx';
+import RunningLate from './RunningLate.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 /** "today", "1 day", "5 days": how long someone has been on the waiting list. */
@@ -16,7 +18,7 @@ const waitedFor = (since) => {
 };
 
 const ACTION_LABEL = { check_in: 'Check in', send_in: 'Send in', complete: 'Complete', no_show: 'No-show' };
-const DONE = { check_in: 'checked in', send_in: 'sent in', complete: 'completed', no_show: 'marked no-show', undo_check_in: 'check-in undone, back to scheduled', leave: 'left without being seen' };
+const DONE = { check_in: 'checked in', send_in: 'sent in', complete: 'completed', no_show: 'marked no-show', undo_check_in: 'check-in undone, back to scheduled', undo_no_show: 'no-show undone, back to scheduled', leave: 'left without being seen' };
 // Each count is also the queue's filter: click one to see only those, click it again for everyone.
 const STATUSES = [
   ['confirmed', 'Scheduled', 'calendar'], ['arrived', 'Arrived', 'users'], ['in_treatment', 'In treatment', 'stethoscope'],
@@ -81,8 +83,44 @@ export function CancelDialog({ appt, reasons, onClose, onDone }) {
   );
 }
 
+/** The desk's note on a booking, for whoever sees the patient. */
+export function NoteDialog({ appt, onClose, onDone }) {
+  const { api } = useClinic();
+  const [note, setNote] = useState(appt.note ?? '');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/appointments/${appt.id}/note`, { method: 'PUT', body: { note } });
+      onDone();
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Note for ${appt.patient?.name ?? 'this appointment'}, ${appt.time}`} onClose={onClose}
+      actions={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save note'}</button>
+        </>
+      )}
+    >
+      <div className="field">
+        <label htmlFor="appt-note">Note</label>
+        <textarea id="appt-note" className="textarea" rows={3} maxLength={300} autoFocus value={note} placeholder="e.g. Nervous about needles, came with a family member" onChange={(e) => setNote(e.target.value)} />
+        <span className="hint">The desk and the practitioner see it. The patient doesn’t.</span>
+      </div>
+      <ErrorBox error={error} />
+    </Modal>
+  );
+}
+
 /** The ⋯ menu of a queue row: reschedule and cancel, or once here: undo the check-in, or they left. */
-function RowMenu({ a, onCancel, onAct }) {
+function RowMenu({ a, onCancel, onAct, onNote }) {
   const { to } = useClinic();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -97,6 +135,8 @@ function RowMenu({ a, onCancel, onAct }) {
     a.actions.includes('cancel') && <button key="c" role="menuitem" type="button" onClick={() => { setOpen(false); onCancel(a); }}>Cancel…</button>,
     a.actions.includes('undo_check_in') && <button key="u" role="menuitem" type="button" onClick={() => { setOpen(false); onAct(a, 'undo_check_in'); }}>Undo check-in</button>,
     a.actions.includes('leave') && <button key="l" role="menuitem" type="button" onClick={() => { setOpen(false); onAct(a, 'leave'); }}>Left without being seen</button>,
+    a.actions.includes('undo_no_show') && <button key="n" role="menuitem" type="button" onClick={() => { setOpen(false); onAct(a, 'undo_no_show'); }}>Undo no-show</button>,
+    a.canNote && <button key="note" role="menuitem" type="button" onClick={() => { setOpen(false); onNote(a); }}>{a.note ? 'Edit note' : 'Add note'}</button>,
   ].filter(Boolean);
   if (!items.length) return null;
   return (
@@ -143,6 +183,9 @@ export function TodayBoard({ embedded = false }) {
   const [who, setWho] = useState('');
   const [status, setStatus] = useState('');
   const [cancelling, setCancelling] = useState(null);
+  const [noting, setNoting] = useState(null);
+  const [screen, setScreen] = useState(false);
+  const [late, setLate] = useState(false);
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState(location.state?.notice ?? null);
   const [failure, setFailure] = useState(null);
@@ -161,7 +204,7 @@ export function TodayBoard({ embedded = false }) {
     setFailure(null);
     try {
       const r = await api(`/appointments/${a.id}/status`, { method: 'POST', body: { action } });
-      setMessage(`${a.patient.name}: ${DONE[action]}.${r.token != null && action === 'check_in' ? ` Waiting number ${r.token}.` : ''}${r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`);
+      setMessage(`${a.patient.name}: ${DONE[action]}${r.token ? `, number ${r.token}` : ''}.${r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`);
       await reload();
     } catch (err) {
       setFailure(err);
@@ -194,6 +237,17 @@ export function TodayBoard({ embedded = false }) {
     }
   };
 
+  const unlist = async (w) => {
+    setFailure(null);
+    try {
+      await api(`/waitlist/${w.id}`, { method: 'DELETE' });
+      setMessage(`${w.patient} is off the waiting list.`);
+      await reload();
+    } catch (err) {
+      setFailure(err);
+    }
+  };
+
   const dismiss = async (f) => {
     setFailure(null);
     try {
@@ -220,6 +274,8 @@ export function TodayBoard({ embedded = false }) {
   const Head = embedded ? 'h2' : 'h1';
   return (
     <div className={`page today-page${embedded ? ' embedded' : ''}`}>
+      {screen && <QueueScreenDialog onClose={() => setScreen(false)} />}
+      {late && <RunningLate practitionerId={who} onClose={() => setLate(false)} onDone={(m) => { setLate(false); setMessage(m); }} />}
       <div className={embedded ? 'today-head' : 'page-head'}>
         <div>
           <Head>Today</Head>
@@ -254,6 +310,8 @@ export function TodayBoard({ embedded = false }) {
           <div className="card-title-row queue-head">
             <h2 id="queue-title">Queue <span className="queue-count">{rows.length}</span></h2>
             <div className="queue-filters">
+              {data.canBook && data.counts.confirmed > 0 && <button type="button" className="linklike small" onClick={() => setLate(true)}>Running late</button>}
+              {data.canScreen && <button type="button" className="linklike small" onClick={() => setScreen(true)}>Waiting-room screen</button>}
               {status && (
                 <button type="button" className="queue-chip" onClick={() => setStatus('')} aria-label={`Showing ${statusLabel} only. Show everyone`}>
                   {statusLabel} only <Icon name="close" size={13} />
@@ -283,9 +341,9 @@ export function TodayBoard({ embedded = false }) {
                     <tr key={a.id} className={`queue-row is-${a.status}`}>
                       <td className="queue-time">
                         <b>{a.time}</b>
-                        {a.token != null && <span className="op-token" title="Waiting number"><span className="sr-only">Number </span>{a.token}</span>}
                         {a.urgent && <span className="badge error">Urgent</span>}
                         {a.walkIn && <span className="badge muted">Walk-in</span>}
+                        {a.token != null && <span className="badge info" title="Queue number">No. {a.token}</span>}
                       </td>
                       <td>
                         <div className="queue-patient">
@@ -295,7 +353,9 @@ export function TodayBoard({ embedded = false }) {
                             <div className="muted small">{[a.patient.patientNo, a.patient.minor ? 'minor' : null, a.deposit?.status === 'paid' ? `deposit ${money(a.deposit.amount)}` : null].filter(Boolean).join(' · ')}</div>
                             <AlertChips alerts={a.patient.alerts} />
                             {a.due > 0 && <div className="small due-line">Due {money(a.due)}</div>}
+                            {a.reason && <div className={`small ${/^Danger signs/.test(a.reason) ? 'due-line' : 'muted'}`}>Reason: {a.reason}</div>}
                             {a.note && <div className="muted small">Note: {a.note}</div>}
+                            {a.formsDue > 0 && <div className="small"><Link to={to(`patients/${a.patient.id}?tab=documents`)}>{a.formsDue === 1 ? '1 form' : `${a.formsDue} forms`} to fill in</Link></div>}
                           </div>
                         </div>
                       </td>
@@ -309,6 +369,7 @@ export function TodayBoard({ embedded = false }) {
                         <div className="queue-status-line">
                           <StatusBadge status={a.status} label={a.statusLabel} />
                           {a.ready && <span className="badge ok">Ready</span>}
+                          {a.said && <span className={`badge ${a.said.status === 'here' ? 'ok' : 'warn'}`} title={`Said in the portal at ${a.said.time}`}>{a.said.status === 'here' ? 'Says they’re here' : `Running ${a.said.minutes} min late`}</span>}
                           {a.waitingMin != null && <span className="muted small">waiting {a.waitingMin} min{a.calledAt ? ` · called ${a.calledAt}` : ''}</span>}
                           {a.inTreatmentMin != null && <span className="muted small">{a.inTreatmentMin} min</span>}
                         </div>
@@ -326,7 +387,7 @@ export function TodayBoard({ embedded = false }) {
                             ? <Link className="btn sm primary" to={to(`visits/${a.id}`)} aria-label={`Bill ${a.patient.name}`}>Bill</Link>
                             : <Link className="btn sm" to={to(`visits/${a.id}`)} aria-label={`Open visit: ${a.patient.name}`}>Visit</Link>)}
                           {a.actions.includes('rebook') && <Link className="btn sm" to={to(`appointments/new?patient=${a.patient.id}`)}>Rebook</Link>}
-                          <RowMenu a={a} onCancel={setCancelling} onAct={act} />
+                          <RowMenu a={a} onCancel={setCancelling} onAct={act} onNote={setNoting} />
                         </div>
                       </td>
                     </tr>,
@@ -377,7 +438,7 @@ export function TodayBoard({ embedded = false }) {
             </SideCard>
           )}
           {data.waitlist && (
-            <SideCard id="waitlist-title" icon="clock" tone="amber" title="Waiting list" count={data.waitlist.length} countTone={data.waitlist.length ? 'warn' : 'muted'}>
+            <SideCard id="waitlist-title" icon="clock" tone="amber" title="Waiting list" count={data.waitlistTotal} countTone={data.waitlist.length ? 'warn' : 'muted'}>
               {data.waitlist.length ? (
                 <ul className="wl-list">
                   {data.waitlist.map((w) => (
@@ -400,6 +461,7 @@ export function TodayBoard({ embedded = false }) {
                           <Icon name="send" size={13} />Offer slot
                         </button>
                       )}
+                      {data.canBook && <button type="button" className="btn sm" aria-label={`Take ${w.patient} off the waiting list`} title="Take off the list" onClick={() => unlist(w)}>×</button>}
                     </li>
                   ))}
                 </ul>
@@ -432,6 +494,7 @@ export function TodayBoard({ embedded = false }) {
           {data.canBook && <DeskNote initial={data.deskNote} />}
         </div>
       </div>
+      {noting && <NoteDialog appt={noting} onClose={() => setNoting(null)} onDone={() => { setNoting(null); setMessage(`Note saved for ${noting.patient.name}.`); reload(); }} />}
       {cancelling && (
         <CancelDialog
           appt={cancelling} reasons={data.cancelReasons} onClose={() => setCancelling(null)}

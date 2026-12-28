@@ -26,12 +26,14 @@ import {
 import { query } from '../db.js';
 import { clinicalRecordsOn } from '../services/availability.js';
 import { liveSupportRequest } from '../services/supportAccess.js';
-import { outsideHours, roomBookings } from '../services/affected.js';
+import { outsideHoursFor, roomBookings } from '../services/affected.js';
 import staffRoutes from './clinicStaff.js';
+import deskListRoutes from './clinicDeskLists.js';
 import deskRoutes from './clinicDesk.js';
 import { deskSelfRegistration } from './selfRegistration.js';
 import billingRoutes from './clinicBilling.js';
 import messageRoutes from './clinicMessages.js';
+import questionRoutes from './clinicQuestions.js';
 import reportRoutes from './clinicReports.js';
 import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
@@ -143,10 +145,12 @@ router.get('/alerts', async (req, res) => {
 });
 
 router.use('/staff', staffRoutes);
+router.use(deskListRoutes);
 router.use(deskRoutes);
 router.use(deskSelfRegistration);
 router.use(billingRoutes);
 router.use(messageRoutes);
+router.use(questionRoutes);
 router.use(reportRoutes);
 router.use(clinicalRoutes);
 router.use(auditRoutes);
@@ -271,7 +275,7 @@ router.delete('/profile/logo', requireSetupRole, async (req, res) => {
 // ---------------------------------------------------------------- A02.2 hours and holidays
 // Each answer lists the upcoming bookings that no longer fit (a new holiday, a shorter day, shorter opening hours), to
 // move or keep: nothing is cancelled by itself.
-const outside = async (req) => ({ outside: await outsideHours(await fresh(req)) });
+const outside = async (req) => ({ outside: await outsideHoursFor(await fresh(req), req.clinicUser) });
 router.get('/hours', async (req, res) => {
   const c = await fresh(req);
   res.json({ hours: c.opening_hours, timezone: c.timezone, holidays: await listHolidays(c), today: clinicToday(c), ...(await outside(req)) });

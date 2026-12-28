@@ -1,0 +1,48 @@
+/* The platform admin's pages: clinics list, clinic page, dashboard and audit log (see styles.css for the shared look). */
+.pa-filters { justify-content: flex-start; }
+.pa-filters > * { width: auto; flex: 0 1 200px; min-width: 0; }
+.pa-pad { padding: 16px; }
+.pa-center { display: flex; justify-content: center; padding: 0 16px 20px; }
+.pa-log + .pa-center, .table-wrap + .pa-center { padding-top: 16px; border-top: 1px solid var(--border); }
+.pa-log td { vertical-align: top; overflow-wrap: anywhere; }
+.pa-log td.nowrap { overflow-wrap: normal; }
+
+/* Clinics list: search, status and order; why a clinic needs a look is under its name. */
+.pa-sort { width: auto; min-width: 185px; }
+@media (min-width: 1341px) { .clinics-card .search-box { flex-basis: 170px; } }
+.pa-why { display: flex; align-items: flex-start; gap: 5px; margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--warn); }
+.pa-why svg { flex-shrink: 0; margin-top: 2px; }
+.mini-progress.warn > div { background: #c2700f; }
+.clinics-table .mini-progress { width: 72px; }
+
+/* Dashboard: clinics that need a look. */
+.pa-list { padding: 4px 16px 16px; }
+.pa-list .row { align-items: center; }
+.pa-attention { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.pa-attention .badge { height: auto; min-height: 22px; white-space: normal; }
+
+/* Clinic page: close to a limit. */
+.pa-near { color: var(--warn); }
+
+/* Small laptops and tablets on their side: beside the menu the table has no room, so its rows are cards (as below 900px). */
+@media (min-width: 901px) and (max-width: 1340px) {
+  .clinics-table thead { display: none; }
+  .clinics-table, .clinics-table tbody { display: block; }
+  .clinics-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
+  .clinics-table tr:last-child { border-bottom: 0; }
+  .clinics-table td { padding: 0; border: 0; }
+  .clinics-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 12px; font-weight: 500; color: var(--text-soft); }
+  .clinics-table .cell-main { grid-column: 1 / 4; }
+  .clinics-table .cell-action { grid-column: 4; grid-row: 1; justify-self: end; align-self: center; }
+}
+
+/* Plans: a card keeps its width when there is only one. */
+.pa-plans { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+
+@media (max-width: 640px) {
+  .clinic-facts.pa-use { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clinic-facts.pa-use > div:nth-child(2) { border-top: 0; }
+  .pa-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pa-filters > * { width: 100%; }
+  .pa-sort { width: 100%; }
+}

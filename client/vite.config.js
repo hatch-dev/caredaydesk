@@ -15,6 +15,8 @@ const basePath = (process.env.BASE_PATH || '').trim().replace(/\/+$/, '').replac
 export default defineConfig({
   base: `${basePath}/`,
   plugins: [react()],
+  // Each part of a parallel test run has its own cache (e2e/run-parallel.js).
+  cacheDir: process.env.VITE_CACHE_DIR || 'node_modules/.vite',
   server: {
     port: 5173,
     proxy: {

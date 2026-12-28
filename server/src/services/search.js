@@ -2,7 +2,7 @@
 // from its own list, so the module switches and who may see what are the same as on that page. Staff who can open
 // patients find documents by number; the lab, pharmacy and accounts, who can't, also by the patient's name.
 import { moduleOn } from '../lib/records.js';
-import { listInvoices } from './billing.js';
+import { listInvoices } from './invoiceList.js';
 import { listOrders } from './lab.js';
 import { listPrescriptions } from './pharmacy.js';
 import { listPurchaseOrders, searchMedicines } from './stock.js';

@@ -37,6 +37,7 @@ import PatientRecord from './desk/PatientRecord.jsx';
 import DeskFill from './desk/DeskFill.jsx';
 import BookAppointment from './desk/BookAppointment.jsx';
 import Calendar from './desk/Calendar.jsx';
+import Appointments from './desk/Appointments.jsx';
 import UrgentVisit from './desk/UrgentVisit.jsx';
 import Visit, { VisitMap } from './visit/Visit.jsx';
 import MyVisits from './clinical/MyVisits.jsx';
@@ -47,6 +48,8 @@ import InvoiceView from './billing/InvoiceView.jsx';
 import Refunds from './billing/Refunds.jsx';
 import Collections from './billing/Collections.jsx';
 import Messages from './Messages.jsx';
+import Questions from './desk/Questions.jsx';
+import Feedback from './Feedback.jsx';
 import Reports from './Reports.jsx';
 import AuditData from './AuditData.jsx';
 import Tasks from './Tasks.jsx';
@@ -187,6 +190,7 @@ function ClinicRoutes() {
         <Route path="patients/:id" element={<PatientRecord />} />
         <Route path="patients/:id/edit" element={<PatientRegister />} />
         <Route path="patients/:patientId/forms/:formId" element={<DeskFill />} />
+        <Route path="appointments" element={<Appointments />} />
         <Route path="appointments/new" element={<BookAppointment />} />
         <Route path="urgent" element={<UrgentVisit />} />
         <Route path="calendar" element={<Calendar />} />
@@ -200,6 +204,8 @@ function ClinicRoutes() {
         <Route path="refund-approvals" element={<Refunds />} />
         <Route path="collections" element={<Collections />} />
         <Route path="messages" element={<Messages />} />
+        <Route path="questions/:patientId?" element={<Questions />} />
+        <Route path="feedback" element={<Feedback />} />
         <Route path="reports" element={<Reports />} />
         <Route path="audit" element={<AuditData />} />
         <Route path="lab/orders" element={<LabOrders />} />

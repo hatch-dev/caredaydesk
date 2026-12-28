@@ -6114,7 +6114,6 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .op-ref { display: grid; gap: 4px; min-width: 0; flex: 1 1 320px; max-width: 78ch; }
 .op-modules { list-style: none; margin: 0; padding: 0; }
 .op-tests { max-height: 320px; overflow-y: auto; display: grid; gap: 2px; margin-top: 10px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; }
-.op-token { display: inline-grid; place-items: center; min-width: 26px; height: 24px; padding: 0 7px; border-radius: 7px; background: #1f2937; color: #fff; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .op-charge { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 @media (max-width: 760px) {
   .op-result { grid-template-columns: minmax(0, 1fr); }

@@ -76,6 +76,7 @@ test('an urgent request: off until turned on, the number of the country, call ba
   expect((await phone.get(P('/urgent/nope'))).status).toBe(404);
 
   // On Today: the count, the danger sign, and how long they wait.
+  expect((await desk.get(at('/notifications'))).json.items.filter((n) => n.kind === 'urgent')).toEqual([expect.objectContaining({ path: expect.stringMatching(/^urgent\?request=/), body: expect.stringContaining('Pain 8 of 10') })]);
   const [r] = ok(await desk.get(at('/today'))).urgent;
   expect(r).toMatchObject({ name: 'Meena Rao', mobile: '+91 98450 71001', problem: 'Swelling', pain: 8, status: 'waiting', overdue: false });
   expect(r.flags).toEqual(['Trouble breathing, or swelling that makes it hard to breathe or swallow']);

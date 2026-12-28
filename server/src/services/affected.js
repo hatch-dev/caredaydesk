@@ -7,7 +7,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts, mins } from '../lib/zonedTime.js';
 import { clinicNow, emergencySessionsOn, loadBookingData, offering, sessionsOn } from './availability.js';
-import { setStatus, whenOf } from './desk.js';
+import { limitOf, mayTouch, setStatus, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -55,6 +55,13 @@ async function withData(clinic, rows, db) {
  * Upcoming bookings that are now outside their practitioner's hours (one practitioner, or everyone): after new weekly
  * hours, leave or changed hours, or a clinic holiday or shorter day.
  */
+/** The same for the person asking: only the bookings their role may see (none for CareDayDesk support). */
+export async function outsideHoursFor(clinic, user, opts = {}) {
+  const scope = user.support ? 'none' : user.permissions?.['calendar.view'] ?? 'none';
+  if (!scope || scope === 'none') return [];
+  const limit = await limitOf(user, scope);
+  return (await outsideHours(clinic, opts)).filter((r) => mayTouch(limit, r.practitionerId));
+}
 export async function outsideHours(clinic, { practitionerId = null } = {}) {
   const { rows } = await query(`${UPCOMING} ${practitionerId ? 'AND a.practitioner_id = $2' : ''} ORDER BY a.starts_at`, practitionerId ? [clinic.id, practitionerId] : [clinic.id]);
   if (!rows.length) return [];

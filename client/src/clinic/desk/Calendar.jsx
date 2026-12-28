@@ -8,7 +8,7 @@ import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { linkLine } from '../billing/PayLinkButton.jsx';
-import { CancelDialog } from './Today.jsx';
+import { NoteDialog, CancelDialog } from './Today.jsx';
 import { AlertChips, StatusBadge, addDays, formatMoney } from './deskKit.jsx';
 
 const PX = 1.2; // pixels per minute
@@ -197,7 +197,8 @@ function DepositDialog({ appt: a, onClose, onSent }) {
   );
 }
 
-function Panel({ id, onChanged, onClose, reasons }) {
+/** An appointment with its actions; `showDate` where the list around it covers more than a day or week (Appointments). */
+export function Panel({ id, onChanged, onClose, reasons, showDate = false }) {
   const { api, to } = useClinic();
   const meta = useClinicMeta();
   const { data, error, reload } = useClinicData(`/appointments/${id}`);
@@ -205,6 +206,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
   const [failure, setFailure] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [noting, setNoting] = useState(false);
   const [notice, setNotice] = useState(null);
   if (error) return <aside className="card desk-card cal-panel"><ErrorBox error={error} onRetry={reload} /></aside>;
   if (!data) return <aside className="card desk-card cal-panel"><Loading /></aside>;
@@ -233,7 +235,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
         </div>
         <button type="button" className="cal-panel-close" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
-      <p className="cal-panel-when"><Icon name="clock" size={15} /><b>{a.time} – {a.endTime}</b></p>
+      <p className="cal-panel-when"><Icon name="clock" size={15} /><b>{showDate && `${shortDate(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · `}{a.time} – {a.endTime}</b></p>
       <dl className="kv mt-8">
         <dt>Service</dt><dd>{a.service}{a.series ? ` · ${a.series}` : ''}</dd>
         {a.reason && <><dt>Reason</dt><dd>{a.reason}</dd></>}
@@ -253,6 +255,8 @@ function Panel({ id, onChanged, onClose, reasons }) {
           {a.actions.includes('reschedule') && <Link className="btn" to={to(`appointments/new?reschedule=${a.id}`)}>Reschedule</Link>}
           {a.actions.includes('no_show') && <button type="button" className="btn" disabled={busy} onClick={() => act('no_show')}>Mark no-show</button>}
           {a.actions.includes('undo_check_in') && <button type="button" className="btn" disabled={busy} onClick={() => act('undo_check_in')}>Undo check-in</button>}
+          {a.actions.includes('undo_no_show') && <button type="button" className="btn" disabled={busy} onClick={() => act('undo_no_show')}>Undo no-show</button>}
+          {a.canNote && <button type="button" className="btn" onClick={() => setNoting(true)}>{a.note ? 'Edit note' : 'Add note'}</button>}
           {a.actions.includes('leave') && <button type="button" className="btn" disabled={busy} onClick={() => act('leave')}>Left without being seen</button>}
           {a.actions.includes('cancel') && <button type="button" className="btn danger-text" onClick={() => setCancelling(true)}>Cancel</button>}
           {a.depositLink && <button type="button" className="btn" onClick={() => setAsking(true)}>Ask for a deposit</button>}
@@ -266,6 +270,7 @@ function Panel({ id, onChanged, onClose, reasons }) {
       {a.confirmationSentBy.length > 0 && <p className="muted small mt-8">Confirmation sent by {a.confirmationSentBy.join(' and ')}.</p>}
       {notice ? <p className="muted small mt-8" role="status">{notice}</p> : a.payLink && a.payLink.status !== 'paid' && <p className="muted small mt-8">{linkLine(a.payLink)}</p>}
       {asking && <DepositDialog appt={a} onClose={() => setAsking(false)} onSent={(m) => { setAsking(false); setNotice(m); reload(); }} />}
+      {noting && <NoteDialog appt={a} onClose={() => setNoting(false)} onDone={() => { setNoting(false); reload(); onChanged(); }} />}
       {cancelling && (
         <CancelDialog appt={a} reasons={reasons} onClose={() => setCancelling(false)} onDone={() => { setCancelling(false); reload(); onChanged(); }} />
       )}

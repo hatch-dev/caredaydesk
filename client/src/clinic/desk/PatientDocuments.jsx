@@ -107,11 +107,11 @@ export default function PatientDocuments({ patientId, docs, visitId = null, head
             <span>
               <a href={`${BASE}/api/clinic/${slug}${base}/${d.id}`} target="_blank" rel="noopener">{d.title}</a>
               <span className="muted small"> {day(d.uploadedAt)} · {size(d.size)}</span>
-              {d.shared && <> <span className="badge info">Shared</span></>}
+              {d.fromPatient ? <> <span className="badge ok">From the patient</span></> : d.shared && <> <span className="badge info">Shared</span></>}
             </span>
             {(docs.canShare || docs.canUpload) && (
               <span className="row">
-                {docs.canShare && <button type="button" className="btn sm ghost" disabled={busy === d.id} onClick={() => toggleShare(d)}>{d.shared ? 'Stop sharing' : 'Share'}</button>}
+                {docs.canShare && !d.fromPatient && <button type="button" className="btn sm ghost" disabled={busy === d.id} onClick={() => toggleShare(d)}>{d.shared ? 'Stop sharing' : 'Share'}</button>}
                 {docs.canUpload && <button type="button" className="btn sm ghost danger" disabled={busy === d.id} onClick={() => remove(d)} aria-label={`Remove ${d.title}`}>Remove</button>}
               </span>
             )}

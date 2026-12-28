@@ -70,8 +70,8 @@ WITH signed AS (
   SELECT clinic_id, 'RX-' || lpad(n::text, greatest(4, length(n::text)), '0'), patient_id, id, pid, coalesce(notes_signed_by, signed_by), at, 'closed', 'Signed before the pharmacy queue' FROM signed
   ON CONFLICT DO NOTHING RETURNING id, visit_id
 )
-INSERT INTO prescription_items (prescription_id, medicine, dose, frequency, duration, closed, sort)
-SELECT m.id, coalesce(x.r->>'medicine', ''), coalesce(x.r->>'dose', ''), coalesce(x.r->>'frequency', ''), coalesce(x.r->>'duration', ''), true, x.i - 1
+INSERT INTO prescription_items (prescription_id, medicine, dose, frequency, duration, instructions, closed, sort)
+SELECT m.id, coalesce(x.r->>'medicine', ''), coalesce(x.r->>'dose', ''), coalesce(x.r->>'frequency', ''), coalesce(x.r->>'duration', ''), coalesce(x.r->>'instructions', ''), true, x.i - 1
   FROM made m JOIN visits v ON v.id = m.visit_id CROSS JOIN LATERAL jsonb_array_elements(v.prescription) WITH ORDINALITY x(r, i);
 INSERT INTO clinic_counters (clinic_id, kind, period, last)
 SELECT clinic_id, 'prescription', 0, count(*) FROM prescriptions GROUP BY clinic_id

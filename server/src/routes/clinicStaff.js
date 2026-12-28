@@ -6,7 +6,7 @@ import { requireStaffRole } from '../middleware/clinicAuth.js';
 import { createRole, deleteRole, listRoles, resetRole, roleDetail, updateRole } from '../services/roles.js';
 import { query } from '../db.js';
 import { saveSchedule } from '../services/clinicWorkspace.js';
-import { handleUpcoming, outsideHours, upcomingFor } from '../services/affected.js';
+import { handleUpcoming, outsideHoursFor, upcomingFor } from '../services/affected.js';
 import { upload } from './drafts.js';
 import { loadBookingData, timesOn } from '../services/availability.js';
 import {
@@ -117,7 +117,7 @@ router.post('/:id/invite', async (req, res) => {
   res.json(await resendInvite(await ctx(req), req.params.id));
 });
 router.get('/:id/invite-link', async (req, res) => {
-  res.json(await inviteLink(req.clinic, req.params.id));
+  res.json(await inviteLink(req.clinic, req.params.id, req.clinicUser));
 });
 router.delete('/:id/invite', async (req, res) => {
   res.json(await cancelInvite(await ctx(req), req.params.id));
@@ -137,7 +137,7 @@ router.delete('/:id/photo', async (req, res) => {
 
 // ---------------------------------------------------------------- working hours and leave
 // Each answer lists the upcoming bookings now outside their hours, to move or keep (nothing is cancelled by itself).
-const outside = async (req) => ({ outside: await outsideHours(await fresh(req), { practitionerId: req.params.id }) });
+const outside = async (req) => ({ outside: await outsideHoursFor(await fresh(req), req.clinicUser, { practitionerId: req.params.id }) });
 router.get('/:id/hours', async (req, res) => {
   res.json({ ...(await hoursPage(await fresh(req), req.params.id)), ...(await outside(req)) });
 });

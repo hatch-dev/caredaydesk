@@ -44,6 +44,21 @@ export const fmtTime = (v) => (v ? toDate(v).toLocaleTimeString('en-GB', { hour:
 export const fmtDateTime = (v) => (v ? `${fmtDate(v)}, ${fmtTime(v)}` : '');
 export const fmtNumber = (n) => (n == null ? '' : Number(n).toLocaleString('en-IN'));
 
+/** A file size as people read it. 1 GB is 1024 MB, as the storage limit counts it. */
+export function fmtBytes(n) {
+  if (n == null) return '';
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.ceil(n / 1024)} KB`;
+}
+
+/** How long ago, in days: "Today", "Yesterday", "12 days ago", then the date. */
+export function fmtAgo(v) {
+  if (!v) return 'Never';
+  const d = -daysUntil(v);
+  return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 60 ? `${d} days ago` : fmtDate(v);
+}
+
 export function daysUntil(v) {
   if (!v) return null;
   const d = toDate(v);

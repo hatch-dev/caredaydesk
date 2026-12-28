@@ -10,11 +10,13 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { StatusBadge, formatMoney, whenIn } from './deskKit.jsx';
 import PatientDocuments from './PatientDocuments.jsx';
+import Letters from '../visit/Letters.jsx';
 import { TaskTable } from '../Tasks.jsx';
 import { TaskForm, TaskPanel } from '../tasks/taskKit.jsx';
 import { ListTable } from '../pageKit.jsx';
 import Measurements from '../visit/Measurements.jsx';
 import { LabCard, ReferralsCard, RxCard } from '../ops/CareCards.jsx';
+import MergePatients, { mayMerge } from './MergePatients.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -52,7 +54,7 @@ function Empty({ icon, text, hint, children }) {
 }
 
 /** A form as the patient filled it in. */
-function SignedForm({ patientId, id, onClose }) {
+export function SignedForm({ patientId, id, onClose }) {
   const { data, error, reload } = useClinicData(`/patients/${patientId}/signed-forms/${id}`);
   const f = data?.form;
   return (
@@ -228,10 +230,19 @@ export default function PatientRecord() {
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData(`/patients/${id}`);
   const [params, setParams] = useSearchParams();
-  const [notice] = useState(location.state?.notice ?? null);
+  const [notice, setNotice] = useState(location.state?.notice ?? null);
+  const [merging, setMerging] = useState(false);
   useEffect(() => {
     if (location.state?.notice) navigate('.', { replace: true, state: null });
   }, [location.state, navigate]);
+  // A record merged into another: an old link leads to the one kept.
+  const mergedInto = error?.code === 'MERGED' ? error.data?.mergedInto : null;
+  useEffect(() => {
+    if (!mergedInto) return;
+    setNotice('The record you opened was a duplicate. It was merged into this one.');
+    navigate(to(`patients/${mergedInto}`), { replace: true });
+  }, [mergedInto]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (mergedInto) return <Loading />;
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { patient: p, appointments, family, forms } = data;
@@ -311,7 +322,16 @@ export default function PatientRecord() {
           {canBook && <Link to={bookTo} className="btn primary"><Icon name="calendar" size={15} /> Book</Link>}
           {canInvoice && <Link to={to(`patients/${p.id}/invoice`)} className="btn"><Icon name="receipt" size={15} /> New invoice</Link>}
           {canEdit && <Link to={editTo} className="btn"><Icon name="edit" size={15} /> Edit</Link>}
+          {mayMerge(user) && <button type="button" className="linklike small" onClick={() => setMerging(true)}>Merge duplicate…</button>}
         </div>
+        {merging && (
+          <MergePatients patient={p} onClose={() => setMerging(false)} onDone={(r) => {
+            setMerging(false);
+            setNotice(`${r.removed.name} (${r.removed.patientNo}) was merged into this record.`);
+            if (r.patient.id === id) reload();
+            else navigate(to(`patients/${r.patient.id}`), { replace: true });
+          }} />
+        )}
       </section>
 
       <div className="tabs record-tabs" role="tablist" aria-label="Patient record">
@@ -391,6 +411,19 @@ export default function PatientRecord() {
 
         {tab === 'visits' && (
           <>
+          {data.urgentRequests?.length > 0 && (
+            <section className="card rec-card" aria-labelledby="urgent-req-title">
+              <CardHead id="urgent-req-title" icon="siren" tone="rose" title="Urgent requests" sub="Asked online with “Need to be seen today?”" />
+              <ul className="rec-rows">
+                {data.urgentRequests.map((u) => (
+                  <li key={u.id}>
+                    <span className="rec-row-main"><b>{u.problem} · pain {u.pain}/10</b><span className="muted small">{whenIn(tz, u.at)}{u.description ? ` · ${u.description}` : ''}</span></span>
+                    <span className="muted small">{{ waiting: 'Waiting for a call', called: 'Called back', booked: 'Booked in', emergency: 'Sent to an emergency department', closed: 'Closed without a visit' }[u.status] ?? u.status}{u.outcome ? `: ${u.outcome}` : ''}{u.by ? ` · ${u.by}` : ''}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <Measurements list={data.measurements} />
           <section className="card rec-card" aria-labelledby="appts-title">
             <CardHead id="appts-title" icon="calendar" tone="blue" title="Visits and appointments" sub={appointments.length ? `${appointments.length} in all` : null}>
@@ -446,7 +479,12 @@ export default function PatientRecord() {
 
         {tab === 'documents' && (
           <div className="rec-grid">
-            {data.documents ? <PatientDocuments key={p.id} patientId={p.id} docs={data.documents} icon /> : <div />}
+            {data.documents ? (
+              <div className="desk-col">
+                <PatientDocuments key={p.id} patientId={p.id} docs={data.documents} icon />
+                <Letters key={`l-${p.id}`} patient={p} />
+              </div>
+            ) : <div />}
             <FormsCard forms={forms} canEdit={canEdit} patientId={p.id} />
           </div>
         )}

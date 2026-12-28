@@ -48,8 +48,7 @@ CREATE TABLE IF NOT EXISTS referrals (
 CREATE INDEX IF NOT EXISTS referrals_patient ON referrals (clinic_id, patient_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS referrals_status ON referrals (clinic_id, status, created_at DESC);
 
--- The waiting room: a number given at check-in, the nurse's "ready for the practitioner", and the last call.
-ALTER TABLE appointments ADD COLUMN IF NOT EXISTS token int;
+-- The waiting room: the nurse's "ready for the practitioner", and the last call. (The queue number is in 048.)
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS called_at timestamptz;
 ALTER TABLE visits ADD COLUMN IF NOT EXISTS ready_at timestamptz;
 ALTER TABLE visits ADD COLUMN IF NOT EXISTS ready_by uuid REFERENCES clinic_users(id) ON DELETE SET NULL;

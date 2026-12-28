@@ -9,8 +9,10 @@ import { useClinic } from '../session.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 import Measurements from './Measurements.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
-import { EMPTY_RX, LabCard, ReferralsCard, RevisePrescription, RxRows } from '../ops/CareCards.jsx';
+import { LabCard, ReferralsCard, RevisePrescription } from '../ops/CareCards.jsx';
 import { RxStatus } from '../ops/opsKit.jsx';
+import Letters from './Letters.jsx';
+import Prescription from './Prescription.jsx';
 
 const AUTOSAVE_MS = 4000;
 const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -118,7 +120,7 @@ function SignedRx({ data, done }) {
           ))}
         </ul>
       )}
-      {open && <RevisePrescription appointmentId={a.id} inForce={inForce} routes={data.rxRoutes} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); done(m); }} />}
+      {open && <RevisePrescription appointmentId={a.id} inForce={inForce} routes={data.rxRoutes} alerts={data.patient.alerts} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); done(m); }} />}
     </section>
   );
 }
@@ -146,6 +148,13 @@ export function Consultation({ data, done, stepTo }) {
     shareSummary: !!n?.shareSummary, prescription: n?.prescription ?? [],
   }));
   const [dx, setDx] = useState('');
+  // What this practitioner has prescribed and diagnosed before, and the saved sets: typing help, never needed to go on.
+  const { api } = useClinic();
+  const [help, setHelp] = useState(null);
+  const writes = can.write && !n?.signedAt;
+  useEffect(() => {
+    if (writes) api('/prescribing').then(setHelp, () => {});
+  }, [api, writes]);
   const act = useVisitAction(a.id, null);
   const locked = !!n?.signedAt || n?.hidden || !can.vitals;
   // Only the vitals changed here are sent: someone else may have recorded the others since this page opened.
@@ -162,6 +171,7 @@ export function Consultation({ data, done, stepTo }) {
     auto.mark();
     if (await act.run('ready', '/ready', { note: readyNote })) await done(`${a.practitioner} is told the patient is ready.`);
   };
+  const setRx = (rows, field) => { set('prescription', rows); if (field) act.clear(field); };
   const addDx = () => {
     const t = dx.trim();
     if (t && !f.diagnoses.includes(t)) set('diagnoses', [...f.diagnoses, t]);
@@ -290,9 +300,10 @@ export function Consultation({ data, done, stepTo }) {
                 <div className="field">
                   <label htmlFor="dx">Diagnoses</label>
                   <div className="dx-row">
-                    <input id="dx" className="input" maxLength={120} placeholder="Type a diagnosis and press Enter" value={dx} onChange={(e) => setDx(e.target.value)}
+                    <input id="dx" className="input" maxLength={120} placeholder="Type a diagnosis and press Enter" list="dx-known" autoComplete="off" value={dx} onChange={(e) => setDx(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addDx(); } }} />
                     <button type="button" className="btn" onClick={addDx} disabled={!dx.trim()}>Add</button>
+                    <datalist id="dx-known">{help?.diagnoses.map((d) => <option key={d} value={d} />)}</datalist>
                   </div>
                   {f.diagnoses.length > 0 && (
                     <div className="alert-chips cs-chips">
@@ -317,18 +328,11 @@ export function Consultation({ data, done, stepTo }) {
                   </div>
                 )}
               </section>
-              {/* Once signed, "Prescription in force" shows it: a later change would leave this one out of date. */}
-              {!(locked && data.prescriptions?.length > 0) && <section className="card rec-card" aria-labelledby="rx-title">
-                <CardTitle id="rx-title" icon="file" tone="teal" title="Prescription" sub={f.prescription.length ? `${f.prescription.length} medicine${f.prescription.length === 1 ? '' : 's'}` : 'No medicines yet.'}>
-                  {!locked && <button type="button" className="btn sm" onClick={() => set('prescription', [...f.prescription, { ...EMPTY_RX }])}>+ Add medicine</button>}
-                </CardTitle>
-                {f.prescription.length > 0 && (
-                  <RxRows rows={f.prescription} routes={data.rxRoutes} errors={act.errors} locked={locked} onChange={(v, k) => { set('prescription', v); if (k) act.clear(k); }} />
-                )}
-              </section>}
             </>
           )}
         </fieldset>
+        {/* Once signed, "Prescription in force" shows it: a later change would leave this one out of date. */}
+        {!vitalsOnly && !(locked && data.prescriptions?.length > 0) && <Prescription data={data} value={f.prescription} onChange={setRx} errors={act.errors} locked={locked} help={help} onHelp={setHelp} />}
         <Failure failure={act.failure} />
         {!locked && vitalsOnly && a.status === 'arrived' && (
           <section className="card rec-card" aria-labelledby="ready-title">
@@ -372,6 +376,12 @@ export function Consultation({ data, done, stepTo }) {
         {data.visit && <ReferralsCard patient={data.patient} appointmentId={a.id} canRefer={can.write} />}
         <Measurements list={data.measurements} />
         {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
+        {data.visit && !n?.hidden && (
+          <Letters patient={data.patient} visit={{
+            appointmentId: a.id, date: a.date, diagnoses: f.restricted ? [] : f.diagnoses,
+            medicines: f.restricted ? [] : (data.prescriptions?.length ? data.prescriptions.find((x) => x.status === 'active')?.items.map((i) => ({ medicine: i.medicine, dose: i.line })) ?? [] : f.prescription).filter((r) => r.medicine).map((r) => [r.medicine, r.dose, r.frequency].filter(Boolean).join(' ')),
+          }} />
+        )}
         <section className="card rec-card" aria-labelledby="prev-title">
           <CardTitle id="prev-title" icon="calendarCheck" tone="amber" title="Previous visits" sub={data.previous.length ? `${data.previous.length} before this one` : 'This is the first visit.'} />
           {data.previous.length > 0 && (
@@ -381,6 +391,7 @@ export function Consultation({ data, done, stepTo }) {
                   <strong>{longDate(v.date)}</strong>
                   <span className="muted small">{v.service} · {v.practitioner}</span>
                   {v.diagnoses.length > 0 && <span className="small">{v.diagnoses.join('; ')}</span>}
+                  {v.prescription?.length > 0 && <span className="small">℞ {v.prescription.map((r) => r.medicine).join(', ')}</span>}
                   {v.notes && <span className="muted small">{v.notes.slice(0, 160)}{v.notes.length > 160 ? '…' : ''}</span>}
                 </li>
               ))}
