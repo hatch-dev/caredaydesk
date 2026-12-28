@@ -2,7 +2,6 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { createApp } from './app.js';
 import { startMessageScheduler } from './services/messages.js';
-import { startTaskScheduler } from './services/taskSchedules.js';
 import { startDaySummaryScheduler } from './services/daySummary.js';
 import { startDailyNotifications } from './services/dailyNotifications.js';
 import { startLive, stopLive } from './services/live.js';
@@ -24,7 +23,6 @@ const server = app.listen(config.port, () => {
 });
 
 startMessageScheduler();
-startTaskScheduler();
 startDaySummaryScheduler();
 startDailyNotifications();
 startLive();

@@ -11,28 +11,27 @@ import { parse, validationError } from '../lib/http.js';
  * Adds one notification per person who may see its category and wants it. The person who caused it is left out: nobody
  * is told about their own action. Returns how many were added.
  * `db`: a transaction client, so the notification is saved with the change it is about.
- * `broadcast`: sent to everyone in a role rather than to these people themselves; then "important only" and "my
- * department" apply, by `practitionerId`, whose patient it is about (to them it is always personal).
+ * `broadcast`: sent to everyone in a role rather than to these people themselves; then "important only" applies, but
+ * not to `practitionerId`, whose patient it is about (to them it is always personal).
  * `once`: a key that is added at most once per person (for daily checks).
  */
-export async function notify(db, clinicId, userIds, { kind, title, body = '', path = null, taskId = null, priority = null, broadcast = false, practitionerId = null, once = null }, actorId = null) {
+export async function notify(db, clinicId, userIds, { kind, title, body = '', path = null, priority = null, broadcast = false, practitionerId = null, once = null }, actorId = null) {
   const ids = [...new Set(userIds.filter((id) => id && id !== actorId))];
   if (!ids.length) return 0;
   const { category, priority: usual } = kindOf(kind);
   const level = priority ?? usual;
   const people = (await db.query(
-    `SELECT u.id, u.role, u.is_practitioner, u.department_id, u.notify_prefs, ${PERSON_SETTINGS} FROM clinic_users u WHERE u.clinic_id = $1 AND u.id = ANY($2) AND u.status <> 'disabled'`,
+    `SELECT u.id, u.role, u.is_practitioner, u.notify_prefs, ${PERSON_SETTINGS} FROM clinic_users u WHERE u.clinic_id = $1 AND u.id = ANY($2) AND u.status <> 'disabled'`,
     [clinicId, ids],
   )).rows;
-  const departmentId = practitionerId && broadcast ? (await db.query('SELECT department_id FROM clinic_users WHERE id = $1', [practitionerId])).rows[0]?.department_id : null;
   let added = 0;
   for (const p of people) {
     if (!categoriesFor(personSettings(p)).includes(category)) continue;
-    if (!wants(p, { category, priority: level, personal: !broadcast || p.id === practitionerId, departmentId })) continue;
+    if (!wants(p, { category, priority: level, personal: !broadcast || p.id === practitionerId })) continue;
     added += (await db.query(
-      `INSERT INTO clinic_notifications (clinic_id, user_id, kind, title, body, path, task_id, priority, category, dedupe_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO clinic_notifications (clinic_id, user_id, kind, title, body, path, priority, category, dedupe_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-      [clinicId, p.id, kind, title.slice(0, 200), body.slice(0, 500), path, taskId, level, category, once],
+      [clinicId, p.id, kind, title.slice(0, 200), body.slice(0, 500), path, level, category, once],
     )).rowCount;
   }
   return added;
@@ -90,26 +89,26 @@ export async function markRead(clinic, user, body) {
 /** GET /notifications/settings: the categories their role covers, with how much of each they get. */
 export async function notificationSettings(clinic, user) {
   const p = (await query(
-    'SELECT u.role, u.notify_prefs, d.name AS department FROM clinic_users u LEFT JOIN clinic_departments d ON d.id = u.department_id WHERE u.id = $1 AND u.clinic_id = $2',
+    'SELECT u.role, u.notify_prefs FROM clinic_users u WHERE u.id = $1 AND u.clinic_id = $2',
     [user.id, clinic.id],
   )).rows[0];
   const may = categoriesFor(user.permissions);
   return {
     categories: p ? CATEGORIES.filter((c) => may.includes(c.key)).map(({ key, label, hint }) => ({ key, label, hint, level: levelOf(p.role, p.notify_prefs, key) })) : [],
-    department: p?.department ?? null, onlyDepartment: p?.notify_prefs?.department === true, popups: p?.notify_prefs?.popups !== false,
+    popups: p?.notify_prefs?.popups !== false,
   };
 }
 
-/** PUT /notifications/settings { categories: { key: level }, onlyDepartment, popups }: what is sent is changed, the rest stays. */
+/** PUT /notifications/settings { categories: { key: level }, popups }: what is sent is changed, the rest stays. */
 export async function saveNotificationSettings(clinic, user, body) {
-  const v = parse(z.object({ categories: z.record(z.string(), z.string()).default({}), onlyDepartment: z.boolean().optional(), popups: z.boolean().optional() }), body ?? {});
+  const v = parse(z.object({ categories: z.record(z.string(), z.string()).default({}), popups: z.boolean().optional() }), body ?? {});
   const may = categoriesFor(user.permissions);
   for (const [k, level] of Object.entries(v.categories)) {
     if (!may.includes(k) || !LEVELS.includes(level)) throw validationError({ [`categories.${k}`]: 'Choose one of the options' });
   }
   await query(
     `UPDATE clinic_users SET notify_prefs = notify_prefs || $3::jsonb || jsonb_build_object('categories', coalesce(notify_prefs->'categories', '{}') || $4::jsonb) WHERE id = $1 AND clinic_id = $2`,
-    [user.id, clinic.id, JSON.stringify({ ...(v.onlyDepartment === undefined ? {} : { department: v.onlyDepartment }), ...(v.popups === undefined ? {} : { popups: v.popups }) }), JSON.stringify(v.categories)],
+    [user.id, clinic.id, JSON.stringify(v.popups === undefined ? {} : { popups: v.popups }), JSON.stringify(v.categories)],
   );
   return notificationSettings(clinic, user);
 }

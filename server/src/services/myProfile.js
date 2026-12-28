@@ -14,14 +14,14 @@ const PHONE_CHARS = /^\+[\d\s().-]+$/;
 
 export async function myProfile({ clinic, user, session }) {
   const u = (await query(
-    `SELECT u.name, u.email, u.mobile, u.is_practitioner, u.display_name, u.qualifications, u.registration_no, u.totp_enabled, d.name AS department
-       FROM clinic_users u LEFT JOIN clinic_departments d ON d.id = u.department_id WHERE u.id = $1 AND u.clinic_id = $2`,
+    `SELECT u.name, u.email, u.mobile, u.is_practitioner, u.display_name, u.qualifications, u.registration_no, u.totp_enabled
+       FROM clinic_users u WHERE u.id = $1 AND u.clinic_id = $2`,
     [user.id, clinic.id],
   )).rows[0];
   if (!u) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find your account.');
   const { rows } = await query(`SELECT id, user_agent, last_seen_at FROM clinic_sessions WHERE clinic_user_id = $1 AND stage = 'active' AND expires_at > now() ORDER BY last_seen_at DESC LIMIT 20`, [user.id]);
   return {
-    name: u.name, email: u.email, mobile: u.mobile ?? '', roleLabel: user.roleLabel, department: u.department ?? null, isPractitioner: u.is_practitioner,
+    name: u.name, email: u.email, mobile: u.mobile ?? '', roleLabel: user.roleLabel, isPractitioner: u.is_practitioner,
     displayName: u.display_name ?? null, qualifications: u.qualifications ?? null, registrationNo: u.registration_no ?? null,
     twoStep: { on: u.totp_enabled, available: config.clinicTwoStep },
     devices: rows.map((s) => ({ id: s.id, device: deviceOf(s.user_agent) ?? 'A browser', lastSeenAt: s.last_seen_at, here: s.id === session.id })),

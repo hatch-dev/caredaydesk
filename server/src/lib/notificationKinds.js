@@ -17,7 +17,6 @@ export const CATEGORIES = [
   { key: 'approvals', label: 'Approvals', hint: 'Refunds, expenses and purchase orders', may: () => true },
   { key: 'leave', label: 'Leave', hint: 'Requests and decisions', may: () => true },
   { key: 'operations', label: 'Running the clinic', hint: 'Low ratings, new staff, support access', may: any('setup.manage') },
-  { key: 'tasks', label: 'Tasks', hint: 'Given to you, changed, due, done', may: () => true },
 ];
 const KEYS = new Set(CATEGORIES.map((c) => c.key));
 export const PRIORITIES = ['normal', 'high', 'urgent'];
@@ -37,10 +36,9 @@ const KINDS = {
   'payment.mismatch': ['billing', 'high'], 'day.difference': ['billing', 'high'], 'day.unclosed': ['billing', 'high'],
   approval: ['approvals', 'high'], leave: ['leave', 'high'], 'leave.cancelled': ['leave', 'normal'],
   'feedback.low': ['operations', 'high'], 'staff.joined': ['operations', 'normal'], 'support.requested': ['operations', 'high'],
-  'task.overdue': ['tasks', 'high'], 'task.deadline': ['tasks', 'high'], 'task.reminder': ['tasks', 'high'],
 };
 export const kindOf = (kind) => {
-  const [category, priority] = KINDS[kind] ?? ['tasks', 'normal'];
+  const [category, priority] = KINDS[kind] ?? ['operations', 'normal'];
   return { category, priority };
 };
 
@@ -56,12 +54,11 @@ export function levelOf(role, prefs, category) {
 }
 
 /** Does this person want it? Urgent ones always arrive. `personal`: addressed to them, not to everyone in their role. */
-export function wants(person, { category, priority, personal, departmentId }) {
+export function wants(person, { category, priority, personal }) {
   if (priority === 'urgent') return true;
   const level = levelOf(person.role, person.notify_prefs, category);
   if (level === 'off') return false;
-  if (level === 'important' && priority === 'normal' && !personal) return false;
-  return personal || !person.notify_prefs?.department || !person.department_id || !departmentId || person.department_id === departmentId;
+  return level !== 'important' || priority !== 'normal' || !!personal;
 }
 export const isCategory = (k) => KEYS.has(k);
 

@@ -216,17 +216,11 @@ test('everyone gets a Dashboard for their own job: practitioner, nurse and recep
   expect(mine.visits.days.at(-1)).toMatchObject({ date: mine.today, total: 1 });
   expect(mine.topServices.services[0]).toMatchObject({ name: svc.plain.name, count: 1 });
 
-  // A nurse with no one ticked assists every practitioner: today's patients, and the tasks given to them.
+  // A nurse with no one ticked assists every practitioner: today's patients.
   const nurse = await staff(newClient, owner1, { role: 'nurse', email: 'qa-reports-nurse@example.test', mobile: '+91 98450 82102' });
-  const nurseId = (await one('SELECT id FROM clinic_users WHERE email = $1', ['qa-reports-nurse@example.test'])).id;
-  await q(`INSERT INTO clinic_tasks (clinic_id, batch_id, title, assigned_to, created_by, due_at, status) VALUES
-            ($1, gen_random_uuid(), 'Sterilise tray', $2, $3, now() - interval '2 hours', 'open'),
-            ($1, gen_random_uuid(), 'Restock gloves', $2, $3, now() - interval '1 day', 'done')`, [c.clinicId, nurseId, c.ownerId]);
   const n = await ok(await nurse.get(at('/home/mine')));
   expect(n.kind).toBe('nurse');
-  expect(n.counts).toMatchObject({ today: 1, waiting: 1, tasksOverdue: 1 });
-  expect(n.tasks.days).toHaveLength(14);
-  expect(n.tasks.done).toBe(1);
+  expect(n.counts).toMatchObject({ today: 1, waiting: 1 });
   expect(n.visits, 'no practitioner figures for a nurse').toBeUndefined();
 
   // Reception: everyone's day, walk-ins, bookings by source and follow-ups to book.
@@ -239,5 +233,4 @@ test('everyone gets a Dashboard for their own job: practitioner, nurse and recep
   expect(d.bookings.days).toHaveLength(14);
   expect(d.bookings.sources.find((s) => s.key === 'walk_in').count).toBe(1);
   expect(d.todayByStatus.statuses.find((s) => s.key === 'arrived').count).toBe(1);
-  expect(d.tasks, 'no task figures for reception').toBeUndefined();
 });

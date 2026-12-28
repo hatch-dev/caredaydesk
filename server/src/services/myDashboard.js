@@ -1,6 +1,6 @@
 // The Dashboard for staff who don't get the clinic-wide one (no setup role, no Reports): figures for their own job.
 //   practitioner  their own appointments today, open treatment plans; their visits over 14 days and top services
-//   nurse         the patients of the practitioners they assist today, their tasks; today by status and tasks over 14 days
+//   nurse         the patients of the practitioners they assist today; today by status
 //   lab, pharmacy what waits at each step of their work
 //   desk          (reception and anyone else) today's arrivals and walk-ins, unpaid bills, follow-ups to book;
 //                 bookings over 14 days and today by status
@@ -97,27 +97,6 @@ export async function myDashboard(clinic, user) {
     out.counts.plansWaiting = plans.rows[0].waiting;
     out.visits = { days, total: days.reduce((s, d) => s + d.total, 0), completed: days.reduce((s, d) => s + d.completed, 0) };
     out.topServices = { from: month, appointments: top.rows.reduce((s, r) => s + r.n, 0), services: top.rows.map((r) => ({ id: r.id, name: r.name, count: r.n })) };
-  }
-
-  if (kind === 'nurse') {
-    const [due, perTaskDay] = await Promise.all([
-      query(`SELECT count(*) FILTER (WHERE t.due_at >= $3 AND t.due_at < $4)::int AS today,
-                    -- A task due on a day (no time) is overdue once that day is over.
-                    count(*) FILTER (WHERE CASE WHEN t.due_all_day THEN t.due_at < $3 ELSE t.due_at < now() END)::int AS overdue
-               FROM clinic_tasks t WHERE t.clinic_id = $1 AND t.assigned_to = $2 AND t.status IN ('open', 'in_progress')`,
-      [clinic.id, user.id, dayStart, dayEnd]),
-      query(`SELECT to_char(t.due_at AT TIME ZONE $5, 'YYYY-MM-DD') AS day, t.status, count(*)::int AS n FROM clinic_tasks t
-              WHERE t.clinic_id = $1 AND t.assigned_to = $2 AND t.due_at >= $3 AND t.due_at < $4 AND t.status <> 'cancelled' GROUP BY 1, 2`,
-      [clinic.id, user.id, rangeStart, dayEnd, tz]),
-    ]);
-    out.counts.tasksToday = due.rows[0].today;
-    out.counts.tasksOverdue = due.rows[0].overdue;
-    const taskDays = daysOf(from, today).map((d) => {
-      const rows = perTaskDay.rows.filter((r) => r.day === d);
-      const of = (s) => rows.filter((r) => s.includes(r.status)).reduce((x, r) => x + r.n, 0);
-      return { date: d, label: dayLabel(d), done: of(['done']), notDone: of(['not_done']), open: of(['open', 'in_progress']) };
-    });
-    out.tasks = { days: taskDays, done: taskDays.reduce((s, d) => s + d.done, 0), total: taskDays.reduce((s, d) => s + d.done + d.notDone + d.open, 0) };
   }
 
   if (kind === 'desk') {

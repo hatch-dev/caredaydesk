@@ -64,15 +64,6 @@ export const PERMISSIONS = [
     ],
   },
   {
-    group: 'Team and tasks',
-    items: [
-      {
-        key: 'tasks.assign', label: 'Give and track tasks', hint: 'Their team includes the teams under them. Everyone sees and updates the tasks given to them; medication tasks also need “Write notes”', kind: 'scope',
-        options: [{ value: 'none', label: 'Not allowed' }, { value: 'own', label: 'To their team' }, { value: 'department', label: 'To their department' }, { value: 'all', label: 'To anyone' }],
-      },
-    ],
-  },
-  {
     group: 'Billing',
     items: [
       {
@@ -114,7 +105,7 @@ export const SYSTEM_ROLES = [
     key: 'manager', name: 'Clinic manager', description: 'Day-to-day running: prices, staff, reports, refund approvals', require2fa: true, bookable: false,
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
-      'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true, 'tasks.assign': 'all',
+      'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
       'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true,
     },
   },
@@ -124,19 +115,19 @@ export const SYSTEM_ROLES = [
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'own', 'calendar.view': 'own', 'appointments.manage': 'own',
       'appointments.urgent': true,
       'clinical.view': 'all', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
-      'billing.invoices': 'full', 'billing.discount': 10, 'reports.view': 'own', 'tasks.assign': 'own',
+      'billing.invoices': 'full', 'billing.discount': 10, 'reports.view': 'own',
     },
   },
   {
     key: 'reception', name: 'Reception', description: 'Registration, bookings, check-in, invoices and payments', require2fa: true, bookable: false,
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
-      'billing.invoices': 'full', 'billing.discount': 5, 'tasks.assign': 'own',
+      'billing.invoices': 'full', 'billing.discount': 5,
     },
   },
   {
     key: 'nurse', name: 'Nurse / assistant', description: 'Assigned appointments, vitals and intake', require2fa: true, bookable: false,
-    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true, 'lab.orders': 'collect', 'tasks.assign': 'own' },
+    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true, 'lab.orders': 'collect' },
   },
   {
     key: 'lab', name: 'Lab / diagnostics', description: 'Lab orders, samples and results. No clinical notes', require2fa: true, bookable: false,

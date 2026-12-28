@@ -91,11 +91,11 @@ test('a nurse applies for leave; the owner checks and approves it, and changes w
     await expect(page.locator('.leave-off li')).toContainText(['Kavya Nair']);
   });
 
-  await test.step('the owner sets nurses to go to their team lead first', async () => {
+  await test.step('the owner sets nurses to ask the practitioner they assist first', async () => {
     await page.getByRole('button', { name: 'Leave settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Leave settings' });
     await expect(dialog.getByLabel('Type 1 name')).toHaveValue('Annual leave');
-    await dialog.getByLabel('Who approves Nurse / assistant').selectOption({ label: 'Their team lead, then a manager' });
+    await dialog.getByLabel('Who approves Nurse / assistant').selectOption({ label: 'The practitioner they assist, then a manager' });
     await shot(page, 'leave-settings.png');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status')).toHaveText('Leave settings saved.');

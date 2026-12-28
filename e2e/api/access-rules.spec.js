@@ -61,7 +61,7 @@ test('support access: asked, allowed by the owner, view only without patients, e
   ok(await admin.post(A('/support-access/open')));
   expect(ok(await admin.get(at('/auth/session'))).user).toMatchObject({ name: 'CareDayDesk support', role: 'support', support: { until: expect.any(String) } });
   for (const page of ['/meta', '/setup', '/hours', '/services', '/staff', `/staff/${c.ownerId}`]) ok(await admin.get(at(page)));
-  for (const page of ['/patients', '/today', '/calendar', '/messages/log', '/invoices', '/audit', '/tasks', `/staff/${c.ownerId}/upcoming`]) {
+  for (const page of ['/patients', '/today', '/calendar', '/messages/log', '/invoices', '/audit', `/staff/${c.ownerId}/upcoming`]) {
     expect((await admin.get(at(page))).json.error.code, page).toBe('SUPPORT_VIEW_ONLY');
   }
   expect((await admin.put(at('/hours'), {})).json.error.code).toBe('SUPPORT_VIEW_ONLY');

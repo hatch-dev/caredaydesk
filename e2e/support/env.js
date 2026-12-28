@@ -75,7 +75,6 @@ export const SERVER_ENV = {
   MESSAGE_SCHEDULER: 'off', // the tests send due reminders on demand (POST messages/run-due)
   LIVE_BEAT_MS: '2000',
   QUIET_HOURS: 'off', // the default quiet hours don't hold messages back (the tests run at any hour)
-  TASK_SCHEDULER: 'off', // the tests run task reminders and recurring tasks on demand (POST tasks/run-due)
   SEAT_LIMITS: 'on', // the staff tests check the plan's seat limits; seat-limits-off.spec.js turns them off
   DOCUMENTS_DIR: E2E.documentsDir,
   DOCUMENT_MAX_MB: '2',

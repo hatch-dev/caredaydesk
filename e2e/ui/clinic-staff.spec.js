@@ -423,8 +423,8 @@ test('staff without the staff permission don’t see Staff & roles', async ({ pa
   await q(`UPDATE clinic_users SET role = 'reception' WHERE id = $1`, [owner.ownerId]);
   try {
     await page.goto(`/clinic/${C.slug}`);
-    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Tasks', 'Clinical', 'Billing', 'Review']);
-    await expect(page.locator('.clinic-nav a')).toHaveText(['Dashboard', /My hours and leave/, 'Patients', 'Calendar', 'Appointments', 'Today', 'Patient questions', 'Messages', 'Leave', 'Tasks', 'Task calendar', 'Visit steps map', 'My visits', 'Invoices', 'Collections', 'Refund approvals', 'Patient feedback']);
+    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Clinical', 'Billing', 'Review']);
+    await expect(page.locator('.clinic-nav a')).toHaveText(['Dashboard', /My hours and leave/, 'Patients', 'Calendar', 'Appointments', 'Today', 'Patient questions', 'Messages', 'Leave', 'Visit steps map', 'My visits', 'Invoices', 'Collections', 'Refund approvals', 'Patient feedback']);
     await page.goto(`/clinic/${C.slug}/staff`);
     await expect(page.getByText('Your role doesn’t include Staff & roles. Ask the owner or a manager.')).toBeVisible();
     await page.getByRole('link', { name: /Calendar/ }).click();

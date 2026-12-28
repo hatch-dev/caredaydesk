@@ -1,5 +1,5 @@
 // R05 Patient record: who they are (alerts, contact, guardian), then tabs that follow the role: Overview, Visits and
-// notes, Treatment plans, Documents and consent, Billing, Messages, Tasks, Family and Activity log. Every tab is a card
+// notes, Treatment plans, Documents and consent, Billing, Messages, Family and Activity log. Every tab is a card
 // with its heading, its main action and, when empty, what to do next; the tabs show how many items they hold.
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -11,8 +11,6 @@ import { useClinicMeta } from '../ClinicLayout.jsx';
 import { StatusBadge, formatMoney, whenIn } from './deskKit.jsx';
 import PatientDocuments from './PatientDocuments.jsx';
 import Letters from '../visit/Letters.jsx';
-import { TaskTable } from '../Tasks.jsx';
-import { TaskForm, TaskPanel } from '../tasks/taskKit.jsx';
 import { ListTable } from '../pageKit.jsx';
 import Measurements from '../visit/Measurements.jsx';
 import { LabCard, ReferralsCard, RxCard } from '../ops/CareCards.jsx';
@@ -167,42 +165,6 @@ function BillingTab({ patientId, balance, money, canRaise }) {
   );
 }
 
-/** The patient's tasks (see Tasks.jsx): clinical roles see all of them, others those given to or by them. */
-function TasksTab({ patient }) {
-  const [show, setShow] = useState('open');
-  const { data, error, reload } = useClinicData(`/tasks?tab=patient&patient=${patient.id}&status=${show === 'open' ? 'active' : 'closed'}`);
-  const [panel, setPanel] = useState(null);
-  const [message, setMessage] = useState('');
-  const done = async (msg) => { setPanel(null); setMessage(msg); await reload(); };
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data) return <Loading />;
-  return (
-    <section className="card rec-card" aria-labelledby="tasks-title">
-      <CardHead id="tasks-title" icon="check" tone="teal" title="Tasks"
-        sub={show === 'open' ? (data.tasks.length ? `${data.tasks.length} open` : 'None open') : 'Closed in the last 30 days'}>
-        {data.canGive && <button type="button" className="btn sm primary" onClick={() => setPanel({ kind: 'form' })}><Icon name="plus" size={14} /> Assign task</button>}
-      </CardHead>
-      {message && <div className="alert success mb-12" role="status">{message}</div>}
-      <div className="list-tools">
-        <div className="seg" role="group" aria-label="Show">
-          {[['open', 'Open'], ['done', 'Closed']].map(([k, l]) => (
-            <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => { setMessage(''); setShow(k); }}>{l}</button>
-          ))}
-        </div>
-      </div>
-      {data.tasks.length === 0
-        ? <Empty icon="check" text={show === 'open' ? 'No open tasks for this patient.' : 'Nothing completed or closed in the last 30 days.'} />
-        : <TaskTable tasks={data.tasks} today={data.today} hidePatient closed={show !== 'open'} onOpen={(task, mode) => setPanel(mode === 'edit' ? { kind: 'form', task } : { kind: 'task', id: task.id, mode: ['done', 'not_done', 'cancel'].includes(mode) ? mode : null })} />}
-      {panel?.kind === 'form' && (
-        <TaskForm options={data} task={panel.task} preset={{ patient: { id: patient.id, name: patient.name, patientNo: patient.patientNo } }} onClose={() => setPanel(null)} onDone={done} />
-      )}
-      {panel?.kind === 'task' && (
-        <TaskPanel id={panel.id} mode={panel.mode} onClose={() => setPanel(null)} onEdit={(task) => setPanel({ kind: 'form', task })} onChanged={async (m) => { setMessage(m); await reload(); }} />
-      )}
-    </section>
-  );
-}
-
 function ActivityTab({ patientId, tz }) {
   const { data, error, reload } = useClinicData(`/audit?patient=${patientId}&period=365d`);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -271,7 +233,6 @@ export default function PatientRecord() {
     ['documents', 'Documents and consent', count((data.documents?.items.length ?? 0) + forms.due.length)],
     ...(data.billing ? [['billing', 'Billing']] : []),
     ['messages', 'Messages', count(data.messages.length)],
-    ['tasks', 'Tasks'],
     ['family', 'Family', count(family.length)],
     ...(perm['audit.view'] === true ? [['activity', 'Activity log']] : []),
   ];
@@ -535,7 +496,6 @@ export default function PatientRecord() {
           </section>
         )}
 
-        {tab === 'tasks' && <TasksTab patient={p} />}
 
         {tab === 'activity' && <ActivityTab patientId={p.id} tz={tz} />}
       </div>

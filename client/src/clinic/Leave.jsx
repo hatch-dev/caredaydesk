@@ -116,7 +116,7 @@ function ToApprove({ r, year, onDecide }) {
         <p><b>{r.person.name}</b> · {r.type?.name ?? 'Leave'}</p>
         <p>{fmtRange(r.startDate, r.endDate)} · {plural(r.days ?? 0, 'working day')}</p>
         {r.note && <p className="muted small">“{r.note}”</p>}
-        {r.approvals.filter((a) => a.decision === 'approved').map((a) => <p key={a.at} className="muted small">Approved by {a.name} (team lead){a.note ? `: ${a.note}` : ''}</p>)}
+        {r.approvals.filter((a) => a.decision === 'approved').map((a) => <p key={a.at} className="muted small">Approved by {a.name}{a.note ? `: ${a.note}` : ''}</p>)}
         <ul className="leave-checks">
           <li className={c.alsoOff.length ? 'warn' : ''}>
             {c.alsoOff.length
@@ -189,17 +189,17 @@ function SettingsDialog({ settings, onClose, onDone }) {
       </div>
       <h3 className="leave-set-h mt-16">Who approves</h3>
       <div className="leave-levels">
-        {settings.roles.map((r) => (
+        {settings.roles.filter((r) => r.assists).map((r) => (
           <label key={r.key} className="leave-level-row">
             <span>{r.name}</span>
             <select className="input" value={levels[r.key]} onChange={(e) => setLevels({ ...levels, [r.key]: Number(e.target.value) })} aria-label={`Who approves ${r.name}`}>
               <option value={1}>A manager</option>
-              <option value={2}>Their team lead, then a manager</option>
+              <option value={2}>The practitioner they assist, then a manager</option>
             </select>
           </label>
         ))}
       </div>
-      <p className="muted small mt-8">A manager is anyone whose role has Clinic setup, staff and roles. With no team lead, a request goes straight to a manager.</p>
+      <p className="muted small mt-8">Everyone else’s leave goes to a manager: anyone whose role has Clinic setup, staff and roles.</p>
       {error && !Object.keys(fields).length && <ErrorBox error={error} />}
     </Modal>
   );
@@ -299,7 +299,7 @@ export default function Leave() {
       {data.offSoon && (
         <section className="card desk-card" aria-labelledby="off-title">
           <CardHead id="off-title" icon="users" tone="violet" title="Off in the next 30 days" />
-          {data.offSoon.length === 0 ? <p className="muted">Nobody{data.settings ? '' : ' on your team'} is off.</p> : (
+          {data.offSoon.length === 0 ? <p className="muted">Nobody{data.settings ? '' : ' of those who assist you'} is off.</p> : (
             <ul className="leave-off">
               {data.offSoon.map((o) => (
                 <li key={o.id}><b>{o.name}</b> {fmtRange(o.startDate, o.endDate)}{o.status === 'pending' && <span className="badge warn task-badge">Waiting</span>}</li>

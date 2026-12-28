@@ -64,7 +64,7 @@ export default function MyProfile() {
   if (!me) return <Loading />;
   const others = me.devices.filter((d) => !d.here).length;
   const facts = [
-    ['Name', me.name], ['Email', me.email], ['Role', me.roleLabel], ['Department', me.department],
+    ['Name', me.name], ['Email', me.email], ['Role', me.roleLabel],
     ...(me.isPractitioner ? [['Shown to patients as', me.displayName], ['Qualifications', me.qualifications], ['Registration', me.registrationNo]] : []),
   ].filter(([, v]) => v);
   return (

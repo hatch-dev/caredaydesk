@@ -1,6 +1,6 @@
 // The Dashboard of staff who don't get the clinic-wide one (GET /home/mine): count tiles and two charts for their
 // own job. Practitioners: their own day, open plans, visits and top services. Nurses and assistants: the patients of
-// the practitioners they assist, and their tasks. Reception (and anyone else): arrivals, walk-ins, bills to collect,
+// the practitioners they assist. Reception (and anyone else): arrivals, walk-ins, bills to collect,
 // follow-ups to book, bookings and today by status. Lab and pharmacy staff: what waits at each step of their work. Each tile opens its page when the person may see it.
 import { useEffect } from 'react';
 import { Link } from 'react-router';
@@ -76,25 +76,15 @@ function Practitioner({ data }) {
 
 function Nurse({ data }) {
   const c = data.counts;
-  const t = data.tasks;
   return (
     <>
       <Tiles tiles={[
         { key: 'today', icon: 'sun', tone: 'primary', label: 'Patients today', value: c.today, hint: 'with the practitioners you assist', path: 'today', perm: 'calendar.view' },
         { key: 'waiting', icon: 'clock', tone: 'warn', label: 'Waiting now', value: c.waiting, hint: c.waiting ? 'arrived, not yet seen' : 'no one waiting', path: 'today', perm: 'calendar.view' },
         { key: 'treat', icon: 'stethoscope', tone: 'violet', label: 'In treatment', value: c.inTreatment, hint: `${c.done} done today`, path: 'today', perm: 'calendar.view' },
-        { key: 'tasks', icon: 'listChecks', tone: 'success', label: 'My tasks today', value: c.tasksToday, hint: c.tasksToday ? 'due today, still open' : 'nothing due today', path: 'tasks' },
-        { key: 'overdue', icon: 'bell', tone: 'danger', label: 'Overdue tasks', value: c.tasksOverdue, hint: c.tasksOverdue ? 'past their time' : 'none overdue', path: 'tasks' },
       ]} />
       <div className="hc-grid">
         <StatusCard data={data} />
-        <ChartCard
-          id="md-tasks" icon="listChecks" tone="success" title="My tasks, last 14 days"
-          value={t.done} sub={`${rangeLabel(t.days)} · done of ${plural(t.total, 'task', 'tasks')} due`}
-          table={<SrTable caption="My tasks by day" head={['Day', 'Done', 'Couldn’t do', 'Open']} rows={t.days.map((d) => [d.label, d.done, d.notDone, d.open])} />}
-        >
-          <ColumnChart rows={columnsOf(t.days, 'done')} unit="Done" empty="No tasks were due in the last 14 days." />
-        </ChartCard>
       </div>
     </>
   );

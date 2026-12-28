@@ -3,9 +3,9 @@
 //
 // Who approves, per role (clinic settings, "Leave settings"):
 //   1 level   a manager: anyone whose role has "Clinic setup, staff and roles", other than the person;
-//   2 levels  the person's team lead first (someone who has them on their team, or for a nurse a practitioner she
-//             assists), then a manager. With no team lead it goes straight to a manager.
-// A manager may decide at either level; approving at the team lead's level then settles it. The owner's own leave,
+//   2 levels  nurses and assistants only: a practitioner they assist first, then a manager. With no practitioner to ask
+//             it goes straight to a manager.
+// A manager may decide at either level; approving at the practitioner's level then settles it. The owner's own leave,
 // and leave a manager enters on someone's working hours page, need no approval.
 //
 // Before deciding, the approver sees who else is off on those dates, the patients booked with the person then, and
@@ -37,7 +37,9 @@ export function leaveSettings(clinic) {
   const s = clinic.settings?.leave ?? {};
   return { types: s.types?.length ? s.types : DEFAULT_TYPES, levels: s.levels ?? {} };
 }
-const levelsOf = (settings, roleKey) => (settings.levels?.[roleKey] === 2 ? 2 : 1);
+/** Roles that may ask a practitioner first: those who assist one. */
+const ASSISTS = ['nurse'];
+const levelsOf = (settings, roleKey) => (ASSISTS.includes(roleKey) && settings.levels?.[roleKey] === 2 ? 2 : 1);
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dayKeyOf = (iso) => DAYS[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7];
@@ -59,9 +61,9 @@ async function staffOf(clinicId, db = { query }) {
   return rows.map((r) => ({ ...r, roleKey: roleKeyOf(r.role), manages: r.role === 'owner' || granted(effectiveSettings(roleKeyOf(r.role), r.role_settings)['setup.manage']) }));
 }
 
-/** The person's team leads: who has them on their team, and for a nurse the practitioners she assists (all, if none ticked). */
-async function leadIdsOf(person, staff, db = { query }) {
-  const ids = new Set((await db.query('SELECT t.lead_id FROM clinic_team_members m JOIN clinic_teams t ON t.id = m.team_id WHERE m.member_id = $1 AND t.lead_id IS NOT NULL', [person.id])).rows.map((r) => r.lead_id));
+/** For a nurse, the active practitioners they assist (all, if none is ticked); nobody for anyone else. */
+function leadIdsOf(person, staff) {
+  const ids = new Set();
   if (person.role === 'nurse' && !person.is_practitioner) {
     const assists = person.assists ?? [];
     for (const s of staff) if (s.is_practitioner && (!assists.length || assists.includes(s.id))) ids.add(s.id);
@@ -71,15 +73,14 @@ async function leadIdsOf(person, staff, db = { query }) {
 }
 const managersFor = (person, staff) => staff.filter((s) => s.manages && s.status === 'active' && s.id !== person.id);
 
-/** Who decides the request now: the team leads at level 1 of a 2-level request, otherwise the managers. */
-async function approversOf(row, staff, db) {
+/** Who decides the request now: the practitioners they assist at level 1 of a 2-level request, otherwise the managers. */
+function approversOf(row, staff) {
   const person = staff.find((s) => s.id === row.clinic_user_id) ?? { id: row.clinic_user_id };
   const stage = (row.approvals ?? []).filter((a) => a.decision === 'approved').length + 1;
   const managers = managersFor(person, staff);
   if (row.levels === 2 && stage === 1) {
-    const leads = staff.filter((s) => s.status === 'active' && s.id !== person.id);
-    const ids = await leadIdsOf(person, staff, db);
-    return { stage, step: 'lead', people: leads.filter((s) => ids.includes(s.id)), managers };
+    const ids = leadIdsOf(person, staff);
+    if (ids.length) return { stage, step: 'lead', people: staff.filter((s) => ids.includes(s.id)), managers };
   }
   return { stage, step: 'manager', people: managers, managers };
 }
@@ -158,7 +159,7 @@ function requestJson(row, clinic, user, who = null) {
     status: row.status,
     levels: row.levels,
     approvals: (row.approvals ?? []).map((a) => ({ level: a.level, name: a.name, decision: a.decision, note: a.note ?? '', at: a.at })),
-    waitingFor: pending && who ? (who.step === 'lead' ? `Team lead: ${who.people.map((p) => p.name).join(', ')}` : 'A manager') : null,
+    waitingFor: pending && who ? (who.step === 'lead' ? `Practitioner: ${who.people.map((p) => p.name).join(', ')}` : 'A manager') : null,
     createdAt: row.created_at,
     can: {
       decide: pending && !!who && !mine && mayDecide(who, user),
@@ -178,16 +179,15 @@ export async function leavePage(clinic, user) {
   )).rows;
   const pendingRows = (await query(`${SELECT} WHERE l.clinic_id = $1 AND l.status = 'pending' ORDER BY l.start_date`, [clinic.id])).rows;
   const whoById = new Map();
-  for (const r of [...mineRows.filter((x) => x.status === 'pending'), ...pendingRows]) if (!whoById.has(r.id)) whoById.set(r.id, await approversOf(r, staff));
+  for (const r of [...mineRows.filter((x) => x.status === 'pending'), ...pendingRows]) if (!whoById.has(r.id)) whoById.set(r.id, approversOf(r, staff));
   const toApprove = [];
   for (const r of pendingRows) {
     const who = whoById.get(r.id);
     if (r.clinic_user_id !== user.id && mayDecide(who, user)) toApprove.push({ ...requestJson(r, clinic, user, who), checks: await checksFor(clinic, r) });
   }
-  // Who leads anyone, or manages: they see who is off; managers see everyone, team leads their team.
+  // Who manages, or is assisted by someone: they see who is off; managers see everyone, practitioners those who assist them.
   const me = staff.find((s) => s.id === user.id);
-  const teamIds = [];
-  for (const s of staff) if (s.id !== user.id && (await leadIdsOf(s, staff)).includes(user.id)) teamIds.push(s.id);
+  const teamIds = staff.filter((s) => s.id !== user.id && leadIdsOf(s, staff).includes(user.id)).map((s) => s.id);
   const approver = !!me?.manages || teamIds.length > 0;
   const offSoon = approver
     ? (await query(
@@ -216,7 +216,7 @@ export async function leavePage(clinic, user) {
 async function settingsJson(clinic) {
   const s = leaveSettings(clinic);
   const roles = (await loadRoles(clinic.id)).filter((r) => r.key !== 'owner');
-  return { types: s.types, roles: roles.map((r) => ({ key: r.key, name: r.name, levels: levelsOf(s, r.key) })) };
+  return { types: s.types, roles: roles.map((r) => ({ key: r.key, name: r.name, levels: levelsOf(s, r.key), assists: ASSISTS.includes(r.key) })) };
 }
 
 /** For the top bar: requests waiting for this person's decision. */
@@ -291,7 +291,7 @@ export async function applyForLeave(ctx, body) {
 
     const owner = user.role === 'owner';
     const levels = owner ? 0 : levelsOf(settings, person.roleKey);
-    const leads = levels === 2 ? await leadIdsOf(person, staff, t) : [];
+    const leads = levels === 2 ? leadIdsOf(person, staff) : [];
     const needs = owner ? 0 : levels === 2 && leads.length ? 2 : 1;
     const managers = managersFor(person, staff);
     // Nobody to approve it (no other manager): it stands approved.
@@ -306,7 +306,7 @@ export async function applyForLeave(ctx, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'leave.requested', clinicId: clinic.id, targetType: 'clinic_user', targetId: user.id,
       meta: { leave: describe(saved, type.name), status }, ip,
     }, t);
-    const who = status === 'pending' ? await approversOf(saved, staff, t) : null;
+    const who = status === 'pending' ? approversOf(saved, staff) : null;
     if (who) await leaveAsked(t, clinic, who.people, { name: saved.person_name, leave: describe(saved, type.name), actorId: user.id });
     return { saved, who, type };
   }).then(async ({ saved, who, type: tp }) => {
@@ -320,7 +320,7 @@ export async function applyForLeave(ctx, body) {
     }
     return {
       request: requestJson(saved, clinic, user, who),
-      message: saved.status === 'approved' ? 'Leave added.' : `Leave requested. It’s waiting for ${who.step === 'lead' ? 'your team lead' : 'a manager'}.`,
+      message: saved.status === 'approved' ? 'Leave added.' : `Leave requested. It’s waiting for ${who.step === 'lead' ? 'the practitioner you assist' : 'a manager'}.`,
     };
   });
 }
@@ -342,8 +342,8 @@ export async function decideLeave(ctx, id, decision, body) {
     if (r.status !== 'pending') throw new HttpError(409, 'NOT_PENDING', r.status === 'cancelled' ? 'This request was cancelled.' : 'This request was already decided.');
     if (r.clinic_user_id === user.id) throw new HttpError(403, 'FORBIDDEN', 'You can’t decide your own leave.');
     const staff = await staffOf(clinic.id, t);
-    const who = await approversOf(r, staff, t);
-    if (!mayDecide(who, user)) throw new HttpError(403, 'FORBIDDEN', who.step === 'lead' ? 'Waiting for their team lead or a manager.' : 'Waiting for a manager.');
+    const who = approversOf(r, staff);
+    if (!mayDecide(who, user)) throw new HttpError(403, 'FORBIDDEN', who.step === 'lead' ? 'Waiting for the practitioner they assist or a manager.' : 'Waiting for a manager.');
     const byManager = who.managers.some((p) => p.id === user.id);
     const approvals = [...(r.approvals ?? []), { level: who.stage, by: user.id, name: user.name, decision, note, at: new Date().toISOString() }];
     const settled = decision === 'rejected' || byManager || who.stage >= r.levels;
@@ -355,7 +355,7 @@ export async function decideLeave(ctx, id, decision, body) {
       clinicId: clinic.id, targetType: 'clinic_user', targetId: r.clinic_user_id, meta: { person: r.person_name, leave: describe(r, typeName), ...(note ? { note } : {}) }, ip,
     }, t);
     const saved = (await t.query(`${SELECT} WHERE l.id = $1`, [r.id])).rows[0];
-    const next = status === 'pending' ? await approversOf(saved, staff, t) : null;
+    const next = status === 'pending' ? approversOf(saved, staff) : null;
     if (next) await leaveAsked(t, clinic, next.people, { name: saved.person_name, leave: `${describe(saved, typeName)}. ${user.name} approved it`, actorId: user.id });
     else await leaveDecided(t, clinic, saved.clinic_user_id, { approved: status === 'approved', body: [describe(saved, typeName), note].filter(Boolean).join(' · '), actorId: user.id });
     return { saved, typeName, next, person: staff.find((s) => s.id === r.clinic_user_id) };
@@ -365,7 +365,7 @@ export async function decideLeave(ctx, id, decision, body) {
     await tell(clinic, next.people, {
       subject: `Leave request from ${saved.person_name}`,
       heading: `${saved.person_name}'s leave needs your approval`,
-      lines: [`${describe(saved, typeName)}. ${user.name} (team lead) approved it.`, 'Open Leave to approve it or turn it down.'],
+      lines: [`${describe(saved, typeName)}. ${user.name} approved it.`, 'Open Leave to approve it or turn it down.'],
       button: 'Review the request',
     });
   } else if (person) {
@@ -398,7 +398,7 @@ export async function cancelLeave(ctx, id) {
       meta: { person: r.person_name, leave: describe(r, types.find((x) => x.key === r.leave_type)?.name), was: r.status }, ip,
     }, t);
     await leaveCancelled(t, clinic, {
-      userId: r.clinic_user_id, name: r.person_name, people: (await approversOf(r, await staffOf(clinic.id, t), t)).people, leave: describe(r, types.find((x) => x.key === r.leave_type)?.name), actorId: user.id,
+      userId: r.clinic_user_id, name: r.person_name, people: approversOf(r, await staffOf(clinic.id, t)).people, leave: describe(r, types.find((x) => x.key === r.leave_type)?.name), actorId: user.id,
     });
     return { message: r.status === 'approved' ? 'Leave cancelled. Those days are bookable again.' : 'Request cancelled.' };
   });
@@ -432,7 +432,7 @@ export async function saveLeaveSettings(ctx, body) {
   if (new Set(types.map((tp) => tp.key)).size !== types.length) types.forEach((tp, i) => { if (types.findIndex((x) => x.key === tp.key) !== i) tp.key = `${tp.key}_${i + 1}`; });
   const roleRows = (await query('SELECT key, name FROM clinic_roles WHERE clinic_id = $1', [clinic.id])).rows;
   const roleKeys = roleRows.map((r) => r.key);
-  const levels = Object.fromEntries(Object.entries(v.levels).filter(([k]) => roleKeys.includes(k) && k !== 'owner'));
+  const levels = Object.fromEntries(Object.entries(v.levels).filter(([k]) => roleKeys.includes(k) && ASSISTS.includes(k)));
   if (Object.keys(fields).length) throw validationError(fields);
   const changed = [];
   for (const tp of types) {
@@ -441,7 +441,7 @@ export async function saveLeaveSettings(ctx, body) {
     else if (b.name !== tp.name || b.days !== tp.days) changed.push(`${tp.name}: ${tp.days == null ? 'no limit' : `${tp.days} days`}`);
   }
   for (const b of before.types) if (!types.some((tp) => tp.key === b.key)) changed.push(`Removed ${b.name}`);
-  for (const [k, n] of Object.entries(levels)) if (levelsOf(before, k) !== n) changed.push(`${roleRows.find((r) => r.key === k)?.name ?? k}: ${n === 2 ? 'team lead, then a manager' : 'a manager'}`);
+  for (const [k, n] of Object.entries(levels)) if (levelsOf(before, k) !== n) changed.push(`${roleRows.find((r) => r.key === k)?.name ?? k}: ${n === 2 ? 'the practitioner they assist, then a manager' : 'a manager'}`);
   await tx(async (t) => {
     await t.query(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{leave}', $2::jsonb) WHERE id = $1`, [clinic.id, JSON.stringify({ types, levels: { ...before.levels, ...levels } })]);
     if (changed.length) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic.updated', clinicId: clinic.id, meta: { section: 'Leave', changed }, ip }, t);

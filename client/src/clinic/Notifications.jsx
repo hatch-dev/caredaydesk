@@ -49,7 +49,7 @@ export default function Notifications() {
             <ul className="op-notes">
               {data.items.map((n) => (
                 <li key={n.id} className={n.read ? '' : 'unread'}>
-                  <Link to={to(n.path ?? 'tasks')} onClick={() => { if (!n.read) read({ ids: [n.id] }); }}>
+                  <Link to={to(n.path ?? 'notifications')} onClick={() => { if (!n.read) read({ ids: [n.id] }); }}>
                     <span className="op-notes-main"><b className="note-title">{n.title}<Priority of={n.priority} /></b>{n.body && <span>{n.body}</span>}</span>
                     <span className="muted small nowrap">{when(n.at)}</span>
                   </Link>
@@ -99,7 +99,6 @@ export function NotificationSettings() {
               </li>
             ))}
           </ul>
-          {data.department && <Checkbox checked={data.onlyDepartment} onChange={(v) => save({ onlyDepartment: v }, { onlyDepartment: v })} title={`Only patients of ${data.department}`} desc="Urgent ones and those meant for you still arrive" />}
           <Checkbox checked={data.popups} onChange={(v) => save({ popups: v }, { popups: v })} title="Show important ones on screen as they come" />
         </section>
       )}

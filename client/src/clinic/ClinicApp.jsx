@@ -52,12 +52,7 @@ import Questions from './desk/Questions.jsx';
 import Feedback from './Feedback.jsx';
 import Reports from './Reports.jsx';
 import AuditData from './AuditData.jsx';
-import Tasks from './Tasks.jsx';
 import Leave from './Leave.jsx';
-import TaskCalendar from './tasks/TaskCalendar.jsx';
-import TaskReports from './tasks/TaskReports.jsx';
-import TaskTemplates from './tasks/TaskTemplates.jsx';
-import Teams from './tasks/Teams.jsx';
 import MyProfile from './MyProfile.jsx';
 import Notifications, { NotificationSettings } from './Notifications.jsx';
 import LabOrders from './ops/LabOrders.jsx';
@@ -146,15 +141,10 @@ function ClinicRoutes() {
         <Route index element={<ClinicLanding />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="today" element={<ClinicHome />} />
-        <Route path="tasks" element={<Tasks />} />
         <Route path="leave" element={<Leave />} />
         <Route path="profile" element={<MyProfile />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="notifications/settings" element={<NotificationSettings />} />
-        <Route path="tasks/calendar" element={<TaskCalendar />} />
-        <Route path="tasks/reports" element={<TaskReports />} />
-        <Route path="tasks/templates" element={<TaskTemplates />} />
-        <Route path="teams" element={<Teams />} />
         <Route path="setup" element={<SetupShell />}>
           <Route index element={<SetupOverview />} />
           <Route path="profile" element={<SetupProfile />} />

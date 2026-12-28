@@ -1,5 +1,5 @@
-// Leave requests, through the API: a nurse applies (her role needs her team lead, then a manager), a practitioner
-// approves as team lead and a manager settles it; a practitioner's request shows who else is off and the patients
+// Leave requests, through the API: a nurse applies (their role asks the practitioner they assist, then a manager), a
+// practitioner approves and a manager settles it; a practitioner's request shows who else is off and the patients
 // booked with her, is turned down with a reason, then approved, after which bookings are blocked and the ones booked
 // are listed to move; allowances, overlaps, cancelling, the owner's own leave and the leave settings.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
@@ -55,7 +55,7 @@ const ok = (res, status = 200) => {
   return res.json;
 };
 
-test('leave requests: team lead then manager, checks before deciding, turned down, approved, blocked, cancelled', async ({ newClient }) => {
+test('leave requests: practitioner then manager, checks before deciding, turned down, approved, blocked, cancelled', async ({ newClient }) => {
   const owner = await signInAs(await newClient(), C.ownerEmail, OWNER_PASSWORD, c.ownerId, c.secret);
   const neha = await staffMember(owner, newClient, {
     name: 'Neha Kulkarni', email: 'qa-leave-neha@example.test', role: 'practitioner',
@@ -66,7 +66,7 @@ test('leave requests: team lead then manager, checks before deciding, turned dow
   const vikram = await staffMember(owner, newClient, { name: 'Vikram Shah', email: 'qa-leave-vikram@example.test', role: 'manager' });
   const anita = await staffMember(owner, newClient, { name: 'Anita Rao', email: 'qa-leave-anita@example.test', role: 'reception' });
 
-  // Settings: three starter types; every role approved by a manager. The owner makes nurses go to their team lead first
+  // Settings: three starter types; every role approved by a manager. The owner makes nurses ask the practitioner they assist first
   // and gives 3 days of annual leave.
   const first = ok(await owner.get(at('/leave')));
   expect(first.settings.types).toEqual([{ key: 'annual', name: 'Annual leave', days: 12 }, { key: 'sick', name: 'Sick leave', days: 6 }, { key: 'unpaid', name: 'Unpaid leave', days: null }]);
@@ -75,18 +75,18 @@ test('leave requests: team lead then manager, checks before deciding, turned dow
   const saved = ok(await owner.put(at('/leave/settings'), {
     types: [{ key: 'annual', name: 'Annual leave', days: 3 }, { key: 'sick', name: 'Sick leave', days: 6 }, { key: 'unpaid', name: 'Unpaid leave', days: null }], levels: { nurse: 2 },
   }));
-  expect(saved.changed).toEqual(['Annual leave: 3 days', 'Nurse / assistant: team lead, then a manager']);
+  expect(saved.changed).toEqual(['Annual leave: 3 days', 'Nurse / assistant: the practitioner they assist, then a manager']);
   expect(ok(await anita.client.get(at('/leave'))).settings).toBeNull();
 
   const d1 = addDays(todayIn(), 10);
   const d3 = addDays(d1, 2);
 
-  // Kavya (nurse) applies: her team leads are the practitioners she assists (all of them; nobody ticked).
+  // Kavya (nurse) applies: it goes to the practitioners they assist (all of them; nobody ticked).
   const mail = watchOutbox();
   const applied = ok(await kavya.client.post(at('/leave'), { type: 'annual', startDate: d1, endDate: d3, note: 'Family wedding' }), 201);
-  expect(applied.message).toBe('Leave requested. It’s waiting for your team lead.');
+  expect(applied.message).toBe('Leave requested. It’s waiting for the practitioner you assist.');
   expect(applied.request).toMatchObject({ status: 'pending', days: 3, levels: 2, type: { key: 'annual', name: 'Annual leave' }, can: { decide: false, cancel: true } });
-  expect(applied.request.waitingFor).toMatch(/^Team lead: /);
+  expect(applied.request.waitingFor).toMatch(/^Practitioner: /);
   expect(applied.request.waitingFor).toContain('Neha Kulkarni');
   expect(mail.to(neha.email).join('\n')).toContain('Leave request from Kavya Nair');
   // Checks on applying: overlap, allowance, the past, a type.
@@ -96,9 +96,9 @@ test('leave requests: team lead then manager, checks before deciding, turned dow
   expect((await kavya.client.post(at('/leave'), { type: 'sick', startDate: addDays(todayIn(), -1), endDate: todayIn() })).json.error.fields.startDate).toBe('Start today or later');
   expect((await kavya.client.post(at('/leave'), { type: 'holiday', startDate: d1, endDate: d1 })).json.error.fields.type).toBe('Choose the type of leave');
 
-  // Reception isn't her team lead or a manager.
-  expect((await anita.client.post(at(`/leave/${applied.request.id}/approve`), {})).json.error.message).toBe('Waiting for their team lead or a manager.');
-  // Neha approves as team lead: it moves on to a manager.
+  // Reception is neither.
+  expect((await anita.client.post(at(`/leave/${applied.request.id}/approve`), {})).json.error.message).toBe('Waiting for the practitioner they assist or a manager.');
+  // Neha approves: it moves on to a manager.
   const forNeha = ok(await neha.client.get(at('/leave')));
   expect(forNeha.toApprove).toHaveLength(1);
   expect(forNeha.toApprove[0].checks).toMatchObject({ alsoOff: [], booked: { count: 0 }, balance: { key: 'annual', allowance: 3, taken: 0, waiting: 3, left: 0 } });

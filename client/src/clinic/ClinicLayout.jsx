@@ -34,7 +34,6 @@ export const NAV = [
     items: [
       { path: 'setup', label: 'Clinic setup', icon: 'sliders', perm: 'setup.manage' },
       { path: 'staff', label: 'Staff & roles', icon: 'badge', perm: 'setup.manage' },
-      { path: 'teams', label: 'Teams & departments', icon: 'users', when: (u) => u.canManageSetup || u.leadsTeam },
       { path: 'my-hours', label: 'My hours and leave', icon: 'clock', practitioner: true },
     ],
   },
@@ -49,15 +48,6 @@ export const NAV = [
       { path: 'questions', label: 'Patient questions', icon: 'headset', perm: 'messages.reply' },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'leave', label: 'Leave', icon: 'sunrise' },
-    ],
-  },
-  {
-    section: 'Tasks',
-    // Everyone has their own tasks; leads also assign, schedule and track their team's.
-    items: [
-      { path: 'tasks', label: 'Tasks', icon: 'check', end: true },
-      { path: 'tasks/calendar', label: 'Task calendar', icon: 'calendar' },
-      { path: 'tasks/templates', label: 'Task templates', icon: 'layers', when: (u) => granted(u.permissions?.['tasks.assign']) && (u.canManageSetup || u.tracksTeam) },
     ],
   },
   {
@@ -101,7 +91,6 @@ export const NAV = [
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
       { path: 'finance', label: 'Finance summary', icon: 'billDuo', when: (u) => u.permissions?.['reports.view'] === 'all' && (u.permissions?.['finance.expenses'] === 'all' || granted(u.permissions?.['finance.approve'])), module: 'expenses' },
-      { path: 'tasks/reports', label: 'Task reports', icon: 'clipboard', when: (u) => u.tracksTeam || granted(u.permissions?.['reports.view']) },
       { path: 'feedback', label: 'Patient feedback', icon: 'sparkle', when: (u) => u.isPractitioner || (granted(u.permissions?.['reports.view']) && granted(u.permissions?.['patients.view'])) },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
@@ -256,7 +245,7 @@ const noteWhen = (iso) => {
 };
 
 /**
- * Alerts: what needs doing (setup steps, expired invites, overdue tasks) and the person's notifications (task updates).
+ * Alerts: what needs doing (setup steps, expired invites, approvals) and the person's notifications.
  * `compact` (the phone's menu bar): the bell with its count.
  */
 let lastInput = Date.now(); // typing, clicking or scrolling anywhere in the app
@@ -290,7 +279,7 @@ function Alerts({ compact = false }) {
   const count = alerts.length + unread;
   return (
     <div className="topbar-alerts" ref={ref}>
-      <NotePopups popups={popups} to={(n) => to(n.path ?? 'tasks')} onOpen={(n) => read({ ids: [n.id] })} onClose={closePopup} />
+      <NotePopups popups={popups} to={(n) => to(n.path ?? 'notifications')} onOpen={(n) => read({ ids: [n.id] })} onClose={closePopup} />
       {compact ? (
         <button type="button" className="icon-btn alerts-bell" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list" aria-label={`Alerts${data ? ` · ${count}` : ''}`}>
           <Icon name="bell" size={21} />
@@ -327,7 +316,7 @@ function Alerts({ compact = false }) {
               <ul className="notes-list">
                 {items.slice(0, 12).map((n) => (
                   <li key={n.id} className={n.read ? '' : 'unread'}>
-                    <Link to={to(n.path ?? 'tasks')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
+                    <Link to={to(n.path ?? 'notifications')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
                       <b className="note-title">{n.title}<Priority of={n.priority} /></b>
                       <span>{n.body ? `${n.body} · ` : ''}{noteWhen(n.at)}</span>
                     </Link>

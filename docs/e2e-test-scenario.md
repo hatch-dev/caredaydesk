@@ -931,94 +931,19 @@ You don't need to finish these bookings.
 
 ---
 
-## N. Team and tasks (run before M)
-
-**Who:** Rahul (Practitioner), Meena (Nurse, a second browser), Anita (Reception) and the owner. Meena assists every practitioner (TC-E09 step 5 put that back), so she is on Rahul's team without being added.
-
-### TC-N01 Who may give tasks
-| # | Step | Expected result |
-|---|---|---|
-| 1 | As the owner, open **Staff & roles** › **Roles & permissions** › Practitioner | A **Team and tasks** group has **Give tasks** set to "To their team" |
-| 2 | Look at Reception, Nurse / assistant and Clinic manager | Reception and Nurse: "To their team". Clinic manager: "To anyone". The owner always has "To anyone" |
-| 3 | In the sidebar of each of the four people | **Tasks** shows under Front desk for everyone |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
-### TC-N02 Rahul's team
-| # | Step | Expected result |
-|---|---|---|
-| 1 | Sign in as Rahul, open **Tasks** › **My team** | "1 person on your team.": Meena Iyer · Nurse / assistant · assists you · None open |
-| 2 | Click **Edit team** | Meena is ticked and greyed out ("assists you"). Everyone else on the staff is listed unticked |
-| 3 | Tick **Anita Rao** and click **Save team** | "Team saved." Anita is listed too |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
-### TC-N03 Give a medication course
-| # | Step | Expected result |
-|---|---|---|
-| 1 | As Rahul, click **Give a task**, then **Give task** with nothing filled in | "Choose who does it" and "Say what needs doing" |
-| 2 | Who does it: **Meena Iyer**. What to do: `Give Paracetamol 500 mg by mouth`. Patient: type `priya` and pick Priya Sharma. Instructions: `After food. Skip if temperature is below 37.5 °C and note it.` | The patient shows as picked, with **Change** |
-| 3 | Leave **Starts** empty | The time boxes are disabled. "No date: the task stays open until it's done." |
-| 4 | Set **Starts** to tomorrow, enter time `08:00`, click **Add a time** twice and enter `14:00` and `20:00`. Set **For how many days** to `2` | "Makes 6 tasks, one for each time and day; each is marked done on its own." The button reads **Give 6 tasks** |
-| 5 | Click **Give 6 tasks** | "6 tasks given to Meena Iyer." |
-| 6 | Click **Given by me (6)** | Six rows, soonest first (tomorrow 08:00 first), each showing "Patient: Priya Sharma", the instructions and "For Meena Iyer" |
-| 7 | Give another: who does it **Meena**, what to do `Check Priya's blood pressure`, Starts **today**, time a few minutes **earlier** than now | "Task given to Meena Iyer." It shows **Overdue** in red |
-| 8 | Open Priya's record › **Tasks** | "6 open" (the blood pressure task had no patient picked). Her tasks are listed without the "Patient:" line. **Give a task** here opens with Priya already picked (cancel it) |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
-### TC-N04 The nurse does the tasks
-| # | Step | Expected result |
-|---|---|---|
-| 1 | Sign in as Meena (second browser) and click **Alerts** | "1 overdue task" is listed. Clicking it opens Tasks |
-| 2 | Open **Tasks** › **For me** | "7 open tasks for you · 1 overdue". Each row says "From Rahul Verma". There's **Mark done** but no **Change** or **Cancel** |
-| 3 | On the blood pressure task, click **Mark done**, enter the note `BP 120/80` and click **Mark done** | "Marked done." It leaves the Open list, and the overdue alert is gone |
-| 4 | Click **Done** | The task shows **Done**, the time it was done, and "“BP 120/80”" |
-| 5 | Click **Reopen**, then mark it done again | "Task reopened.", then it's done again |
-| 6 | Mark the first Paracetamol dose done with the note `Given at 08:05` | "Marked done." |
-| 7 | Click **Give a task** and open **Who does it** | Only "Me (Meena Iyer)": a nurse's team is only the people she adds herself |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
-### TC-N05 Rahul tracks, changes and stops the course
-| # | Step | Expected result |
-|---|---|---|
-| 1 | As Rahul, open **Tasks** › **My team** | Meena: "5 open". Clicking it shows only her open tasks, with a chip to show everyone again |
-| 2 | **Given by me** › **Done** | The two done tasks, each with when it was done and Meena's note |
-| 3 | On tomorrow's 14:00 dose click **Change**, set the time to `15:00` and save | "Task changed." It now shows 15:00 |
-| 4 | On the day-2 08:00 dose click **Cancel** | "Cancel this task?" with "Also cancel the 2 later ones given with it" |
-| 5 | Tick it and click **Cancel task** | "3 tasks cancelled." Only tomorrow's 15:00 and 20:00 doses stay open |
-| 6 | Give Anita a task with no date: `Call Priya about her X-ray report` | "Task given to Anita Rao." It shows "No due time" |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
-### TC-N06 Everyone's tasks, a role without tasks, and the audit trail
-| # | Step | Expected result |
-|---|---|---|
-| 1 | As the owner, open **Tasks** › **Everyone** | Every open task in the clinic, with who it's for and who gave it |
-| 2 | **Staff & roles** › **Roles & permissions** › Reception: set **Give tasks** to **Not allowed** and save | Saved |
-| 3 | As Anita, reload **Tasks** | No **Give a task** button and no My team tab. Her X-ray call is listed. **Mark done** works |
-| 3a | As Anita, open Priya's record › **Tasks** | "None open": reception sees only the tasks given to or by her, and Meena's doses for Priya aren't listed |
-| 4 | Set Reception back to **To their team** | Saved |
-| 5 | As the owner, open **Audit & data** and filter Area = **Team and tasks** | "Task given" (6 tasks, to Meena Iyer, patient Priya Sharma), "Task done", "Task reopened", "Task changed", "Task cancelled", "Team changed" (Added Anita Rao) |
-
-> **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
-
----
-
-## O. Leave (run after N, before M)
+## O. Leave (run before M)
 
 **Who:** the owner, Rahul (Practitioner), Anita (Reception), Meena (Nurse) and Vikram (Clinic manager). Use a second browser or a private window for the second person.
 **Dates:** **D1–D3** = next Monday to Wednesday, **D4** = next Thursday. If they fall in next year, the Leave page shows that year's allowance under its own heading ("In 2027"), because leave counts in the year it starts.
-**Rules being tested:** everyone applies on the Leave page. Only approved leave blocks bookings. A manager is anyone whose role has Clinic setup, staff and roles (the owner and Vikram). The owner's own leave needs no approval. Since TC-N02, Rahul is Anita's team lead. If D1–D3 overlaps Rahul's Conference leave (TC-D02), use the week after.
+**Rules being tested:** everyone applies on the Leave page. Only approved leave blocks bookings. A manager is anyone whose role has Clinic setup, staff and roles (the owner and Vikram). The owner's own leave needs no approval. Meena assists every practitioner, so her leave can go to one of them first. If D1–D3 overlaps Rahul's Conference leave (TC-D02), use the week after.
 
 ### TC-O01 Leave types and who approves
 | # | Step | Expected result |
 |---|---|---|
-| 1 | As the owner, look at the sidebar | **Leave** shows under Front desk, after Tasks |
+| 1 | As the owner, look at the sidebar | **Leave** shows under Front desk |
 | 2 | Open **Leave** | Annual leave 12 of 12 days left, Sick leave 6 of 6, Unpaid leave "0 taken · no limit". Buttons **Leave settings** and **Apply for leave** |
-| 3 | Click **Leave settings** | Types of leave: Annual leave 12, Sick leave 6, Unpaid leave empty ("No limit"). Who approves: Clinic manager, Practitioner, Reception and Nurse / assistant, each "A manager" |
-| 4 | Set Annual leave to `15`. Set Reception to **Their team lead, then a manager**. Click **Save** | "Leave settings saved." |
+| 3 | Click **Leave settings** | Types of leave: Annual leave 12, Sick leave 6, Unpaid leave empty ("No limit"). Who approves: Nurse / assistant, "A manager" (everyone else's always goes to a manager) |
+| 4 | Set Annual leave to `15`. Set Nurse / assistant to **The practitioner they assist, then a manager**. Click **Save** | "Leave settings saved." |
 | 5 | Sign in as Anita, then as Meena, and open **Leave** in each | **Leave settings** isn't shown to them. Annual leave shows 15 of 15 days left |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
@@ -1036,26 +961,26 @@ You don't need to finish these bookings.
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
-### TC-O03 Anita applies (two levels: team lead, then a manager)
+### TC-O03 Meena applies (two levels: a practitioner, then a manager)
 | # | Step | Expected result |
 |---|---|---|
-| 1 | As Anita, open **Leave** › **Apply for leave**. Type Annual leave, From and To = D4, note `Bank work`. Send | "Leave requested. It’s waiting for your team lead." The row shows **Waiting · Team lead: Rahul Verma** |
-| 2 | Open rahul.sunrise on yopmail | "Leave request from Anita Rao". The owner and Vikram don't get this one yet |
+| 1 | As Meena, open **Leave** › **Apply for leave**. Type Annual leave, From and To = D4, note `Bank work`. Send | "Leave requested. It’s waiting for the practitioner you assist." The row shows **Waiting · Practitioner: … with Rahul Verma among them** |
+| 2 | Open rahul.sunrise on yopmail | "Leave request from Meena Iyer". The owner gets it too (also a practitioner). Vikram doesn't yet |
 | 3 | As Rahul, click **Alerts** | "1 leave request to approve". Clicking it opens Leave |
-| 4 | Look at **To approve** | Anita Rao · Annual leave, D4, 1 working day, "“Bank work”". Checks: "Nobody else is off on these days" and "Annual leave: 0 taken, 1 waiting (this one included), 14 days left of 15". His own request isn't in the list |
-| 5 | Click **Approve**, note `Fine by me`, then **Approve** | "Approved. It now goes to a manager." It leaves his list. Anita's row now reads **Waiting · A manager** |
-| 6 | Open asha.sunrise and vikram.sunrise on yopmail | "Leave request from Anita Rao": "Anita Rao's leave needs your approval" |
+| 4 | Look at **To approve** | Meena Iyer · Annual leave, D4, 1 working day, "“Bank work”". Checks: "Nobody else is off on these days" and "Annual leave: 0 taken, 1 waiting (this one included), 14 days left of 15". His own request isn't in the list |
+| 5 | Click **Approve**, note `Fine by me`, then **Approve** | "Approved. It now goes to a manager." It leaves his list. Meena's row now reads **Waiting · A manager** |
+| 6 | Open asha.sunrise and vikram.sunrise on yopmail | "Leave request from Meena Iyer": "Meena Iyer's leave needs your approval" |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
 ### TC-O04 Vikram checks and decides
 | # | Step | Expected result |
 |---|---|---|
-| 1 | As Vikram, open **Leave** | "2 requests waiting for you". Rahul's and Anita's are listed |
+| 1 | As Vikram, open **Leave** | "2 requests waiting for you". Rahul's and Meena's are listed |
 | 2 | Look at Rahul's request | Checks: "Nobody else is off on these days", the patients booked with Rahul on D1–D3 (or "No patients booked with them on these days"), and "Annual leave: 0 taken, 3 waiting (this one included), 12 days left of 15" |
-| 3 | Look at Anita's request | "Approved by Rahul Verma (team lead): Fine by me" |
-| 4 | On Anita's request click **Turn down**, then **Turn down** with the reason empty | "Say why, so they can plan around it" |
-| 5 | Reason `Two people already off on Thursday`. Click **Turn down** | "Turned down Anita Rao's leave." |
+| 3 | Look at Meena's request | "Approved by Rahul Verma: Fine by me" |
+| 4 | On Meena's request click **Turn down**, then **Turn down** with the reason empty | "Say why, so they can plan around it" |
+| 5 | Reason `Two people already off on Thursday`. Click **Turn down** | "Turned down Meena Iyer's leave." |
 | 6 | On Rahul's request click **Approve**, then **Approve** | "Approved Rahul Verma's leave." If patients were booked with him, "Booked while they’re away: move or hand these to a colleague" lists them |
 | 7 | Look at **Off in the next 30 days** | Rahul Verma, D1–D3 (and the Conference leave from TC-D02 if it's still within 30 days) |
 
@@ -1064,9 +989,9 @@ You don't need to finish these bookings.
 ### TC-O05 What each person sees after the decision
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Open rahul.sunrise and anita.sunrise on yopmail | Rahul: "Your leave is approved". Anita: "Your leave request was turned down", with Vikram's reason |
+| 1 | Open rahul.sunrise and meena.sunrise on yopmail | Rahul: "Your leave is approved". Meena: "Your leave request was turned down", with Vikram's reason |
 | 2 | As Rahul, open **Leave** | D1–D3 **Approved**. Annual leave: "12 of 15 days left" |
-| 3 | As Anita, open **Leave** | D4 **Turned down**, with "Vikram Shah: Two people already off on Thursday". Annual leave is back to 15 of 15 |
+| 3 | As Meena, open **Leave** | D4 **Turned down**, with "Vikram Shah: Two people already off on Thursday". Annual leave is back to 15 of 15 |
 | 4 | As Anita, open **Calendar** or **New booking** for Rahul on D2 | No free times for Rahul that day. Before approval it was bookable |
 | 5 | As Rahul, open **My hours and leave** | D1–D3 shows as Leave, Not bookable |
 
@@ -1079,8 +1004,8 @@ You don't need to finish these bookings.
 | 2 | As the owner, open **Leave** › **Apply for leave** | "As the owner, your leave is added straight away." The button reads **Add leave** |
 | 3 | Sick leave, From and To = D4. Click **Add leave** | "Leave added." The row shows **Approved** at once. Vikram's To approve stays empty |
 | 4 | Cancel the owner's D4 leave | "Leave cancelled. Those days are bookable again." |
-| 5 | Open **Audit & data**, filter Area = **Staff and permissions** | "Leave requested" (Rahul, Anita, and the owner's with "no approval needed"), "Leave approved by team lead" (Anita, note Fine by me), "Leave turned down", "Leave approved", "Leave cancelled" |
-| 6 | Filter Area = **Settings** | "Settings changed": "Leave: Annual leave: 15 days, Reception: team lead, then a manager" |
+| 5 | Open **Audit & data**, filter Area = **Staff and permissions** | "Leave requested" (Rahul, Meena, and the owner's with "no approval needed"), "Leave approved by the practitioner" (Meena, note Fine by me), "Leave turned down", "Leave approved", "Leave cancelled" |
+| 6 | Filter Area = **Settings** | "Settings changed": "Leave: Annual leave: 15 days, Nurse / assistant: the practitioner they assist, then a manager" |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
@@ -1134,7 +1059,6 @@ Do this only when you no longer need the test data.
 | K. Dashboard, reports, audit | 3 | | | |
 | L. Security and edge cases | 4 | | | |
 | M. Admin wrap-up | 3 | | | |
-| N. Team and tasks | 6 | | | |
 | O. Leave | 6 | | | |
 | **Total** | **88** | | | |
 

@@ -67,7 +67,7 @@ test('search, notifications, my profile, and the calendar by month and as a list
   });
 
   await test.step('all notifications', async () => {
-    for (let i = 1; i <= 32; i++) await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, title, body, path, created_at) VALUES ($1, $2, 'task', $3, 'Room 2', 'tasks', now() - $4 * interval '1 day')`, [c.clinicId, c.ownerId, `Check the steriliser ${i}`, i]);
+    for (let i = 1; i <= 32; i++) await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, category, title, body, path, created_at) VALUES ($1, $2, 'leave', 'leave', $3, 'Room 2', 'leave', now() - $4 * interval '1 day')`, [c.clinicId, c.ownerId, `Check the steriliser ${i}`, i]);
     await page.goto(url('today'));
     await page.getByRole('button', { name: /^Alerts/ }).click();
     await page.getByRole('link', { name: 'All notifications' }).click();

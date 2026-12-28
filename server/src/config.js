@@ -53,8 +53,6 @@ export const config = {
   // QUIET_HOURS=off (the e2e tests, which run at any hour): messages about something that just happened aren't held by
   // the default quiet hours, only by ones a clinic set itself.
   quietHoursDefault: env.QUIET_HOURS !== 'off',
-  // Recurring tasks, task reminders and overdue notices (services/taskSchedules.js).
-  taskScheduler: env.TASK_SCHEDULER !== 'off',
 
   // Which specialty packs (src/data/specialty-packs.json) are used: "all", or only those a clinician has checked
   // ("checked", the default in production). The others use the general forms.

@@ -290,10 +290,10 @@ test('the daily check tells of expiring stock and days never closed, once', asyn
   expect(await news()).toEqual({});
 });
 
-test('preferences: important only, urgent only, my department; a role change hides what it no longer covers', async () => {
+test('preferences: important only, urgent only; a role change hides what it no longer covers', async () => {
   const s = await get('reception', '/notifications/settings');
-  expect(s.categories.map((x) => x.key)).toEqual(['appointments', 'arrivals', 'messages', 'billing', 'approvals', 'leave', 'tasks']);
-  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['lab', 'approvals', 'leave', 'tasks']);
+  expect(s.categories.map((x) => x.key)).toEqual(['appointments', 'arrivals', 'messages', 'billing', 'approvals', 'leave']);
+  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['lab', 'approvals', 'leave']);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { lab: 'all' } })).status).toBe(422);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { billing: 'loud' } })).status).toBe(422);
 
@@ -310,21 +310,6 @@ test('preferences: important only, urgent only, my department; a role change hid
   expect(await news()).toEqual({ lab: [`New lab order ${o.number}`] });
   const u = await post('doctor', `/patients/${patient}/lab-orders`, { tests: [test1], priority: 'urgent' }, 201);
   expect(await news()).toEqual({ lab: [`Urgent lab order ${u.number}`], nurse: [`Urgent lab order ${u.number}`] });
-
-  // Reception of another department asks for its own patients only.
-  const [mine, theirs] = await q(`INSERT INTO clinic_departments (clinic_id, name) VALUES ($1, 'Dental'), ($1, 'Physio') RETURNING id`, [c.clinicId]);
-  await q('UPDATE clinic_users SET department_id = $2 WHERE id = ANY($1)', [[ids.reception, ids.owner], mine.id]);
-  await q('UPDATE clinic_users SET department_id = $2 WHERE id = $1', [ids.doctor, theirs.id]);
-  expect(ok(await call('reception', 'PUT', '/notifications/settings', { onlyDepartment: true }))).toMatchObject({ department: 'Dental', onlyDepartment: true });
-  const book = async (who, n) => {
-    const slot = await freeTime(priya, C.slug, svc.plain.id, { practitioner: who, n });
-    const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: who, ...slot });
-    ok(await priya.post(P(`/holds/${h.hold.id}/details`), { agree: true, patientId: 'self', reason: 'Check', details: { name: 'Priya Nair', dateOfBirth: '1990-05-14', gender: 'Female', mobile: '98450 47001' } }, { headers: h.headers }));
-  };
-  await book(ids.doctor, 5);
-  expect(await news()).toEqual({ doctor: ['Priya Nair booked online'] });
-  await book(ids.owner, 9);
-  expect(await news()).toEqual({ owner: ['Priya Nair booked online'], reception: ['Priya Nair booked online'] });
 
   // The nurse becomes finance: arrivals and lab disappear from the list and the count.
   const before = await get('nurse', '/notifications');
