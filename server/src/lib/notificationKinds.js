@@ -15,7 +15,6 @@ export const CATEGORIES = [
   { key: 'referrals', label: 'Referrals', hint: 'Sent to you, or answered', may: any('clinical.view') },
   { key: 'billing', label: 'Billing', hint: 'Bills to make, payments, differences at closing', may: any('billing.invoices') },
   { key: 'approvals', label: 'Approvals', hint: 'Refunds, expenses and purchase orders', may: () => true },
-  { key: 'leave', label: 'Leave', hint: 'Requests and decisions', may: () => true },
   { key: 'operations', label: 'Running the clinic', hint: 'Low ratings, new staff, support access', may: any('setup.manage') },
 ];
 const KEYS = new Set(CATEGORIES.map((c) => c.key));
@@ -34,7 +33,7 @@ const KINDS = {
   referral: ['referrals', 'high'],
   'billing.ready': ['billing', 'normal'], 'invoice.due': ['billing', 'normal'], 'payment.received': ['billing', 'normal'],
   'payment.mismatch': ['billing', 'high'], 'day.difference': ['billing', 'high'], 'day.unclosed': ['billing', 'high'],
-  approval: ['approvals', 'high'], leave: ['leave', 'high'], 'leave.cancelled': ['leave', 'normal'],
+  approval: ['approvals', 'high'],
   'feedback.low': ['operations', 'high'], 'staff.joined': ['operations', 'normal'], 'support.requested': ['operations', 'high'],
 };
 export const kindOf = (kind) => {

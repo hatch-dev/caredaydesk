@@ -1,4 +1,4 @@
-// Everything waiting for this person's decision: expenses and purchase orders here, refunds and leave on their pages.
+// Everything waiting for this person's decision: expenses and purchase orders here, refunds on their page.
 import { useState } from 'react';
 import { Link } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -38,7 +38,7 @@ export default function Approvals() {
       <button type="button" className="btn sm primary" disabled={!!act.busy} onClick={() => approve(kind, x)} aria-label={`Approve ${x.number}`}>{act.busy === `ok:${x.id}` ? '…' : 'Approve'}</button>
     </span>
   ) : <span className="muted small">Yours: someone else approves it</span>);
-  const none = !data.expenses.length && !data.orders.length && !data.refunds && !data.leave;
+  const none = !data.expenses.length && !data.orders.length && !data.refunds;
   return (
     <div className="page desk-page pk-page op-page">
       <PageHead title="Approvals" sub="What waits for your decision." />
@@ -73,12 +73,11 @@ export default function Approvals() {
             </ListTable>
           </section>
         )}
-        {(data.refunds > 0 || data.leave > 0) && (
+        {data.refunds > 0 && (
           <section className="card rec-card" aria-labelledby="ap-more">
-            <CardTitle id="ap-more" icon="listChecks" tone="violet" title="On their own pages" />
+            <CardTitle id="ap-more" icon="listChecks" tone="violet" title="On their own page" />
             <ul className="rec-rows">
-              {data.refunds > 0 && <li><span>{plural(data.refunds, 'refund')} to decide</span><Link className="btn sm" to={to('refund-approvals')}>Open refunds <Icon name="arrow" size={14} /></Link></li>}
-              {data.leave > 0 && <li><span>{plural(data.leave, 'leave request')} to decide</span><Link className="btn sm" to={to('leave')}>Open leave <Icon name="arrow" size={14} /></Link></li>}
+              <li><span>{plural(data.refunds, 'refund')} to decide</span><Link className="btn sm" to={to('refund-approvals')}>Open refunds <Icon name="arrow" size={14} /></Link></li>
             </ul>
           </section>
         )}

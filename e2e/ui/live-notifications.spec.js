@@ -48,7 +48,7 @@ test('a notification shows on open screens as it happens, for the clinic and for
   // One connection for both tabs.
   const streams = [];
   for (const p of [screen, second]) p.on('request', (r) => { if (r.url().endsWith('/notifications/stream')) streams.push(p); });
-  await screen.goto(url('leave'));
+  await screen.goto(url('calendar'));
   await expect(screen.getByRole('button', { name: /^Alerts/ })).toBeVisible();
   await second.goto(url('notifications'));
   await expect(second.getByText('No notifications yet.')).toBeVisible();

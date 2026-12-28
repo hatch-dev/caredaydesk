@@ -242,19 +242,6 @@ test('prescription to the pharmacy, stock running low, the bill, the payment and
   expect(await news()).toEqual({ manager: ['A payment of INR 100.00 doesn’t match'], owner: ['A payment of INR 100.00 doesn’t match'] });
 });
 
-test('leave: the approvers, then the person; cancelled, the approvers again', async () => {
-  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-  const { types } = await get('reception', '/leave');
-  const { request } = await post('reception', '/leave', { type: types[0].key, startDate: day(20), endDate: day(21) }, 201);
-  const asked = await news();
-  expect(asked.manager).toEqual(['QA reception asked for leave']);
-  expect(Object.keys(asked).every((r) => ['manager', 'owner'].includes(r))).toBe(true);
-  await post('manager', `/leave/${request.id}/approve`, {});
-  expect((await news()).reception).toEqual(['Your leave is approved']);
-  await post('reception', `/leave/${request.id}/cancel`);
-  expect((await news()).manager).toEqual(['QA reception cancelled their leave']);
-});
-
 test('waiting list, "I’m here", a low rating, support access and a question', async () => {
   ok(await priya.post(P(`/c/${C.slug}/waitlist`), { serviceId: svc.plain.id, practitionerId: 'any' }), 201);
   expect(await news()).toEqual({ reception: ['Priya Nair joined the waiting list'] });
@@ -292,8 +279,8 @@ test('the daily check tells of expiring stock and days never closed, once', asyn
 
 test('preferences: important only, urgent only; a role change hides what it no longer covers', async () => {
   const s = await get('reception', '/notifications/settings');
-  expect(s.categories.map((x) => x.key)).toEqual(['appointments', 'arrivals', 'messages', 'billing', 'approvals', 'leave']);
-  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['lab', 'approvals', 'leave']);
+  expect(s.categories.map((x) => x.key)).toEqual(['appointments', 'arrivals', 'messages', 'billing', 'approvals']);
+  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['lab', 'approvals']);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { lab: 'all' } })).status).toBe(422);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { billing: 'loud' } })).status).toBe(422);
 

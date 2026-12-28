@@ -101,12 +101,12 @@ test('My profile: own mobile and password; other devices are signed out; name an
 });
 
 test('notifications: only one’s own, page by page, unread on their own', async () => {
-  for (let i = 1; i <= 35; i++) await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, category, title, created_at) VALUES ($1, $2, 'leave', 'leave', $3, now() - $4 * interval '2 days')`, [c.clinicId, cred.lab.id, `Note ${i}`, i]);
-  // Tasks and teams were removed from the app: what they sent before stays hidden, and their addresses are gone.
-  await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, category, title, path) VALUES ($1, $2, 'task.overdue', 'tasks', 'Old task', 'tasks')`, [c.clinicId, cred.lab.id]);
+  for (let i = 1; i <= 35; i++) await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, category, title, created_at) VALUES ($1, $2, 'approval', 'approvals', $3, now() - $4 * interval '2 days')`, [c.clinicId, cred.lab.id, `Note ${i}`, i]);
+  // Tasks, teams and leave requests were removed from the app: what they sent before stays hidden, and their addresses are gone.
+  await q(`INSERT INTO clinic_notifications (clinic_id, user_id, kind, category, title, path) VALUES ($1, $2, 'task.overdue', 'tasks', 'Old task', 'tasks'), ($1, $2, 'leave', 'leave', 'Old leave request', 'leave')`, [c.clinicId, cred.lab.id]);
   const unknown = (await who.owner.get(at('/no-such-address'))).status;
   expect(unknown).toBeGreaterThanOrEqual(400);
-  for (const gone of ['/tasks', '/tasks/teams', '/tasks/templates', '/tasks/calendar']) expect((await who.owner.get(at(gone))).status, gone).toBe(unknown);
+  for (const gone of ['/tasks', '/tasks/teams', '/tasks/templates', '/tasks/calendar', '/leave']) expect((await who.owner.get(at(gone))).status, gone).toBe(unknown);
   const first = ok(await who.lab.get(at('/notifications/all')));
   expect(first).toMatchObject({ page: 1, more: true, counts: { all: 35, unread: 35 } });
   expect(first.items[0].title).toBe('Note 1');

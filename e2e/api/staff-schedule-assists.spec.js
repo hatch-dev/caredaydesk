@@ -96,12 +96,17 @@ test('a practitioner keeps their own hours and leave; Staff & roles and other pe
   expect(saved.json.changed).toHaveLength(7);
   expect((await owner.get(at(`/staff/${nehaId}`))).json.staff.practitioner).toMatchObject({ hoursSet: true, workDays: 'Mon–Fri' });
 
-  // Their own leave is a request on the Leave page; their own changed hours they add, change and remove here.
-  expect((await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday })).error.message).toBe('Apply for leave on the Leave page: it goes to your approvers first.');
+  // Their own leave and changed hours: they add, change and remove them. A request from when the app had leave requests,
+  // never decided, neither shows nor stands in the way.
+  await q(`INSERT INTO clinic_staff_leave (clinic_id, clinic_user_id, start_date, end_date, kind, status, levels) VALUES ($1, $2, $3, $3, 'leave', 'pending', 1)`, [c.clinicId, nehaId, monday]);
+  const off = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday });
+  expect(off.status, JSON.stringify(off.json)).toBe(201);
+  expect(off.json.leave).toEqual([{ id: off.json.id, startDate: monday, endDate: monday, kind: 'leave', sessions: [], note: '' }]);
+  expect((await neha.req('DELETE', at(`/staff/${nehaId}/leave/${off.json.id}`))).json.leave).toEqual([]);
   const short = [{ from: '09:00', to: '11:00' }];
   const added = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'hours', startDate: monday, endDate: monday, sessions: short, note: 'Conference' });
   expect(added.status, JSON.stringify(added.json)).toBe(201);
-  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: monday, kind: 'hours', sessions: short, note: 'Conference', status: 'approved', request: false }]);
+  expect(added.json.leave).toEqual([{ id: added.json.id, startDate: monday, endDate: monday, kind: 'hours', sessions: short, note: 'Conference' }]);
   const tuesday = new Date(Date.parse(`${monday}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const moved = await neha.put(at(`/staff/${nehaId}/leave/${added.json.id}`), { kind: 'hours', startDate: monday, endDate: tuesday, sessions: short });
   expect(moved.json.leave[0]).toMatchObject({ startDate: monday, endDate: tuesday });

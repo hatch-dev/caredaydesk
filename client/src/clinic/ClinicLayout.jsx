@@ -47,7 +47,6 @@ export const NAV = [
       { path: 'today', label: 'Today', icon: 'sun', end: true, when: (u) => granted(u.permissions?.['calendar.view']) || u.canManageSetup },
       { path: 'questions', label: 'Patient questions', icon: 'headset', perm: 'messages.reply' },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
-      { path: 'leave', label: 'Leave', icon: 'sunrise' },
     ],
   },
   {

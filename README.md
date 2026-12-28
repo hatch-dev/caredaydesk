@@ -30,7 +30,7 @@ npm run dev                                   # API on :4000, admin panel on htt
 
 **Clinic app** (`/clinic/<workspace>`)
 - Setup: profile, services, rooms, hours, forms, booking rules, payments, staff, roles and permissions
-- Front desk: patients (register, send a link, merge duplicates), calendar, appointments list, Today with queue numbers and a waiting-room screen, urgent visits, waiting list, patient questions, messages and reminders, leave
+- Front desk: patients (register, send a link, merge duplicates), calendar, appointments list, Today with queue numbers and a waiting-room screen, urgent visits, waiting list, patient questions, messages and reminders
 - Clinical: the visit in eight steps from check-in to follow-up, prescriptions with saved sets, letters and certificates, treatment plans, documents, measurements
 - Billing: invoices, payment reminders, receipts, refunds with approval, collections and day closing, an end-of-day summary email
 - Review: reports with CSV and PDF, patient feedback, audit log

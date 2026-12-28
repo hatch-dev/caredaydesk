@@ -328,11 +328,11 @@ function workDays(schedule) {
   return consecutive && on.length > 2 ? `${short(on[0])}–${short(on[on.length - 1])}` : on.map(short).join(', ');
 }
 
-const leaveJson = (l) => ({ id: l.id, startDate: l.start_date, endDate: l.end_date, kind: l.kind, sessions: l.sessions, note: l.note ?? '', status: l.status, request: l.levels > 0 });
-// Leave that counts or may count: approved, or a request waiting for approval (services/leave.js).
-const LEAVE_SELECT = `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions, note, status, levels
+const leaveJson = (l) => ({ id: l.id, startDate: l.start_date, endDate: l.end_date, kind: l.kind, sessions: l.sessions, note: l.note ?? '' });
+// Only approved leave counts. The other statuses are from the leave requests the app used to have: they stay saved, unseen.
+const LEAVE_SELECT = `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions, note
                         FROM clinic_staff_leave`;
-const LIVE = `status IN ('approved', 'pending')`;
+const LIVE = `status = 'approved'`;
 
 /** Leave and changed hours that haven't ended yet, soonest first. */
 export async function upcomingLeave(clinic, userId) {
@@ -795,24 +795,11 @@ async function loadPractitioner(clinic, id) {
   return u;
 }
 
-/**
- * Leave for themselves goes through a request (the Leave page), unless they manage staff: a practitioner keeps their
- * own changed hours here, but not their own leave. Requests, once made, are changed on the Leave page too.
- */
-function ownLeaveProblem(ctx, p, kind, existing = null) {
-  if (ctx.user.id !== p.id || ctx.user.canManageStaff) return null;
-  if (kind === 'leave' || existing?.kind === 'leave') return 'Apply for leave on the Leave page: it goes to your approvers first.';
-  if (existing && existing.levels > 0) return 'Change or cancel this request on the Leave page.';
-  return null;
-}
-
 const leaveSummary = (v) => `${fmtRange(v.startDate, v.endDate)}: ${v.kind === 'leave' ? 'leave' : v.sessions.map((s) => `${s.from}–${s.to}`).join(', ')}`;
 
 export async function addLeave(ctx, id, body) {
   const { clinic, user } = ctx;
   const p = await loadPractitioner(clinic, id);
-  const own = ownLeaveProblem(ctx, p, body?.kind);
-  if (own) throw new HttpError(403, 'APPLY_FOR_LEAVE', own);
   const v = await checkLeave(clinic, p, body);
   const row = await tx(async (t) => {
     const r = (
@@ -831,10 +818,8 @@ export async function addLeave(ctx, id, body) {
 export async function updateLeave(ctx, id, leaveId, body) {
   const { clinic } = ctx;
   const p = await loadPractitioner(clinic, id);
-  const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2`, [leaveId, p.id])).rows[0];
+  const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE}`, [leaveId, p.id])).rows[0];
   if (!existing) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
-  const own = ownLeaveProblem(ctx, p, body?.kind, existing);
-  if (own) throw new HttpError(403, 'APPLY_FOR_LEAVE', own);
   const v = await checkLeave(clinic, p, body, leaveId);
   await tx(async (t) => {
     await t.query('UPDATE clinic_staff_leave SET start_date = $2, end_date = $3, kind = $4, sessions = $5, note = $6 WHERE id = $1', [
@@ -848,11 +833,8 @@ export async function updateLeave(ctx, id, leaveId, body) {
 export async function deleteLeave(ctx, id, leaveId) {
   const { clinic } = ctx;
   const p = await loadPractitioner(clinic, id);
-  const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2`, [leaveId, p.id])).rows[0];
-  const own = existing && ownLeaveProblem(ctx, p, null, existing);
-  if (own) throw new HttpError(403, 'APPLY_FOR_LEAVE', own);
   await tx(async (t) => {
-    const r = (await t.query(`DELETE FROM clinic_staff_leave WHERE id = $1 AND clinic_user_id = $2 RETURNING to_char(start_date, 'YYYY-MM-DD') AS s, to_char(end_date, 'YYYY-MM-DD') AS e, kind`, [leaveId, p.id])).rows[0];
+    const r = (await t.query(`DELETE FROM clinic_staff_leave WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE} RETURNING to_char(start_date, 'YYYY-MM-DD') AS s, to_char(end_date, 'YYYY-MM-DD') AS e, kind`, [leaveId, p.id])).rows[0];
     if (!r) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
     await logStaff(t, ctx, 'staff.leave_removed', p, { dates: fmtRange(r.s, r.e) });
   });

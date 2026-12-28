@@ -8,7 +8,6 @@ import { discardDocument, readDocument, scanDocument, sniffDocument, storeDocume
 import { HttpError, validationError } from '../lib/http.js';
 import { can, deny, isDay, isUuid, likeOf, missing, moduleOn, nextNo, numberOf, perm, r2, requireModule, staffWho, textOf } from '../lib/records.js';
 import { addDays } from '../lib/zonedTime.js';
-import { waitingForMe } from './leave.js';
 import { notify } from './notifications.js';
 import { reports } from './reports.js';
 import { clinicToday } from './staff.js';
@@ -160,9 +159,9 @@ export async function openFile({ clinic, user }, id) {
 }
 
 // ---------------------------------------------------------------- approvals
-/** GET /approvals: everything waiting for this person's decision, in one place. Refunds and leave open on their own pages. */
+/** GET /approvals: everything waiting for this person's decision, in one place. Refunds open on their own page. */
 export async function approvals(clinic, user) {
-  const out = { expenses: [], orders: [], refunds: 0, leave: 0 };
+  const out = { expenses: [], orders: [], refunds: 0 };
   if (mayApprove(user) && moduleOn(clinic, 'expenses')) {
     out.expenses = (await query(`${SELECT} WHERE e.clinic_id = $1 AND e.status = 'submitted' ORDER BY e.submitted_at LIMIT 200`, [clinic.id])).rows.map((e) => json(e, user));
   }
@@ -170,11 +169,10 @@ export async function approvals(clinic, user) {
     out.orders = (await listPurchaseOrders(clinic, user, { tab: 'submitted' })).orders.map((o) => ({ ...o, canDecide: !ownApproval(user, o.createdById) }));
   }
   if (can(user, 'billing.refunds')) out.refunds = (await query(`SELECT count(*)::int AS n FROM credit_notes WHERE clinic_id = $1 AND status = 'pending'`, [clinic.id])).rows[0].n;
-  out.leave = Number(await waitingForMe(clinic, user)) || 0;
-  out.total = out.expenses.filter((e) => e.canDecide).length + out.orders.filter((o) => o.canDecide).length + out.refunds + out.leave;
+  out.total = out.expenses.filter((e) => e.canDecide).length + out.orders.filter((o) => o.canDecide).length + out.refunds;
   return out;
 }
-/** How many expenses and purchase orders wait for this person (the top bar's alert; refunds and leave have their own). */
+/** How many expenses and purchase orders wait for this person (the top bar's alert; refunds have their own). */
 export async function approvalsWaiting(clinic, user) {
   if (!mayApprove(user)) return 0;
   const notOwn = user.role === 'owner' ? '' : ' AND %s IS DISTINCT FROM $2';

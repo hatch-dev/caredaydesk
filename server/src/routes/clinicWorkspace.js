@@ -38,13 +38,11 @@ import reportRoutes from './clinicReports.js';
 import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
 import notificationRoutes from './clinicNotifications.js';
-import leaveRoutes from './clinicLeave.js';
 import portalRoutes from './clinicPortals.js';
 import { moduleOn, MODULES } from '../lib/records.js';
 import { saveModules } from '../services/modules.js';
 import { approvalsWaiting } from '../services/expenses.js';
 import { changeMyPassword, myProfile, saveMyMobile, signOutOthers } from '../services/myProfile.js';
-import { waitingForMe } from '../services/leave.js';
 
 const router = Router({ mergeParams: true });
 const notFound = (_req, _res, next, id) => {
@@ -124,10 +122,6 @@ router.get('/alerts', async (req, res) => {
     );
     for (const r of rows) alerts.push({ key: `invite:${r.id}`, title: `Invite to ${r.name} expired`, detail: 'Resend it so they can set up their account.', path: `staff/${r.id}` });
   }
-  const leave = await waitingForMe(c, u);
-  if (leave) {
-    alerts.push({ key: 'leave:approve', title: `${leave} leave ${leave === 1 ? 'request' : 'requests'} to approve`, detail: 'See who else is off and the patients booked, then approve or turn it down.', path: 'leave' });
-  }
   const spend = await approvalsWaiting(c, u);
   if (spend) alerts.push({ key: 'spend:approve', title: `${spend} expense${spend === 1 ? '' : 's'} or purchase order${spend === 1 ? '' : 's'} to approve`, detail: 'Check the bill or the order, then approve or turn it down.', path: 'approvals' });
   res.json({ alerts });
@@ -144,7 +138,6 @@ router.use(reportRoutes);
 router.use(clinicalRoutes);
 router.use(auditRoutes);
 router.use(notificationRoutes);
-router.use(leaveRoutes);
 router.use(portalRoutes);
 
 router.get('/home', async (req, res) => {
