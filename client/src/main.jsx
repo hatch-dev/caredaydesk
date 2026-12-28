@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { BASE } from './api.js';
 import App from './App.jsx';
+import DatePickerHost from './components/DatePicker.jsx';
 import './styles.css';
 
 // After a new version is deployed, a tab opened before it can ask for a file that is gone: reload once to get the new
@@ -18,6 +19,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter basename={BASE || undefined}>
       <App />
+      <DatePickerHost />
     </BrowserRouter>
   </StrictMode>,
 );

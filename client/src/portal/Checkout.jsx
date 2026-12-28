@@ -218,7 +218,7 @@ function Details({ hold, reload }) {
               <div className="pt-two">
                 <div className="field">
                   <label htmlFor="d-dob">Date of birth <span className="req" aria-hidden="true">*</span></label>
-                  <input id="d-dob" className="input" type="date" required aria-required="true" value={v.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
+                  <input id="d-dob" className="input" type="date" data-picker="birth" required aria-required="true" value={v.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
                   <FieldErr msg={errors.dateOfBirth} />
                 </div>
                 <div className="field">
