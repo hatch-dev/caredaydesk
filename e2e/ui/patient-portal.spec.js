@@ -158,18 +158,8 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await stripGap(page);
   await shot(page, 'p07-booked.png');
   await page.getByRole('link', { name: 'View my bookings' }).click();
-  // The account was made with a temporary password: she chooses her own first.
-  await expect(page.getByRole('heading', { name: 'Choose your own password' })).toBeVisible();
-  await page.getByLabel('New password').fill('short');
-  await page.getByRole('button', { name: 'Save password' }).click();
-  await expect(page.getByText('Use at least 8 characters')).toBeVisible();
-  await page.getByLabel('New password').fill('Priya#Own2026');
-  await page.getByLabel('Type it again').fill('Priya#Own2026');
-  // The message goes once she changes the password, and both checks tick.
-  await expect(page.getByText('Use at least 8 characters')).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Password checks' }).getByRole('listitem')).toHaveText(['At least 8 characters: done', 'Both passwords match: done']);
-  await shot(page, 'p09-new-password.png');
-  await page.getByRole('button', { name: 'Save password' }).click();
+  // Still signed in from the booking: her bookings open straight away, with no new password asked for.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('My bookings');
 
   const booking = page.locator('.pt-booking').first();
   await expect(booking).toContainText(svc.plain.name);

@@ -1,5 +1,5 @@
 // Patient accounts (P05 sign-in, P10 profile & family). Patients sign in with their email and a password. A first
-// booking makes the account and emails a temporary password, replaced by the patient's own on first sign-in;
+// booking makes the account and emails its password, which the patient can change in Profile (must_change_password only marks that they haven't yet);
 // "Forgot password?" emails a one-hour link. An account books for its holder ("self") and the family members it adds.
 import crypto from 'node:crypto';
 import { z } from 'zod';
@@ -57,7 +57,7 @@ async function startSession(db, accountId, { ip, userAgent } = {}) {
 
 const portalLink = (path) => `${config.clinicAppUrl}${path}`;
 
-/** POST /auth/login { email, password }: starts a session. Returns { token, mustChangePassword }. */
+/** POST /auth/login { email, password }: starts a session. Returns { token }. */
 export async function login(body, ctx) {
   const email = emailOf(body?.email);
   const password = String(body?.password ?? '');
@@ -80,7 +80,7 @@ export async function login(body, ctx) {
     throw wrong();
   }
   await query('UPDATE patient_accounts SET failed_logins = 0, locked_until = NULL WHERE id = $1', [account.id]);
-  return { token: await startSession({ query }, account.id, ctx), mustChangePassword: account.must_change_password };
+  return { token: await startSession({ query }, account.id, ctx) };
 }
 
 /** POST /auth/forgot { email }: emails a one-hour link to choose a new password. Says the same whether or not the email has an account. */
@@ -139,13 +139,11 @@ export async function resetPassword(body, ctx) {
   });
 }
 
-/** PUT /me/password { current, password }: the current one isn't asked for while the temporary password is still in use. */
+/** PUT /me/password { current, password }. */
 export async function changePassword(account, body, ip = null, token = null) {
   const fields = {};
-  if (!account.must_change_password) {
-    if (!body?.current) fields.current = 'Enter your current password';
-    else if (!account.password_hash || !(await verifyPassword(String(body.current), account.password_hash))) fields.current = 'That isn’t your current password';
-  }
+  if (!body?.current) fields.current = 'Enter your current password';
+  else if (!account.password_hash || !(await verifyPassword(String(body.current), account.password_hash))) fields.current = 'That isn’t your current password';
   const problem = passwordProblem(body?.password);
   if (problem) fields.password = problem;
   if (Object.keys(fields).length) throw validationError(fields);
@@ -159,8 +157,8 @@ export async function changePassword(account, body, ip = null, token = null) {
   return { ok: true };
 }
 
-/** A temporary password that is easy to type from an email: 10 letters and digits, without look-alikes. */
-function temporaryPassword() {
+/** A first password that is easy to type from an email: 10 letters and digits, without look-alikes. */
+function firstPassword() {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   let out = '';
   for (let i = 0; i < 10; i++) out += chars[crypto.randomInt(0, chars.length)];
@@ -180,7 +178,7 @@ export async function requireNewEmail(email) {
 export async function createAccountForBooking(t, { email: typed, mobile }, ctx) {
   const email = emailOf(typed);
   if (await accountByEmail(t, email)) throw accountExists(email);
-  const tempPassword = temporaryPassword();
+  const tempPassword = firstPassword();
   // The mobile goes on the account unless an older account already has it.
   const free = mobile && !(await t.query('SELECT 1 FROM patient_accounts WHERE mobile = $1', [mobile])).rows.length;
   const account = (await t.query(
@@ -190,7 +188,7 @@ export async function createAccountForBooking(t, { email: typed, mobile }, ctx) 
   return { account, tempPassword, token: await startSession(t, account.id, ctx) };
 }
 
-/** The email a new account gets after its first booking: where to sign in, the email and the temporary password. */
+/** The email a new account gets after its first booking: where to sign in, the email and the password. */
 export async function sendWelcome(account, tempPassword, clinicName) {
   const subject = 'Your CareDayDesk account';
   return sendEmail({
@@ -203,10 +201,10 @@ export async function sendWelcome(account, tempPassword, clinicName) {
       heading: 'Your patient account is ready',
       greeting: 'Hello,',
       paragraphs: [`Thank you for booking${clinicName ? ` with ${clinicName}` : ''}. We’ve made you a CareDayDesk patient account, where you can see and change your bookings, pay bills, get receipts and book for your family.`],
-      highlight: { label: 'Temporary password', value: tempPassword },
+      highlight: { label: 'Your password', value: tempPassword },
       button: { label: 'Sign in', url: portalLink('/my/sign-in') },
       details: [['Sign-in email', account.email]],
-      steps: { title: 'How to sign in', items: ['Open the sign-in page with the button above.', 'Enter your email and the temporary password.', 'Choose your own password: you’ll use it from then on.'] },
+      steps: { title: 'How to sign in', items: ['Open the sign-in page with the button above.', 'Enter your email and the password above.', 'To use a password of your own, open Profile and choose Change password.'] },
       note: 'If you didn’t make this booking, reply to this email or call the clinic.',
       footer: 'You’re getting this because you booked online with this email.',
     }),
@@ -252,7 +250,7 @@ export async function people(accountId, db = { query }) {
 export async function me(account) {
   const list = await people(account.id);
   return {
-    account: { id: account.id, mobile: account.mobile, email: account.email, prefs: account.prefs, closeRequestedAt: account.close_requested_at, mustChangePassword: !!account.must_change_password },
+    account: { id: account.id, mobile: account.mobile, email: account.email, prefs: account.prefs, closeRequestedAt: account.close_requested_at },
     self: list.find((p) => p.relation === 'self') ?? null,
     family: list.filter((p) => p.relation !== 'self'),
     relations: RELATIONS,

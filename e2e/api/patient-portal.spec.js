@@ -173,21 +173,28 @@ test('a held time is not offered to anyone else; a first booking makes the accou
   expect(booked.status, JSON.stringify(booked.json)).toBe(200);
   expect(booked.json.next).toBe('confirmed');
   expect(booked.json.session).toBeUndefined();
-  // The welcome email: where to sign in, the email and a temporary password.
-  const welcome = outbox.to('qa-priya@example.test').find((m) => m.includes('Temporary password'));
+  // The welcome email: where to sign in, the email and the password.
+  const welcome = outbox.to('qa-priya@example.test').find((m) => m.includes('Your password: '));
   expect(welcome).toContain('/my/sign-in');
-  const temp = welcome.match(/Temporary password: (\S+)/)[1];
+  const temp = welcome.match(/Your password: (\S+)/)[1];
   expect(temp).toHaveLength(10);
-  // She is signed in now, and must choose her own password first.
-  expect((await priya.get(P('/me'))).json.account.mustChangePassword).toBe(true);
-  expect((await priya.put(P('/me/password'), { password: 'short' })).error.fields.password).toBeTruthy();
-  expect((await priya.put(P('/me/password'), { password: 'Priya#Own2026' })).status).toBe(200);
-  expect((await priya.get(P('/me'))).json.account.mustChangePassword).toBe(false);
-  // Sign-in is by email and password; the temporary one no longer works, and five wrong tries lock it for a while.
+  // She is signed in now, and nothing asks her for a new password: her booking is there, and the emailed password signs her in elsewhere.
+  expect((await priya.get(P('/me'))).json.signedIn).toBe(true);
+  expect((await priya.get(P('/bookings'))).json.upcoming.map((b) => b.id)).toContain(h.hold.id);
+  expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold.newAccount).toBe(true);
+  const elsewhere = await newClient();
+  expect((await elsewhere.post(P('/auth/login'), { email: 'qa-priya@example.test', password: temp })).json).toEqual({ ok: true });
+  expect((await elsewhere.get(P('/bookings'))).json.upcoming.map((b) => b.id)).toContain(h.hold.id);
+  // Changing it is her choice, and needs the emailed one.
+  expect((await priya.put(P('/me/password'), { password: 'Priya#Own2026' })).error.fields.current).toBe('Enter your current password');
+  expect((await priya.put(P('/me/password'), { current: temp, password: 'short' })).error.fields.password).toBeTruthy();
+  expect((await priya.put(P('/me/password'), { current: temp, password: 'Priya#Own2026' })).status).toBe(200);
+  expect((await priya.get(P(`/holds/${h.hold.id}`))).json.hold.newAccount).toBe(false);
+  // Sign-in is by email and password; the emailed one no longer works, and five wrong tries lock it for a while.
   const fresh = await newClient();
   expect((await fresh.post(P('/auth/login'), { email: 'qa-priya@example.test', password: temp })).error.code).toBe('BAD_LOGIN');
   const signedIn = await fresh.post(P('/auth/login'), { email: 'QA-Priya@example.test', password: 'Priya#Own2026' });
-  expect(signedIn.json).toEqual({ ok: true, mustChangePassword: false });
+  expect(signedIn.json).toEqual({ ok: true });
   expect((await fresh.get(P('/me'))).json.signedIn).toBe(true);
   // Once the password is her own, changing it (Profile) needs the current one, sent as current.
   expect((await fresh.put(P('/me/password'), { password: 'Priya#Next2026' })).error.fields.current).toBe('Enter your current password');
@@ -240,7 +247,6 @@ test('a held time is not offered to anyone else; a first booking makes the accou
   const me = await priya.get(P('/me'));
   expect(me.json).toEqual(expect.objectContaining({ signedIn: true, self: expect.objectContaining({ name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/) }) }));
   expect(me.json.account).toEqual(expect.objectContaining({ mobile: MOBILES[0], email: 'qa-priya@example.test', prefs: expect.objectContaining({ whatsapp: true, sms: true }) }));
-  expect(me.json.account.mustChangePassword).toBe(false);
 
   const list = await priya.get(P('/bookings'));
   expect(list.json.upcoming).toEqual([expect.objectContaining({ ref: booked.json.hold.ref, service: svc.plain.name, forSelf: true, canReschedule: true, insideCutoff: false })]);

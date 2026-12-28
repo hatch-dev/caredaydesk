@@ -197,6 +197,8 @@ export async function getHold(id, token, account) {
   }
   const json = await holdJson(a, clinic);
   if (a.status === 'released') json.status = 'expired';
+  // This booking made the patient's account, and the emailed password is still the one in use.
+  json.newAccount = a.status === 'confirmed' && !!(await query('SELECT 1 FROM patient_accounts WHERE id = $1 AND must_change_password AND created_at >= $2', [a.account_id, a.created_at])).rowCount;
   return json;
 }
 

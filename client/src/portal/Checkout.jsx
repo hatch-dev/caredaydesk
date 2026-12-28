@@ -564,8 +564,8 @@ export function Done() {
   const mine = usePortal('/bookings');
   const { me } = usePatient();
   // A first booking just made the account: its sign-in details went by email.
-  const newAccount = me?.signedIn && me.account?.mustChangePassword ? me.account.email : null;
   const h = data?.hold;
+  const newAccount = h?.newAccount && me?.signedIn ? me.account.email : null;
   const forms = (mine.data?.upcoming ?? []).find((b) => b.id === h?.id)?.forms ?? [];
   if (error) return <PortalPage title="Booking"><ErrorBox error={error} onRetry={reload} /></PortalPage>;
   if (!h) return <PortalPage title="You're booked" step={6}><Skeleton kind="detail" /></PortalPage>;
@@ -589,7 +589,7 @@ export function Done() {
           {newAccount && (
             <section className="pt-card pt-welcome" role="status">
               <span className="pt-ic teal" aria-hidden="true"><Icon name="mail" size={16} /></span>
-              <span><b>Your patient account is ready</b><small>We’ve emailed <b>{newAccount}</b> a sign-in link and a temporary password. Use them to see, change or cancel this booking.</small></span>
+              <span><b>Your patient account is ready</b><small>We’ve emailed <b>{newAccount}</b> a sign-in link and your password. You’re signed in here already.</small></span>
             </section>
           )}
           <section className="pt-card pt-ticket" aria-label="Booking details">
