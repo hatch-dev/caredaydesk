@@ -21,7 +21,8 @@ import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { bookedOnline, paymentReceived, waitlistJoined } from './notifyEvents.js';
-import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
+import { checkBookingCode, emailVerified, sendBookingCode } from './bookingEmail.js';
+import { addFamily, createAccountForBooking, emailOf, parsePerson, requireNewEmail, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
 import { aheadOf, followUpsOf, mayRate } from './visitDay.js';
@@ -230,10 +231,32 @@ async function patientFor(t, account, body) {
   return (await saveSelf(account, { address: saved?.address ?? '', ...(body?.details ?? {}), email: body?.email }, t)).id;
 }
 
+/** The held time a first booking confirms its email for (the codes belong to its token). */
+async function holdForEmail(id, token) {
+  const a = await loadAppointment(id);
+  if (!a || !mayUse(a, token, null)) throw new HttpError(404, 'HOLD_NOT_FOUND', 'That booking couldn’t be found. Start again.');
+  if (!liveHold(a)) throw new HttpError(409, 'HOLD_EXPIRED', 'Your hold on this time ended. Pick a time again.');
+  return a;
+}
+
+/** "Verify" next to the email on the details step: sends the code. An email with an account signs in instead. */
+export async function sendEmailCode(id, token, body, ip) {
+  const a = await holdForEmail(id, token);
+  const email = emailOf(body?.email);
+  await requireNewEmail(email);
+  const clinic = (await query('SELECT display_name, phone FROM clinics WHERE id = $1', [a.clinic_id])).rows[0];
+  return sendBookingCode(a.hold_token_hash, email, clinic, ip);
+}
+
+export async function checkEmailCode(id, token, body) {
+  const a = await holdForEmail(id, token);
+  return checkBookingCode(a.hold_token_hash, emailOf(body?.email), body?.code);
+}
+
 /**
  * Saves who the appointment is for and their answers, then confirms it (no deposit) or starts the deposit payment.
- * Signed out (a first booking): the details are the patient's own, the email is required, and an account is made from
- * it; its sign-in details are emailed and the patient is signed in (the route sets the cookie from `session`).
+ * Signed out (a first booking): the details are the patient's own, the email is required and must be verified with the
+ * code sent to it (bookingEmail.js), and an account is made from it; its sign-in details are emailed and the patient is signed in (the route sets the cookie from `session`).
  * Returns { hold, next: 'confirmed' | 'deposit', session? }.
  */
 export async function saveDetails(id, token, account, body, ctx = {}) {
@@ -257,6 +280,11 @@ export async function saveDetails(id, token, account, body, ctx = {}) {
   const email = String(body?.email ?? '').trim().toLowerCase();
   if (guest && !email) fields.email = 'Enter your email: your booking and sign-in details go there';
   else if (guest && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fields.email = 'Enter a valid email address';
+  // A hold that ended or isn't theirs is told apart below.
+  else if (guest && peek && mayUse(peek, token, null) && liveHold(peek) && !(await emailVerified(peek.hold_token_hash, email))) {
+    await requireNewEmail(email);
+    fields.email = 'Verify your email: press Verify and type the code we send';
+  }
   const kind = peek && (await query('SELECT kind FROM clinic_services WHERE id = $1', [peek.service_id])).rows[0]?.kind;
   if (kind && kind !== 'regular' && !String(body?.reason ?? '').trim()) {
     fields.reason = kind === 'emergency' ? 'Tell the clinic what the emergency is' : 'Write the service you need';

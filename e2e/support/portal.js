@@ -2,6 +2,7 @@
 // first free time for a service.
 import { checkPhone } from '../../server/src/lib/phone.js';
 import { hashPassword, q } from './db.js';
+import { watchOutbox } from './flows.js';
 
 export const P = (path) => `/api/portal${path}`;
 const ALL_WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [{ from: '09:00', to: '18:00' }]]));
@@ -36,6 +37,30 @@ export const publish = (c, on = true) =>
 /** Removes the test patients (by mobile, "+91 98450 1xxxx"), and the accounts made for them by email. */
 export async function removePatients(mobiles) {
   await q('DELETE FROM patient_accounts WHERE mobile = ANY($1) OR email = ANY($2)', [mobiles, mobiles.map(testEmailOf)]);
+  // Codes sent in an earlier run count towards the hourly limit.
+  await q('DELETE FROM patient_otps WHERE proof_hash IS NOT NULL');
+}
+
+/** The last booking code emailed to this address since `outbox` (watchOutbox()) was made. */
+export const bookingCodeIn = (outbox, email) => outbox.to(email).map((m) => m.match(/Your code: (\d{6})/)?.[1]).filter(Boolean).at(-1) ?? null;
+
+/** Through the API: a first booking confirms its email with the code sent to it. `h` is from hold(). */
+export async function verifyEmail(client, h, email) {
+  const outbox = watchOutbox();
+  const sent = await client.post(P(`/holds/${h.hold.id}/email-code`), { email }, { headers: h.headers });
+  if (sent.status !== 200) throw new Error(`email code: ${sent.status} ${JSON.stringify(sent.json)}`);
+  const ok = await client.post(P(`/holds/${h.hold.id}/email-verify`), { email, code: bookingCodeIn(outbox, email) }, { headers: h.headers });
+  if (ok.status !== 200) throw new Error(`email verify: ${ok.status} ${JSON.stringify(ok.json)}`);
+}
+
+/** On the details step: types the email, presses Verify and types the code from the email. */
+export async function verifyEmailOnPage(page, email) {
+  const outbox = watchOutbox();
+  await page.getByLabel(/^Email \*?/).fill(email);
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await page.getByRole('group', { name: 'Email code' }).waitFor();
+  await page.getByLabel('Digit 1').fill(bookingCodeIn(outbox, email));
+  await page.locator('.pt-verified').waitFor();
 }
 
 export const PATIENT_PASSWORD = 'Patient#Test1';

@@ -6,7 +6,7 @@ import { enrollAdmin, signIn } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { makeBookable, publish, removePatients } from '../support/portal.js';
+import { makeBookable, publish, removePatients, verifyEmailOnPage } from '../support/portal.js';
 
 const C = { name: 'QA Emergency Smile', slug: 'qa-ui-emergency', ownerEmail: 'qa-ui-emergency-owner@example.test' };
 const HEADERS = { 'X-Requested-With': 'caredaydesk' };
@@ -82,7 +82,7 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     // A first booking: no sign-in step.
     await phone.getByLabel('Full name').fill('Meena Rao');
     await phone.getByLabel(/^Mobile number/).fill(MOBILE);
-    await phone.getByLabel(/^Email/).fill('qa-emergency-meena@example.test');
+    await verifyEmailOnPage(phone, 'qa-emergency-meena@example.test');
     await phone.getByLabel(/^Date of birth/).fill('1988-02-11');
     await phone.getByLabel(/^Gender/).selectOption('Female');
     await phone.getByLabel(/I agree to the clinic's terms/).check();
