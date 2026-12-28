@@ -25,6 +25,7 @@ export const MOVED = [
   ['message_queue', 'patient_id', null],
   ['patient_messages', 'patient_id', ['question', 'questions']],
   ['visit_feedback', 'patient_id', null],
+  ['patient_notifications', 'patient_id', null],
 ];
 
 // Handled one by one in patientMerge.js.

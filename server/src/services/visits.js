@@ -25,6 +25,7 @@ import { moduleOn } from '../lib/records.js';
 import { billCharges, openCharges } from './charges.js';
 import { listOrders } from './lab.js';
 import { notify } from './notifications.js';
+import { invoiceIssued, patientArrived, paymentReceived, readyToBill, recordShared } from './notifyEvents.js';
 import { ROUTES, activeRx, checkRx, listPrescriptions, recordPrescription, retirePrescription } from './pharmacy.js';
 import { letterhead } from './letters.js';
 
@@ -531,6 +532,7 @@ export async function checkIn(ctx, id, body) {
     }
     const visit = await ensureVisit(t, clinic, a);
     await t.query('UPDATE visits SET identity_confirmed = true, updated_at = now() WHERE id = $1', [visit.id]);
+    if (a.status === 'confirmed') await patientArrived(t, a.id, { actorId: user.id });
     return { ok: true };
   });
 }
@@ -692,6 +694,8 @@ export async function shareSummary(ctx, id, body) {
     if (share !== v.share_summary) {
       await t.query('UPDATE visits SET share_summary = $2, updated_at = now() WHERE id = $1', [v.id, share]);
       await summaryShared(t, ctx, a, v, share);
+      // Before the visit is signed the patient can't open it yet: they are told then.
+      if (share && v.signed_at) await recordShared(t, ctx.clinic, a.patient_id, 'summary', v.id);
     }
     return { shareSummary: share };
   });
@@ -938,6 +942,11 @@ export async function signVisit(ctx, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'visit.signed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: { ref: a.ref, procedures: done.map((r) => r.name) },
     }, t);
+    if (done.length || waiting) {
+      const { total } = (await t.query(`SELECT total FROM invoices WHERE visit_id = $1 AND status = 'draft' ORDER BY created_at DESC LIMIT 1`, [v.id])).rows[0];
+      await readyToBill(t, clinic, a.id, { amount: total, actorId: user.id });
+    }
+    if (v.share_summary && !v.restricted) await recordShared(t, clinic, a.patient_id, 'summary', v.id);
     return { ok: true, billed: done.length + waiting };
   });
 }
@@ -1077,6 +1086,7 @@ export async function issueInvoice(ctx, id) {
     await markDone(t, v, 5);
     if (state === 'paid') await markDone(t, v, 6);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'invoice.issued', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { number, total } }, t);
+    await invoiceIssued(t, clinic, inv.id, user.id);
     return { ok: true, number };
   });
 }
@@ -1181,6 +1191,7 @@ export async function takePayment(ctx, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'payment.recorded', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip,
       meta: { invoice: inv.number, receipt: receipt.number, amount: sum, methods: rows.map((p) => p.method) },
     }, t);
+    await paymentReceived(t, clinic, { invoiceId: inv.id, patientId: a.patient_id, amount: sum, receipt: receipt.number, forWhat: inv.number, actorId: user.id });
     return { ok: true, receiptId: receipt.id, number: receipt.number };
   });
 }

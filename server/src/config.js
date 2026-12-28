@@ -48,6 +48,8 @@ export const config = {
   whatsappProvider: env.WHATSAPP_PROVIDER || 'dev-log',
   // Sends reminders and follow-up messages every minute. MESSAGE_SCHEDULER=off stops it (the e2e tests run it on demand).
   messageScheduler: env.MESSAGE_SCHEDULER !== 'off',
+  // How often an open notification stream is checked and kept alive (services/live.js).
+  liveBeatMs: Number(env.LIVE_BEAT_MS) || 25_000,
   // QUIET_HOURS=off (the e2e tests, which run at any hour): messages about something that just happened aren't held by
   // the default quiet hours, only by ones a clinic set itself.
   quietHoursDefault: env.QUIET_HOURS !== 'off',

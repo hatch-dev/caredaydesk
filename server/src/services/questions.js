@@ -6,6 +6,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { sendFirst } from './messages.js';
 import { notify } from './notifications.js';
+import { clinicReplied } from './notifyEvents.js';
 import { ownIds, whoMay } from './ownScope.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -157,6 +158,7 @@ export async function answer({ clinic, user, ip }, patientId, body = {}) {
     await t.query('INSERT INTO patient_messages (clinic_id, patient_id, from_patient, author_id, body) VALUES ($1, $2, false, $3, $4)', [clinic.id, p.id, user.id, text]);
     await t.query('UPDATE patient_messages SET handled_at = now(), handled_by = $3 WHERE clinic_id = $1 AND patient_id = $2 AND from_patient AND handled_at IS NULL', [clinic.id, p.id, user.id]);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'message.question_answered', clinicId: clinic.id, targetType: 'patient', targetId: p.id, ip }, t);
+    await clinicReplied(t, clinic, p.id);
   });
   let told = null;
   try {

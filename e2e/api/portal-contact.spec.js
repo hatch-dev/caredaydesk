@@ -165,16 +165,16 @@ test('on the day: here or late, the queue number, then the rating; a letter and 
   expect(JSON.stringify(data)).toContain('a light meal is fine');
 });
 
-test('the bell: an online change for today or tomorrow and an urgent request reach whoever manages the appointments', async () => {
+test('the bell: online changes (important for today or tomorrow) and an urgent request reach whoever manages the appointments', async () => {
   const bell = async (who, kind) => (await who.get(at('/notifications'))).json.items.filter((n) => n.kind.startsWith(kind));
-  // The first booking was for a later day: it waits on Today, without a bell.
-  expect(await bell(desk, 'online.')).toEqual([]);
+  // The first booking was for a later day: told, but not marked important.
+  expect(await bell(desk, 'online.')).toEqual([expect.objectContaining({ kind: 'online.booked', priority: 'normal' })]);
   const slot = await freeTime(priya, C.slug, svc.plain.id, { n: 3 });
   const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot });
   expect((await priya.post(P(`/holds/${h.hold.id}/details`), { agree: true, reason: 'Check', details: { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', mobile: '98450 14001' } }, { headers: h.headers })).status).toBe(200);
-  expect(await bell(desk, 'online.')).toEqual([]);
+  expect((await bell(desk, 'online.')).length).toBe(2);
   await q(`UPDATE appointments SET starts_at = now() + interval '1 hour', ends_at = now() + interval '90 minutes', busy_until = now() + interval '90 minutes' WHERE id = $1`, [h.hold.id]);
   expect((await priya.post(P(`/bookings/${h.hold.id}/cancel`), { reason: 'Feeling better' })).status).toBe(200);
-  expect(await bell(desk, 'online.')).toEqual([expect.objectContaining({ kind: 'online.cancelled', title: 'Priya Sharma cancelled', path: expect.stringMatching(/^calendar\?date=/) })]);
+  expect(await bell(desk, 'online.cancelled')).toEqual([expect.objectContaining({ kind: 'online.cancelled', priority: 'high', title: 'Priya Sharma cancelled', path: expect.stringMatching(/^calendar\?date=/) })]);
   expect(await bell(nurse, 'online.')).toEqual([]);
 });

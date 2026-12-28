@@ -20,7 +20,7 @@ import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
-import { notifyOnlineChange } from './notifications.js';
+import { bookedOnline, paymentReceived, waitlistJoined } from './notifyEvents.js';
 import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
@@ -365,7 +365,7 @@ async function confirm(t, a) {
     clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
     meta: r.rescheduled_from ? { from: fmtWhen(tz, r.old_at), when: fmtWhen(tz, r.starts_at), online: true } : { service: r.service, when: fmtWhen(tz, r.starts_at), online: true },
   }, t);
-  await notifyOnlineChange(t, a.id, r.rescheduled_from ? 'moved' : 'booked');
+  await bookedOnline(t, a.id, r.rescheduled_from ? 'moved' : 'booked');
 }
 
 /** The moved booking is cancelled once its new time is confirmed; its deposit goes with the new one. */
@@ -477,6 +477,7 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
       );
       if (a.rescheduled_from) await finishReschedule(t, a);
       await confirm(t, a);
+      await depositPaid(t, p, receipt);
       return { status: 'paid', confirmed: a.id };
     }
     // A deposit asked for by link (FD-17): the booking is already made; it only has to be still on and not paid twice.
@@ -489,6 +490,7 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
           [p.id, receipt, providerRef],
         );
         await t.query('UPDATE appointments SET deposit = $2, updated_at = now() WHERE id = $1', [a.id, p.amount]);
+        await depositPaid(t, p, receipt);
         await audit({ actorType: 'system', action: 'payment.online', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id, meta: { deposit: true, amount: Number(p.amount), receipt } }, t);
         return { status: 'paid' };
       }
@@ -518,6 +520,11 @@ export async function paymentEvent(paymentId, outcome, providerRef = null) {
   }
   const { receipts, rejected, lateRefund, ...rest } = out;
   return rest;
+}
+
+async function depositPaid(t, p, receipt) {
+  const { rows: [r] } = await t.query('SELECT a.ref, a.patient_id, c.id, c.currency, c.display_name FROM appointments a JOIN clinics c ON c.id = a.clinic_id WHERE a.id = $1', [p.appointment_id]);
+  await paymentReceived(t, r, { patientId: r.patient_id, amount: p.amount, receipt, forWhat: `Deposit for booking ${r.ref}`, online: true });
 }
 
 /** Tells the patient their late deposit went back, on the first channel that reaches them. */
@@ -699,7 +706,7 @@ export async function cancelBooking(id, account, body) {
       meta: { from: 'confirmed', to: 'cancelled', reason: inside ? `${reason} (late)` : reason, ...(depositOutcome ? { deposit: depositOutcome } : {}) },
     }, t);
     await queueMessage(t, clinic.id, 'booking_cancelled', { appointmentId: a.id });
-    await notifyOnlineChange(t, a.id, 'cancelled');
+    await bookedOnline(t, a.id, 'cancelled');
     return { depositOutcome, amount: paid ? Number(paid.amount) : 0, ...(charged ? { charged } : {}), clinic, appt: a };
   });
   const { clinic, appt, ...result } = out;
@@ -725,7 +732,7 @@ export async function joinWaitlist(slug, account, body) {
   const data = await loadBookingData(clinic, today, addDays(today, 1));
   const p = practitionerFor(data, service, body?.practitionerId);
   if (!account) return joinAsGuest(clinic, service, p, body);
-  const people = (await query('SELECT id, relation FROM patients WHERE account_id = $1 AND removed_at IS NULL', [account.id])).rows;
+  const people = (await query('SELECT id, name, relation FROM patients WHERE account_id = $1 AND removed_at IS NULL', [account.id])).rows;
   const who = body?.patientId ? people.find((x) => x.id === body.patientId) : people.find((x) => x.relation === 'self');
   if (body?.patientId && !who) throw validationError({ patientId: 'Choose who it’s for' });
   const existing = (
@@ -741,6 +748,7 @@ export async function joinWaitlist(slug, account, body) {
       [clinic.id, account.id, who?.id ?? null, service.id, p?.id ?? null],
     )
   ).rows[0];
+  await waitlistJoined(null, clinic.id, { name: who?.name, service: service.name });
   return { id: row.id, already: false };
 }
 
@@ -761,6 +769,7 @@ async function joinAsGuest(clinic, service, p, body) {
       'INSERT INTO waitlist_entries (clinic_id, service_id, practitioner_id, contact_name, contact_mobile, contact_email) VALUES ($1, $2, $3, $4, $5, $6)',
       [clinic.id, service.id, p?.id ?? null, v.name, checked.phone, v.email || null],
     );
+    await waitlistJoined(null, clinic.id, { name: v.name, service: service.name });
   }
   return { already: false };
 }

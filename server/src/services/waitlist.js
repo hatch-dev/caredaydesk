@@ -9,6 +9,7 @@ import { HttpError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
 import { loadBookingData, rulesOf, timesOn } from './availability.js';
 import { quietUntil, sendAuto } from './messages.js';
+import { tellPatientOffer } from './notifyEvents.js';
 
 const MAX_OFFERS = 5;
 const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -33,6 +34,7 @@ export async function offerTime(clinic, service, entries, { practitionerId, at, 
     );
     if (!r.rowCount) continue;
     offered++;
+    if (w.patient_id) await tellPatientOffer(null, clinic, w.patient_id, { service: service.name, when: `${dayLabel(date)}, ${time}`, minutes });
     const vars = { service: service.name, date: dayLabel(date), time, offer_minutes: `${minutes} minutes` };
     // With an account the offer is in My bookings; without one the link opens the booking page.
     if (!w.account_id && clinic.onboarding?.booking_published && service.online_booking) vars.manage_link = `${config.clinicAppUrl}/book/${clinic.slug}/${service.id}/time?with=${practitionerId}`;

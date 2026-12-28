@@ -1,0 +1,40 @@
+/* Pop-ups for new notifications, their priority, and the settings card. Clinic app and patient portal. */
+.note-popups { position: fixed; right: 16px; bottom: 16px; z-index: 55; display: grid; gap: 10px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.note-popup { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 10px 30px rgba(16, 24, 40, 0.18); pointer-events: auto; animation: note-in 0.18s ease-out; }
+.note-popup > svg { flex: none; margin-top: 2px; color: var(--primary); }
+.note-popup.urgent { border-left-color: var(--danger); }
+.note-popup.urgent > svg { color: var(--danger); }
+.note-popup a { flex: 1; min-width: 0; display: grid; gap: 2px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.note-popup a b { font-size: 14px; }
+.note-popup a > span { font-size: 13px; color: var(--text-muted); }
+.note-popup-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -4px 0 0; border: 0; border-radius: 8px; background: none; color: var(--text-muted); cursor: pointer; }
+.note-popup-x:hover { background: var(--surface-muted); }
+@keyframes note-in { from { opacity: 0; transform: translateY(-8px); } }
+/* Phones: at the top, clear of the bar at the bottom. */
+@media (max-width: 640px) { .note-popups { top: 68px; bottom: auto; right: 16px; left: 16px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .note-popup { animation: none; } }
+
+.note-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.note-settings { display: grid; gap: 0; padding: 8px 18px 18px; }
+.note-settings li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.note-settings li + li { border-top: 1px solid var(--border); }
+.note-settings ul { list-style: none; margin: 0; padding: 0; }
+.note-settings li > span { display: grid; min-width: 0; }
+.note-settings .input { width: 170px; flex: none; }
+.note-settings > .check { margin-top: 12px; }
+@media (max-width: 480px) { .note-settings .input { width: 130px; } }
+
+.note-about.input { width: 200px; }
+.pt-note-groups { display: grid; gap: 12px; }
+
+/* The portal's bell and list */
+.pt-bell { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; color: #fff; }
+.pt-bell:hover { background: rgba(255, 255, 255, 0.12); }
+.pt-bell:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
+.pt-bell-count { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.pt-head-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pt-notes { list-style: none; margin: 0; padding: 0; }
+.pt-notes li + li { border-top: 1px solid var(--border); }
+.pt-notes a { display: grid; gap: 2px; padding: 12px 8px; border-radius: 8px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.pt-notes a:hover, .pt-notes li.unread a { background: var(--primary-soft); }
+.pt-notes a > span:not(.note-title) { font-size: 13.5px; color: var(--text-muted); }

@@ -8,6 +8,7 @@ import { can, deny, isDay, isUuid, likeOf, missing, nextNo, numberOf, perm, r2, 
 import { addDays } from '../lib/zonedTime.js';
 import { checkPrice, taxOptions } from './charges.js';
 import { notify } from './notifications.js';
+import { stockWentOut } from './notifyEvents.js';
 import { clinicToday } from './staff.js';
 
 export const EXPIRY_SOON_DAYS = 60;
@@ -187,6 +188,7 @@ export async function adjustBatch(ctx, batchId, body) {
     const diff = r2(counted - Number(b.qty));
     if (!diff) throw validationError({ counted: 'That is what is recorded already' });
     await moveStock(t, clinic, b.id, diff, { kind: 'adjusted', reason, by: user.id });
+    if (diff < 0) await stockWentOut(t, clinic, b.medicine_id, -diff);
     await log(t, ctx, 'stock.adjusted', 'medicine', b.medicine_id, { name: b.name, batch: b.batch_no, from: Number(b.qty), to: counted, reason });
     return { ok: true };
   });

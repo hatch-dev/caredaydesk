@@ -4,6 +4,8 @@ import { createApp } from './app.js';
 import { startMessageScheduler } from './services/messages.js';
 import { startTaskScheduler } from './services/taskSchedules.js';
 import { startDaySummaryScheduler } from './services/daySummary.js';
+import { startDailyNotifications } from './services/dailyNotifications.js';
+import { startLive, stopLive } from './services/live.js';
 
 const app = createApp();
 
@@ -24,8 +26,12 @@ const server = app.listen(config.port, () => {
 startMessageScheduler();
 startTaskScheduler();
 startDaySummaryScheduler();
+startDailyNotifications();
+startLive();
 
 const shutdown = () => {
+  // Live streams never end by themselves: closed first, or the server would wait for them.
+  stopLive();
   server.close(() => pool.end().then(() => process.exit(0)));
 };
 process.on('SIGINT', shutdown);

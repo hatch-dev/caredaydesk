@@ -12,6 +12,7 @@ import { can, deny, isUuid, likeOf, missing, moduleOn, nextNo, numberOf, perm, r
 import { ownIds } from './ownScope.js';
 import { addCharge } from './charges.js';
 import { notify } from './notifications.js';
+import { prescriptionSigned, stockWentOut } from './notifyEvents.js';
 import { patientCard } from './patients.js';
 import { batchJson, moveStock } from './stock.js';
 import { clinicToday } from './staff.js';
@@ -63,6 +64,7 @@ export async function recordPrescription(t, ctx, { a, visitId, rows, replaces = 
     );
   }
   await log(t, ctx, 'prescription.signed', rx, { medicines: rows.map((r) => r.medicine) });
+  if (pharmacy) await prescriptionSigned(t, clinic, rx, { medicines: rows.map((r) => r.medicine), replaced: !!replaces, actorId: user.id });
   return rx;
 }
 
@@ -233,6 +235,7 @@ export async function dispense(ctx, id, body) {
         await addCharge(t, clinic, { patientId: x.patient_id, visitId: x.visit_id, kind: 'pharmacy', sourceId: di.id, name: `${l.b.name} × ${l.qty}`, amount: r2(Number(l.b.price ?? 0) * l.qty), taxRateId: l.b.tax_rate_id, by: user.id });
       }
     }
+    for (const id of new Set(lines.map((l) => l.b.medicine_id))) await stockWentOut(t, clinic, id, r2(lines.filter((l) => l.b.medicine_id === id).reduce((s, l) => s + l.qty, 0)));
     await t.query('UPDATE prescription_items SET closed = true WHERE prescription_id = $1 AND (id = ANY($2) OR (quantity IS NOT NULL AND dispensed >= quantity))', [x.id, [...finish]]);
     const after = (await t.query('SELECT * FROM prescription_items WHERE prescription_id = $1', [x.id])).rows;
     const open = after.filter((i) => !i.closed);

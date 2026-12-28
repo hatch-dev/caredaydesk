@@ -9,6 +9,7 @@ import { discardDocument, readDocument, scanDocument, sniffDocument, storeDocume
 import { config } from '../config.js';
 import { ownIds } from './desk.js';
 import { notify } from './notifications.js';
+import { recordShared } from './notifyEvents.js';
 import { loadPatient } from './patients.js';
 
 /** A lab order's report is the lab's working copy until the results are released. */
@@ -92,6 +93,7 @@ export async function saveDocument({ clinic, user, ip }, patientId, file, { titl
       [doc.id, user.id, visitId, share, labOrderId],
     )).rows[0];
     if (share) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.shared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id } }, t);
+    if (share) await recordShared(t, clinic, patientId, 'document', d.id, title);
     return { document: json({ ...d, uploaded_by_name: user.display_name || user.name }) };
   }, visitId ? { visit: visitId } : {});
 }
@@ -191,6 +193,7 @@ export async function shareDocument({ clinic, user, ip }, patientId, documentId,
       [d.id, shared, user.id],
     )).rows[0];
     Object.assign(d, r);
+    if (shared) await recordShared(null, clinic, patientId, 'document', d.id, d.title);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: shared ? 'document.shared' : 'document.unshared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title: d.title, document: d.id } });
   }
   return { document: json(d) };

@@ -10,6 +10,7 @@ import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { checkOwnCode, clinicToday } from './staff.js';
 import { nextNumber } from './taxInvoices.js';
 import { unclosedDays } from './unclosedDays.js';
+import { dayClosedWith, paymentMismatch, refundAsked, refundDecided } from './notifyEvents.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -238,6 +239,7 @@ export async function requestCreditNote({ clinic, user, ip }, body) {
       [clinic.id, inv.id, pay.id, inv.patient_id, number, unpaid ? 'adjust' : kind, amount, reason, note, method, user.id],
     )).rows[0];
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { number, invoice: inv.number, kind, amount, reason } }, t);
+    await refundAsked(t, clinic, { number, amount, why: reason, actorId: user.id });
     return { id: row.id, number };
   });
 }
@@ -262,6 +264,7 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
       // A deposit refund turned down: the clinic keeps the deposit.
       if (c.appointment_id) await t.query(`UPDATE appointments SET deposit_outcome = 'kept', updated_at = now() WHERE id = $1`, [c.appointment_id]);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.rejected', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip, meta: { number: c.number, reason } }, t);
+      await refundDecided(t, clinic, c, { approved: false, reason, actorId: user.id });
       return { status: 'rejected' };
     }
     if (body?.action !== 'approve') throw validationError({ action: 'Choose approve or reject' });
@@ -278,6 +281,7 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
         actorType: 'clinic_user', actorId: user.id, action: 'credit_note.approved', clinicId: clinic.id, targetType: 'appointment', targetId: c.appointment_id, ip,
         meta: { number: c.number, kind: 'refund', amount: Number(c.amount), method: 'gateway', deposit: true },
       }, t);
+      await refundDecided(t, clinic, c, { approved: true, actorId: user.id });
       return { status: 'refunded' };
     }
     const inv = (await t.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [c.invoice_id])).rows[0];
@@ -322,6 +326,7 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'credit_note.approved', clinicId: clinic.id, targetType: 'invoice', targetId: c.invoice_id, ip,
       meta: { number: c.number, kind: c.kind, amount: Number(c.amount), method: c.method, ...(cancelled ? { invoiceCancelled: inv.number } : {}) },
     }, t);
+    await refundDecided(t, clinic, c, { approved: true, actorId: user.id });
     return { status, invoiceCancelled: cancelled };
   });
 }
@@ -370,6 +375,7 @@ export async function refundDeposit(t, clinic, { appointment, payment, why, by =
     actorType: by ? 'clinic_user' : 'system', actorId: by, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'appointment', targetId: appointment.id,
     meta: { number, invoice: 'deposit', kind: 'refund', amount: Number(payment.amount), reason: why },
   }, t);
+  await refundAsked(t, clinic, { number, amount: payment.amount, why, actorId: by });
   return 'refund_pending';
 }
 
@@ -514,6 +520,7 @@ export async function flagMismatch({ clinic, user, ip }, body) {
     const [r] = await deskPayments(t, clinic, [body?.id]);
     await t.query(`UPDATE invoice_payments SET state = 'mismatch', recon_note = $2, reconciled_by = $3, reconciled_at = now() WHERE id = $1`, [r.id, note, user.id]);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'payment.mismatch', clinicId: clinic.id, ip, meta: { amount: Number(r.amount), method: r.method, note } }, t);
+    await paymentMismatch(t, clinic, { amount: r.amount, note, actorId: user.id });
     return { ok: true };
   });
 }
@@ -554,6 +561,7 @@ export async function closeDay({ clinic, user, ip }, body) {
       clinic.id, day, r2(counted), JSON.stringify({ ...totals, cashOver }), user.id,
     ]);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'day.closed', clinicId: clinic.id, ip, meta: { day, ...totals, cashCounted: r2(counted), cashOver } }, t);
+    await dayClosedWith(t, clinic, { day, over: cashOver, actorId: user.id });
     return { ok: true, cashOver };
   });
 }

@@ -6,7 +6,7 @@ import { formToFill, submitForm } from '../services/clinicForms.js';
 import { config } from '../config.js';
 import { WORLD_COUNTRIES } from '../worldCountries.js';
 import { clientIp, HttpError } from '../lib/http.js';
-import { loadPatient, PATIENT_COOKIE, patientCookieOptions, requirePatient } from '../middleware/patientAuth.js';
+import { loadPatient, PATIENT_COOKIE, patientCookieOptions, patientStillIn, requirePatient } from '../middleware/patientAuth.js';
 import {
   CANCEL_REASONS, calendarFile, cancelBooking, getHold, joinWaitlist, leaveWaitlist, myBookings, ownSkips, paymentEvent, paymentState, placeHold,
   receipt, releaseHold, saveDetails, startCheckout, testCheckout,
@@ -25,6 +25,8 @@ import { ask, myQuestions, questionsRead } from '../services/questions.js';
 import { giveFeedback, sayArrival } from '../services/visitDay.js';
 import { sendFromPatient } from '../services/documents.js';
 import { takeFile } from '../lib/takeFile.js';
+import { openStream } from '../services/live.js';
+import { markPatientRead, patientNotifications, savePatientGroups } from '../services/patientNotifications.js';
 import {
   clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
 } from '../services/portal.js';
@@ -252,6 +254,18 @@ router.post('/records/documents', requirePatient, async (req, res) => {
 });
 router.get('/records/letters/:id', requirePatient, async (req, res) => {
   res.json(await sharedLetter(req.patient, req.params.id));
+});
+
+// ---------------------------------------------------------------- notifications
+router.get('/notifications', requirePatient, async (req, res) => {
+  res.json(await patientNotifications(req.patient, req.query));
+});
+router.get('/notifications/stream', requirePatient, (req, res) => openStream(req, res, `patient:${req.patient.id}`, () => patientStillIn(req)));
+router.post('/notifications/read', requirePatient, async (req, res) => {
+  res.json(await markPatientRead(req.patient, req.body));
+});
+router.put('/notifications/settings', requirePatient, async (req, res) => {
+  res.json(await savePatientGroups(req.patient, req.body));
 });
 
 // ---------------------------------------------------------------- questions to the clinic, the visit day and after

@@ -13,6 +13,9 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { patientLine, usePatientSearch } from './desk/deskKit.jsx';
 import TwoStepOn from './TwoStepOn.jsx';
+import NotePopups, { Priority, usePopups } from '../components/NotePopups.jsx';
+import { listen } from '../live.js';
+import { notesChanged } from './notesSignal.js';
 
 
 /**
@@ -258,7 +261,7 @@ const noteWhen = (iso) => {
  */
 let lastInput = Date.now(); // typing, clicking or scrolling anywhere in the app
 function Alerts({ compact = false }) {
-  const { api, to } = useClinic();
+  const { api, to, slug, user } = useClinic();
   const location = useLocation();
   const { data, reload } = useClinicData('/alerts');
   const notes = useClinicData('/notifications');
@@ -269,10 +272,14 @@ function Alerts({ compact = false }) {
     notes.reload();
     setOpen(false);
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The server says when something changed; the minute's check is for when that connection can't be kept.
   useEffect(() => {
+    const refresh = () => { notes.reload({ background: true }); reload({ background: true }); notesChanged(); };
+    const stop = user.support ? () => {} : listen(`/clinic/${slug}/notifications/stream`, refresh);
     const timer = setInterval(() => { if (document.visibilityState === 'visible') notes.reload({ background: Date.now() - lastInput > 60_000 }); }, 60_000);
-    return () => clearInterval(timer);
+    return () => { stop(); clearInterval(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [popups, closePopup] = usePopups(notes.data?.items, notes.data?.popups);
   const alerts = data?.alerts ?? [];
   const items = notes.data?.items ?? [];
   const unread = notes.data?.unread ?? 0;
@@ -283,6 +290,7 @@ function Alerts({ compact = false }) {
   const count = alerts.length + unread;
   return (
     <div className="topbar-alerts" ref={ref}>
+      <NotePopups popups={popups} to={(n) => to(n.path ?? 'tasks')} onOpen={(n) => read({ ids: [n.id] })} onClose={closePopup} />
       {compact ? (
         <button type="button" className="icon-btn alerts-bell" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list" aria-label={`Alerts${data ? ` · ${count}` : ''}`}>
           <Icon name="bell" size={21} />
@@ -320,7 +328,7 @@ function Alerts({ compact = false }) {
                 {items.slice(0, 12).map((n) => (
                   <li key={n.id} className={n.read ? '' : 'unread'}>
                     <Link to={to(n.path ?? 'tasks')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
-                      <b>{n.title}</b>
+                      <b className="note-title">{n.title}<Priority of={n.priority} /></b>
                       <span>{n.body ? `${n.body} · ` : ''}{noteWhen(n.at)}</span>
                     </Link>
                   </li>

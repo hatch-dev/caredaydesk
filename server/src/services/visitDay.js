@@ -5,6 +5,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
 import { ownIds } from './ownScope.js';
+import { lowRating, patientSaid } from './notifyEvents.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const FEEDBACK_DAYS = 30;
@@ -27,6 +28,8 @@ export async function sayArrival(account, id, body = {}, ip = null) {
   if (late && !LATE_MINUTES.includes(Number(body.minutes))) throw validationError({ minutes: 'Choose how late' });
   await query(`UPDATE appointments SET arrival_said = $2, arrival_late_min = $3, arrival_said_at = now(), updated_at = now() WHERE id = $1 AND status = 'confirmed'`, [a.id, body.status, late ? Number(body.minutes) : null]);
   await audit({ actorType: 'patient', actorId: account.id, action: 'appointment.patient_said', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, note: late ? `Running ${body.minutes} minutes late` : 'Here' } });
+  // Pressed again with the same answer: the desk knows already.
+  if (a.arrival_said !== body.status || (late && a.arrival_late_min !== Number(body.minutes))) await patientSaid(null, a.id, { late: late ? Number(body.minutes) : null });
   return { ok: true };
 }
 
@@ -75,6 +78,7 @@ export async function giveFeedback(account, id, body = {}, ip = null) {
   );
   if (!r.rowCount) throw new HttpError(409, 'ALREADY_RATED', 'You’ve rated this visit already. Thank you.');
   await audit({ actorType: 'patient', actorId: account.id, action: 'appointment.rated', clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
+  if (rating <= 2) await lowRating(null, a.clinic_id, { rating });
   return { ok: true };
 }
 

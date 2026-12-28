@@ -23,6 +23,7 @@ import { clinicToday } from './staff.js';
 import { outsideHoursFor } from './affected.js';
 import { DAYS } from './clinicWorkspace.js';
 import { loadRoles } from './roles.js';
+import { leaveAsked, leaveCancelled, leaveDecided } from './notifyEvents.js';
 
 const MAX_DAYS_AT_ONCE = 60;
 const DEFAULT_TYPES = [
@@ -306,6 +307,7 @@ export async function applyForLeave(ctx, body) {
       meta: { leave: describe(saved, type.name), status }, ip,
     }, t);
     const who = status === 'pending' ? await approversOf(saved, staff, t) : null;
+    if (who) await leaveAsked(t, clinic, who.people, { name: saved.person_name, leave: describe(saved, type.name), actorId: user.id });
     return { saved, who, type };
   }).then(async ({ saved, who, type: tp }) => {
     if (who) {
@@ -353,7 +355,10 @@ export async function decideLeave(ctx, id, decision, body) {
       clinicId: clinic.id, targetType: 'clinic_user', targetId: r.clinic_user_id, meta: { person: r.person_name, leave: describe(r, typeName), ...(note ? { note } : {}) }, ip,
     }, t);
     const saved = (await t.query(`${SELECT} WHERE l.id = $1`, [r.id])).rows[0];
-    return { saved, typeName, next: status === 'pending' ? await approversOf(saved, staff, t) : null, person: staff.find((s) => s.id === r.clinic_user_id) };
+    const next = status === 'pending' ? await approversOf(saved, staff, t) : null;
+    if (next) await leaveAsked(t, clinic, next.people, { name: saved.person_name, leave: `${describe(saved, typeName)}. ${user.name} approved it`, actorId: user.id });
+    else await leaveDecided(t, clinic, saved.clinic_user_id, { approved: status === 'approved', body: [describe(saved, typeName), note].filter(Boolean).join(' · '), actorId: user.id });
+    return { saved, typeName, next, person: staff.find((s) => s.id === r.clinic_user_id) };
   });
   const { saved, typeName, next, person } = out;
   if (saved.status === 'pending') {
@@ -392,6 +397,9 @@ export async function cancelLeave(ctx, id) {
       actorType: 'clinic_user', actorId: user.id, action: 'leave.cancelled', clinicId: clinic.id, targetType: 'clinic_user', targetId: r.clinic_user_id,
       meta: { person: r.person_name, leave: describe(r, types.find((x) => x.key === r.leave_type)?.name), was: r.status }, ip,
     }, t);
+    await leaveCancelled(t, clinic, {
+      userId: r.clinic_user_id, name: r.person_name, people: (await approversOf(r, await staffOf(clinic.id, t), t)).people, leave: describe(r, types.find((x) => x.key === r.leave_type)?.name), actorId: user.id,
+    });
     return { message: r.status === 'approved' ? 'Leave cancelled. Those days are bookable again.' : 'Request cancelled.' };
   });
 }

@@ -8,6 +8,7 @@ import { addDays, zonedInstant } from '../lib/zonedTime.js';
 import { clinicNow } from './availability.js';
 import { limitOf, manageScope, whenOf } from './desk.js';
 import { messageSettings, queueMessage, recipientOf, sendForAppointment } from './messages.js';
+import { tellPatient } from './notifyEvents.js';
 
 export const LATE_MINUTES = [10, 15, 20, 30, 45, 60];
 const AGAIN_AFTER = 10; // minutes before the same message can be sent again
@@ -67,6 +68,7 @@ export async function sendRunningLate({ clinic, user, ip }, body) {
     for (const a of rows) {
       a.newTime = whenOf(clinic, new Date(a.starts_at).getTime() + minutes * 60_000).time;
       await queueMessage(t, clinic.id, 'running_late', { appointmentId: a.id, vars: { minutes: String(minutes), new_time: a.newTime } });
+      await tellPatient(t, a.id, 'late', { minutes, newTime: a.newTime });
     }
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: 'appointment.running_late', clinicId: clinic.id, targetType: 'clinic_user', targetId: body.practitionerId, ip,

@@ -9,6 +9,7 @@ import { localParts, mins } from '../lib/zonedTime.js';
 import { clinicNow, emergencySessionsOn, loadBookingData, offering, sessionsOn } from './availability.js';
 import { limitOf, mayTouch, setStatus, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
+import { appointmentChanged, tellPatient } from './notifyEvents.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
@@ -135,6 +136,8 @@ export async function handleUpcoming(ctx, practitionerId, appointmentId, body) {
       meta: { ref: r.ref, from: r.practitioner, to: p.display_name || p.name },
     }, t);
     await queueMessage(t, clinic.id, 'booking_moved', { appointmentId: r.id });
+    await appointmentChanged(t, r.id, 'moved', { actorId: user.id, was: practitionerId });
+    await tellPatient(t, r.id, 'moved');
     return { r, name: p.display_name || p.name };
   });
   const { sent } = await sendForAppointment(clinic, 'booking_moved', own.id);

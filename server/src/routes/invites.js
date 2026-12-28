@@ -13,6 +13,7 @@ import { HttpError, clientIp, parse } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { ROLE_LABELS } from '../lib/clinicRoles.js';
 import { roleRequires2fa } from '../services/roles.js';
+import { staffJoined } from '../services/notifyEvents.js';
 import { channelStatus, sendSms } from '../lib/messaging.js';
 
 // ST-06: the mobile on the invite is confirmed with a code by SMS, when SMS is connected (otherwise the step is skipped).
@@ -167,6 +168,7 @@ router.post('/:token/accept', async (req, res) => {
       { actorType: 'clinic_user', actorId: inv.clinic_user_id, action: 'clinic.invite_accepted', clinicId: inv.clinic_id, meta: { role: inv.role, twoStep: withApp ? 'authenticator app' : 'not now' }, ip: clientIp(req) },
       c,
     );
+    await staffJoined(c, inv.clinic_id, { userId: inv.clinic_user_id, invitedBy: inv.invited_by_user });
   });
   res.json({ backupCodes, twoStep: withApp, signInUrl: clinicAppLink(inv.slug, '/sign-in'), clinic: { name: inv.clinic_name } });
 });

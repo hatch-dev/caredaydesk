@@ -9,6 +9,7 @@ import { logoUrl } from './clinicSettings.js';
 import { whenOf } from './desk.js';
 import { documentAccess } from './documents.js';
 import { loadPatient } from './patients.js';
+import { recordShared } from './notifyEvents.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 export const LETTER_KINDS = { certificate: 'Medical certificate', referral: 'Referral letter', letter: 'Letter' };
@@ -78,6 +79,7 @@ export async function writeLetter({ clinic, user, ip }, patientId, body = {}) {
     [clinic.id, patientId, appointmentId, kind, title, to || null, text, user.id, share],
   )).rows[0];
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.letter_issued', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, letter: id, shared: share } });
+  if (share) await recordShared(null, clinic, patientId, 'letter', id, title);
   return { letter: json(clinic, (await query(`${LETTER_SELECT} WHERE l.id = $1`, [id])).rows[0]) };
 }
 
@@ -96,6 +98,7 @@ export async function shareLetter({ clinic, user, ip }, patientId, id, body = {}
   if (shared !== !!l.shared_at) {
     l.shared_at = (await query('UPDATE patient_letters SET shared_at = CASE WHEN $2 THEN now() END WHERE id = $1 RETURNING shared_at', [l.id, shared])).rows[0].shared_at;
     await audit({ actorType: 'clinic_user', actorId: user.id, action: shared ? 'document.shared' : 'document.unshared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title: l.title, letter: l.id } });
+    if (shared) await recordShared(null, clinic, patientId, 'letter', l.id, l.title);
   }
   return { letter: json(clinic, l) };
 }

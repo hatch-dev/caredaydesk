@@ -10,12 +10,13 @@
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
-import { can, deny, isUuid, likeOf, missing, nextNo, perm, requireModule, staffWho, textOf } from '../lib/records.js';
+import { can, deny, isUuid, likeOf, missing, nextNo, perm, requireModule, textOf } from '../lib/records.js';
 import { readDocument } from '../lib/documentStore.js';
 import { ownIds } from './ownScope.js';
 import { addCharge, checkPrice, dropCharges, taxOptions } from './charges.js';
 import { documentAccess, saveDocument } from './documents.js';
 import { notify } from './notifications.js';
+import { labOrdered, labToCheck, recordShared } from './notifyEvents.js';
 import { loadPatient } from './patients.js';
 import { clinicToday } from './staff.js';
 
@@ -189,10 +190,7 @@ export async function createOrder(ctx, patientId, body) {
       );
     }
     await log(t, ctx, 'lab.ordered', o, { tests: ids.map((id) => tests.find((r) => r.id === id).name), priority });
-    if (priority === 'urgent') {
-      const lab = await staffWho(clinic.id, (s, u) => u.role !== 'owner' && s['lab.orders'] === 'full', t);
-      await notify(t, clinic.id, lab, { kind: 'lab', title: `Urgent lab order ${number}`, body: tests.map((x) => x.name).join(', '), path: `lab/orders/${o.id}` }, user.id);
-    }
+    await labOrdered(t, clinic, o, { tests: tests.map((x) => x.name), actorId: user.id });
     return { id: o.id, number };
   });
 }
@@ -470,6 +468,7 @@ export async function enterResults(ctx, id, body) {
       await t.query('UPDATE lab_orders SET entered_at = now(), entered_by = $2 WHERE id = $1', [o.id, ctx.user.id]);
       await setStatus(t, o, 'entered');
       await log(t, ctx, 'lab.results_entered', o);
+      await labToCheck(t, ctx.clinic, o, ctx.user.id);
     }
     return { ok: true };
   });
@@ -496,7 +495,7 @@ export async function checkOrder(ctx, id, body) {
     const items = (await t.query('SELECT name, results FROM lab_order_items WHERE order_id = $1 ORDER BY sort', [o.id])).rows;
     const worst = worstOf(items);
     await log(t, ctx, 'lab.released', o, worst ? { flag: worst.label } : {});
-    await tell(t, ctx, o, { title: `${worst?.flag === 'critical' ? 'Critical result' : 'Results ready'}: ${o.patient}`, body: `${items.map((i) => i.name).join(', ')} (${o.number})` });
+    await tell(t, ctx, o, { title: `${worst?.flag === 'critical' ? 'Critical result' : 'Results ready'}: ${o.patient}`, body: `${items.map((i) => i.name).join(', ')} (${o.number})`, priority: worst?.flag === 'critical' ? 'urgent' : 'high' });
     return { ok: true };
   });
 }
@@ -554,6 +553,7 @@ export async function shareOrder(ctx, id, body) {
     await t.query(`UPDATE lab_orders SET ${set}, updated_at = now() WHERE id = $1`, [o.id, shared, user.id]);
     await t.query(`UPDATE patient_documents SET ${set} WHERE lab_order_id = $1 AND removed_at IS NULL`, [o.id, shared, user.id]);
     await log(t, ctx, shared ? 'lab.shared' : 'lab.unshared', o);
+    if (shared) await recordShared(t, clinic, o.patient_id, 'lab', o.id);
     return { shared };
   });
 }

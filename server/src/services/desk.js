@@ -17,6 +17,7 @@ import { formsDueFor } from './clinicForms.js';
 import { messageSettings, queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
 import { ownIds } from './ownScope.js';
+import { appointmentChanged, patientArrived, tellPatient } from './notifyEvents.js';
 import { offerFreedTime, offerOf, offerTime, settleWaitlist } from './waitlist.js';
 import { keepRestOfDeposits, refundDeposit } from './billing.js';
 import { chargeMissed } from './invoices.js';
@@ -459,6 +460,11 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       meta: { ref: out[0].ref, patient: patient.patientNo, service: service.name, when: first.label, visits: out.length, ...(original ? { from: whenOf(clinic, original.starts_at).label, was: original.ref, insideCutoff: insideCutoff(clinic, original), reason: v.rescheduleReason } : {}) },
     }, t);
     if (v.notify) await queueMessage(t, clinic.id, original ? 'booking_moved' : 'booking_confirmed', { appointmentId: out[0].id });
+    if (v.mode === 'walk_in') await patientArrived(t, out[0].id, { actorId: user.id, walkIn: true });
+    else {
+      await appointmentChanged(t, out[0].id, original ? 'moved' : 'booked', { actorId: user.id, visits: out.length });
+      if (v.notify) await tellPatient(t, out[0].id, original ? 'moved' : 'booked');
+    }
     return { rows: out };
   });
   // A walk-in gets the confirmation too (9.2); the moved booking's old time goes to the waiting list.
@@ -678,7 +684,12 @@ export async function setStatus({ clinic, user, ip }, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: `appointment.${body.action}`, clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: { ref: a.ref, from: a.status, to: act.to, ...(reason ? { reason } : {}), ...(depositOutcome ? { deposit: depositOutcome } : {}), ...(charged ? { charged } : {}) },
     }, t);
-    if (body.action === 'cancel') await queueMessage(t, clinic.id, 'booking_cancelled', { appointmentId: a.id });
+    if (body.action === 'cancel') {
+      await queueMessage(t, clinic.id, 'booking_cancelled', { appointmentId: a.id });
+      await tellPatient(t, a.id, 'cancelled');
+    }
+    if (body.action === 'check_in') await patientArrived(t, a.id, { actorId: user.id });
+    if (body.action === 'cancel' || body.action === 'no_show') await appointmentChanged(t, a.id, body.action === 'cancel' ? 'cancelled' : 'no_show', { actorId: user.id });
     return { row, depositOutcome, charged };
   });
   const sent = body.action === 'cancel' ? (await sendForAppointment(clinic, 'booking_cancelled', out.row.id)).sent : undefined;
@@ -695,6 +706,7 @@ export async function callPatient({ clinic, user, ip }, id) {
   const row = (await query(`UPDATE appointments SET called_at = now(), updated_at = now() WHERE id = $1 AND status = 'arrived' RETURNING called_at`, [a.id])).rows[0];
   if (!row) throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()}, so the patient can’t be called.`);
   await audit({ actorType: 'clinic_user', actorId: user.id, action: 'appointment.called', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
+  await tellPatient(null, a.id, 'turn');
   return { calledAt: row.called_at };
 }
 

@@ -31,6 +31,12 @@ export async function loadPatient(req, _res, next) {
   next();
 }
 
+/** Is the account's session still open? Asked while a live stream is open. */
+export async function patientStillIn(req) {
+  const token = req.cookies?.[PATIENT_COOKIE];
+  return !!token && !!(await query('SELECT 1 FROM patient_sessions WHERE token_hash = $1 AND account_id = $2 AND expires_at > now()', [sha256(token), req.patient.id])).rowCount;
+}
+
 export function requirePatient(req, _res, next) {
   if (!req.patient) throw new HttpError(401, 'SIGNED_OUT', 'Sign in with your email and password to continue.');
   next();

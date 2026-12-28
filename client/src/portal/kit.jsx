@@ -6,6 +6,8 @@ import { BASE, api } from '../api.js';
 import { useTitle } from '../title.js';
 import Icon from '../components/Icon.jsx';
 import logoLight from '../assets/logo-light.svg';
+import NotePopups, { usePopups } from '../components/NotePopups.jsx';
+import { listen } from '../live.js';
 import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../components/PhoneInput.jsx';
 
 // ---------------------------------------------------------------- data
@@ -62,9 +64,40 @@ export function PatientProvider({ children }) {
   useEffect(() => {
     reload();
   }, [reload]);
-  return <PatientContext.Provider value={{ me, reload, setMe }}>{children}</PatientContext.Provider>;
+  // The bell: loaded once signed in, and again each time the server says something changed (or every minute without it).
+  const [notes, setNotes] = useState(null);
+  const signedIn = !!me?.signedIn;
+  const loadNotes = useCallback(() => portal('/notifications').then(setNotes, () => {}), []);
+  useEffect(() => {
+    if (!signedIn) { setNotes(null); return undefined; }
+    loadNotes();
+    const stop = listen('/portal/notifications/stream', loadNotes);
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') loadNotes(); }, 60_000);
+    return () => { stop(); clearInterval(timer); };
+  }, [signedIn, loadNotes]);
+  const readNote = useCallback((body) => portal('/notifications/read', { method: 'POST', body }).then(loadNotes, () => {}), [loadNotes]);
+  const [popups, closePopup] = usePopups(notes?.items, true);
+  return (
+    <PatientContext.Provider value={{ me, reload, setMe, notes, loadNotes, readNote }}>
+      {children}
+      {signedIn && <NotePopups popups={popups} to={(n) => n.path ?? '/my'} onOpen={(n) => readNote({ ids: [n.id] })} onClose={closePopup} />}
+    </PatientContext.Provider>
+  );
 }
 export const usePatient = () => useContext(PatientContext);
+
+/** The bell in the portal's top bar, for someone signed in: how many are unread, and the way to the list. */
+function Bell() {
+  const { me, notes } = usePatient();
+  if (!me?.signedIn) return null;
+  const n = notes?.unread ?? 0;
+  return (
+    <Link to="/my/notifications" className="pt-bell" aria-label={`Notifications${n ? `, ${n} unread` : ''}`}>
+      <Icon name="bell" size={20} />
+      {n > 0 && <span className="pt-bell-count" aria-hidden="true">{n > 99 ? '99+' : n}</span>}
+    </Link>
+  );
+}
 
 // ---------------------------------------------------------------- formatting
 export function money(amount, currency = 'INR') {
@@ -182,8 +215,11 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
           <Link to="/book" className="pt-logo" aria-label="CareDayDesk">
             <img src={logoLight} alt="" />
           </Link>
-          {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendarCheck" size={18} />My bookings</Link>}
-          {tabs && <PortalTabs head />}
+          <div className="pt-head-right">
+            {!tabs && !onMyPages && <Link to="/my" className="pt-head-link"><Icon name="calendarCheck" size={18} />My bookings</Link>}
+            {tabs && <PortalTabs head />}
+            <Bell />
+          </div>
         </div>
       </header>
       <div className="pt-hero">

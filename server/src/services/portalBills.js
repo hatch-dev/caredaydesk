@@ -15,6 +15,7 @@ import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendChosen } from './messages.js';
 import { signedFormJson } from './clinicForms.js';
 import { letterhead } from './letters.js';
+import { paymentReceived } from './notifyEvents.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -226,6 +227,9 @@ export async function settleBalance(t, p, outcome, providerRef) {
     actorType: 'system', action: 'payment.online', clinicId: clinic.id, targetType: 'invoice', targetId: allocations[0].invoiceId,
     meta: { amount: Number(p.amount), invoices: invoices.map((i) => i.number), receipts: numbers },
   }, t);
+  for (const [i, r] of receipts.entries()) {
+    await paymentReceived(t, clinic, { invoiceId: allocations[i].invoiceId, patientId: invoices[0].patient_id, amount: r.amount, receipt: r.number, forWhat: r.invoice, online: true });
+  }
   return { status: 'paid', receipts: { clinic, patientId: invoices[0].patient_id, list: receipts } };
 }
 

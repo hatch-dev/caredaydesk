@@ -9,6 +9,7 @@ import { HttpError, validationError } from '../lib/http.js';
 import { dueOf } from './billing.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { sendFirst } from './messages.js';
+import { depositAsked } from './notifyEvents.js';
 
 const INVOICE_LINK_DAYS = 14;
 const PROVIDER = 'test'; // see booking.js: only the test provider exists so far
@@ -79,6 +80,7 @@ async function send({ clinic, user, ip }, { kind, patientId, appointmentId = nul
     actorType: 'clinic_user', actorId: user.id, action: 'payment.link_sent', clinicId: clinic.id, targetType: kind === 'invoice' ? 'invoice' : 'appointment', targetId: invoiceId ?? appointmentId, ip,
     meta: { for: forWhat, amount, by: via },
   });
+  await depositAsked(null, clinic, patientId, { amount, forWhat });
   return { sent: via, amount };
 }
 

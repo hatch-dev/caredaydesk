@@ -13,6 +13,7 @@ import { lastLink, sendInvoiceLink } from './payLinks.js';
 import { mayTouchInvoice } from './invoiceList.js';
 import { OFFERED } from '../lib/offered.js';
 import { billCharges, openCharges } from './charges.js';
+import { invoiceIssued, paymentReceived } from './notifyEvents.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const level = (user) => user.permissions?.['billing.invoices'] ?? 'none';
@@ -99,6 +100,7 @@ export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'invoice.issued', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip,
       meta: { number, total, outsideVisit: true, ...(discounted.length ? { discounts: discounted } : {}), ...(approvedBy ? { approvedBy: approvedBy.name } : {}) },
     }, t);
+    await invoiceIssued(t, clinic, inv.id, user.id);
     return { id: inv.id, number };
   });
 }
@@ -172,6 +174,7 @@ export async function payInvoice({ clinic, user, ip }, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'payment.recorded', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip,
       meta: { invoice: inv.number, receipt: receipt.number, amount: sum, methods: rows.map((p) => p.method) },
     }, t);
+    await paymentReceived(t, clinic, { invoiceId: inv.id, patientId: inv.patient_id, amount: sum, receipt: receipt.number, forWhat: inv.number, actorId: user.id });
     return { ok: true, receiptId: receipt.id, number: receipt.number };
   });
 }

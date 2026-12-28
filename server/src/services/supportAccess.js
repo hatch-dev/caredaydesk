@@ -7,6 +7,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, conflict, parse } from '../lib/http.js';
+import { supportAsked } from './notifyEvents.js';
 
 const LIVE = `(status = 'requested' OR (status = 'approved' AND expires_at > now()))`;
 const HOURS = [1, 4, 24];
@@ -39,6 +40,7 @@ export async function requestSupport({ clinic, admin, ip }, body) {
     if ((await t.query(`SELECT 1 FROM support_access_requests WHERE clinic_id = $1 AND ${LIVE}`, [clinic.id])).rowCount) throw conflict('There is already a request for this clinic.');
     const r = (await t.query('INSERT INTO support_access_requests (clinic_id, requested_by, reason, hours) VALUES ($1, $2, $3, $4) RETURNING *', [clinic.id, admin.id, v.reason, v.hours])).rows[0];
     await audit({ actorId: admin.id, action: 'support_access.requested', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, meta: v, ip }, t);
+    await supportAsked(t, clinic.id, v.reason);
     return json(r);
   });
 }

@@ -59,7 +59,7 @@ import TaskReports from './tasks/TaskReports.jsx';
 import TaskTemplates from './tasks/TaskTemplates.jsx';
 import Teams from './tasks/Teams.jsx';
 import MyProfile from './MyProfile.jsx';
-import Notifications from './Notifications.jsx';
+import Notifications, { NotificationSettings } from './Notifications.jsx';
 import LabOrders from './ops/LabOrders.jsx';
 import LabOrder from './ops/LabOrder.jsx';
 import LabTests from './ops/LabTests.jsx';
@@ -150,6 +150,7 @@ function ClinicRoutes() {
         <Route path="leave" element={<Leave />} />
         <Route path="profile" element={<MyProfile />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="notifications/settings" element={<NotificationSettings />} />
         <Route path="tasks/calendar" element={<TaskCalendar />} />
         <Route path="tasks/reports" element={<TaskReports />} />
         <Route path="tasks/templates" element={<TaskTemplates />} />

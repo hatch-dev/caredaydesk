@@ -68,7 +68,8 @@ test('settings, wording, the delivery log and the patient record', async ({ page
     await expect(page.getByText('Use a different time from the start')).toBeVisible();
     await page.getByLabel('Quiet until').fill('07:30');
     await save.click();
-    await expect(page.getByRole('status')).toHaveText('Messages saved.');
+    // By its text: the delivery log below may still be loading, and says so in a status of its own.
+    await expect(page.getByText('Messages saved.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Intake form request on')).toBeChecked();
     await expect(page.getByLabel('Intake form request by Email')).not.toBeChecked();
     await expect(page.getByLabel('Quiet until')).toHaveValue('07:30');

@@ -15,6 +15,7 @@ import { assignPractitioner, clinicNow, freeRoom, loadBookingData, offering, ses
 import { clashes, limitOf, manageScope, mayTouch, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
 import { notify } from './notifications.js';
+import { appointmentChanged, patientArrived, tellPatient } from './notifyEvents.js';
 import { whoMay } from './ownScope.js';
 import { loadPatient, patientBrief, searchPatients } from './patients.js';
 import { settleWaitlist } from './waitlist.js';
@@ -322,10 +323,18 @@ export async function bookUrgent({ clinic, user, ip }, body) {
         request.id, user.id, a.id, patient.id,
       ]);
     }
-    if (!here) await queueMessage(t, clinic.id, 'booking_confirmed', { appointmentId: a.id });
+    if (here) await patientArrived(t, a.id, { actorId: user.id, walkIn: true });
+    else {
+      await queueMessage(t, clinic.id, 'booking_confirmed', { appointmentId: a.id });
+      await appointmentChanged(t, a.id, 'booked', { actorId: user.id });
+      await tellPatient(t, a.id, 'booked');
+    }
     // Those not in the clinic yet get a message; those in the waiting room are told by the desk.
     const told = x.tell ? delays.filter((d) => !d.here && d.minutes >= 5) : [];
-    for (const d of told) await queueMessage(t, clinic.id, 'running_late', { appointmentId: d.id, vars: { minutes: String(d.minutes), new_time: d.newTime, reason: ' because of an urgent visit' } });
+    for (const d of told) {
+      await queueMessage(t, clinic.id, 'running_late', { appointmentId: d.id, vars: { minutes: String(d.minutes), new_time: d.newTime, reason: ' because of an urgent visit' } });
+      await tellPatient(t, d.id, 'late', { minutes: d.minutes, newTime: d.newTime });
+    }
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: squeeze ? 'appointment.squeezed_in' : 'appointment.booked', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: {
