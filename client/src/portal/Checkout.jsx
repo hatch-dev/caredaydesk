@@ -128,6 +128,7 @@ function VerifiedEmail({ hold, email, setEmail, error, setError, onExists, onExp
     setStep('type');
   };
   return (
+    <>
     <div className="field">
       <label htmlFor="d-email">Email <span className="req" aria-hidden="true">*</span></label>
       <div className="pt-verify">
@@ -139,18 +140,23 @@ function VerifiedEmail({ hold, email, setEmail, error, setError, onExists, onExp
       </div>
       <FieldErr msg={error} />
       {!error && step !== 'code' && <p id="d-email-hint" className="hint">{step === 'done' ? 'Your booking and sign-in details are sent here.' : 'Press Verify and we’ll email you a code to check it’s yours.'}</p>}
-      {step === 'code' && (
-        <div className="pt-code" role="group" aria-label="Email code" onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); }}>
-          <p id="d-email-hint">Enter the 6-digit code we sent to <b>{email}</b>.</p>
+    </div>
+    {/* A strip across the form, under the mobile number and the email. */}
+    {step === 'code' && (
+      <div className="pt-code" role="group" aria-label="Email code" onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); }}>
+        <span className="pt-ic teal" aria-hidden="true"><Icon name="mail" size={16} /></span>
+        <p id="d-email-hint" className="pt-code-text">Enter the 6-digit code we sent to <b>{email}</b></p>
+        <div className="pt-code-entry">
           <OtpInput key={tries} value={code} onChange={check} autoFocus />
           <FieldErr msg={codeError} />
-          <p className="muted small">
-            {busy ? 'One moment…' : 'Not there? Check your spam folder.'}{' '}
+          <p className="muted small pt-code-foot">
+            <span>{busy ? 'One moment…' : 'Not there? Check spam.'}</span>
             <span hidden={busy}><NewCode key={resend.n} after={resend.after} onSend={send} /></span>
           </p>
         </div>
-      )}
-    </div>
+      </div>
+    )}
+    </>
   );
 }
 

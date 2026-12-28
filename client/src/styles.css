@@ -4466,10 +4466,17 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-verify .btn { position: absolute; top: 6px; right: 6px; background: var(--primary-soft); border-color: transparent; color: var(--pt-teal); }
 .pt .pt-verify .btn:disabled { opacity: 0.6; }
 .pt-verified { position: absolute; top: 0; right: 14px; height: 100%; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; color: #15803d; pointer-events: none; }
-.pt-code { display: grid; gap: 10px; margin-top: 4px; padding: 14px; border: 1px solid var(--pt-ring); border-radius: 14px; background: #f5fbfa; font-size: 14px; }
+.pt-code { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 340px); align-items: center; gap: 12px 14px; padding: 16px 18px; border: 1px solid var(--pt-ring); border-radius: 14px; background: #f5fbfa; font-size: 14px; }
+.pt-code-text b { display: block; font-weight: 600; }
+.pt-code-entry { display: grid; gap: 8px; }
+.pt-code-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .pt-code p { margin: 0; overflow-wrap: anywhere; }
-.pt-code .otp { gap: 7px; max-width: 340px; }
+.pt-code .otp { gap: 7px; }
 .pt-code .otp input { height: 48px; padding: 0; font-size: 20px; border-radius: 10px; }
+@media (max-width: 720px) {
+  .pt-code { grid-template-columns: auto minmax(0, 1fr); padding: 14px; }
+  .pt-code-entry { grid-column: 1 / -1; }
+}
 
 /* Booking done page: the confirmation and ticket on the left, what to do next on the right (one column on phones). */
 .pt-done-grid { display: grid; gap: 14px; align-items: start; }
