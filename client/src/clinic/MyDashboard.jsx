@@ -1,7 +1,7 @@
 // The Dashboard of staff who don't get the clinic-wide one (GET /home/mine): count tiles and two charts for their
 // own job. Practitioners: their own day, open plans, visits and top services. Nurses and assistants: the patients of
 // the practitioners they assist, and their tasks. Reception (and anyone else): arrivals, walk-ins, bills to collect,
-// follow-ups to book, bookings and today by status. Each tile opens its page when the person may see it.
+// follow-ups to book, bookings and today by status. Lab and pharmacy staff: what waits at each step of their work. Each tile opens its page when the person may see it.
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Stat } from '../components/ui.jsx';
@@ -136,6 +136,37 @@ function Desk({ data, money, emergency }) {
   );
 }
 
+/** The lab: what waits at each step. Each tile opens that list. */
+function Lab({ c }) {
+  if (!c) return <p className="alert info">The lab is turned off for this clinic.</p>;
+  const orders = (n) => (n === 1 ? 'order' : 'orders');
+  return (
+    <Tiles tiles={[
+      { key: 'urgent', icon: 'alert', tone: 'danger', label: 'Urgent', value: c.urgent, hint: c.urgent ? 'not released yet, listed first' : 'none open', path: 'lab/orders' },
+      { key: 'new', icon: 'clipboard', tone: 'primary', label: 'New', value: c.new, hint: `${orders(c.new)} to accept`, path: 'lab/orders?tab=new' },
+      { key: 'collect', icon: 'stack', tone: 'warn', label: 'To collect', value: c.collect, hint: `${orders(c.collect)} waiting for a sample`, path: 'lab/orders?tab=collect' },
+      { key: 'results', icon: 'activity', tone: 'violet', label: 'To enter', value: c.results, hint: `${orders(c.results)} ready for results`, path: 'lab/orders?tab=results' },
+      { key: 'check', icon: 'clipboardCheck', tone: 'warn', label: 'To check', value: c.check, hint: `${orders(c.check)} to release`, path: 'lab/orders?tab=check' },
+      { key: 'released', icon: 'check', tone: 'success', label: 'Released today', value: c.releasedToday, hint: `${orders(c.releasedToday)} finished`, path: 'lab/orders?tab=released' },
+    ]} />
+  );
+}
+
+/** The pharmacy: prescriptions waiting, and stock that needs attention. */
+function Pharmacy({ c }) {
+  if (!c) return <p className="alert info">The pharmacy is turned off for this clinic.</p>;
+  return (
+    <Tiles tiles={[
+      { key: 'waiting', icon: 'file', tone: 'primary', label: 'To dispense', value: c.waiting, hint: c.partial ? `${c.partial} more partly dispensed` : 'prescriptions waiting', path: 'prescriptions', perm: 'pharmacy.dispense' },
+      { key: 'today', icon: 'check', tone: 'success', label: 'Dispensed today', value: c.today, hint: c.today === 1 ? 'prescription' : 'prescriptions', path: 'prescriptions?tab=done', perm: 'pharmacy.dispense' },
+      { key: 'low', icon: 'bell', tone: 'warn', label: 'Low stock', value: c.low, hint: c.low ? 'at or under the reorder level' : 'nothing to reorder', path: 'stock?show=low', perm: 'pharmacy.stock' },
+      { key: 'expiring', icon: 'clock', tone: 'warn', label: 'Expiring soon', value: c.expiring, hint: 'medicines, within 60 days', path: 'stock?show=expiring', perm: 'pharmacy.stock' },
+      { key: 'expired', icon: 'alert', tone: 'danger', label: 'Expired', value: c.expired, hint: c.expired ? 'take off the shelf' : 'none on the shelf', path: 'stock?show=expired', perm: 'pharmacy.stock' },
+      { key: 'incoming', icon: 'download', tone: 'violet', label: 'Deliveries to come', value: c.incoming, hint: c.submitted ? `${c.submitted} more waiting for approval` : 'approved orders', path: 'purchase-orders?tab=incoming', perm: 'pharmacy.stock' },
+    ]} />
+  );
+}
+
 export default function MyDashboard({ emergency = null }) {
   const meta = useClinicMeta();
   const { data, error, reload } = useClinicData('/home/mine');
@@ -151,6 +182,8 @@ export default function MyDashboard({ emergency = null }) {
     <section className="hc md" aria-label="Your overview">
       {data.kind === 'practitioner' && <Practitioner data={data} />}
       {data.kind === 'nurse' && <Nurse data={data} />}
+      {data.kind === 'lab' && <Lab c={data.lab} />}
+      {data.kind === 'pharmacy' && <Pharmacy c={data.pharmacy} />}
       {data.kind === 'desk' && <Desk data={data} money={money} emergency={emergency} />}
     </section>
   );

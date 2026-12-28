@@ -15,7 +15,7 @@ import {
   addFamily, changePassword, consents, exportData, forgotPassword, login, me, removeFamily, requestClose, resetPassword, saveSelf, savePrefs, signOut,
   updateFamily, GENDERS,
 } from '../services/patientAccount.js';
-import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
+import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, sharedResult, signedForm, visitSummary } from '../services/portalBills.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { declineOffer } from '../services/waitlist.js';
 import { payLink, payPage } from '../services/payLinks.js';
@@ -227,6 +227,9 @@ router.get('/records/forms/:id', requirePatient, async (req, res) => {
 });
 router.get('/records/visits/:id', requirePatient, async (req, res) => {
   res.json(await visitSummary(req.patient, req.params.id));
+});
+router.get('/records/lab/:id', requirePatient, async (req, res) => {
+  res.json(await sharedResult(req.patient, req.params.id, clientIp(req)));
 });
 router.get('/records/documents/:id', requirePatient, async (req, res) => {
   const { d, buf } = await sharedDocument(req.patient, req.params.id, clientIp(req));

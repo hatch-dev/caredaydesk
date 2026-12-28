@@ -70,7 +70,7 @@ test('leave requests: team lead then manager, checks before deciding, turned dow
   // and gives 3 days of annual leave.
   const first = ok(await owner.get(at('/leave')));
   expect(first.settings.types).toEqual([{ key: 'annual', name: 'Annual leave', days: 12 }, { key: 'sick', name: 'Sick leave', days: 6 }, { key: 'unpaid', name: 'Unpaid leave', days: null }]);
-  expect(first.settings.roles.map((r) => [r.key, r.levels])).toEqual([['manager', 1], ['practitioner', 1], ['reception', 1], ['nurse', 1]]);
+  expect(first.settings.roles.map((r) => [r.key, r.levels])).toEqual([['manager', 1], ['practitioner', 1], ['reception', 1], ['nurse', 1], ['lab', 1], ['pharmacy', 1], ['finance', 1]]);
   expect((await vikram.client.put(at('/leave/settings'), { types: [{ name: '' , days: 1 }] })).json.error.fields['types.0.name']).toBe('Enter a name');
   const saved = ok(await owner.put(at('/leave/settings'), {
     types: [{ key: 'annual', name: 'Annual leave', days: 3 }, { key: 'sick', name: 'Sick leave', days: 6 }, { key: 'unpaid', name: 'Unpaid leave', days: null }], levels: { nurse: 2 },

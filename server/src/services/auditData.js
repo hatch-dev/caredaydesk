@@ -22,11 +22,12 @@ const requireAudit = (user) => {
 
 // ---------------------------------------------------------------- what each action means
 export const AREAS = {
-  sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing',
+  sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing', stock: 'Medicines and stock',
   messages: 'Messages', tasks: 'Team and tasks', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.form_viewed', 'clinical'], ['patient.', 'patients'],
+  ['lab.', 'clinical'], ['prescription.', 'clinical'], ['referral.', 'clinical'], ['medicine.', 'stock'], ['stock.', 'stock'], ['supplier.', 'stock'], ['purchase_order.', 'stock'], ['expense.', 'billing'],
   ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['urgent.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
   ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['task_', 'tasks'], ['team.', 'tasks'], ['department.', 'tasks'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
@@ -44,7 +45,7 @@ const LABELS = {
   'portal.password_changed': 'Patient changed their password', 'portal.data_downloaded': 'Patient downloaded their data', 'portal.close_requested': 'Patient asked to close their account',
   'clinic_auth.sign_in': 'Signed in', 'clinic_auth.password_ok': 'Password accepted', 'clinic_auth.failed': 'Sign-in failed', 'clinic_auth.locked': 'Locked out',
   'clinic_auth.sign_out': 'Signed out', 'clinic_auth.mfa_too_many_attempts': 'Too many wrong codes', 'clinic_auth.two_step_set_up': '2-step sign-in set up',
-  'clinic_auth.password_reset_requested': 'Password reset requested', 'clinic_auth.password_reset': 'Password reset',
+  'clinic_auth.password_reset_requested': 'Password reset requested', 'clinic_auth.password_reset': 'Password reset', 'clinic_auth.password_changed': 'Password changed', 'clinic_auth.signed_out_others': 'Signed out on other devices',
   'appointment.booked': 'Appointment booked', 'appointment.walk_in': 'Walk-in added', 'appointment.squeezed_in': 'Urgent visit squeezed in',
   'urgent.requested': 'Urgent request from a patient', 'urgent.called': 'Urgent request: patient called back', 'urgent.sent_to_emergency': 'Urgent request: sent to an emergency department', 'urgent.closed': 'Urgent request closed', 'appointment.rescheduled': 'Appointment rescheduled',
   'appointment.check_in': 'Checked in', 'appointment.send_in': 'Sent in', 'appointment.complete': 'Completed', 'appointment.no_show': 'Marked no-show',
@@ -59,7 +60,7 @@ const LABELS = {
   'payment.mismatch': 'Payment mismatch flagged', 'day.closed': 'Day closed', 'receipt.sent': 'Receipt sent',
   'credit_note.requested': 'Refund requested', 'credit_note.approved': 'Refund approved', 'credit_note.rejected': 'Refund rejected', 'credit_note.paid_out': 'Refund paid out',
   'message.resent': 'Message sent again',
-  'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.team_details': 'Department or job title changed',
+  'staff.invited': 'Staff invited', 'staff.role_changed': 'Role changed', 'staff.updated': 'Staff details changed', 'staff.own_mobile': 'Own mobile number changed', 'staff.team_details': 'Department or job title changed',
   'staff.leave': 'Leave or hours changed', 'staff.leave_added': 'Leave or date change added', 'staff.leave_changed': 'Leave or date change edited', 'staff.leave_removed': 'Leave or date change removed', 'staff.deactivated': 'Staff deactivated',
   'staff.reactivated': 'Staff reactivated', 'staff.invite_cancelled': 'Invite cancelled', 'staff.signed_out': 'Signed out by a manager', 'staff.ownership_transferred': 'Ownership transferred',
   'leave.requested': 'Leave requested', 'leave.approved': 'Leave approved', 'leave.approved_by_lead': 'Leave approved by team lead', 'leave.rejected': 'Leave turned down', 'leave.cancelled': 'Leave cancelled',
@@ -76,6 +77,17 @@ const LABELS = {
   'clinic.updated': 'Settings changed', 'clinic.created': 'Workspace created', 'clinic.invite_sent': 'Owner invited', 'clinic.invite_accepted': 'Invite accepted',
   'clinic.modules_changed': 'Specialties changed', 'clinic.activity_viewed': 'Workspace activity viewed by CareDayDesk', 'clinic_auth.two_step_reset': '2-step sign-in reset by CareDayDesk', 'support_access.requested': 'Support access requested', 'support_access.allowed': 'Support access allowed', 'support_access.declined': 'Support access declined', 'support_access.ended': 'Support access ended', 'support_access.opened': 'Workspace opened by CareDayDesk support', 'clinic.plan_changed': 'Plan changed', 'clinic.trial_extended': 'Trial extended', 'clinic.suspended': 'Workspace suspended', 'clinic.reactivated': 'Workspace reactivated',
   'appointment.note': 'Note on an appointment', 'desk.note': 'Desk note changed', 'portal.account_closed': 'Patient account closed',
+  'appointment.called': 'Patient called from the waiting room', 'visit.ready': 'Ready for the practitioner', 'visit.note_signed': 'Clinical note signed', 'invoice.charges_added': 'Lab tests and medicines added to an invoice',
+  'lab.ordered': 'Lab tests ordered', 'lab.accepted': 'Lab order accepted', 'lab.rejected': 'Lab order rejected', 'lab.cancelled': 'Lab order cancelled', 'lab.collected': 'Samples collected', 'lab.sample_rejected': 'Sample rejected',
+  'lab.results_entered': 'Results entered', 'lab.returned': 'Results sent back to check', 'lab.released': 'Results released', 'lab.amended': 'Released result corrected', 'lab.reviewed': 'Results reviewed', 'lab.viewed': 'Results opened',
+  'lab.shared': 'Results shared with the patient', 'lab.unshared': 'Results no longer shared', 'lab.report_opened': 'Lab report opened', 'lab.report_removed': 'Lab report removed', 'lab_test.added': 'Lab test added', 'lab_test.updated': 'Lab test changed',
+  'prescription.signed': 'Prescription signed', 'prescription.viewed': 'Prescription opened', 'prescription.replaced': 'Prescription replaced', 'prescription.cancelled': 'Prescription cancelled', 'prescription.dispensed': 'Medicines handed out',
+  'prescription.closed': 'Prescription not dispensed here', 'prescription.returned': 'Medicine taken back',
+  'medicine.added': 'Medicine added', 'medicine.updated': 'Medicine changed', 'stock.received': 'Stock added', 'stock.adjusted': 'Stock count corrected', 'supplier.added': 'Supplier added', 'supplier.updated': 'Supplier changed',
+  'purchase_order.saved': 'Purchase order saved', 'purchase_order.submitted': 'Purchase order sent for approval', 'purchase_order.approved': 'Purchase order approved', 'purchase_order.rejected': 'Purchase order rejected',
+  'purchase_order.cancelled': 'Purchase order cancelled', 'purchase_order.finished': 'Purchase order closed', 'purchase_order.goods_received': 'Delivery received',
+  'expense.submitted': 'Expense submitted', 'expense.updated': 'Expense changed', 'expense.approved': 'Expense approved', 'expense.rejected': 'Expense rejected', 'expense.clarify': 'Question about an expense', 'expense.file_added': 'Bill attached to an expense',
+  'referral.sent': 'Referral sent', 'referral.accepted': 'Referral accepted', 'referral.declined': 'Referral declined', 'referral.completed': 'Referral completed', 'referral.cancelled': 'Referral cancelled',
   'data_request.handled': 'Data request handled', 'audit.exported': 'Audit log exported',
 };
 const SIGN_IN = { password: 'Password only (2-step not required)', totp: '2-step code', backup: 'Backup code', recovery: 'Backup code' };
@@ -135,6 +147,14 @@ function changeOf(r, cur) {
   if (a === 'patient.self_registered') return m.matched ? 'Matched a patient the clinic already has: nothing was changed' : m.patientNo ?? '';
   if (a === 'patient.form_captured' || a === 'patient.form_viewed') return `${m.form} ${m.version}`;
   if (a.startsWith('waitlist.')) return [m.service, m.when].filter(Boolean).join(' · ');
+  if (a.startsWith('lab.')) return [m.number, list(m.tests), list(m.samples), m.sample, m.title, m.flag, m.reason ? `reason: ${m.reason}` : null, m.by === 'patient' ? 'by the patient, in the portal' : null].filter(Boolean).join(' · ');
+  if (a.startsWith('prescription.')) return [m.number, list(m.medicines), m.medicine && `${m.medicine} × ${m.qty}`, m.result, m.reason ? `reason: ${m.reason}` : null, m.note].filter(Boolean).join(' · ');
+  if (a === 'stock.received') return [`${m.qty} added`, `batch ${m.batch}`, m.reason].filter(Boolean).join(' · ');
+  if (a === 'stock.adjusted') return `batch ${m.batch}: ${m.from} → ${m.to} · reason: ${m.reason}`;
+  if (a.startsWith('purchase_order.')) return [m.supplier, m.total != null ? money(m.total, cur) : null, list(m.lines), m.note].filter(Boolean).join(' · ');
+  if (a.startsWith('expense.')) return [m.vendor, m.amount != null ? money(m.amount, cur) : null, m.from != null && m.from !== m.amount ? `was ${money(m.from, cur)}` : null, m.note, m.file].filter(Boolean).join(' · ');
+  if (a.startsWith('referral.')) return [m.number, m.to ? `to ${m.to}` : null, m.urgency === 'urgent' ? 'urgent' : null].filter(Boolean).join(' · ');
+  if (a === 'medicine.added' || a === 'medicine.updated' || a.startsWith('lab_test.')) return m.price == null ? 'No price' : money(m.price, cur);
   if (a === 'data_request.handled') return m.note ?? '';
   if (a === 'audit.exported') return `${m.rows} entr${m.rows === 1 ? 'y' : 'ies'} · ${shortDate(m.from)} to ${shortDate(m.to)}`;
   if (a === 'clinic.invite_sent' || a === 'clinic.invite_accepted') return m.role ? `Role: ${m.role[0].toUpperCase()}${m.role.slice(1)}` : '';
@@ -152,6 +172,11 @@ const ENTRY_SELECT = `
            WHEN 'invoice' THEN (SELECT coalesce(i.number, 'Draft invoice') || ' · ' || p.name FROM invoices i JOIN patients p ON p.id = i.patient_id WHERE i.id::text = l.target_id)
            WHEN 'clinic_user' THEN coalesce(l.meta->>'name', (SELECT name FROM clinic_users WHERE id::text = l.target_id))
            WHEN 'clinic_role' THEN l.meta->>'role'
+           WHEN 'expense' THEN l.meta->>'number'
+           WHEN 'purchase_order' THEN l.meta->>'number'
+           WHEN 'medicine' THEN l.meta->>'name'
+           WHEN 'supplier' THEN l.meta->>'name'
+           WHEN 'lab_test' THEN l.meta->>'name'
            ELSE NULL END AS record
     FROM audit_log l LEFT JOIN clinic_users u ON l.actor_type = 'clinic_user' AND u.id = l.actor_id`;
 

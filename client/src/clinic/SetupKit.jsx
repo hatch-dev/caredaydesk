@@ -20,6 +20,7 @@ export const SETUP_PAGES = [
   { path: 'setup/tax', label: 'Tax & invoices', sub: () => 'Tax rates, registration and invoice numbering' },
   { path: 'setup/payments', label: 'Payments', sub: () => 'How patients pay online and at the clinic' },
   { path: 'setup/forms', label: 'Forms & consent', sub: () => 'Intake and consent forms patients sign' },
+  { path: 'setup/modules', label: 'Modules', sub: () => 'Parts of the workspace you can turn off when your clinic doesn’t use them' },
 ];
 
 // Lets a page inside the frame (the service editor) set its own title, line under it and breadcrumb.

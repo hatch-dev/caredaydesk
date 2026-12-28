@@ -10,6 +10,7 @@
 
 export const ROLE_LABELS = {
   owner: 'Owner', manager: 'Clinic manager', admin: 'Clinic admin', reception: 'Reception', practitioner: 'Practitioner', nurse: 'Nurse / assistant',
+  lab: 'Lab / diagnostics', pharmacy: 'Pharmacy and stock', finance: 'Finance / accounts',
 };
 
 const SCOPE = (own = 'Own patients') => [
@@ -51,6 +52,18 @@ export const PERMISSIONS = [
     ],
   },
   {
+    group: 'Lab and pharmacy',
+    items: [
+      {
+        key: 'lab.orders', label: 'Lab orders', hint: 'Practitioners order tests with “Write notes”; this is for the people who take samples and run them', kind: 'level', sensitive: true,
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'collect', label: 'Collect samples' }, { value: 'full', label: 'Process orders and results' }],
+      },
+      { key: 'lab.verify', label: 'Check and release results', hint: 'The practitioner sees a result once it is released. Also corrects released results; the old version is kept', kind: 'bool', sensitive: true },
+      { key: 'pharmacy.dispense', label: 'Dispense prescriptions', hint: 'Sees prescriptions and the patient’s allergies, not the clinical notes', kind: 'bool', sensitive: true },
+      { key: 'pharmacy.stock', label: 'Medicines, stock and suppliers', hint: 'Batches, stock counts, purchase orders and deliveries', kind: 'bool' },
+    ],
+  },
+  {
     group: 'Team and tasks',
     items: [
       {
@@ -68,6 +81,11 @@ export const PERMISSIONS = [
       },
       { key: 'billing.discount', label: 'Discount limit', hint: 'Above this needs approval', kind: 'percent' },
       { key: 'billing.refunds', label: 'Approve refunds', hint: 'Including deposits outside the cancellation policy', kind: 'bool', sensitive: true },
+      {
+        key: 'finance.expenses', label: 'Clinic expenses', hint: 'Rent, supplies, repairs, with the bill attached', kind: 'level',
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'submit', label: 'Submit their own' }, { value: 'all', label: 'All expenses' }],
+      },
+      { key: 'finance.approve', label: 'Approve expenses and purchase orders', hint: 'Never their own, except the owner', kind: 'bool', sensitive: true },
     ],
   },
   {
@@ -97,6 +115,7 @@ export const SYSTEM_ROLES = [
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true, 'tasks.assign': 'all',
+      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true,
     },
   },
   {
@@ -117,7 +136,19 @@ export const SYSTEM_ROLES = [
   },
   {
     key: 'nurse', name: 'Nurse / assistant', description: 'Assigned appointments, vitals and intake', require2fa: true, bookable: false,
-    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true, 'tasks.assign': 'own' },
+    settings: { ...NONE, 'patients.view': 'own', 'calendar.view': 'own', 'clinical.view': 'own', 'clinical.vitals': true, 'lab.orders': 'collect', 'tasks.assign': 'own' },
+  },
+  {
+    key: 'lab', name: 'Lab / diagnostics', description: 'Lab orders, samples and results. No clinical notes', require2fa: true, bookable: false,
+    settings: { ...NONE, 'lab.orders': 'full', 'lab.verify': true },
+  },
+  {
+    key: 'pharmacy', name: 'Pharmacy and stock', description: 'Dispensing, medicines, stock and purchase orders. No clinical notes', require2fa: true, bookable: false,
+    settings: { ...NONE, 'pharmacy.dispense': true, 'pharmacy.stock': true, 'finance.expenses': 'submit' },
+  },
+  {
+    key: 'finance', name: 'Finance / accounts', description: 'Invoices, payments, refunds, expenses and reports. No clinical records', require2fa: true, bookable: false,
+    settings: { ...NONE, 'billing.invoices': 'full', 'billing.refunds': true, 'reports.view': 'all', 'finance.expenses': 'all' },
   },
 ];
 export const SYSTEM_ROLE = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, r]));

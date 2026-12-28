@@ -24,6 +24,7 @@ export default function InvoiceNew() {
   const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState({ by: '', code: '' });
+  const [skipped, setSkipped] = useState([]); // charges left for later
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
@@ -32,7 +33,10 @@ export default function InvoiceNew() {
     setRows((x) => x.map((r, j) => (j !== i ? r : k === 'serviceId' ? { ...r, serviceId: v, price: byId.get(v)?.price != null ? String(byId.get(v).price) : '' } : { ...r, [k]: v })));
     setErrors((e) => ({ ...e, [`items.${i}.${k}`]: undefined, items: undefined }));
   };
-  const total = rows.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0) * (1 - (Number(r.discountPct) || 0) / 100), 0);
+  const charges = (data.charges ?? []).filter((c) => !skipped.includes(c.id));
+  // With a lab test or medicine to bill, the empty first row isn't an item.
+  const sent = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.serviceId || !charges.length);
+  const total = charges.reduce((s, c) => s + c.amount, 0) + rows.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0) * (1 - (Number(r.discountPct) || 0) / 100), 0);
   // Charging less than the list price counts as a discount.
   const offOf = (r) => { const list = byId.get(r.serviceId)?.price; const pct = Number(r.discountPct) || 0; return list > 0 && r.price !== '' ? Math.max(pct, 100 - (Number(r.price) * (100 - pct)) / list) : pct; };
   const overLimit = rows.some((r) => offOf(r) > data.discountLimit + 0.005);
@@ -41,11 +45,12 @@ export default function InvoiceNew() {
     try {
       const r = await api(`/patients/${id}/invoices`, {
         method: 'POST',
-        body: { items: rows.map((r) => ({ serviceId: r.serviceId, qty: Number(r.qty), price: r.price === '' ? null : Number(r.price), discountPct: Number(r.discountPct || 0) })), billToTaxId: taxId, ...(overLimit ? { approval } : {}) },
+        body: { items: sent.map(({ r }) => ({ serviceId: r.serviceId, qty: Number(r.qty), price: r.price === '' ? null : Number(r.price), discountPct: Number(r.discountPct || 0) })), charges: charges.map((c) => c.id), billToTaxId: taxId, ...(overLimit ? { approval } : {}) },
       });
       navigate(to(`invoices/${r.id}`), { state: { notice: `Invoice ${r.number} issued.` } });
     } catch (err) {
-      setErrors(err.fields ?? {});
+      // Errors come back by the rows sent; put them on the rows shown.
+      setErrors(Object.fromEntries(Object.entries(err.fields ?? {}).map(([k, v]) => [k.replace(/^items\.(\d+)\./, (_, n) => `items.${sent[n]?.i ?? n}.`), v])));
       if (!Object.keys(err.fields ?? {}).length) setFailure(err);
     } finally {
       setBusy(false);
@@ -62,6 +67,17 @@ export default function InvoiceNew() {
       </div>
       <section className="card desk-card" aria-labelledby="items-title">
         <CardHead id="items-title" icon="receipt" title="Items" />
+        {data.charges?.length > 0 && (
+          <div className="op-short mb-16" role="group" aria-label="Not billed yet">
+            <p><b>Lab tests and medicines not billed yet</b></p>
+            {data.charges.map((c) => (
+              <div key={c.id} className="op-charge">
+                <label className="check"><input type="checkbox" checked={!skipped.includes(c.id)} onChange={() => setSkipped((x) => (x.includes(c.id) ? x.filter((y) => y !== c.id) : [...x, c.id]))} /><span className="title">{c.name}</span></label>
+                <span>{money(c.amount)}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <ListTable className="edit-table">
           <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount %</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
           <tbody>

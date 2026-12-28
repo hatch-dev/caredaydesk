@@ -245,8 +245,8 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
   await test.step('roles & permissions: the list, editing a role and resetting it', async () => {
     await page.getByRole('link', { name: 'Roles & permissions' }).click();
     const list = page.locator('.roles-list tbody tr');
-    await expect(list).toHaveCount(5);
-    await expect(list.locator('td:first-child .role-name')).toHaveText([/^Owner/, /^Clinic manager/, /^Practitioner/, /^Reception/, /^Nurse/]);
+    await expect(list).toHaveCount(8);
+    await expect(list.locator('td:first-child .role-name')).toHaveText([/^Owner/, /^Clinic manager/, /^Practitioner/, /^Reception/, /^Nurse/, /^Lab/, /^Pharmacy/, /^Finance/]);
     await expect(list.nth(0)).toContainText('Can’t edit');
     await expect(list.nth(3).locator('td').nth(1)).toHaveText('1');
     await expect(list.nth(3).locator('td').nth(2)).toHaveText('Required');
@@ -297,7 +297,7 @@ test('the owner invites a practitioner, sets their hours and leave, then invites
     await page.getByRole('button', { name: 'Delete role' }).click();
     await page.getByRole('dialog', { name: 'Delete the Billing desk role?' }).getByRole('button', { name: 'Delete role' }).click();
     await expect(page.getByRole('status')).toContainText('The Billing desk role was deleted.');
-    await expect(page.locator('.roles-list tbody tr')).toHaveCount(5);
+    await expect(page.locator('.roles-list tbody tr')).toHaveCount(8);
   });
 
   await test.step('deactivating someone frees their seat', async () => {

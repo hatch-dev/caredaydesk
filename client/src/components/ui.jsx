@@ -134,7 +134,8 @@ export function Checkbox({ checked, onChange, title, desc, disabled, right }) {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Modal({ title, children, onClose, actions }) {
+/** `wide`: for a form with several columns. */
+export function Modal({ title, children, onClose, actions, wide = false }) {
   const box = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -167,7 +168,7 @@ export function Modal({ title, children, onClose, actions }) {
   }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} style={{ outline: 'none' }}>
+      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} style={{ outline: 'none' }}>
         <h2>{title}</h2>
         {children}
         {actions && <div className="actions">{actions}</div>}

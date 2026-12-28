@@ -1,6 +1,6 @@
 // R02 Calendar: one day, a column per practitioner (their hours; leave and closed time shaded), with the appointments
-// and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one practitioner. The
-// date opens a date picker. Choosing an appointment opens it in the side panel with its actions.
+// and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one practitioner; the
+// agenda lists the same week day by day; the month view shows how full each day is. The date opens a date picker. Choosing an appointment opens it in the side panel with its actions.
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -340,14 +340,76 @@ function WeekGrid({ data, selected, onSelect, onDay }) {
   );
 }
 
+/** The month: a square per day with its first bookings. The day's number opens the day. */
+function MonthGrid({ data, selected, onSelect, onDay }) {
+  return (
+    <div className="card cal-card">
+      <div className="cal-month">
+        {data.days.slice(0, 7).map((d) => <div key={d.date} className="cal-month-head" aria-hidden="true">{shortDate(d.date, { weekday: 'short' })}</div>)}
+        {data.days.map((d) => {
+          const n = d.appointments.length;
+          return (
+            <div key={d.date} className={`cal-month-day${d.inMonth ? '' : ' out'}${d.date === data.today ? ' today' : ''}`}>
+              <button type="button" className="cal-month-no" onClick={() => onDay(d.date)} aria-label={`Open ${d.label}, ${n ? `${n} booked` : 'no bookings'}${d.holiday ? `, ${d.holiday.name}` : ''}`}>
+                <b>{Number(d.date.slice(8))}</b>{n > 0 && <span className="cal-month-n">{n}</span>}
+              </button>
+              {d.holiday && <span className="cal-month-holiday">{d.holiday.name}</span>}
+              {d.appointments.slice(0, 3).map((a) => (
+                <button key={a.id} type="button" className={`cal-month-appt st-${a.status}${selected === a.id ? ' on' : ''}`} onClick={() => onSelect(a.id)} aria-label={`${a.patient.name}, ${d.label} ${a.time}, ${a.service}, ${a.practitioner}, ${a.statusLabel}`}>
+                  <b>{a.time}</b> {a.patient.name}
+                </button>
+              ))}
+              {n > 3 && <button type="button" className="cal-month-more" onClick={() => onDay(d.date)} aria-label={`${n - 3} more on ${d.label}`}>+{n - 3} more</button>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The week as a list, day by day: the easiest to read on a phone. */
+function Agenda({ data, selected, onSelect, onDay }) {
+  return (
+    <div className="cal-agenda">
+      {data.days.map((d) => {
+        const list = d.appointments.filter((a) => a.status !== 'held');
+        return (
+          <section key={d.date} className={`card cal-agenda-day${d.date === data.today ? ' today' : ''}`} aria-label={d.label}>
+            <h2><button type="button" className="linklike" onClick={() => onDay(d.date)}>{d.label}</button>{d.date === data.today && <span className="badge">Today</span>}<span className="muted small">{d.holiday ? (d.holiday.closed ? `Closed: ${d.holiday.name}` : d.holiday.name) : list.length ? `${list.length} booked` : 'No bookings'}</span></h2>
+            {list.length > 0 && (
+              <ul>
+                {list.map((a) => (
+                  <li key={a.id}>
+                    <button type="button" className={selected === a.id ? 'on' : ''} onClick={() => onSelect(a.id)}>
+                      <b className="cal-agenda-time">{a.time}</b>
+                      <span className="cal-agenda-main"><b>{a.patient.name}</b><span>{a.service}{data.who ? '' : ` · ${a.practitioner}`}</span></span>
+                      <StatusBadge status={a.status} label={a.statusLabel} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['agenda', 'Agenda']];
+
 export default function Calendar() {
   const { to } = useClinic();
   const [params, setParams] = useSearchParams();
   const date = params.get('date') ?? '';
-  const week = params.get('view') === 'week';
+  const view = VIEWS.some(([k]) => k === params.get('view')) ? params.get('view') : 'day';
+  const month = view === 'month';
+  const week = view !== 'day'; // more than one day
+  const asked = view === 'agenda' ? 'week' : view; // the agenda is the week as a list
   const who = params.get('who') ?? '';
   const byRoom = params.get('by') === 'room';
-  const { data, error, reload } = useClinicData(`/calendar?date=${date}&by=${byRoom ? 'room' : ''}${week ? `&view=week&who=${who}` : ''}`);
+  const { data, error, reload } = useClinicData(`/calendar?date=${date}&by=${byRoom ? 'room' : ''}${week ? `&view=${asked}&who=${who}` : ''}`);
   const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
   const picker = useRef(null);
@@ -370,11 +432,12 @@ export default function Calendar() {
   // Step from the day asked for, not the one last loaded: quick clicks while a day is loading all count.
   const step = (days) => setParams((p) => {
     const n = new URLSearchParams(p);
-    n.set('date', addDays(p.get('date') || data.today, week ? days * 7 : days));
+    const from = p.get('date') || data.today;
+    n.set('date', month ? `${addDays(`${from.slice(0, 7)}-01`, days > 0 ? 31 : -1).slice(0, 7)}-01` : addDays(from, week ? days * 7 : days));
     return n;
   });
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
-  if (!data || (data.view === 'week') !== week || (data.by === 'room') !== byRoom) return <Loading />;
+  if (!data || (data.view ?? 'day') !== asked || (data.by === 'room') !== byRoom) return <Loading />;
   const scale = week ? null : makeScale(data.from, data.to, data.columns);
   const height = scale?.height;
   const showNow = data.nowMin != null && data.nowMin >= data.from && data.nowMin <= data.to;
@@ -382,11 +445,14 @@ export default function Calendar() {
   const bookFree = !week && !byRoom && data.canBook && data.date >= data.today;
   const freeFrom = data.date === data.today && data.nowMin != null ? Math.ceil(data.nowMin / 5) * 5 : 0;
   const book = (c, m) => navigate(to(`appointments/new?date=${data.date}&practitioner=${c.id}&time=${hhmm(m)}&back=calendar`));
+  const unit = month ? 'month' : week ? 'week' : 'day';
+  const span = month ? shortDate(`${data.date.slice(0, 7)}-01`, { month: 'long', year: 'numeric' }) : week ? weekLabel(data.start, data.end) : null;
+  const away = month ? data.today.slice(0, 7) !== data.date.slice(0, 7) : week ? data.today < data.start || data.today > data.end : data.date !== data.today;
   const dayLabel = new Date(`${data.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   const booked = (list) => list.filter((a) => a.status !== 'held').length;
   // A booking with a room and equipment is in two columns of the room view; it counts once.
-  const total = booked([...new Map((week ? data.days : data.columns).flatMap((c) => c.appointments).map((a) => [a.id, a])).values()]);
+  const total = booked([...new Map((month ? data.days.filter((d) => d.inMonth) : week ? data.days : data.columns).flatMap((c) => c.appointments).map((a) => [a.id, a])).values()]);
   const people = week ? null : data.columns.length;
 
   return (
@@ -395,7 +461,7 @@ export default function Calendar() {
         <div>
           <h1>Calendar</h1>
           <p className="muted">
-            {total} booked {week ? 'this week' : data.date === data.today ? 'today' : 'on this day'}
+            {total} booked {month ? 'this month' : week ? 'this week' : data.date === data.today ? 'today' : 'on this day'}
             {people > 1 && !byRoom ? ` · ${people} practitioners` : ''}
             {bookFree ? ' · click a free time to book it' : ''}
           </p>
@@ -405,20 +471,20 @@ export default function Calendar() {
 
       <div className="cal-toolbar">
         <div className="cal-nav">
-          <button type="button" className="btn cal-step prev" aria-label={week ? 'Previous week' : 'Previous day'} onClick={() => step(-1)}><Icon name="chevron" size={16} /></button>
-          {/* The date opens a date picker; in the week view a day picked opens its week. */}
+          <button type="button" className="btn cal-step prev" aria-label={`Previous ${unit}`} onClick={() => step(-1)}><Icon name="chevron" size={16} /></button>
+          {/* The date opens a date picker; in the longer views a day picked opens its week or month. */}
           <span className="cal-pick">
             <button
-              type="button" className={`cal-date${week ? ' week' : ''}`} aria-label={`Choose a date (${week ? weekLabel(data.start, data.end) : dayLabel})`}
+              type="button" className={`cal-date${week ? ' week' : ''}`} aria-label={`Choose a date (${span ?? dayLabel})`}
               onClick={() => { try { picker.current.showPicker(); } catch { picker.current.focus(); } }}
             >
-              {week ? weekLabel(data.start, data.end) : dayLabel}
+              {span ?? dayLabel}
               <Icon name="calendar" size={15} />
             </button>
             <input ref={picker} type="date" tabIndex={-1} aria-hidden="true" value={data.date} onChange={(e) => e.target.value && go({ date: e.target.value })} />
           </span>
-          <button type="button" className="btn cal-step" aria-label={week ? 'Next week' : 'Next day'} onClick={() => step(1)}><Icon name="chevron" size={16} /></button>
-          {(week ? data.today < data.start || data.today > data.end : data.date !== data.today) && <button type="button" className="btn cal-today" onClick={() => go({ date: null })}>Today</button>}
+          <button type="button" className="btn cal-step" aria-label={`Next ${unit}`} onClick={() => step(1)}><Icon name="chevron" size={16} /></button>
+          {away && <button type="button" className="btn cal-today" onClick={() => go({ date: null })}>Today</button>}
         </div>
         <div className="cal-views">
           {week && (
@@ -432,15 +498,18 @@ export default function Calendar() {
             <button type="button" className={byRoom ? 'on' : ''} aria-pressed={byRoom} onClick={() => go({ by: 'room', who: null })}>Rooms</button>
           </div>
           <div className="seg" role="group" aria-label="View">
-            <button type="button" className={week ? '' : 'on'} aria-pressed={!week} onClick={() => go({ view: null, who: null })}>Day</button>
-            <button type="button" className={week ? 'on' : ''} aria-pressed={week} onClick={() => go({ view: 'week' })}>Week</button>
+            {VIEWS.map(([k, l]) => <button key={k} type="button" className={view === k ? 'on' : ''} aria-pressed={view === k} onClick={() => go(k === 'day' ? { view: null, who: null } : { view: k })}>{l}</button>)}
           </div>
         </div>
       </div>
       {!week && data.holiday && <div className="alert warn mb-16">{data.holiday.closed ? `Clinic closed: ${data.holiday.name}.` : `Shorter hours: ${data.holiday.name}.`}</div>}
 
       <div className={selected ? 'two-col cal-cols' : ''}>
-        {week ? (
+        {month ? (
+          <MonthGrid data={data} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
+        ) : view === 'agenda' ? (
+          <Agenda data={data} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
+        ) : week ? (
           <WeekGrid data={data} selected={selected} onSelect={setSelected} onDay={(d) => go({ view: null, who: null, date: d })} />
         ) : data.columns.length === 0 ? (
           <div className="card desk-card"><p className="muted">{byRoom ? 'No rooms or equipment yet. Add them in Setup.' : 'No practitioners with working hours yet.'}</p></div>

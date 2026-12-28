@@ -2,21 +2,20 @@
 // /api/clinic/:slug after sign-in. Each service checks the person's role: patients.view / patients.edit for records,
 // calendar.view for the day and the calendar, appointments.manage to book and change appointments.
 import { Router } from 'express';
-import multer from 'multer';
-import { config } from '../config.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { listDocuments, openDocument, removeDocument, shareDocument, uploadDocument } from '../services/documents.js';
 import { HttpError, clientIp } from '../lib/http.js';
+import { takeFile } from '../lib/takeFile.js';
 import { isUuid } from '../services/overview.js';
 import { query } from '../db.js';
 import {
   ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, signedPatientForm, submitDeskForm, updatePatient,
 } from '../services/patients.js';
 import {
-  addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, calendarDay, calendarWeek, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+  addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, calendarDay, calendarMonth, calendarWeek, callPatient, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
-  addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, planStatus, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
+  addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, markReady, planStatus, revisePrescription, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
 } from '../services/visits.js';
 
 import { bookUrgent, handleRequest, openRequests, squeezePreview, urgentDesk } from '../services/urgent.js';
@@ -70,12 +69,6 @@ router.post('/patients/:patientId/forms/:formId', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- documents on the record
-const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.documentMaxMb * 1024 * 1024, files: 1, fields: 5 } }).single('file');
-const takeFile = (req, res) => new Promise((resolve, reject) => documentUpload(req, res, (err) => {
-  if (err?.code === 'LIMIT_FILE_SIZE') reject(new HttpError(413, 'FILE_TOO_LARGE', `The file is larger than ${config.documentMaxMb} MB.`, { fields: { file: `Up to ${config.documentMaxMb} MB` } }));
-  else if (err) reject(new HttpError(400, 'BAD_UPLOAD', 'Upload one file at a time.'));
-  else resolve();
-}));
 router.post('/patients/:patientId/documents', async (req, res) => {
   await takeFile(req, res);
   res.status(201).json(await uploadDocument(ctx(req), req.params.patientId, req.file, req.body));
@@ -112,6 +105,9 @@ router.get('/appointments/:appointmentId', async (req, res) => {
 });
 router.post('/appointments/:appointmentId/status', async (req, res) => {
   res.json(await setStatus(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
+});
+router.post('/appointments/:appointmentId/call', async (req, res) => {
+  res.json(await callPatient(ctx(req, await fresh(req)), req.params.appointmentId));
 });
 router.post('/appointments/:appointmentId/deposit-link', async (req, res) => {
   res.json(await askDeposit(ctx(req, await fresh(req)), req.params.appointmentId, req.body));
@@ -154,7 +150,8 @@ router.put('/desk-note', async (req, res) => {
 });
 router.get('/calendar', async (req, res) => {
   const c = await fresh(req);
-  res.json(req.query.view === 'week' ? await calendarWeek(c, req.clinicUser, req.query) : await calendarDay(c, req.clinicUser, req.query));
+  const show = req.query.view === 'week' ? calendarWeek : req.query.view === 'month' ? calendarMonth : calendarDay;
+  res.json(await show(c, req.clinicUser, req.query));
 });
 router.delete('/recalls/:recallId', async (req, res) => {
   res.json(await dismissRecall(ctx(req), req.params.recallId));
@@ -169,6 +166,8 @@ router.get('/visits/:appointmentId', async (req, res) => {
 });
 visit('/check-in', checkIn);
 visit('/notes', saveNotes);
+visit('/ready', markReady);
+visit('/prescription', revisePrescription);
 visit('/share', shareSummary);
 visit('/plan', savePlan);
 visit('/plan/status', planStatus);

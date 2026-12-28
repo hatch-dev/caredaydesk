@@ -71,11 +71,12 @@ test('the staff list starts with the owner; each role says what it may do', asyn
   expect(list.json.staff).toHaveLength(1);
   expect(list.json.staff[0]).toMatchObject({ name: 'Dr QA Owner', role: 'owner', roleLabel: 'Owner', status: 'active', twoStep: true, isPractitioner: true, practitionerLabel: 'Dentist' });
   expect(list.json.seats).toEqual({ practitioners: { used: 1, total: 2 }, staffLogins: { used: 0, total: 1 } });
-  expect(list.json.roles.map((r) => r.key)).toEqual(['owner', 'manager', 'practitioner', 'reception', 'nurse']);
+  expect(list.json.roles.map((r) => r.key)).toEqual(['owner', 'manager', 'practitioner', 'reception', 'nurse', 'lab', 'pharmacy', 'finance']);
 
   const { roles } = (await owner.get(at('/staff/roles'))).json;
   expect(roles.map((r) => [r.name, r.people, r.require2fa, r.custom])).toEqual([
     ['Owner', 1, true, false], ['Clinic manager', 0, true, false], ['Practitioner', 0, true, false], ['Reception', 0, true, false], ['Nurse / assistant', 0, true, false],
+    ['Lab / diagnostics', 0, true, false], ['Pharmacy and stock', 0, true, false], ['Finance / accounts', 0, true, false],
   ]);
   expect(roles.find((r) => r.key === 'owner').editProblem).toBe('The owner role always has every permission.');
   expect(roles.find((r) => r.key === 'practitioner')).toMatchObject({ bookable: true, editProblem: null });

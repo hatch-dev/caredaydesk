@@ -8,7 +8,7 @@ import { query } from '../db.js';
 import { HttpError, clientIp } from '../lib/http.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { isUuid } from '../services/overview.js';
-import { markRead, notificationsFor } from '../services/notifications.js';
+import { markRead, notificationPage, notificationsFor } from '../services/notifications.js';
 import {
   bulkTasks, cancelTask, createTasks, listTasks, openTaskFile, removeTaskFile, setTaskStatus, taskCalendar, taskDetail, taskOptions, updateTask, uploadTaskFile,
 } from '../services/tasks.js';
@@ -103,6 +103,7 @@ router.delete('/tasks/:taskId/files/:fileId', async (req, res) => res.json(await
 
 // ---------------------------------------------------------------- notifications
 router.get('/notifications', async (req, res) => res.json(await notificationsFor(req.clinic, req.clinicUser)));
+router.get('/notifications/all', async (req, res) => res.json(await notificationPage(req.clinic, req.clinicUser, req.query)));
 router.post('/notifications/read', async (req, res) => res.json(await markRead(req.clinic, req.clinicUser, req.body)));
 
 export default router;

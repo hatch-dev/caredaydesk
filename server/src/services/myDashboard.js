@@ -1,6 +1,7 @@
 // The Dashboard for staff who don't get the clinic-wide one (no setup role, no Reports): figures for their own job.
 //   practitioner  their own appointments today, open treatment plans; their visits over 14 days and top services
 //   nurse         the patients of the practitioners they assist today, their tasks; today by status and tasks over 14 days
+//   lab, pharmacy what waits at each step of their work
 //   desk          (reception and anyone else) today's arrivals and walk-ins, unpaid bills, follow-ups to book;
 //                 bookings over 14 days and today by status
 // Whose appointments count follows their Calendar permission: all, or their own and those they assist.
@@ -8,6 +9,9 @@ import { query } from '../db.js';
 import { addDays, zonedInstant } from '../lib/zonedTime.js';
 import { ownIds } from './ownScope.js';
 import { clinicToday } from './staff.js';
+import { moduleOn } from '../lib/records.js';
+import { labCounts } from './lab.js';
+import { pharmacyCounts } from './pharmacy.js';
 
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 const SOURCES = { online: 'Online', desk: 'Desk', walk_in: 'Walk-in' };
@@ -20,12 +24,23 @@ function daysOf(from, to) {
   return out;
 }
 
-export const kindOf = (user) => (user.isPractitioner ? 'practitioner' : user.role === 'nurse' ? 'nurse' : 'desk');
+/** Lab and pharmacy staff have no appointments: their own work is what counts (also for custom roles like theirs). */
+export const kindOf = (user) => {
+  const p = user.permissions ?? {};
+  if (user.isPractitioner) return 'practitioner';
+  if (!granted(p['calendar.view'])) {
+    if (p['lab.orders'] === 'full' || p['lab.verify'] === true) return 'lab';
+    if (p['pharmacy.dispense'] === true || p['pharmacy.stock'] === true) return 'pharmacy';
+  }
+  return user.role === 'nurse' ? 'nurse' : 'desk';
+};
 
 export async function myDashboard(clinic, user) {
   const kind = kindOf(user);
   const tz = clinic.timezone || 'UTC';
   const today = clinicToday(clinic);
+  if (kind === 'lab') return { kind, today, lab: moduleOn(clinic, 'lab') ? await labCounts(clinic, user) : null };
+  if (kind === 'pharmacy') return { kind, today, pharmacy: moduleOn(clinic, 'pharmacy') ? await pharmacyCounts(clinic) : null };
   const from = addDays(today, -13);
   const month = `${today.slice(0, 8)}01`;
   const dayStart = zonedInstant(today, '00:00', tz);

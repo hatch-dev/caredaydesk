@@ -11,6 +11,7 @@ import { approveDiscount, discountApprovers, invoiceJson, recompute, taxRates } 
 import { deskMethodsOf, onlinePaymentsOn } from './clinicPayments.js';
 import { lastLink, sendInvoiceLink } from './payLinks.js';
 import { OFFERED } from '../lib/offered.js';
+import { billCharges, openCharges } from './charges.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const level = (user) => user.permissions?.['billing.invoices'] ?? 'none';
@@ -34,10 +35,10 @@ export async function invoiceForm(clinic, user, patientId) {
     `SELECT id, name, price FROM clinic_services WHERE clinic_id = $1 AND is_active AND ${OFFERED()} ORDER BY name`,
     [clinic.id],
   )).rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? null : Number(s.price) }));
-  return { patient: { id: patient.id, name: patient.name, patientNo: patient.patient_no }, services, discountLimit: Number(user.permissions?.['billing.discount'] ?? 0), approvers: await discountApprovers(clinic, user) };
+  return { patient: { id: patient.id, name: patient.name, patientNo: patient.patient_no }, services, charges: await openCharges(clinic, patientId), discountLimit: Number(user.permissions?.['billing.discount'] ?? 0), approvers: await discountApprovers(clinic, user) };
 }
 
-/** Raises and issues the invoice. Body: { items: [{ serviceId, qty, price, discountPct }], billToTaxId }. */
+/** Raises and issues the invoice. Body: { items: [{ serviceId, qty, price, discountPct }], charges: [id], billToTaxId }. */
 export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
   requireFull(user);
   const limit = Number(user.permissions?.['billing.discount'] ?? 0);
@@ -63,7 +64,8 @@ export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
     if (over.length && !Object.keys(errors).length && !body?.approval?.by) {
       for (const it of over) errors[`items.${items.indexOf(it)}.${it.pct > limit ? 'discountPct' : 'price'}`] = `That is ${it.off}% off. Your discount limit is ${limit}%: a manager needs to approve it.`;
     }
-    if (!items.length) errors.items = 'Add an item';
+    const charges = Array.isArray(body?.charges) ? body.charges.slice(0, 100) : [];
+    if (!items.length && !charges.length) errors.items = 'Add an item';
     const taxId = String(body?.billToTaxId ?? '').trim().toUpperCase();
     if (taxId && !/^[0-9A-Z]{8,20}$/.test(taxId)) errors.billToTaxId = 'Enter a valid tax number (e.g. GSTIN)';
     if (Object.keys(errors).length) throw validationError(errors);
@@ -81,6 +83,7 @@ export async function raiseInvoice({ clinic, user, ip }, patientId, body) {
         [inv.id, it.s.id, it.s.name, it.qty, it.price, it.pct, rate.name, Number(rate.rate), i],
       );
     }
+    if (charges.length) await billCharges(t, clinic, inv, { patientId: patient.id, ids: charges }, rateOf);
     await recompute(t, inv.id);
     const total = Number((await t.query('SELECT total FROM invoices WHERE id = $1', [inv.id])).rows[0].total);
     const number = await nextNumber(t, clinic, 'invoice');

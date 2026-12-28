@@ -21,6 +21,12 @@ import { ONCE, ensureStarterForms } from './clinicForms.js';
 import { OFFERED } from '../lib/offered.js';
 import { packForm, restrictedByDefault } from '../specialtyPacks.js';
 import { measurementsOf } from './measurements.js';
+import { moduleOn } from '../lib/records.js';
+import { billCharges, openCharges } from './charges.js';
+import { listOrders } from './lab.js';
+import { notify } from './notifications.js';
+import { ROUTES, activeRx, checkRx, listPrescriptions, recordPrescription, retirePrescription } from './pharmacy.js';
+import { giveToken } from './waitingRoom.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -378,12 +384,12 @@ export async function getVisit(clinic, user, id, ip) {
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), date, time: w.time, when: w.label,
       service: a.service, serviceId: a.service_id, extraServiceIds: a.extra_service_ids ?? [], testOnly: a.test_only, urgent: a.urgent, practitionerId: a.practitioner_id, practitioner: a.practitioner,
       rooms: roomNames(data, a.resource_ids), roomId: (a.resource_ids ?? []).find((r) => rooms.some((x) => x.id === r)) ?? null, note: a.desk_note ?? '',
-      arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
+      token: a.token ?? null, arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
       lateMin: a.arrived_at ? Math.round((new Date(a.arrived_at) - new Date(a.starts_at)) / 60_000) : null, startedAt: a.started_at, completedAt: a.completed_at, isToday: date === clinicNow(clinic).date,
     },
     patient,
     rooms: rooms.filter((r) => r.is_active).map((r) => ({ id: r.id, name: r.name })),
-    visit: v ? { id: v.id, identityConfirmed: v.identity_confirmed, signedAt: v.signed_at, closedAt: v.closed_at, followUp: v.follow_up } : null,
+    visit: v ? { id: v.id, identityConfirmed: v.identity_confirmed, signedAt: v.signed_at, closedAt: v.closed_at, followUp: v.follow_up, readyAt: v.ready_at, readyNote: v.ready_note } : null,
     checklist: await checklist(clinic, a, patient),
     notes: null, assessmentForm: assessmentOf(a.specialty, v?.assessment).fields, measurements: [], previous: [], plan: null, procedures: [], catalog: [], practitioners: [],
     invoice: null, followUp: null,
@@ -440,6 +446,11 @@ export async function getVisit(clinic, user, id, ip) {
       )).rows.map((p) => ({ id: p.id, name: p.name, area: p.area, by: p.by_name, notes: p.notes, materials: p.materials ?? '', price: Number(p.price), done: p.done, planned: !!p.plan_item_id }));
       out.signoff = { note: v.procedure_note, consentOnFile: v.consent_on_file, aftercareShared: v.aftercare_shared };
     }
+    // What was ordered and prescribed: this visit's first, then the patient's earlier ones.
+    const here = (x) => (x.appointmentId === a.id ? 0 : 1);
+    if (moduleOn(clinic, 'lab')) out.labOrders = (await listOrders(clinic, user, { patient: a.patient_id })).orders.sort((x, y) => here(x) - here(y)).slice(0, 10);
+    out.prescriptions = (await listPrescriptions(clinic, user, { patient: a.patient_id })).prescriptions.filter((x) => x.appointmentId === a.id);
+    out.rxRoutes = ROUTES;
     // Opening the note of a patient someone else is treating is allowed for 'all', and logged.
     if (v && !can.treating) {
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.viewed_not_treating', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
@@ -453,6 +464,8 @@ export async function getVisit(clinic, user, id, ip) {
     out.taxRates = (await query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1 ORDER BY rate, lower(name)', [clinic.id])).rows.map((r) => ({ id: r.id, name: r.name, rate: Number(r.rate) }));
     out.defaultTaxRateId = await defaultTaxRateId(clinic);
     out.discountApprovers = await discountApprovers(clinic, user);
+    // Lab tests and medicines not on an invoice yet.
+    out.charges = await openCharges(clinic, a.patient_id);
   }
   if (can.desk || can.billingView) {
     // The next planned procedure, to book (the desk sees its name, not the clinical plan).
@@ -505,6 +518,7 @@ export async function checkIn(ctx, id, body) {
     if (a.status === 'confirmed') {
       if (whenOf(clinic, a.starts_at).date !== clinicNow(clinic).date) throw new HttpError(409, 'NOT_TODAY', 'Only today’s appointments can be checked in.');
       await t.query(`UPDATE appointments SET status = 'arrived', arrived_at = now(), resource_ids = $2, desk_note = $3, updated_at = now() WHERE id = $1`, [a.id, rooms, note || null]);
+      await giveToken(t, clinic, a.id);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'appointment.check_in', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref, from: 'confirmed', to: 'arrived' } }, t);
     } else if (['arrived', 'in_treatment'].includes(a.status)) {
       await t.query('UPDATE appointments SET resource_ids = $2, desk_note = $3, updated_at = now() WHERE id = $1', [a.id, rooms, note || null]);
@@ -523,6 +537,11 @@ const VITALS = {
   pulse: { min: 20, max: 250, msg: 'Enter beats per minute' },
   temp: { min: 30, max: 110, msg: 'Enter a temperature' },
   weight: { min: 0.5, max: 400, msg: 'Enter kilograms' },
+  height: { min: 20, max: 250, msg: 'Enter centimetres' },
+  spo2: { min: 40, max: 100, msg: 'Enter 40 to 100' },
+  resp: { min: 4, max: 90, msg: 'Enter breaths per minute' },
+  glucose: { min: 10, max: 900, msg: 'Enter mg/dL' },
+  pain: { min: 0, max: 10, msg: 'Enter 0 to 10' },
 };
 /** The vitals on file with the ones sent changed: those not sent stay (the nurse and the practitioner may both have the visit open). */
 function checkVitals(vitals, errors, before = {}) {
@@ -561,13 +580,7 @@ export async function saveNotes(ctx, id, body) {
     const answers = checkAnswers(fields, body?.assessment, errors, { vitals, day: whenOf(clinic, a.starts_at).date });
     const diagnoses = [...new Set((Array.isArray(body?.diagnoses) ? body.diagnoses : []).map((d) => String(d ?? '').trim()).filter(Boolean))];
     if (diagnoses.length > 20 || diagnoses.some((d) => d.length > 120)) errors.diagnoses = 'Up to 20 diagnoses of 120 characters';
-    const prescription = (Array.isArray(body?.prescription) ? body.prescription : []).map((r, i) => {
-      const row = { medicine: '', dose: '', frequency: '', duration: '' };
-      for (const k of Object.keys(row)) row[k] = text(r?.[k], 120, `prescription.${i}.${k}`, errors);
-      return row;
-    }).filter((r) => Object.values(r).some(Boolean));
-    prescription.forEach((r, i) => { if (!r.medicine) errors[`prescription.${i}.medicine`] = 'Enter the medicine'; });
-    if (prescription.length > 30) errors.prescription = 'Up to 30 medicines';
+    const prescription = checkRx(body?.prescription, errors);
     if (Object.keys(errors).length) throw validationError(errors);
     const restricted = (body?.restricted ?? startsRestricted(v, a.specialty, can)) === true && can.restricted !== 'none';
     // Only someone with records.share changes what the patient sees; a restricted note is never shared.
@@ -589,11 +602,55 @@ export async function saveNotes(ctx, id, body) {
       if (![complaint, history, notes, ...diagnoses, ...Object.values(answers)].some(Boolean)) throw new HttpError(409, 'EMPTY', 'Write the note before signing it.');
       await t.query('UPDATE visits SET notes_signed_at = now(), notes_signed_by = $2 WHERE id = $1', [v.id, user.id]);
       await markDone(t, v, 2);
+      await recordPrescription(t, ctx, { a, visitId: v.id, rows: prescription });
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.note_signed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } }, t);
     }
     if (body?.next === true) await markDone(t, v, 2);
     if (body?.skipPlan === true) { await markDone(t, v, 2); await markDone(t, v, 3, 'skipped'); }
     return { ok: true };
+  });
+}
+
+/**
+ * POST /visits/:id/ready { note }: vitals and intake are done, the patient can go in. The practitioner is told; the
+ * queue shows it.
+ */
+export async function markReady(ctx, id, body) {
+  const { clinic, user, ip } = ctx;
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.vitals) throw deny('recording vitals');
+    v = needVisit(v);
+    if (a.status !== 'arrived') throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()} already.`);
+    const errors = {};
+    const note = text(body?.note, 300, 'note', errors);
+    if (Object.keys(errors).length) throw validationError(errors);
+    await t.query('UPDATE visits SET ready_at = now(), ready_by = $2, ready_note = $3, updated_at = now() WHERE id = $1', [v.id, user.id, note]);
+    const patient = (await t.query('SELECT name FROM patients WHERE id = $1', [a.patient_id])).rows[0].name;
+    await notify(t, clinic.id, [a.practitioner_id], { kind: 'visit', title: `Ready for you: ${patient}`, body: note || `Vitals recorded by ${user.name}`, path: `visits/${a.id}` }, user.id);
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.ready', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } }, t);
+    return { ok: true };
+  });
+}
+
+/**
+ * POST /visits/:id/prescription { prescription, reason }: a new prescription once the notes are signed. The one in
+ * force is kept as "replaced", with the reason; the signed note itself doesn't change.
+ */
+export async function revisePrescription(ctx, id, body) {
+  return inVisit(ctx, id, async (t, a, v, can) => {
+    if (!can.write) throw deny('writing prescriptions');
+    v = needVisit(v);
+    if (!v.signed_at && !v.notes_signed_at) throw new HttpError(409, 'NOT_SIGNED', 'The notes aren’t signed yet: change the prescription in them.');
+    const errors = {};
+    const rows = checkRx(body?.prescription, errors);
+    if (!rows.length && !Object.keys(errors).length) errors['prescription.0.medicine'] = 'Enter the medicine';
+    const old = await activeRx(t, v.id);
+    const reason = text(body?.reason, 200, 'reason', errors);
+    if (old && !reason) errors.reason = 'Say why it changes';
+    if (Object.keys(errors).length) throw validationError(errors);
+    if (old) await retirePrescription(t, ctx, old, 'replaced', reason);
+    const rx = await recordPrescription(t, ctx, { a, visitId: v.id, rows, replaces: old?.id ?? null });
+    return { id: rx.id, number: rx.number };
   });
 }
 
@@ -850,8 +907,10 @@ export async function signVisit(ctx, id, body) {
     if (a.status !== 'completed') {
       await t.query(`UPDATE appointments SET status = 'completed', started_at = coalesce(started_at, now()), completed_at = now(), updated_at = now() WHERE id = $1`, [a.id]);
     }
-    // The draft invoice: only what was done.
-    if (done.length) {
+    if (!v.notes_signed_at) await recordPrescription(t, ctx, { a, visitId: v.id, rows: v.prescription ?? [] });
+    // The draft invoice: what was done, and the visit's lab tests and medicines waiting to be billed.
+    const waiting = Number((await t.query('SELECT count(*) AS n FROM patient_charges WHERE visit_id = $1 AND invoice_item_id IS NULL', [v.id])).rows[0].n);
+    if (done.length || waiting) {
       const rateOf = await taxRates(t, clinic);
       const inv = (await t.query(
         'INSERT INTO invoices (clinic_id, patient_id, visit_id, prices_include_tax) VALUES ($1, $2, $3, $4) RETURNING id',
@@ -864,6 +923,7 @@ export async function signVisit(ctx, id, body) {
           [inv.id, r.id, r.service?.id ?? null, r.area ? `${r.name} (${r.area})` : r.name, r.price, rate.name, Number(rate.rate), i],
         );
       }
+      await billCharges(t, clinic, inv, { patientId: a.patient_id, visitId: v.id }, rateOf);
       await recompute(t, inv.id);
     } else {
       await t.query(`UPDATE visits SET done = done || '{"5": "skipped", "6": "skipped", "7": "skipped"}' WHERE id = $1`, [v.id]);
@@ -874,7 +934,7 @@ export async function signVisit(ctx, id, body) {
       actorType: 'clinic_user', actorId: user.id, action: 'visit.signed', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: { ref: a.ref, procedures: done.map((r) => r.name) },
     }, t);
-    return { ok: true, billed: done.length };
+    return { ok: true, billed: done.length + waiting };
   });
 }
 
@@ -1020,7 +1080,8 @@ export async function issueInvoice(ctx, id) {
 // ---------------------------------------------------------------- 6 payment, 7 receipt
 /**
  * POST /visits/:id/invoice/lines { serviceId? | name, price, qty, taxRateId? }: adds an item, such as a product or an
- * extra service, to the draft invoice. { remove: lineId } takes a line off. Issued invoices never change.
+ * extra service, to the draft invoice; { charges: [id] } adds lab tests and medicines waiting to be billed.
+ * { remove: lineId } takes a line off. Issued invoices never change.
  */
 export async function editInvoiceLines(ctx, id, body) {
   const { clinic, user, ip } = ctx;
@@ -1034,6 +1095,13 @@ export async function editInvoiceLines(ctx, id, body) {
       await t.query('DELETE FROM invoice_items WHERE id = $1', [row.id]);
       await recompute(t, inv.id);
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'invoice.line_removed', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { item: row.name } }, t);
+      return { ok: true };
+    }
+    if (body?.charges) {
+      const n = await billCharges(t, clinic, inv, { patientId: a.patient_id, ids: body.charges }, await taxRates(t, clinic));
+      if (!n) throw validationError({ charges: 'Choose what to add' });
+      await recompute(t, inv.id);
+      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'invoice.charges_added', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { count: n } }, t);
       return { ok: true };
     }
     const errors = {};

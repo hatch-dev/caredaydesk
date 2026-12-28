@@ -2,6 +2,7 @@
 // the same hosted checkout as deposits, receipts, treatment plans waiting for the patient to accept, and the signed
 // forms on file. Only a verified gateway event marks a bill paid (settleBalance, called from paymentEvent).
 import { query, tx } from '../db.js';
+import { portalResults } from './lab.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
@@ -49,7 +50,7 @@ async function openBills(db, clinicId, ids, lock = false) {
 export async function bills(account, q = {}) {
   const { ppl, ids } = await peopleOf(account, q.patient);
   if (!ids.length) return { people: [], balances: [], bills: [], plans: [], records: [] };
-  const [inv, rec, pending, plans, forms, docs, visits] = await Promise.all([
+  const [inv, rec, pending, plans, forms, docs, visits, labs] = await Promise.all([
     query(`${BILL_SELECT} WHERE i.patient_id = ANY($1) AND i.status IN ('issued', 'cancelled') ORDER BY i.issued_at DESC LIMIT 200`, [ids]),
     query(
       `SELECT r.id, r.invoice_id, r.number, r.total, r.created_at FROM receipts r JOIN invoices i ON i.id = r.invoice_id
@@ -75,7 +76,7 @@ export async function bills(account, q = {}) {
     query(
       `SELECT d.id, d.title, d.shared_at, c.display_name AS clinic, c.timezone, p.name AS patient
          FROM patient_documents d JOIN clinics c ON c.id = d.clinic_id JOIN patients p ON p.id = d.patient_id
-        WHERE d.patient_id = ANY($1) AND d.shared_at IS NOT NULL AND d.removed_at IS NULL ORDER BY d.shared_at DESC LIMIT 50`,
+        WHERE d.patient_id = ANY($1) AND d.shared_at IS NOT NULL AND d.removed_at IS NULL AND d.lab_order_id IS NULL ORDER BY d.shared_at DESC LIMIT 50`,
       [ids],
     ),
     query(
@@ -85,6 +86,7 @@ export async function bills(account, q = {}) {
         WHERE v.patient_id = ANY($1) AND ${SHARED_VISIT} ORDER BY a.starts_at DESC LIMIT 50`,
       [ids],
     ),
+    portalResults('o.patient_id = ANY($1)', [ids]),
   ]);
   const pendingInvoices = new Set(pending.rows.flatMap((p) => (p.allocations ?? []).map((a) => a.invoiceId)));
   const list = inv.rows.map((i) => {
@@ -123,6 +125,7 @@ export async function bills(account, q = {}) {
       ...forms.rows.map((f) => ({ id: f.id, type: 'form', title: f.title, kind: f.kind, date: dayOf(f.signed_at, f.timezone), clinic: f.clinic, patient: f.patient })),
       ...docs.rows.map((d) => ({ id: d.id, type: 'document', title: d.title, date: dayOf(d.shared_at, d.timezone), clinic: d.clinic, patient: d.patient })),
       ...visits.rows.map((v) => ({ id: v.id, type: 'visit', title: `Visit summary: ${v.service}`, date: dayOf(v.starts_at, v.timezone), clinic: v.clinic, patient: v.patient })),
+      ...labs.map((o) => ({ id: o.id, type: 'lab', title: `Results: ${o.tests.map((x) => x.name).join(', ')}`, date: dayOf(o.releasedAt, o.timezone), clinic: o.clinic, patient: o.patient })),
     ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0)),
   };
 }
@@ -348,13 +351,27 @@ export async function visitSummary(account, id) {
   )).rows[0];
   if (!v) throw new HttpError(404, 'NOT_FOUND', 'That visit summary couldn’t be found.');
   const done = (await query('SELECT name, area FROM visit_procedures WHERE visit_id = $1 AND done ORDER BY sort', [v.id])).rows;
+  // The prescription in force: a replaced or cancelled one is never shown as what to take.
+  const rx = (await query('SELECT id, status FROM prescriptions WHERE visit_id = $1 ORDER BY signed_at DESC', [v.id])).rows;
+  const now = rx.find((x) => x.status === 'active');
+  const items = now ? (await query('SELECT medicine, dose, route, frequency, duration, instructions FROM prescription_items WHERE prescription_id = $1 ORDER BY sort', [now.id])).rows : [];
   const at = localParts(v.starts_at, v.timezone || 'UTC');
   return {
     summary: {
       service: v.service, practitioner: v.practitioner, clinic: v.clinic, phone: v.clinic_phone, patient: v.patient, date: at.date, time: at.time,
-      diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: v.prescription ?? [],
+      diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: rx.length ? items : v.prescription ?? [],
     },
   };
+}
+
+/** GET /portal/records/lab/:id: a result the clinic released and shared, with its report files. Logged. */
+export async function sharedResult(account, id, ip) {
+  const r = isUuid(id) && (await portalResults('o.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL', [id, account.id]))[0];
+  if (!r) throw new HttpError(404, 'NOT_FOUND', 'That result couldn’t be found.');
+  const files = (await query('SELECT id, title FROM patient_documents WHERE lab_order_id = $1 AND shared_at IS NOT NULL AND removed_at IS NULL ORDER BY created_at', [r.id])).rows;
+  const { clinicId, timezone, patientId, ...result } = r;
+  await audit({ actorType: 'patient', actorId: account.id, action: 'lab.viewed', clinicId, targetType: 'patient', targetId: patientId, ip, meta: { number: r.number, by: 'patient' } });
+  return { result: { ...result, date: dayOf(r.releasedAt, timezone), correctedOn: r.correctedAt ? dayOf(r.correctedAt, timezone) : null, files } };
 }
 
 /** The rest of "Download my data": invoices, receipts, plans, and what the clinics shared (visit summaries in full). */
@@ -371,10 +388,12 @@ export async function exportRecords(account) {
   )).rows;
   const visits = [];
   for (const r of records.filter((x) => x.type === 'visit')) visits.push((await visitSummary(account, r.id)).summary);
+  const results = (await portalResults('o.patient_id = ANY($1)', [ids])).map(({ number, clinic, patient, releasedAt, correctedAt, tests }) => ({ number, clinic, patient, releasedAt, correctedAt, tests }));
   return {
     invoices: invoices.map(({ id, clinicSlug, paying, receipts, ...i }) => ({ ...i, receipts: receipts.map(({ id: _, ...x }) => x) })),
     treatmentPlans: plans,
     documents: records.filter((x) => x.type === 'document').map(({ title, date, clinic, patient }) => ({ title, date, clinic, patient })),
     visits,
+    labResults: results,
   };
 }

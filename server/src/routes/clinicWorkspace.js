@@ -37,6 +37,11 @@ import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
 import taskRoutes from './clinicTasks.js';
 import leaveRoutes from './clinicLeave.js';
+import portalRoutes from './clinicPortals.js';
+import { moduleOn, MODULES } from '../lib/records.js';
+import { saveModules } from '../services/modules.js';
+import { approvalsWaiting } from '../services/expenses.js';
+import { changeMyPassword, myProfile, saveMyMobile, signOutOthers } from '../services/myProfile.js';
 import { waitingForMe } from '../services/leave.js';
 import { dueSoonFor } from '../services/tasks.js';
 
@@ -78,9 +83,18 @@ router.get('/meta', async (req, res) => {
     timezone: c.timezone,
     country: c.country,
     clinicalRecords: clinicalRecordsOn(c),
+    // The Lab, Pharmacy and Expenses parts of the workspace that are on.
+    modules: Object.fromEntries(MODULES.map((m) => [m.key, moduleOn(c, m.key)])),
     idleMinutes: idleMinutesOf(c),
   });
 });
+
+// ---------------------------------------------------------------- My profile
+const mine = (req) => ({ ...ctx(req), session: req.clinicSession });
+router.get('/me', async (req, res) => res.json(await myProfile(mine(req))));
+router.put('/me/mobile', async (req, res) => res.json(await saveMyMobile(mine(req), req.body)));
+router.post('/me/password', async (req, res) => res.json(await changeMyPassword(mine(req), req.body)));
+router.post('/me/sign-out-others', async (req, res) => res.json(await signOutOthers(mine(req))));
 
 /**
  * The top bar's alerts: what needs doing, for the people who can do it. Setup steps left (setup roles) and expired
@@ -113,6 +127,8 @@ router.get('/alerts', async (req, res) => {
   if (leave) {
     alerts.push({ key: 'leave:approve', title: `${leave} leave ${leave === 1 ? 'request' : 'requests'} to approve`, detail: 'See who else is off and the patients booked, then approve or turn it down.', path: 'leave' });
   }
+  const spend = await approvalsWaiting(c, u);
+  if (spend) alerts.push({ key: 'spend:approve', title: `${spend} expense${spend === 1 ? '' : 's'} or purchase order${spend === 1 ? '' : 's'} to approve`, detail: 'Check the bill or the order, then approve or turn it down.', path: 'approvals' });
   const tasks = await dueSoonFor(c, u);
   if (tasks.overdue || tasks.today) {
     const n = tasks.overdue + tasks.today;
@@ -136,6 +152,7 @@ router.use(clinicalRoutes);
 router.use(auditRoutes);
 router.use(taskRoutes);
 router.use(leaveRoutes);
+router.use(portalRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);
@@ -164,6 +181,15 @@ router.get('/special-bookings', async (req, res) => {
 });
 router.put('/special-bookings', requireSetupRole, async (req, res) => {
   res.json(await saveSpecialBookings(ctx(req, await fresh(req)), req.body));
+});
+
+// ---------------------------------------------------------------- modules: lab, pharmacy, expenses
+router.get('/modules', requireSetupRole, async (req, res) => {
+  const c = await fresh(req);
+  res.json({ clinicalRecords: clinicalRecordsOn(c), modules: MODULES.map((m) => ({ ...m, on: c.settings?.modules?.[m.key] !== false, needsRecords: m.key !== 'expenses' })) });
+});
+router.put('/modules', requireSetupRole, async (req, res) => {
+  res.json(await saveModules(ctx(req, await fresh(req)), req.body));
 });
 
 // ---------------------------------------------------------------- A02.7 tax & invoices

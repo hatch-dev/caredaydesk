@@ -19,6 +19,21 @@ export async function notify(db, clinicId, userIds, { kind, title, body = '', pa
   return ids.length;
 }
 
+const PER_PAGE = 30;
+const json = (r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, path: r.path, read: !!r.read_at, at: r.created_at });
+/** GET /notifications/all?page=&show=unread: every notification of the person, newest first, 30 a page. */
+export async function notificationPage(clinic, user, q = {}) {
+  const page = Math.max(1, Math.min(1000, Math.trunc(Number(q.page)) || 1));
+  const only = q.show === 'unread' ? 'AND read_at IS NULL' : '';
+  const { rows } = await query(
+    `SELECT id, kind, title, body, path, read_at, created_at FROM clinic_notifications WHERE clinic_id = $1 AND user_id = $2 ${only}
+      ORDER BY created_at DESC, id LIMIT ${PER_PAGE + 1} OFFSET $3`,
+    [clinic.id, user.id, (page - 1) * PER_PAGE],
+  );
+  const n = (await query('SELECT count(*)::int AS all, count(*) FILTER (WHERE read_at IS NULL)::int AS unread FROM clinic_notifications WHERE clinic_id = $1 AND user_id = $2', [clinic.id, user.id])).rows[0];
+  return { page, more: rows.length > PER_PAGE, counts: n, items: rows.slice(0, PER_PAGE).map(json) };
+}
+
 /** The person's last 30 notifications and how many are unread. Read ones older than 30 days are left out. */
 export async function notificationsFor(clinic, user) {
   const { rows } = await query(
@@ -28,7 +43,7 @@ export async function notificationsFor(clinic, user) {
     [clinic.id, user.id],
   );
   const unread = (await query('SELECT count(*)::int AS n FROM clinic_notifications WHERE clinic_id = $1 AND user_id = $2 AND read_at IS NULL', [clinic.id, user.id])).rows[0].n;
-  return { unread, items: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, path: r.path, read: !!r.read_at, at: r.created_at })) };
+  return { unread, items: rows.map(json) };
 }
 
 /** Marks some (`ids`) or all of the person's notifications read. */

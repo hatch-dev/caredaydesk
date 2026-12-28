@@ -8,6 +8,9 @@ import PatientDocuments from '../desk/PatientDocuments.jsx';
 import { useClinic } from '../session.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 import Measurements from './Measurements.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
+import { EMPTY_RX, LabCard, ReferralsCard, RevisePrescription, RxRows } from '../ops/CareCards.jsx';
+import { RxStatus } from '../ops/opsKit.jsx';
 
 const AUTOSAVE_MS = 4000;
 const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -84,10 +87,41 @@ function Addenda({ data }) {
   );
 }
 
-const VITALS = [['bp', 'BP', '120/80', 'mmHg'], ['pulse', 'Pulse', '72', 'bpm'], ['temp', 'Temp', '98.6', '°'], ['weight', 'Weight', '60', 'kg']];
-const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '' };
-const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', duration: 'For how long' };
-const RX_PH = { medicine: 'e.g. Amoxicillin', dose: 'e.g. 500 mg', frequency: 'e.g. Twice a day', duration: 'e.g. 5 days' };
+// The first four always show; the rest open with "More vitals", or when one of them was recorded.
+const VITALS = [
+  ['bp', 'BP', '120/80', 'mmHg'], ['pulse', 'Pulse', '72', 'bpm'], ['temp', 'Temp', '98.6', '°'], ['weight', 'Weight', '60', 'kg'],
+  ['height', 'Height', '165', 'cm'], ['spo2', 'Oxygen', '98', '%'], ['resp', 'Breathing', '16', '/min'], ['glucose', 'Glucose', '100', 'mg/dL'], ['pain', 'Pain', '0–10', '/10'],
+];
+const NO_VITALS = Object.fromEntries(VITALS.map(([k]) => [k, '']));
+
+/** After signing: the visit's prescriptions, the one in force first, and changing it. */
+function SignedRx({ data, done }) {
+  const { to } = useClinic();
+  const [open, setOpen] = useState(false);
+  const { appointment: a, notes: n, can } = data;
+  if (!n?.signedAt || n.hidden) return null;
+  const list = data.prescriptions ?? [];
+  const inForce = list.find((x) => x.status === 'active');
+  if (!list.length && !can.write) return null;
+  return (
+    <section className="card rec-card" aria-labelledby="srx-title">
+      <CardTitle id="srx-title" icon="file" tone="teal" title="Prescription in force" sub={inForce ? null : 'None.'}>
+        {can.write && <button type="button" className="btn sm" onClick={() => setOpen(true)}>{inForce ? 'Change' : 'Write one'}</button>}
+      </CardTitle>
+      {list.length > 0 && (
+        <ul className="rec-rows">
+          {[...list].sort((x, y) => (y.status === 'active') - (x.status === 'active')).map((x) => (
+            <li key={x.id}>
+              <span><Link to={to(`prescriptions/${x.id}`)}><b>{x.number}</b></Link>{x.items.map((i, j) => <span key={j} className="small block">{i.medicine}{i.line ? ` · ${i.line}` : ''}</span>)}</span>
+              <RxStatus x={x} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <RevisePrescription appointmentId={a.id} inForce={inForce} routes={data.rxRoutes} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); done(m); }} />}
+    </section>
+  );
+}
 
 /** Worked out as the note is written; the server does the same when it saves. */
 function calcOf(kind, f, day) {
@@ -103,8 +137,11 @@ function calcOf(kind, f, day) {
 // ---------------------------------------------------------------- V02 consultation and charting
 export function Consultation({ data, done, stepTo }) {
   const { appointment: a, notes: n, can } = data;
+  const meta = useClinicMeta();
+  const [more, setMore] = useState(() => VITALS.slice(4).some(([k]) => n?.vitals?.[k]));
+  const [readyNote, setReadyNote] = useState(data.visit?.readyNote ?? '');
   const [f, setF] = useState(() => ({
-    complaint: n?.complaint ?? '', history: n?.history || data.historyFromRecord || '', vitals: { bp: '', pulse: '', temp: '', weight: '', ...n?.vitals },
+    complaint: n?.complaint ?? '', history: n?.history || data.historyFromRecord || '', vitals: { ...NO_VITALS, ...n?.vitals },
     assessment: { ...n?.assessment }, notes: n?.notes ?? '', diagnoses: n?.diagnoses ?? [], restricted: !!n?.restricted,
     shareSummary: !!n?.shareSummary, prescription: n?.prescription ?? [],
   }));
@@ -119,7 +156,12 @@ export function Consultation({ data, done, stepTo }) {
   const vitalsOnly = !can.write;
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
   const setIn = (k, key, v) => { if (k === 'vitals') setTouched((x) => (x.includes(key) ? x : [...x, key])); setF((x) => ({ ...x, [k]: { ...x[k], [key]: v } })); act.clear(`${k}.${key}`); };
-  const setRx = (i, k, v) => { setF((x) => ({ ...x, prescription: x.prescription.map((r, j) => (j === i ? { ...r, [k]: v } : r)) })); act.clear(`prescription.${i}.${k}`); };
+  /** The nurse's hand-over: saves the vitals, then tells the practitioner the patient can go in. */
+  const ready = async () => {
+    if (!(await act.run('ready', '/notes', body))) return;
+    auto.mark();
+    if (await act.run('ready', '/ready', { note: readyNote })) await done(`${a.practitioner} is told the patient is ready.`);
+  };
   const addDx = () => {
     const t = dx.trim();
     if (t && !f.diagnoses.includes(t)) set('diagnoses', [...f.diagnoses, t]);
@@ -139,6 +181,7 @@ export function Consultation({ data, done, stepTo }) {
       <form className="desk-col" onSubmit={(e) => { e.preventDefault(); save('save'); }} noValidate>
         {n?.signedAt && <p className="alert info">Signed on {new Date(n.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The notes are locked.</p>}
         {n?.hidden && <p className="alert info">This note is restricted to its author.</p>}
+        {!vitalsOnly && a.status === 'arrived' && data.visit?.readyAt && <p className="alert info">Ready since {clock(new Date(data.visit.readyAt))}{data.visit.readyNote ? `: ${data.visit.readyNote}` : ''}</p>}
         <fieldset disabled={locked} className="plain-fieldset desk-col">
           {!vitalsOnly && (
             <section className="card rec-card" aria-labelledby="cc-title">
@@ -158,9 +201,11 @@ export function Consultation({ data, done, stepTo }) {
             </section>
           )}
           <section className="card rec-card" aria-labelledby="vitals-title">
-            <CardTitle id="vitals-title" icon="activity" tone="rose" title="Vitals" sub={filledVitals ? `${filledVitals} of ${VITALS.length} recorded` : 'Leave blank what you didn’t take.'} />
+            <CardTitle id="vitals-title" icon="activity" tone="rose" title="Vitals" sub={filledVitals ? `${filledVitals} recorded` : 'Leave blank what you didn’t take.'}>
+              {!more && <button type="button" className="btn sm" onClick={() => setMore(true)}>More vitals</button>}
+            </CardTitle>
             <div className="vitals-row">
-              {VITALS.map(([k, label, ph, unit]) => (
+              {VITALS.slice(0, more ? undefined : 4).map(([k, label, ph, unit]) => (
                 <div key={k} className={`field${act.errors[`vitals.${k}`] ? ' invalid' : ''}`}>
                   <label htmlFor={`v-${k}`}>{label}</label>
                   <div className="cs-unit">
@@ -272,35 +317,30 @@ export function Consultation({ data, done, stepTo }) {
                   </div>
                 )}
               </section>
-              <section className="card rec-card" aria-labelledby="rx-title">
+              {/* Once signed, "Prescription in force" shows it: a later change would leave this one out of date. */}
+              {!(locked && data.prescriptions?.length > 0) && <section className="card rec-card" aria-labelledby="rx-title">
                 <CardTitle id="rx-title" icon="file" tone="teal" title="Prescription" sub={f.prescription.length ? `${f.prescription.length} medicine${f.prescription.length === 1 ? '' : 's'}` : 'No medicines yet.'}>
                   {!locked && <button type="button" className="btn sm" onClick={() => set('prescription', [...f.prescription, { ...EMPTY_RX }])}>+ Add medicine</button>}
                 </CardTitle>
                 {f.prescription.length > 0 && (
-                  <ol className="cs-rx">
-                    {f.prescription.map((r, i) => (
-                      // eslint-disable-next-line react/no-array-index-key
-                      <li key={i}>
-                        <span className="cs-rx-no" aria-hidden="true">{i + 1}</span>
-                        <div className="cs-rx-fields">
-                          {Object.keys(EMPTY_RX).map((k) => (
-                            <div key={k} className="cs-rx-field">
-                              <span className="cs-rx-label" aria-hidden="true">{RX_LABEL[k]}</span>
-                              <input className="input" aria-label={`${RX_LABEL[k]} ${i + 1}`} maxLength={120} placeholder={RX_PH[k]} value={r[k]} onChange={(e) => setRx(i, k, e.target.value)} />
-                              <FieldError error={act.errors[`prescription.${i}.${k}`]} />
-                            </div>
-                          ))}
-                        </div>
-                        <button type="button" className="btn sm cs-rx-x" aria-label={`Remove medicine ${i + 1}`} onClick={() => set('prescription', f.prescription.filter((_, j) => j !== i))}>×</button>
-                      </li>
-                    ))}
-                  </ol>
+                  <RxRows rows={f.prescription} routes={data.rxRoutes} errors={act.errors} locked={locked} onChange={(v, k) => { set('prescription', v); if (k) act.clear(k); }} />
                 )}
-              </section>
+              </section>}
             </>
           )}
         </fieldset>
         <Failure failure={act.failure} />
+        {!locked && vitalsOnly && a.status === 'arrived' && (
+          <section className="card rec-card" aria-labelledby="ready-title">
+            <CardTitle id="ready-title" icon="check" tone="teal" title="Ready for the practitioner" sub={data.visit?.readyAt ? `Told at ${clock(new Date(data.visit.readyAt))}.` : 'When the vitals are done and the patient can go in.'} />
+            <div className="field">
+              <label htmlFor="ready-note">Note <span className="muted">(optional)</span></label>
+              <input id="ready-note" className="input" maxLength={300} placeholder="e.g. BP taken twice, feels dizzy" value={readyNote} onChange={(e) => setReadyNote(e.target.value)} />
+              <FieldError error={act.errors.note} />
+            </div>
+            <button type="button" className="btn primary mt-12" disabled={!!act.busy} onClick={ready}>{act.busy === 'ready' ? 'Sending…' : data.visit?.readyAt ? 'Tell them again' : 'Save and tell the practitioner'}</button>
+          </section>
+        )}
         {!locked && (
           <div className="cs-bar">
             <AutosaveNote status={auto.status} />
@@ -327,6 +367,9 @@ export function Consultation({ data, done, stepTo }) {
       </form>
       <div className="desk-col">
         <Addenda data={data} />
+        <SignedRx data={data} done={done} />
+        {data.visit && meta.modules?.lab !== false && <LabCard patient={data.patient} appointmentId={a.id} canOrder={can.write} />}
+        {data.visit && <ReferralsCard patient={data.patient} appointmentId={a.id} canRefer={can.write} />}
         <Measurements list={data.measurements} />
         {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
         <section className="card rec-card" aria-labelledby="prev-title">

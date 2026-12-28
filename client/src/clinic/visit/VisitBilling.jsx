@@ -101,6 +101,27 @@ function AddLine({ data, act, onAdded }) {
   );
 }
 
+/** Lab tests and medicines of this patient that aren't on an invoice yet. */
+function Charges({ data, act, money, onAdded }) {
+  const list = data.charges ?? [];
+  const [off, setOff] = useState([]);
+  if (!list.length) return null;
+  const picked = list.filter((c) => !off.includes(c.id));
+  const add = async () => { if (await act.run('charges', '/invoice/lines', { charges: picked.map((c) => c.id) })) await onAdded(); };
+  return (
+    <div className="op-short" role="group" aria-label="Not billed yet">
+      <p><b>Not billed yet</b></p>
+      {list.map((c) => (
+        <div key={c.id} className="op-charge">
+          <label className="check"><input type="checkbox" checked={!off.includes(c.id)} onChange={() => setOff((x) => (x.includes(c.id) ? x.filter((y) => y !== c.id) : [...x, c.id]))} /><span className="title">{c.name}</span></label>
+          <span>{money(c.amount)}</span>
+        </div>
+      ))}
+      <button type="button" className="btn sm mt-8" disabled={!!act.busy || !picked.length} onClick={add}>{act.busy === 'charges' ? 'Adding…' : 'Add to this invoice'}</button>
+    </div>
+  );
+}
+
 export function Invoice({ data, done, stepTo, money }) {
   const { appointment: a, invoice: inv, can, patient: p, visit } = data;
   // Changes not saved yet, by line, so they survive a line being added or removed.
@@ -170,6 +191,7 @@ export function Invoice({ data, done, stepTo, money }) {
             </li>
           ))}
         </ol>
+        {editable && <Charges data={data} act={act} money={money} onAdded={() => done('Added to the invoice.')} />}
         {editable && <AddLine data={data} act={act} onAdded={() => done('Item added.')} />}
         {editable && <p className="muted small mt-12 iv-limit"><Icon name="info" size={14} /> Your discount limit is {can.discountLimit}%. Totals update when you save.</p>}
         {overLimit && (

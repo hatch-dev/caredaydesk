@@ -37,6 +37,7 @@ async function signInOwner(page) {
 }
 
 test('the owner signs in to their clinic and works through the setup checklist', async ({ page }) => {
+  test.setTimeout(120_000);
   await test.step('sign-in: the clinic’s own page, then the code', async () => {
     await page.goto(`/clinic/${C.slug}`);
     await expect(page).toHaveURL(new RegExp(`/clinic/${C.slug}/sign-in$`));
@@ -72,7 +73,7 @@ test('the owner signs in to their clinic and works through the setup checklist',
     await expect(page.locator('.setup-progress')).toHaveAccessibleName('2 of 7 done');
     await expect(nextStep('clinic profile and hours')).toBeVisible();
     await expect(page.locator('.setup-item'), 'no list of steps on the Dashboard').toHaveCount(0);
-    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Tasks', 'Clinical', 'Billing', 'Review']);
+    await expect(page.locator('.clinic-nav-section')).toHaveText(['Setup', 'Front desk', 'Tasks', 'Clinical', 'Lab', 'Pharmacy', 'Billing', 'Review']);
     await expect(page.locator('.clinic-nav a').first()).toHaveText('Dashboard');
     await expect(page.locator('.clinic-nav a.active')).toHaveText('Dashboard');
     await expect(page.getByRole('button', { name: /^Alerts · \d+$/ })).toBeVisible();

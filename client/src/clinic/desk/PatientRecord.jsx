@@ -14,6 +14,7 @@ import { TaskTable } from '../Tasks.jsx';
 import { TaskForm, TaskPanel } from '../tasks/taskKit.jsx';
 import { ListTable } from '../pageKit.jsx';
 import Measurements from '../visit/Measurements.jsx';
+import { LabCard, ReferralsCard, RxCard } from '../ops/CareCards.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -250,10 +251,12 @@ export default function PatientRecord() {
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
   const perm = user.permissions ?? {};
   const count = (n) => (n > 0 ? n : null);
+  const seesCare = meta.clinicalRecords !== false && perm['clinical.view'] && perm['clinical.view'] !== 'none';
   const tabs = [
     ['overview', 'Overview'],
     ['visits', 'Visits and notes', count(appointments.length)],
     ...(perm['clinical.write'] === true && perm['clinical.view'] && perm['clinical.view'] !== 'none' ? [['plans', 'Treatment plans']] : []),
+    ...(seesCare ? [['care', 'Lab and medicines']] : []),
     ['documents', 'Documents and consent', count((data.documents?.items.length ?? 0) + forms.due.length)],
     ...(data.billing ? [['billing', 'Billing']] : []),
     ['messages', 'Messages', count(data.messages.length)],
@@ -427,6 +430,16 @@ export default function PatientRecord() {
             )}
           </section>
           </>
+        )}
+
+        {tab === 'care' && (
+          <div className="rec-grid">
+            <div className="rec-col">
+              {meta.modules?.lab !== false && <LabCard patient={p} canOrder={perm['clinical.write'] === true} />}
+              <RxCard patient={p} />
+            </div>
+            <div className="rec-col"><ReferralsCard patient={p} canRefer={perm['clinical.write'] === true} /></div>
+          </div>
         )}
 
         {tab === 'plans' && <PlansTab patientId={p.id} money={money} />}

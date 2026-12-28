@@ -19,6 +19,7 @@ import SetupTax from './SetupTax.jsx';
 import SetupPayments from './SetupPayments.jsx';
 import SetupForms from './SetupForms.jsx';
 import SetupFormEdit from './SetupFormEdit.jsx';
+import SetupModules from './SetupModules.jsx';
 import { SetupShell } from './SetupKit.jsx';
 import StaffList from './staff/StaffList.jsx';
 import { CreateRole, RoleEditor, RolesList } from './staff/StaffRoles.jsx';
@@ -54,6 +55,21 @@ import TaskCalendar from './tasks/TaskCalendar.jsx';
 import TaskReports from './tasks/TaskReports.jsx';
 import TaskTemplates from './tasks/TaskTemplates.jsx';
 import Teams from './tasks/Teams.jsx';
+import MyProfile from './MyProfile.jsx';
+import Notifications from './Notifications.jsx';
+import LabOrders from './ops/LabOrders.jsx';
+import LabOrder from './ops/LabOrder.jsx';
+import LabTests from './ops/LabTests.jsx';
+import Prescriptions from './ops/Prescriptions.jsx';
+import Prescription from './ops/Prescription.jsx';
+import Stock from './ops/Stock.jsx';
+import Medicine from './ops/Medicine.jsx';
+import Suppliers from './ops/Suppliers.jsx';
+import PurchaseOrders, { PurchaseOrder, PurchaseOrderEdit } from './ops/PurchaseOrders.jsx';
+import Expenses from './ops/Expenses.jsx';
+import Approvals from './ops/Approvals.jsx';
+import Finance from './ops/Finance.jsx';
+import Referrals from './ops/Referrals.jsx';
 
 function RedirectTo({ path }) {
   const { to } = useClinic();
@@ -129,6 +145,8 @@ function ClinicRoutes() {
         <Route path="today" element={<ClinicHome />} />
         <Route path="tasks" element={<Tasks />} />
         <Route path="leave" element={<Leave />} />
+        <Route path="profile" element={<MyProfile />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="tasks/calendar" element={<TaskCalendar />} />
         <Route path="tasks/reports" element={<TaskReports />} />
         <Route path="tasks/templates" element={<TaskTemplates />} />
@@ -147,6 +165,7 @@ function ClinicRoutes() {
           <Route path="forms" element={<SetupForms />} />
           <Route path="forms/new" element={<SetupFormEdit />} />
           <Route path="forms/:id" element={<SetupFormEdit />} />
+          <Route path="modules" element={<SetupModules />} />
         </Route>
         {/* Practitioner working hours moved to each person in Staff & roles (A03.5a). */}
         <Route path="setup/schedules" element={<RedirectTo path="staff" />} />
@@ -183,6 +202,22 @@ function ClinicRoutes() {
         <Route path="messages" element={<Messages />} />
         <Route path="reports" element={<Reports />} />
         <Route path="audit" element={<AuditData />} />
+        <Route path="lab/orders" element={<LabOrders />} />
+        <Route path="lab/orders/:orderId" element={<LabOrder />} />
+        <Route path="lab/tests" element={<LabTests />} />
+        <Route path="prescriptions" element={<Prescriptions />} />
+        <Route path="prescriptions/:rxId" element={<Prescription />} />
+        <Route path="stock" element={<Stock />} />
+        <Route path="stock/:medicineId" element={<Medicine />} />
+        <Route path="suppliers" element={<Suppliers />} />
+        <Route path="purchase-orders" element={<PurchaseOrders />} />
+        <Route path="purchase-orders/new" element={<PurchaseOrderEdit />} />
+        <Route path="purchase-orders/:poId" element={<PurchaseOrder />} />
+        <Route path="purchase-orders/:poId/edit" element={<PurchaseOrderEdit />} />
+        <Route path="expenses" element={<Expenses />} />
+        <Route path="approvals" element={<Approvals />} />
+        <Route path="finance" element={<Finance />} />
+        <Route path="referrals" element={<Referrals />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

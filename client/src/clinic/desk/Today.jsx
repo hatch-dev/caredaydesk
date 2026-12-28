@@ -161,7 +161,21 @@ export function TodayBoard({ embedded = false }) {
     setFailure(null);
     try {
       const r = await api(`/appointments/${a.id}/status`, { method: 'POST', body: { action } });
-      setMessage(`${a.patient.name}: ${DONE[action]}.${r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`);
+      setMessage(`${a.patient.name}: ${DONE[action]}.${r.token != null && action === 'check_in' ? ` Waiting number ${r.token}.` : ''}${r.depositOutcome === 'refund_pending' ? ' The deposit refund is waiting for approval in Refunds.' : ''}`);
+      await reload();
+    } catch (err) {
+      setFailure(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+  /** Called from the waiting room: the queue shows when, so nobody calls twice. */
+  const call = async (a) => {
+    setBusy(`${a.id}:call`);
+    setFailure(null);
+    try {
+      await api(`/appointments/${a.id}/call`, { method: 'POST' });
+      setMessage(`${a.token != null ? `Number ${a.token}, ` : ''}${a.patient.name}: called.`);
       await reload();
     } catch (err) {
       setFailure(err);
@@ -269,6 +283,7 @@ export function TodayBoard({ embedded = false }) {
                     <tr key={a.id} className={`queue-row is-${a.status}`}>
                       <td className="queue-time">
                         <b>{a.time}</b>
+                        {a.token != null && <span className="op-token" title="Waiting number"><span className="sr-only">Number </span>{a.token}</span>}
                         {a.urgent && <span className="badge error">Urgent</span>}
                         {a.walkIn && <span className="badge muted">Walk-in</span>}
                       </td>
@@ -293,7 +308,8 @@ export function TodayBoard({ embedded = false }) {
                         {/* Where they are, then what to do next. */}
                         <div className="queue-status-line">
                           <StatusBadge status={a.status} label={a.statusLabel} />
-                          {a.waitingMin != null && <span className="muted small">waiting {a.waitingMin} min</span>}
+                          {a.ready && <span className="badge ok">Ready</span>}
+                          {a.waitingMin != null && <span className="muted small">waiting {a.waitingMin} min{a.calledAt ? ` · called ${a.calledAt}` : ''}</span>}
                           {a.inTreatmentMin != null && <span className="muted small">{a.inTreatmentMin} min</span>}
                         </div>
                         {a.status === 'cancelled' && a.cancelReason && <div className="muted small mt-4">{a.cancelReason}</div>}
@@ -304,6 +320,7 @@ export function TodayBoard({ embedded = false }) {
                               {busy === `${a.id}:${x}` ? '…' : ACTION_LABEL[x]}
                             </button>
                           ))}
+                          {a.status === 'arrived' && a.actions.length > 0 && <button type="button" className="btn sm" disabled={!!busy} onClick={() => call(a)} aria-label={`Call ${a.patient.name}`}>{busy === `${a.id}:call` ? '…' : a.calledAt ? 'Call again' : 'Call'}</button>}
                           {!data.clinicalRecords && a.status === 'completed' && data.canBill && <Link className="btn sm" to={to(`patients/${a.patient.id}/invoice`)} aria-label={`Bill ${a.patient.name}`}>Bill</Link>}
                           {data.clinicalRecords && (a.visit || a.actions.includes('check_in')) && (a.visit?.signed && !a.visit.closed
                             ? <Link className="btn sm primary" to={to(`visits/${a.id}`)} aria-label={`Bill ${a.patient.name}`}>Bill</Link>

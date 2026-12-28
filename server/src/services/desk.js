@@ -14,6 +14,7 @@ import { uploadUrl } from '../config.js';
 import { assignPractitioner, clinicNow, combineServices, clinicalRecordsOn, depositFor, freeRoom, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
 import { initials, titleOf, whenLabel } from './portal.js';
 import { formsDueFor } from './clinicForms.js';
+import { giveToken } from './waitingRoom.js';
 import { messageSettings, queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
 import { patientBrief, statusLabel } from './patients.js';
 import { ownIds } from './ownScope.js';
@@ -433,6 +434,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
           JSON.stringify(original?.terms ?? termsNow(clinic)), overlap, original?.urgent ?? service.kind === 'emergency',
         ],
       )).rows[0]);
+      if (walk) out.at(-1).token = await giveToken(t, clinic, out.at(-1).id);
     }
     if (original) {
       await t.query(
@@ -545,7 +547,7 @@ export async function removeFromWaitlist({ clinic, user }, id) {
 const ACTIONS = {
   check_in: { from: ['confirmed'], to: 'arrived', set: 'arrived_at = now()', label: 'checked in' },
   send_in: { from: ['arrived'], to: 'in_treatment', set: 'started_at = now()', label: 'sent in' },
-  undo_check_in: { from: ['arrived'], to: 'confirmed', set: 'arrived_at = NULL, started_at = NULL', label: 'put back to scheduled' },
+  undo_check_in: { from: ['arrived'], to: 'confirmed', set: 'arrived_at = NULL, started_at = NULL, token = NULL, called_at = NULL', label: 'put back to scheduled' },
   // Only while the clinic keeps no clinical records here: otherwise signing the visit completes it.
   complete: { from: ['arrived', 'in_treatment'], to: 'completed', set: 'completed_at = now()', label: 'completed' },
   leave: { from: ['arrived'], to: 'cancelled', set: `cancelled_at = now(), cancelled_by = 'patient'`, label: 'marked as left' },
@@ -589,7 +591,7 @@ async function dropEmptyVisit(t, a) {
   if (!v) return;
   const filled = (x) => (Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : String(x ?? '').trim()) > 0 || (typeof x === 'string' && x.trim() !== '');
   const used = v.signed_at || [v.complaint, v.history, v.notes, v.vitals, v.diagnoses, v.prescription, v.procedure_draft].some(filled)
-    || (await t.query('SELECT 1 FROM patient_documents WHERE visit_id = $1 UNION ALL SELECT 1 FROM treatment_plans WHERE visit_id = $1 LIMIT 1', [v.id])).rows.length;
+    || (await t.query('SELECT 1 FROM patient_documents WHERE visit_id = $1 UNION ALL SELECT 1 FROM treatment_plans WHERE visit_id = $1 UNION ALL SELECT 1 FROM lab_orders WHERE visit_id = $1 UNION ALL SELECT 1 FROM referrals WHERE visit_id = $1 LIMIT 1', [v.id])).rows.length;
   if (used) throw new HttpError(409, 'VISIT_STARTED', 'Something was already recorded in this visit, so the check-in can’t be undone.');
   await t.query('DELETE FROM visits WHERE id = $1', [v.id]);
 }
@@ -650,7 +652,8 @@ export async function setStatus({ clinic, user, ip }, id, body) {
       }
       await t.query(`UPDATE appointments SET cancel_reason = $2, deposit_outcome = $3 WHERE id = $1`, [a.id, reason, depositOutcome]);
     }
-    const row = (await t.query(`UPDATE appointments SET status = $2, ${act.set ? `${act.set}, ` : ''}updated_at = now() WHERE id = $1 RETURNING *`, [a.id, act.to])).rows[0];
+    let row = (await t.query(`UPDATE appointments SET status = $2, ${act.set ? `${act.set}, ` : ''}updated_at = now() WHERE id = $1 RETURNING *`, [a.id, act.to])).rows[0];
+    if (body.action === 'check_in') row = { ...row, token: await giveToken(t, clinic, a.id) };
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: `appointment.${body.action}`, clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip,
       meta: { ref: a.ref, from: a.status, to: act.to, ...(reason ? { reason } : {}), ...(depositOutcome ? { deposit: depositOutcome } : {}), ...(charged ? { charged } : {}) },
@@ -660,7 +663,19 @@ export async function setStatus({ clinic, user, ip }, id, body) {
   });
   const sent = body.action === 'cancel' ? (await sendForAppointment(clinic, 'booking_cancelled', out.row.id)).sent : undefined;
   if (body.action === 'cancel') await offerFreedTime(clinic.id, out.row);
-  return { status: out.row.status, statusLabel: statusLabel(out.row.status), depositOutcome: out.depositOutcome, ...(out.charged ? { charged: out.charged } : {}), ...(sent ? { sent } : {}) };
+  return { status: out.row.status, statusLabel: statusLabel(out.row.status), token: out.row.token, depositOutcome: out.depositOutcome, ...(out.charged ? { charged: out.charged } : {}), ...(sent ? { sent } : {}) };
+}
+
+/** POST /appointments/:id/call: the patient is called from the waiting room; the queue shows when, so nobody calls twice. */
+export async function callPatient({ clinic, user, ip }, id) {
+  const mayDo = await mayOf(user);
+  const a = await loadAppt(clinic, id);
+  const may = mayDo(a.practitioner_id);
+  if (!may.manage && !may.checkIn) throw new HttpError(403, 'FORBIDDEN', 'You can only call your own patients.');
+  const row = (await query(`UPDATE appointments SET called_at = now(), updated_at = now() WHERE id = $1 AND status = 'arrived' RETURNING called_at`, [a.id])).rows[0];
+  if (!row) throw new HttpError(409, 'WRONG_STATUS', `This appointment is ${statusLabel(a.status).toLowerCase()}, so the patient can’t be called.`);
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'appointment.called', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
+  return { calledAt: row.called_at };
 }
 
 export async function setDeskNote({ clinic, user, ip }, id, body) {
@@ -680,7 +695,7 @@ const DAY_SELECT = `
   SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, coalesce(u.display_name, u.name) AS practitioner,
          p.name AS patient, p.patient_no, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.conditions, p.account_id AS patient_account, cp.alerts,
          cp.created_at AS patient_since, b.name AS booked_by_name,
-         (SELECT json_build_object('signed', v.signed_at IS NOT NULL, 'closed', v.closed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit,
+         (SELECT json_build_object('signed', v.signed_at IS NOT NULL, 'closed', v.closed_at IS NOT NULL, 'ready', v.ready_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit,
          (SELECT json_build_object('amount', pp.amount, 'status', pp.status) FROM patient_payments pp
            WHERE pp.appointment_id = a.id AND pp.kind = 'deposit' AND pp.status IN ('paid', 'pending', 'refunded') ORDER BY pp.created_at DESC LIMIT 1) AS payment
     FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
@@ -713,6 +728,8 @@ function apptJson(r, clinic, data, today, mayDo = null) {
     series: r.series_of ? `${r.series_no} of ${r.series_of}` : null,
     deposit: r.payment ? { amount: Number(r.payment.amount), status: r.payment.status } : null,
     waitingMin: r.status === 'arrived' ? minutesSince(r.arrived_at) : null,
+    // The waiting room: the number given at check-in, when they were last called, and the nurse's "ready".
+    token: r.token ?? null, calledAt: r.status === 'arrived' && r.called_at ? whenOf(clinic, r.called_at).time : null, ready: r.status === 'arrived' && !!r.visit?.ready,
     inTreatmentMin: r.status === 'in_treatment' ? minutesSince(r.started_at) : null,
     cancelReason: r.cancel_reason, holdMinutes: held ? Math.max(0, Math.ceil((new Date(r.hold_expires_at).getTime() - now) / 60_000)) : null,
     actions: held ? [] : actionsFor(r, clinic, mayDo?.(r.practitioner_id)),
@@ -721,7 +738,8 @@ function apptJson(r, clinic, data, today, mayDo = null) {
   };
 }
 
-async function dayAppointments(clinic, date, limit, data, { withHolds = false, user } = {}) {
+/** The appointments of one day, or of `date` to `last`. */
+async function dayAppointments(clinic, date, limit, data, { withHolds = false, user, last = date } = {}) {
   const mayDo = await mayOf(user);
   const tz = clinic.timezone || 'UTC';
   const { rows } = await query(
@@ -731,7 +749,7 @@ async function dayAppointments(clinic, date, limit, data, { withHolds = false, u
         AND NOT (a.status = 'cancelled' AND a.cancel_reason = 'Rescheduled')
         AND ($4::uuid[] IS NULL OR a.practitioner_id = ANY($4))
       ORDER BY a.starts_at, a.created_at`,
-    [clinic.id, zonedInstant(date, '00:00', tz), zonedInstant(addDays(date, 1), '00:00', tz), limit, withHolds],
+    [clinic.id, zonedInstant(date, '00:00', tz), zonedInstant(addDays(last, 1), '00:00', tz), limit, withHolds],
   );
   return rows.map((r) => apptJson(r, clinic, data, date, mayDo));
 }
@@ -931,6 +949,38 @@ export async function calendarWeek(clinic, user, q) {
   return {
     view: 'week', date: asked, start, end: dates[6], today: now.date, nowMin: dates.includes(now.date) ? now.minutes : null, by, who, options,
     from, to: Math.max(to, from + 60), days, cancelReasons: DESK_CANCEL_REASONS,
+    canBook: !!user.permissions?.['appointments.manage'] && user.permissions['appointments.manage'] !== 'none',
+  };
+}
+
+/** Calendar, one month: whole weeks from Monday, each day with its bookings, for everyone or one practitioner or room. */
+export async function calendarMonth(clinic, user, q) {
+  const limit = await limitOf(user, calendarScope(user));
+  const now = clinicNow(clinic);
+  const asked = q.date && DATE.test(q.date) ? q.date : now.date;
+  const month = asked.slice(0, 7);
+  const monday = (d) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const start = monday(`${month}-01`);
+  const lastDay = addDays(`${addDays(`${month}-01`, 31).slice(0, 7)}-01`, -1);
+  const end = addDays(monday(lastDay), 6);
+  const by = q.by === 'room' ? 'room' : 'practitioner';
+  const data = await loadDesk(clinic, start, end);
+  const rooms = [...data.rooms.values()].filter((r) => r.is_active).sort((a, b) => a.name.localeCompare(b.name));
+  const options = by === 'room' ? rooms.map((r) => ({ id: r.id, name: r.name })) : data.practitioners.filter((p) => mayTouch(limit, p.id)).map((p) => ({ id: p.id, name: practitionerName(p) }));
+  const who = options.some((o) => o.id === q.who) ? q.who : '';
+  const all = (await dayAppointments(clinic, start, limit, data, { user, last: end }))
+    .filter((a) => a.status !== 'cancelled' && (by === 'room' ? (who ? a.roomIds.includes(who) : a.roomIds.length > 0) : !who || a.practitionerId === who));
+  const byDay = Map.groupBy(all, (a) => a.date);
+  const days = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const holiday = data.holidays.get(d) ?? null;
+    days.push({
+      date: d, label: dayLabel(d), inMonth: d.startsWith(month), holiday: holiday ? { name: holiday.name, closed: !holiday.open_from } : null,
+      appointments: (byDay.get(d) ?? []).map((a) => ({ id: a.id, date: d, time: a.time, status: a.status, statusLabel: a.statusLabel, patient: a.patient, service: a.service, practitioner: a.practitioner })),
+    });
+  }
+  return {
+    view: 'month', date: asked, start, end, today: now.date, by, who, options, days, cancelReasons: DESK_CANCEL_REASONS,
     canBook: !!user.permissions?.['appointments.manage'] && user.permissions['appointments.manage'] !== 'none',
   };
 }

@@ -11,7 +11,8 @@ import { SignedIn } from './My.jsx';
 const shortDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short' }) : '');
 const longDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const BADGE = { paid: 'ok', partially_paid: 'warn', unpaid: 'danger', refunded: 'muted', part_refunded: 'muted' };
-const RECORD_ICON = { visit: ['stethoscope', 'teal'], form: ['clipboard', 'violet'], document: ['file', 'blue'] };
+const RECORD_ICON = { visit: ['stethoscope', 'teal'], form: ['clipboard', 'violet'], document: ['file', 'blue'], lab: ['activity', 'rose'] };
+const RECORD_PATH = { visit: 'visits', form: 'forms', lab: 'lab' };
 
 export function MyBills() {
   return (
@@ -166,7 +167,7 @@ function Bills() {
                     <div className="pt-row-side">
                       {r.type === 'document'
                         ? <a className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${r.id}`} target="_blank" rel="noopener" aria-label={`Open ${r.title}`}>Open</a>
-                        : <Link className="pt-pill-link" to={`/my/records/${r.type === 'visit' ? 'visits' : 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
+                        : <Link className="pt-pill-link" to={`/my/records/${RECORD_PATH[r.type] ?? 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
                     </div>
                   </div>
                 ))}
@@ -479,12 +480,60 @@ function VisitRecord() {
               <h2 className="pt-h2 mt-0">Prescription</h2>
               <ul className="pt-rx">
                 {v.prescription.map((r, i) => (
-                  <li key={i}><b>{r.medicine}</b>{[r.dose, r.frequency, r.duration].some(Boolean) && <span className="muted"> · {[r.dose, r.frequency, r.duration].filter(Boolean).join(' · ')}</span>}</li>
+                  <li key={i}><b>{r.medicine}</b>{[r.dose, r.route, r.frequency, r.duration].some(Boolean) && <span className="muted"> · {[r.dose, r.route, r.frequency, r.duration].filter(Boolean).join(' · ')}</span>}{r.instructions && <span className="muted small block">{r.instructions}</span>}</li>
                 ))}
               </ul>
             </div>
           )}
           <p className="muted small">Questions about this visit? Call {v.clinic}{v.phone ? ` on ${v.phone}` : ''}.</p>
+        </section>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- lab results
+export function MyLabResult() {
+  return (
+    <SignedIn title="Results" subtitle={'\u00a0'} back="/my/bills">
+      <LabResult />
+    </SignedIn>
+  );
+}
+
+function LabResult() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/records/lab/${id}`);
+  const r = data?.result;
+  return (
+    <PortalPage title="Test results" subtitle={r ? `${r.clinic} · ${r.patient}` : '\u00a0'} back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Skeleton kind="detail" />}
+      {r && (
+        <section className="pt-card pt-stack">
+          <dl className="pt-facts">
+            <div><dt>Date</dt><dd>{longDate(r.date)}</dd></div>
+            <div><dt>Order</dt><dd>{r.number}</dd></div>
+            {r.correctedOn && <div><dt>Corrected on</dt><dd>{longDate(r.correctedOn)}</dd></div>}
+          </dl>
+          {r.tests.map((t, i) => (
+            <div key={i}>
+              <h2 className="pt-h2 mt-0">{t.name}</h2>
+              {t.results.length > 0 && (
+                <ul className="pt-lab">
+                  {t.results.map((x) => (
+                    <li key={x.name}>
+                      <span>{x.name}{x.range && <small className="muted">Normal: {x.range} {x.unit}</small>}</span>
+                      <b>{x.value} {x.unit}{x.flag && x.flag !== 'normal' && <span className={`badge ${x.flag === 'critical' ? 'danger' : 'warn'}`}>{x.flagLabel}</span>}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {t.comment && <p className="pt-lab-note">{t.comment}</p>}
+            </div>
+          ))}
+          {r.files.map((f) => <a key={f.id} className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${f.id}`} target="_blank" rel="noopener">Open {f.title}</a>)}
+          <p className="muted small">Your practitioner can tell you what these results mean for you. Call {r.clinic}{r.phone ? ` on ${r.phone}` : ''}.</p>
         </section>
       )}
     </PortalPage>

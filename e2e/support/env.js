@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SERVER_DIR = path.join(ROOT, 'server');
 export const CLIENT_DIR = path.join(ROOT, 'client');
-export const OUTBOX_DIR = path.join(SERVER_DIR, '.outbox');
 
 function devDatabaseUrl() {
   const file = path.join(SERVER_DIR, '.env');
@@ -39,6 +38,8 @@ if (!/(_e2e|_test)$/.test(databaseName)) {
 const apiPort = Number(process.env.E2E_API_PORT || 4101);
 const webPort = Number(process.env.E2E_WEB_PORT || 5180);
 const clamdPort = Number(process.env.E2E_CLAMD_PORT || apiPort + 1000);
+// Test emails, apart from a dev setup's and from another run at the same time (each run has its own database).
+export const OUTBOX_DIR = path.join(SERVER_DIR, '.outbox', databaseName);
 
 export const E2E = {
   databaseUrl,
@@ -67,7 +68,8 @@ export const SERVER_ENV = {
   CLINIC_APP_URL: E2E.webUrl,
   ROOT_DOMAIN: '', // as when running locally: clinics are at CLINIC_APP_URL/clinic/<slug>
   SECURITY_ALERT_EMAIL,
-  SMTP_HOST: '', // emails go to server/.outbox, where the tests read reset links
+  SMTP_HOST: '', // emails go to OUTBOX_DIR, where the tests read reset links
+  OUTBOX_DIR,
   SMS_PROVIDER: 'dev-log',
   WHATSAPP_PROVIDER: 'dev-log',
   MESSAGE_SCHEDULER: 'off', // the tests send due reminders on demand (POST messages/run-due)

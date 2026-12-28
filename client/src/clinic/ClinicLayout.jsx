@@ -18,7 +18,7 @@ import TwoStepOn from './TwoStepOn.jsx';
 /**
  * The menu. `perm`: the permission an item needs (see server/src/lib/clinicRoles.js); `practitioner`: only for people
  * who see patients; `dashboard`: everyone (each role sees its own figures). `match`: the path prefix that marks it
- * active. `icon`: its name in components/Icon.jsx. A group without a `section` has no heading.
+ * active. `icon`: its name in components/Icon.jsx. `module`: hidden when that part of the workspace is off (Setup → Modules). A group without a `section` has no heading.
  */
 export const NAV = [
   {
@@ -41,7 +41,7 @@ export const NAV = [
     items: [
       { path: 'patients', label: 'Patients', icon: 'users', perm: 'patients.view' },
       { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
-      { path: 'today', label: 'Today', icon: 'sun', end: true },
+      { path: 'today', label: 'Today', icon: 'sun', end: true, when: (u) => granted(u.permissions?.['calendar.view']) || u.canManageSetup },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'leave', label: 'Leave', icon: 'sunrise' },
     ],
@@ -58,9 +58,26 @@ export const NAV = [
   {
     section: 'Clinical',
     items: [
-      { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', perm: 'patients.view', records: true },
+      { path: 'visit-steps', label: 'Visit steps map', icon: 'activity', when: (u) => granted(u.permissions?.['patients.view']) && granted(u.permissions?.['calendar.view']), records: true },
       { path: 'my-visits', label: 'My visits', icon: 'stethoscope', when: seesVisits, records: true },
       { path: 'treatment-plans', label: 'Treatment plans', icon: 'clipboard', perm: 'clinical.write', records: true },
+      { path: 'referrals', label: 'Referrals', icon: 'transfer', perm: 'clinical.view', records: true },
+    ],
+  },
+  {
+    section: 'Lab',
+    items: [
+      { path: 'lab/orders', label: 'Lab orders', icon: 'chart', when: seesLab, module: 'lab' },
+      { path: 'lab/tests', label: 'Test list', icon: 'listChecks', when: (u) => u.permissions?.['lab.orders'] === 'full' || u.permissions?.['setup.manage'] === true, module: 'lab' },
+    ],
+  },
+  {
+    section: 'Pharmacy',
+    items: [
+      { path: 'prescriptions', label: 'Prescriptions', icon: 'file', when: (u) => granted(u.permissions?.['pharmacy.dispense']) || granted(u.permissions?.['clinical.view']), module: 'pharmacy' },
+      { path: 'stock', label: 'Stock', icon: 'stack', perm: 'pharmacy.stock', module: 'pharmacy' },
+      { path: 'purchase-orders', label: 'Purchase orders', icon: 'download', when: (u) => granted(u.permissions?.['pharmacy.stock']) || granted(u.permissions?.['finance.approve']), module: 'pharmacy' },
+      { path: 'suppliers', label: 'Suppliers', icon: 'building', perm: 'pharmacy.stock', module: 'pharmacy' },
     ],
   },
   {
@@ -70,12 +87,15 @@ export const NAV = [
       { path: 'invoices', label: 'Invoices', icon: 'receipt', perm: 'billing.invoices' },
       { path: 'collections', label: 'Collections', icon: 'card', when: seesMoney },
       { path: 'refund-approvals', label: 'Refund approvals', icon: 'refund', when: seesMoney },
+      { path: 'expenses', label: 'Expenses', icon: 'cash', when: (u) => granted(u.permissions?.['finance.expenses']) || granted(u.permissions?.['finance.approve']), module: 'expenses' },
+      { path: 'approvals', label: 'Approvals', icon: 'clipboardCheck', perm: 'finance.approve' },
     ],
   },
   {
     section: 'Review',
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
+      { path: 'finance', label: 'Finance summary', icon: 'billDuo', when: (u) => u.permissions?.['reports.view'] === 'all' && (u.permissions?.['finance.expenses'] === 'all' || granted(u.permissions?.['finance.approve'])), module: 'expenses' },
       { path: 'tasks/reports', label: 'Task reports', icon: 'clipboard', when: (u) => u.tracksTeam || granted(u.permissions?.['reports.view']) },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
@@ -84,8 +104,13 @@ export const NAV = [
 
 /** My visits: practitioners, and the nurses and assistants who work with them. */
 function seesVisits(u) { return u.isPractitioner || (granted(u.permissions?.['clinical.vitals']) && u.role !== 'owner'); }
+/** Lab orders: the lab, whoever collects samples, and those who may read clinical records. */
+function seesLab(u) { return ['lab.orders', 'lab.verify', 'clinical.view'].some((k) => granted(u.permissions?.[k])); }
 /** The whole clinic's collections and refunds (server: billing.js seesAll). */
 function seesMoney(u) { return granted(u.permissions?.['billing.invoices']) && (granted(u.permissions?.['billing.refunds']) || u.permissions?.['calendar.view'] === 'all'); }
+
+/** Roles without patients that still have something to look up. */
+const SEARCHES = ['billing.invoices', 'lab.orders', 'lab.verify', 'pharmacy.dispense', 'pharmacy.stock', 'finance.approve'];
 
 /** A permission is granted when it is anything but "not allowed" (false, 'none' or a 0% limit). */
 export const granted = (v) => v !== false && v !== 'none' && v !== 0 && v != null;
@@ -134,19 +159,47 @@ function usePopover() {
   return { open, setOpen, ref };
 }
 
-/** Patient search by name, mobile or patient ID: opens the record. Enter opens the first match. */
-function PatientSearch() {
+/** Documents and medicines matching `q` (server: services/search.js). */
+function useRecordSearch(q) {
+  const { api } = useClinic();
+  const [state, setState] = useState({ groups: [], busy: false });
+  const seq = useRef(0);
+  useEffect(() => {
+    const n = ++seq.current;
+    const text = q.trim();
+    if (text.length < 2) {
+      setState({ groups: [], busy: false });
+      return undefined;
+    }
+    setState((s) => ({ ...s, busy: true }));
+    const t = setTimeout(() => api(`/search?q=${encodeURIComponent(text)}`).then(
+      (r) => n === seq.current && setState({ groups: r.groups, busy: false }),
+      () => n === seq.current && setState({ groups: [], busy: false }),
+    ), 200);
+    return () => clearTimeout(t);
+  }, [q, api]);
+  return state;
+}
+
+/**
+ * Search: patients by name, mobile or patient ID, and documents by number (invoice, lab order, prescription, purchase
+ * order). Someone who can't open patients finds their own work's documents. Enter opens the first match.
+ */
+function TopSearch() {
   const { user, to } = useClinic();
   const navigate = useNavigate();
   const location = useLocation();
   const [q, setQ] = useState('');
   const { open, setOpen, ref } = usePopover();
-  const found = usePatientSearch(q);
+  const patients = granted(user.permissions?.['patients.view']);
+  const found = usePatientSearch(patients ? q : '');
+  const records = useRecordSearch(q);
   useEffect(() => {
     setQ('');
     setOpen(false);
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!granted(user.permissions?.['patients.view'])) return null;
+  if (!patients && !SEARCHES.some((k) => granted(user.permissions?.[k]))) return null;
+  const first = found.patients[0] ? `patients/${found.patients[0].id}` : records.groups[0]?.items[0]?.path;
   const ready = q.trim().length >= 2;
   return (
     <div className="topbar-search" ref={ref}>
@@ -156,15 +209,15 @@ function PatientSearch() {
         value={q}
         onChange={(e) => { setQ(e.target.value.replace(/^\s+/, '')); setOpen(true); }}
         onFocus={() => q && setOpen(true)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && found.patients[0]) navigate(to(`patients/${found.patients[0].id}`)); }}
-        placeholder="Search patients by name, mobile or patient ID"
-        aria-label="Search patients"
+        onKeyDown={(e) => { if (e.key === 'Enter' && first) navigate(to(first)); }}
+        placeholder={patients ? 'Search patients, or a document number' : 'Search by number or name'}
+        aria-label={patients ? 'Search patients' : 'Search'}
         aria-expanded={open && !!q}
         aria-controls="patient-search-results"
       />
       {open && ready && (
         <div className="topbar-pop search-pop" id="patient-search-results">
-          {found.patients.length ? (
+          {found.patients.length > 0 && (
             <ul aria-label="Matching patients">
               {found.patients.slice(0, 8).map((p) => (
                 <li key={p.id}>
@@ -172,7 +225,16 @@ function PatientSearch() {
                 </li>
               ))}
             </ul>
-          ) : <p className="topbar-pop-empty" role="status">{found.busy ? 'Searching…' : 'No patients match.'}</p>}
+          )}
+          {records.groups.map((g) => (
+            <div key={g.key}>
+              <h2 className="search-pop-head">{g.label}</h2>
+              <ul aria-label={g.label}>
+                {g.items.map((x) => <li key={x.id}><Link to={to(x.path)}><b>{x.title}</b><span>{x.detail}</span></Link></li>)}
+              </ul>
+            </div>
+          ))}
+          {!first && <p className="topbar-pop-empty" role="status">{found.busy || records.busy ? 'Searching…' : patients ? 'No patients match.' : 'Nothing matches.'}</p>}
         </div>
       )}
     </div>
@@ -263,6 +325,7 @@ function Alerts({ compact = false }) {
               </ul>
             </>
           )}
+          <Link className="alerts-all" to={to('notifications')} onClick={() => setOpen(false)}>All notifications</Link>
         </div>
       )}
     </div>
@@ -283,7 +346,7 @@ function useWide() {
 }
 
 /** Pages that aren't in the menu. */
-const OTHER_PAGES = [['appointments', 'Book appointment'], ['visits', 'Visit']];
+const OTHER_PAGES = [['profile', 'My profile'], ['notifications', 'Notifications'], ['appointments', 'Book appointment'], ['visits', 'Visit']];
 /** The menu's name for the page at `path` (inside the workspace), for the browser tab. */
 const pageLabel = (path) => NAV.flatMap((s) => s.items).filter((i) => path === i.path || path.startsWith(`${i.path}/`))
   .sort((a, b) => b.path.length - a.path.length)[0]?.label ?? OTHER_PAGES.find(([p]) => path.startsWith(p))?.[1];
@@ -344,7 +407,7 @@ export default function ClinicLayout() {
 
   const clinic = info.clinic;
   // CareDayDesk support sees the setup and staff pages only.
-  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!user?.support || ['setup', 'staff'].includes(i.path)) && canSee(user, i) && !(i.records && meta.data?.clinicalRecords === false)) })).filter((s) => s.items.length);
+  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!user?.support || ['setup', 'staff'].includes(i.path)) && canSee(user, i) && !(i.records && meta.data?.clinicalRecords === false) && !(i.module && meta.data?.modules?.[i.module] === false)) })).filter((s) => s.items.length);
   return (
     <div className={`shell clinic-shell${open ? ' nav-open' : ''}`}>
       <aside className="sidebar clinic-sidebar" id="sidebar" aria-label="Main menu">
@@ -367,7 +430,7 @@ export default function ClinicLayout() {
         <div className="sidebar-user">
           <span className="avatar" aria-hidden="true">{initials(user?.name)}</span>
           <div className="sidebar-who">
-            <b>{user?.name}</b>
+            {user?.support ? <b>{user.name}</b> : <Link to={to('profile')} title="My profile"><b>{user?.name}</b></Link>}
             <span>{user?.roleLabel}</span>
           </div>
           {user?.canTurnOnTwoStep && (
@@ -401,7 +464,7 @@ export default function ClinicLayout() {
               <header className="clinic-topbar">
                 {user?.support
                   ? <p className="small"><b>Support access, view only</b> until {new Date(user.support.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
-                  : <PatientSearch />}
+                  : <TopSearch />}
                 {wide && <div className="clinic-topbar-right"><Alerts /></div>}
               </header>
             </div>

@@ -5,6 +5,7 @@
 // emergency department. A clinic is not an emergency department: every screen shows the number of its country.
 import { z } from 'zod';
 import { query, tx } from '../db.js';
+import { giveToken } from './waitingRoom.js';
 import { audit } from '../lib/audit.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
@@ -304,6 +305,7 @@ export async function bookUrgent({ clinic, user, ip }, body) {
         JSON.stringify(termsNow(clinic)), overlap,
       ],
     )).rows[0];
+    if (here) a.token = await giveToken(t, clinic, a.id);
     await settleWaitlist(t, a);
     await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [clinic.id, patient.id]);
     if (request) {

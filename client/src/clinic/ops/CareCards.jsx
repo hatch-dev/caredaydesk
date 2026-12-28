@@ -1,0 +1,190 @@
+// What the visit and the patient record show of the lab, the pharmacy and referrals, and the forms to order tests, to
+// write the rows of a prescription and to change one after signing.
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
+import { useClinic, useClinicData } from '../session.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
+import { CardTitle, FieldError } from '../visit/visitKit.jsx';
+import { Flag, LabStatus, RxStatus, plural, useAct, useMoney, useWhen } from './opsKit.jsx';
+import MedicineSearch from './MedicineSearch.jsx';
+import { ReferForm, ReferralList } from './Referrals.jsx';
+
+export function OrderTests({ patient, appointmentId, onClose, onDone }) {
+  const { to } = useClinic();
+  const { data, error } = useClinicData(`/patients/${patient.id}/lab-form`);
+  const act = useAct();
+  const money = useMoney();
+  const [picked, setPicked] = useState([]);
+  const [q, setQ] = useState('');
+  const [urgent, setUrgent] = useState(false);
+  const [note, setNote] = useState('');
+  const send = async () => {
+    const r = await act.run('order', `/patients/${patient.id}/lab-orders`, { tests: picked, priority: urgent ? 'urgent' : 'routine', note, ...(appointmentId ? { appointmentId } : {}) });
+    if (r) onDone(`${r.number} is sent to the lab.`);
+  };
+  const shown = (data?.tests ?? []).filter((t) => t.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Modal wide title={`Order tests for ${patient.name}`} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!picked.length || !!act.busy} onClick={send}>{act.busy ? 'Sending…' : picked.length ? `Order ${plural(picked.length, 'test')}` : 'Order tests'}</button></>}>
+      <ErrorBox error={error} />
+      {!data && !error && <Loading />}
+      {data && (data.tests.length === 0 ? (
+        <p className="alert info">The test list is empty. {data.canAddTests ? <Link to={to('lab/tests')}>Add tests</Link> : 'Ask the lab or a manager to add the tests your clinic does.'}</p>
+      ) : (
+        <>
+          {data.tests.length > 8 && <input className="input" type="search" aria-label="Search tests" placeholder="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />}
+          <div className="op-tests" role="group" aria-label="Tests">
+            {shown.map((t) => (
+              <label key={t.id} className="check">
+                <input type="checkbox" checked={picked.includes(t.id)} onChange={() => { setPicked((x) => (x.includes(t.id) ? x.filter((y) => y !== t.id) : [...x, t.id])); act.clear('tests'); }} />
+                <span><span className="title">{t.name}</span><span className="desc">{[t.category === 'imaging' ? 'Imaging' : t.sampleType, t.preparation, t.price != null && money(t.price)].filter(Boolean).join(' · ')}</span></span>
+              </label>
+            ))}
+            {!shown.length && <p className="muted small">No tests match.</p>}
+          </div>
+          <FieldError error={act.errors.tests} />
+          <Field label="Note for the lab (optional)" error={act.errors.note} htmlFor="lo-note" className="mt-12"><input id="lo-note" className="input" maxLength={500} placeholder="What you are looking for" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <label className="check mt-12"><input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} /><span className="title">Urgent</span></label>
+        </>
+      ))}
+      <ErrorBox error={act.failure} />
+    </Modal>
+  );
+}
+
+/** The patient's lab orders. In a visit (`appointmentId`) a new order belongs to that visit. Loads on its own, so ordering doesn't touch the note being written. */
+export function LabCard({ patient, appointmentId = null, canOrder }) {
+  const { to } = useClinic();
+  const when = useWhen();
+  const { data, error, reload } = useClinicData(`/lab/orders?patient=${patient.id}`);
+  const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const orders = data?.orders ?? [];
+  return (
+    <section className="card rec-card" aria-labelledby="lab-title">
+      <CardTitle id="lab-title" icon="activity" tone="violet" title="Lab tests" sub={data && !orders.length ? 'None ordered.' : null}>
+        {canOrder && <button type="button" className="btn sm" onClick={() => { setNotice(null); setOpen(true); }}>+ Order tests</button>}
+      </CardTitle>
+      <ErrorBox error={error} onRetry={reload} />
+      {notice && <p className="alert success" role="status">{notice}</p>}
+      {orders.length > 0 && (
+        <ul className="rec-rows">
+          {orders.slice(0, appointmentId ? 6 : 200).map((o) => (
+            <li key={o.id}>
+              <span><Link to={to(`lab/orders/${o.id}`)}><b>{o.tests.join(', ')}</b></Link><span className="muted small block">{o.number} · {when(o.orderedAt)}</span></span>
+              <span className="op-badges">{o.flags && <Flag flag={o.flags.flag} label={o.flags.label} />}<LabStatus o={o} /></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <OrderTests patient={patient} appointmentId={appointmentId} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setNotice(m); reload(); }} />}
+    </section>
+  );
+}
+
+export function RxCard({ patient }) {
+  const { to } = useClinic();
+  const when = useWhen();
+  const { data, error, reload } = useClinicData(`/prescriptions?patient=${patient.id}`);
+  const list = data?.prescriptions ?? [];
+  return (
+    <section className="card rec-card" aria-labelledby="rxs-title">
+      <CardTitle id="rxs-title" icon="file" tone="teal" title="Prescriptions" sub={data && !list.length ? 'None yet. They are written in a visit.' : null} />
+      <ErrorBox error={error} onRetry={reload} />
+      {list.length > 0 && (
+        <ul className="rec-rows">
+          {list.map((x) => (
+            <li key={x.id}>
+              <span><Link to={to(`prescriptions/${x.id}`)}><b>{x.items.map((i) => i.medicine).join(', ')}</b></Link><span className="muted small block">{x.number} · {when(x.signedAt)} · {x.practitioner}</span></span>
+              <RxStatus x={x} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Referrals of a patient. */
+export function ReferralsCard({ patient, appointmentId = null, canRefer }) {
+  const { data, error, reload } = useClinicData(`/referrals?patient=${patient.id}`);
+  const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const list = data?.referrals ?? [];
+  return (
+    <section className="card rec-card" aria-labelledby="ref-title">
+      <CardTitle id="ref-title" icon="transfer" tone="amber" title="Referrals" sub={data && !list.length ? 'None yet.' : null}>
+        {canRefer && <button type="button" className="btn sm" onClick={() => { setNotice(null); setOpen(true); }}>Refer</button>}
+      </CardTitle>
+      <ErrorBox error={error} onRetry={reload} />
+      {notice && <p className="alert success" role="status">{notice}</p>}
+      {list.length > 0 && <ReferralList list={list} clinic={data.clinic} hidePatient onChanged={async (m) => { setNotice(m); await reload(); }} />}
+      {open && <ReferForm patient={patient} appointmentId={appointmentId} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setNotice(m); reload(); }} />}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- writing a prescription
+export const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '', route: '', quantity: '', instructions: '' };
+const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', duration: 'For how long', route: 'How to take', quantity: 'Quantity', instructions: 'Instructions' };
+const RX_PH = { medicine: 'e.g. Amoxicillin', dose: 'e.g. 500 mg', frequency: 'e.g. Twice a day', duration: 'e.g. 5 days', quantity: 'e.g. 10', instructions: 'e.g. After food' };
+
+/** The rows of a prescription. Medicines on the clinic's list are suggested; anything else can still be typed. */
+export function RxRows({ rows, routes = [], errors, onChange, locked = false }) {
+  const meta = useClinicMeta();
+  const suggest = meta.modules?.pharmacy !== false && !locked;
+  const set = (i, patch, k) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)), `prescription.${i}.${k}`);
+  return (
+    <ol className="cs-rx">
+      {rows.map((r, i) => (
+        // eslint-disable-next-line react/no-array-index-key
+        <li key={i}>
+          <span className="cs-rx-no" aria-hidden="true">{i + 1}</span>
+          <div className="cs-rx-fields">
+            {Object.keys(EMPTY_RX).map((k) => {
+              const props = { 'aria-label': `${RX_LABEL[k]} ${i + 1}`, maxLength: k === 'instructions' ? 300 : 120, placeholder: RX_PH[k] };
+              return (
+                <div key={k} className={`cs-rx-field rx-${k}`}>
+                  <span className="cs-rx-label" aria-hidden="true">{RX_LABEL[k]}</span>
+                  {k === 'medicine' && suggest ? (
+                    <MedicineSearch inputProps={props} placeholder={RX_PH.medicine} value={r.medicine ?? ''} onText={(v) => set(i, { medicine: v, medicineId: undefined }, k)} onPick={(m) => set(i, { medicine: m.name, medicineId: m.id }, k)} />
+                  ) : k === 'route' ? (
+                    <select className="input" aria-label={props['aria-label']} value={r.route ?? ''} onChange={(e) => set(i, { route: e.target.value }, k)}><option value="">Not said</option>{routes.map((x) => <option key={x}>{x}</option>)}</select>
+                  ) : <input className="input" {...props} inputMode={k === 'quantity' ? 'decimal' : undefined} value={r[k] ?? ''} onChange={(e) => set(i, { [k]: e.target.value }, k)} />}
+                  <FieldError error={errors[`prescription.${i}.${k}`]} />
+                </div>
+              );
+            })}
+          </div>
+          {!locked && <button type="button" className="btn sm cs-rx-x" aria-label={`Remove medicine ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>×</button>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** After signing: a new prescription takes the place of the one in force, with the reason. */
+export function RevisePrescription({ appointmentId, routes, inForce, onClose, onDone }) {
+  const now = useClinicData(inForce ? `/prescriptions/${inForce.id}` : null);
+  if (inForce && !now.data) return now.error ? <ErrorBox error={now.error} /> : null;
+  const start = (now.data?.items ?? []).map((i) => ({ ...EMPTY_RX, ...Object.fromEntries(Object.keys(EMPTY_RX).map((k) => [k, i[k] ?? ''])), medicineId: i.listed?.id }));
+  return <ReviseForm {...{ appointmentId, routes, inForce, onClose, onDone, start }} />;
+}
+function ReviseForm({ appointmentId, routes, inForce, onClose, onDone, start }) {
+  const [rows, setRows] = useState(start.length ? start : [{ ...EMPTY_RX }]);
+  const [reason, setReason] = useState('');
+  const act = useAct();
+  const save = async () => {
+    const r = await act.run('rx', `/visits/${appointmentId}/prescription`, { prescription: rows, reason });
+    if (r) onDone(inForce ? 'The new prescription replaces the earlier one.' : 'The prescription is saved.');
+  };
+  return (
+    <Modal wide title={inForce ? 'Change the prescription' : 'Write a prescription'} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : 'Sign prescription'}</button></>}>
+      {inForce && <p className="muted small mb-16">The one in force is kept on the record as replaced.</p>}
+      <RxRows rows={rows} routes={routes} errors={act.errors} onChange={(v, k) => { setRows(v); if (k) act.clear(k); }} />
+      <button type="button" className="btn sm mt-12" onClick={() => setRows((x) => [...x, { ...EMPTY_RX }])}>+ Add medicine</button>
+      {inForce && <Field label="Why is it changed?" error={act.errors.reason} htmlFor="rx-why" className="mt-12"><input id="rx-why" className="input" maxLength={200} value={reason} onChange={(e) => { setReason(e.target.value); act.clear('reason'); }} /></Field>}
+      <ErrorBox error={act.failure} />
+    </Modal>
+  );
+}

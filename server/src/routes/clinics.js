@@ -327,7 +327,7 @@ router.delete('/clinics/:id', async (req, res) => {
   if (confirmSlug !== c.slug) throw validationError({ confirmSlug: `Type ${c.slug} to confirm` });
   let files = [];
   await tx(async (t) => {
-    files = (await t.query('SELECT storage_key FROM patient_documents WHERE clinic_id = $1', [c.id])).rows.map((r) => r.storage_key);
+    files = (await t.query(`SELECT storage_key FROM patient_documents WHERE clinic_id = $1 UNION ALL SELECT file->>'storageKey' FROM expenses WHERE clinic_id = $1 AND file IS NOT NULL`, [c.id])).rows.map((r) => r.storage_key);
     await audit(
       { actorId: req.admin.id, action: 'clinic.deleted', targetType: 'clinic', targetId: c.id, meta: { name: c.display_name, slug: c.slug }, ip: clientIp(req) },
       t,
