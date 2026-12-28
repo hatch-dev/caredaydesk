@@ -125,9 +125,9 @@ router.post('/holds/:id/details', async (req, res) => {
 // ---------------------------------------------------------------- sign-in with email and password
 const ctxOf = (req) => ({ ip: clientIp(req), userAgent: req.get('user-agent') });
 router.post('/auth/login', async (req, res) => {
-  const { token, mustChangePassword } = await login(req.body, ctxOf(req));
+  const { token } = await login(req.body, ctxOf(req));
   res.cookie(PATIENT_COOKIE, token, patientCookieOptions());
-  res.json({ ok: true, mustChangePassword });
+  res.json({ ok: true });
 });
 router.post('/auth/forgot', async (req, res) => {
   res.json(await forgotPassword(req.body, clientIp(req)));

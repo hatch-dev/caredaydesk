@@ -616,8 +616,8 @@ export function SignInCard({ onSignedIn, title = 'Sign in', page = false, email:
   );
 }
 
-/** Choose a new password: after a reset link (token), signed in the first time with a temporary password, or (inline) to change it on the Profile page. */
-export function NewPasswordCard({ token = null, current = false, inline = false, title = 'Choose your own password', sub, email = null, onDone, onCancel }) {
+/** Choose a new password: after a reset link (token), or (inline) to change it on the Profile page. */
+export function NewPasswordCard({ token = null, current = false, inline = false, title, sub, onDone, onCancel }) {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [old, setOld] = useState('');
@@ -691,7 +691,6 @@ export function NewPasswordCard({ token = null, current = false, inline = false,
       <span className="pt-signin-badge" aria-hidden="true"><Icon name="key" size={26} /></span>
       <h2 id="newpass-title" className="pt-card-h">{title}</h2>
       <p className="muted small pt-card-sub">{sub ?? 'You’ll sign in with it from now on.'}</p>
-      {email && <p className="pt-pass-for"><Icon name="mail" size={14} /><span>For <b>{email}</b></span></p>}
       <form onSubmit={save} className="pt-form" noValidate>
         {fields}
         <button className="btn primary block pt-icon-btn pt-signin-go" disabled={busy}>{busy ? 'Saving…' : <>Save password<Icon name="arrow" size={16} /></>}</button>

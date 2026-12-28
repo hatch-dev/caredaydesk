@@ -24,20 +24,7 @@ export function SignedIn({ title, subtitle, back, tabs, wide, children }) {
       </PortalPage>
     );
   }
-  if (me.account?.mustChangePassword) return <FirstPassword />;
   return children;
-}
-
-/** Signed in with the temporary password from the booking email: they choose their own before anything else. */
-function FirstPassword() {
-  const { me, reload } = usePatient();
-  return (
-    <PortalPage title="Welcome" subtitle="One last step to finish your account" wide>
-      <PasswordPanel>
-        <NewPasswordCard sub="Your account was made with a temporary password. Choose your own to keep using it." email={me?.account?.email} onDone={reload} />
-      </PasswordPanel>
-    </PortalPage>
-  );
 }
 
 /** Choosing a password, beside what the account is for (as on the sign-in page) and a tip for a good one. */
@@ -90,8 +77,7 @@ export function MySignIn() {
   const { me, reload } = usePatient();
   const [params] = useSearchParams();
   const next = params.get('next')?.startsWith('/') ? params.get('next') : '/my';
-  if (me?.signedIn && !me.account?.mustChangePassword) return <Navigate to={next} replace />;
-  if (me?.signedIn) return <FirstPassword />;
+  if (me?.signedIn) return <Navigate to={next} replace />;
   return (
     <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next} wide>
       <SignInPanel onSignedIn={reload} />

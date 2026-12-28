@@ -45,7 +45,7 @@ const TONES = {
  * @param {string} e.heading
  * @param {string} [e.greeting]  e.g. "Hi Dr. Ananya Rao,"
  * @param {string[]} [e.paragraphs]  links in them become clickable
- * @param {{label: string, value: string}} [e.highlight]  one value to copy, in a large box (e.g. a temporary password)
+ * @param {{label: string, value: string}} [e.highlight]  one value to copy, in a large box (e.g. a password)
  * @param {{label: string, url: string}} [e.button]
  * @param {[string, string, string?][]} [e.details]  rows of [label, value, optional link]
  * @param {{title: string, items: string[]}} [e.steps]  a short numbered list
