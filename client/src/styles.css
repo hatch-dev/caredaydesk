@@ -2705,12 +2705,17 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .pt-ticket-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pt-ticket-main b { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .pt-ticket-main span { color: var(--text-muted); font-size: 14.5px; }
-.pt-facts.pt-ticket-rows { padding: 4px 18px; }
-.pt-facts.pt-ticket-rows > div { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; row-gap: 1px; justify-content: stretch; padding: 11px 0; }
-.pt-ticket-rows .pt-summary-icon { grid-row: 1 / span 2; }
-.pt-facts.pt-ticket-rows dt { grid-column: 2; font-size: 12.5px; color: var(--text-soft); }
-.pt-facts.pt-ticket-rows dd { grid-column: 2; text-align: left; font-weight: 600; font-size: 14.5px; line-height: 1.35; }
+/* Who and where: a tile each, two to a row; an odd last one (the clinic) takes the full width. */
+.pt-facts.pt-ticket-rows { display: grid; gap: 12px; padding: 18px; }
+.pt-facts.pt-ticket-rows > div { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; row-gap: 2px; align-content: center; justify-content: stretch; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: #f8fafc; }
+.pt .pt-ticket-rows .pt-summary-icon { grid-row: 1 / span 2; align-self: center; width: 44px; height: 44px; }
+.pt-facts.pt-ticket-rows dt { grid-column: 2; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.pt-facts.pt-ticket-rows dd { grid-column: 2; text-align: left; font-weight: 600; font-size: 15.5px; line-height: 1.4; color: var(--pt-ink); overflow-wrap: anywhere; }
 .pt-ticket-rows dd .muted { display: block; font-weight: 400; margin-top: 2px; }
+@media (min-width: 640px) {
+  .pt-facts.pt-ticket-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pt-facts.pt-ticket-rows > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .pt-summary-icon.tone-paid { background: #e6f6eb; color: #15803d; }
 .pt-free-until { display: flex; align-items: center; justify-content: center; gap: 6px; }
 /* Deposit step: the amount due, a split bar (deposit now vs at the clinic) and the bill lines. */
@@ -4001,7 +4006,7 @@ tr.busy td { background: var(--warn-soft); }
 @media (max-width: 760px) { .pl-num:not(.on) { display: none; } .pl-gap { display: none; } }
 
 /* ================================================================ Patient portal theme (Poppins, navy and teal)
-   One type scale and one set of colours for every portal page: a navy band with a teal glow and a wave at its foot,
+   One type scale and one set of colours for every portal page: a navy band with a teal glow and a straight foot,
    a stepper that shows done (teal tick), current (white, ringed) and still to come (outlined), each step opened by
    an eyebrow, a large title and one line of help, soft tinted icon tiles, teal actions and selections, blue links. */
 
@@ -4042,7 +4047,7 @@ tr.busy td { background: var(--warn-soft); }
 .pt .pt-head-link, .pt .pt-hero .pt-back { color: #fff; }
 .pt :focus-visible { outline-color: var(--pt-teal); }
 
-/* The band: navy with a teal glow, a wave at its foot (shown while it is full size). */
+/* The band: navy with a teal glow, ending in a straight line. */
 .pt-top {
   background:
     radial-gradient(ellipse 60% 90% at 88% 0%, rgba(45, 212, 191, 0.2), transparent 60%),
@@ -4050,21 +4055,13 @@ tr.busy td { background: var(--warn-soft); }
     linear-gradient(115deg, #0a1b3c 0%, #0f2b58 52%, #11396e 100%);
   box-shadow: none;
 }
-.pt-top::after {
-  content: '';
-  display: block;
-  height: 26px;
-  margin-top: -1px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 26' preserveAspectRatio='none'%3E%3Cpath d='M0 26V12C240 26 470 0 760 6s520 20 680 2v18Z' fill='%23f4f7fb'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat;
-}
-.pt-top.compact::after { height: 0; }
 .pt-top.compact { box-shadow: 0 10px 24px -18px rgba(10, 27, 60, 0.9); }
 .pt-head { border-bottom-color: rgba(255, 255, 255, 0.08); }
 .pt-head-in { height: 64px; }
 .pt-head-link { height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.22); }
 .pt-head-link svg { color: #7ee2d3; }
 .pt-head-link:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.4); text-decoration: none; }
-.pt-hero-in { padding-bottom: 14px; }
+.pt-hero-in { padding-bottom: 24px; }
 .pt-hero .pt-titles h1 { font-size: 22px; font-weight: 700; line-height: 1.2; color: #fff; }
 .pt-hero .pt-titles p { color: #c9d4ea; font-size: 14.5px; }
 .pt-hero .pt-back { width: 44px; height: 44px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
@@ -4084,7 +4081,7 @@ tr.busy td { background: var(--warn-soft); }
 .pt-hero .pt-bar li.now .pt-bar-label { color: #fff; font-weight: 600; }
 .pt-hero .pt-step-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; margin-top: 12px; font-size: 13px; font-weight: 500; color: #c9d4ea; }
 @media (min-width: 760px) {
-  .pt-hero-in { padding: 24px 16px 18px; }
+  .pt-hero-in { padding: 24px 16px 32px; }
   .pt-hero .pt-steps { margin-bottom: 28px; }
   .pt-hero .pt-bar-line { top: 17px; left: calc(-50% + 23px); right: calc(50% + 23px); }
   .pt-hero .pt-bar-dot { width: 36px; height: 36px; font-size: 14px; }
@@ -4114,8 +4111,9 @@ tr.busy td { background: var(--warn-soft); }
 }
 
 /* Cards, choices and the booking so far. */
-.pt-main { padding-top: 14px; }
-@media (min-width: 760px) { .pt-main { padding-top: 22px; } }
+/* Clear space between the band and the page: 50px, less on phones. */
+@media screen { .pt-main { padding-top: 28px; } }
+@media screen and (min-width: 760px) { .pt-main { padding-top: 50px; } }
 .pt-card, .pt-finder, .pt-aside, .pt-booking, .pt-choice { background: #fff; border: 1px solid var(--border); border-radius: var(--pt-radius); box-shadow: var(--pt-shadow); }
 .pt-card > h2:first-child, .pt-h2, .pt-card-h { font-size: 17px; font-weight: 600; color: var(--pt-ink); }
 .pt-card-sub { color: var(--text-muted); }
