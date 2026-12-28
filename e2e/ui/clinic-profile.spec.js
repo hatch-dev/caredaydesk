@@ -80,7 +80,7 @@ test('the Overview shows everything set at creation, and each section can be edi
     await expect(hero.locator('.clinic-mark'), 'initials when there is no logo').toHaveText('QP');
     await expect(hero.locator('.clinic-hero-meta')).toContainText(`${LOCAL}/clinic/${SLUG}`);
     await expect(hero.locator('.clinic-hero-meta')).toContainText('Bengaluru, India');
-    await expect(hero.locator('.clinic-facts dt')).toHaveText(['Plan', 'Practitioner seats', 'Staff sign-in', 'Booking page']);
+    await expect(hero.locator('.clinic-facts dt')).toHaveText(['Plan', 'Practitioner seats', 'Staff sign-in', 'Booking page', 'Setup', 'Last activity', 'Patients', 'Bookings, 30 days']);
     await expect(hero.locator('.clinic-facts dd').nth(0)).toContainText('Free');
     await expect(hero.locator('.clinic-facts dd').nth(1)).toContainText('1 of 4 in use');
     await expect(hero.getByRole('link', { name: `${LOCAL}/clinic/${SLUG}` })).toHaveAttribute('href', `${E2E.webUrl}/clinic/${SLUG}`);

@@ -34,7 +34,7 @@ test('titles, menus and moving between pages in the admin and clinic panels', as
   await test.step('admin: every section is in the menu; an unknown address offers the way back', async () => {
     await page.goto('/');
     const menu = page.getByRole('navigation', { name: 'Main' });
-    await expect(menu.getByRole('link')).toHaveText(['Dashboard', 'Clinics', 'Plans', 'System health', 'Support access']);
+    await expect(menu.getByRole('link')).toHaveText(['Dashboard', 'Clinics', 'Plans', 'System health', 'Support access', 'Audit log']);
     await menu.getByRole('link', { name: 'System health' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('System health');
     await expect(page).toHaveTitle('System health · Admin · CareDayDesk');

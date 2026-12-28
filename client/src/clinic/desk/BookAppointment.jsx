@@ -263,6 +263,14 @@ function BookFlow({ form, params }) {
   // A booking being moved keeps its own name (the server books all its services, even one no longer offered).
   const service = found.length ? { ...combine(found), ...(original && { name: original.service }) } : null;
   const walkIn = mode === 'walk_in';
+  /** What was already chosen (a walk-in, the time picked on the calendar), to come back to after registering a patient. */
+  const keep = () => {
+    const q = new URLSearchParams(params);
+    q.delete('patient');
+    if (walkIn) q.set('mode', 'walk_in');
+    else q.delete('mode');
+    return q.toString();
+  };
   const canAskDeposit = form.payLinks && !walkIn && !original;
   const n = repeat && !original ? Math.max(2, Math.min(12, Number(count) || 2)) : 1;
   const steps = original ? ['practitioner', 'time', 'confirm'] : walkIn ? ['patient', 'service', 'practitioner', 'confirm'] : ['patient', 'service', 'practitioner', 'time', 'confirm'];
@@ -453,7 +461,7 @@ function BookFlow({ form, params }) {
           {step === 'patient' && (
             <>
               <StepHead title="Who is the appointment for?" sub="Search the clinic’s patients, or register a new one." onBack={back} />
-              <PatientStep patient={patient} onPick={pickPatient} error={errors.patientId} registerTo={user.permissions?.['patients.edit'] ? to('patients/new?then=book') : null} />
+              <PatientStep patient={patient} onPick={pickPatient} error={errors.patientId} registerTo={user.permissions?.['patients.edit'] ? to(`patients/new?then=book&with=${encodeURIComponent(keep())}`) : null} />
             </>
           )}
 

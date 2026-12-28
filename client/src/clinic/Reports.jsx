@@ -1,6 +1,7 @@
 // A01 Reports: how the clinic is doing over a date range, filtered by practitioner, service and booking source.
-// Tabs: Overview, Appointments, No-shows, Daily collections, Receivables, Practitioner revenue, Service mix. Money
-// counts confirmed payments only. Any tab exports to CSV, or to PDF through the browser's print dialog.
+// Tabs in groups: Overview; Appointments (all, no-shows, cancellations, new and returning, busiest hours, waiting time);
+// Money (daily collections, receivables, tax, discounts); Team and services (practitioner revenue, booked hours, service
+// mix). Money counts confirmed payments only. Any tab exports to CSV, or to PDF through the browser's print dialog.
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Loading } from '../components/ui.jsx';
@@ -10,11 +11,16 @@ import { addDays, formatMoney, longDate } from './desk/deskKit.jsx';
 import Icon from '../components/Icon.jsx';
 import { csvCell } from '../format.js';
 import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
+import ReportSection, { SECTIONS } from './ReportSections.jsx';
 
-const TABS = [
-  ['overview', 'Overview'], ['appointments', 'Appointments'], ['no-shows', 'No-shows'], ['collections', 'Daily collections'],
-  ['receivables', 'Receivables'], ['practitioners', 'Practitioner revenue'], ['services', 'Service mix'],
+const more = (key) => [key, SECTIONS[key].label];
+const GROUPS = [
+  ['Overview', [['overview', 'Overview']]],
+  ['Appointments', [['appointments', 'All appointments'], ['no-shows', 'No-shows'], more('cancellations'), more('patients'), more('hours'), more('waiting')]],
+  ['Money', [['collections', 'Daily collections'], ['receivables', 'Receivables'], more('tax'), more('discounts')]],
+  ['Team and services', [['practitioners', 'Practitioner revenue'], more('booked'), ['services', 'Service mix']]],
 ];
+const TABS = GROUPS.flatMap(([, tabs]) => tabs);
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank', 'Bank'], ['online', 'Online']];
 const shortDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const pct = (n) => `${n}%`;
@@ -181,6 +187,10 @@ export default function Reports() {
   const range = today ? rangeOf(preset, today, custom ?? { from: `${today.slice(0, 8)}01`, to: today }) : { from: '', to: '' };
   const qs = new URLSearchParams({ from: range.from, to: range.to, ...filters }).toString();
   const { data, error, reload } = useClinicData(`/reports?${qs}`);
+  // The sections beside the main report load when they are opened.
+  const extra = SECTIONS[tab];
+  const section = useClinicData(extra && today ? `/reports/sections/${tab}?${qs}` : null);
+  const sec = extra && section.data?.section === tab ? section.data : null;
   const money = (n) => formatMoney(n, meta.currency?.code || 'INR');
   if (data && !today) setToday(data.range.today);
   if (error && !data) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
@@ -188,6 +198,7 @@ export default function Reports() {
 
   const o = data.overview;
   const label = TABS.find(([k]) => k === tab)[1];
+  const group = GROUPS.find(([, tabs]) => tabs.some(([k]) => k === tab));
   const named = (list, id, key = 'id') => list.find((x) => x[key] === id)?.name ?? list.find((x) => x[key] === id)?.label;
   const filterLine = [
     `${longDate(data.range.from)} to ${longDate(data.range.to)}`,
@@ -196,7 +207,7 @@ export default function Reports() {
     data.filters.source && named(data.options.sources, data.filters.source, 'key'),
   ].filter(Boolean).join(' · ');
   const exportCsv = () => {
-    const [head, rows] = csvOf(tab, data);
+    const [head, rows] = extra ? extra.csv(sec) : csvOf(tab, data);
     download(`report-${tab}-${data.range.from}-to-${data.range.to}.csv`, head, rows);
   };
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
@@ -213,16 +224,23 @@ export default function Reports() {
           <p className="sub">{data.own ? 'Your own figures' : 'How the clinic is doing'} · money counts confirmed payments only.</p>
         </div>
         <div className="head-actions no-print">
-          <button type="button" className="btn" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
+          <button type="button" className="btn" disabled={!!extra && !sec} onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
           <button type="button" className="btn" onClick={() => window.print()}><Icon name="file" size={15} /> Export PDF</button>
         </div>
       </div>
 
-      <div className="tabs pk-tabs no-print" role="tablist" aria-label="Report">
-        {TABS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+      <div className="tabs pk-tabs rp-groups no-print" role="tablist" aria-label="Report">
+        {GROUPS.map(([l, tabs]) => (
+          <button key={l} type="button" role="tab" aria-selected={group[0] === l} className={group[0] === l ? 'on' : ''} onClick={() => group[0] !== l && setTab(tabs[0][0])}>{l}</button>
         ))}
       </div>
+      {group[1].length > 1 && (
+        <div className="rp-sub no-print" role="tablist" aria-label={`${group[0]} reports`}>
+          {group[1].map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+          ))}
+        </div>
+      )}
       <p className="print-only"><strong>{label}</strong> · {filterLine}</p>
 
       <div className="report-filters pk-toolbar pk-filters no-print">
@@ -274,6 +292,8 @@ export default function Reports() {
         )}
       </div>}
       {error && <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>}
+
+      {extra && (section.error ? <ErrorBox error={section.error} onRetry={section.reload} /> : sec ? <ReportSection name={tab} data={sec} money={money} /> : <Loading />)}
 
       {tab === 'overview' && (
         <>

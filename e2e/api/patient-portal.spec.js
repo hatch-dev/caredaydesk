@@ -7,7 +7,7 @@ import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { P, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
+import { P, PATIENT_PASSWORD, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
 
 freshApiServerPerFile();
 
@@ -422,7 +422,7 @@ test('waiting list, profile, family members, preferences and data export', async
   expect(list.waiting).toEqual([]);
 
   expect((await priya.put(P('/me'), { name: 'P', email: 'bad' })).error.fields).toEqual(expect.objectContaining({ name: expect.any(String) }));
-  const saved = await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', address: '14 MG Road', email: 'qa-priya@example.test' });
+  const saved = await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', address: '14 MG Road', email: 'qa-priya@example.test', currentPassword: PATIENT_PASSWORD });
   expect(saved.json.self).toEqual(expect.objectContaining({ name: 'Priya Sharma', address: '14 MG Road', age: expect.any(Number) }));
 
   // Booking for herself keeps the saved address.

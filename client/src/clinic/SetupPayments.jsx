@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ReadOnlyNote, SaveRow, useSaver } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
+import SetupDaySummary from './SetupDaySummary.jsx';
 
 export default function SetupPayments() {
   const { user, api } = useClinic();
@@ -49,6 +50,7 @@ export default function SetupPayments() {
   };
 
   return (
+    <>
     <form onSubmit={submit} noValidate>
       {!can && <ReadOnlyNote />}
       <section className="card setup-form-card" aria-labelledby="online-title">
@@ -89,5 +91,7 @@ export default function SetupPayments() {
         <SaveRow saver={saver} note="Refunds go back to the original payment method." />
       )}
     </form>
+    {can && <SetupDaySummary />}
+    </>
   );
 }

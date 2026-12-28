@@ -85,6 +85,7 @@ function Squeeze({ data, busy, onBook, errors }) {
   const [here, setHere] = useState(!data.request);
   const [time, setTime] = useState(data.now);
   const [tell, setTell] = useState(true);
+  const [note, setNote] = useState('');
   const [preview, setPreview] = useState(null);
   const at = here ? '' : time;
   useEffect(() => {
@@ -120,6 +121,11 @@ function Squeeze({ data, busy, onBook, errors }) {
           </Field>
         )}
       </div>
+      {!data.request && (
+        <Field label="What is the problem?" htmlFor="u-note" className="mt-12">
+          <input id="u-note" className="input" maxLength={300} placeholder="e.g. Fell off a bike, bleeding from the lip" value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+      )}
       <label className="inline-check mt-12"><input type="checkbox" checked={here} onChange={(e) => setHere(e.target.checked)} /> The patient is here now</label>
       {preview?.delays && (
         <div className="mt-16" aria-live="polite">
@@ -136,7 +142,7 @@ function Squeeze({ data, busy, onBook, errors }) {
         </div>
       )}
       {preview?.error && !preview.error.fields && <ErrorBox error={preview.error} />}
-      <button type="button" className="btn primary mt-16" disabled={!data.patient || busy || !preview?.delays} onClick={() => onBook({ mode: 'squeeze', practitionerId, serviceId, time: at || undefined, here, tell })}>
+      <button type="button" className="btn primary mt-16" disabled={!data.patient || busy || !preview?.delays} onClick={() => onBook({ mode: 'squeeze', practitionerId, serviceId, time: at || undefined, here, tell, note })}>
         {busy ? 'Booking…' : 'Squeeze in'}
       </button>
       {!data.patient && <p className="muted small mt-8">Choose the patient first.</p>}
@@ -188,7 +194,7 @@ export default function UrgentVisit() {
         </div>
         <div className="head-actions"><Link className="btn" to={to('today')}>Back to Today</Link></div>
       </div>
-      {!open && <div className="alert info mb-16" role="status">Someone already handled this request.</div>}
+      {!open && <div className="alert info mb-16" role="status">{r.handledBy ? `Handled by ${r.handledBy}` : 'Someone already handled this request'}{r.outcome ? `: ${r.outcome}` : '.'}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
       <div className={r ? 'urgent-grid' : ''}>
         <div className="urgent-main">

@@ -6,12 +6,15 @@ import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
+import PrintSheet, { Letterhead, RxTable } from '../components/PrintSheet.jsx';
 import { SignedIn } from './My.jsx';
+import SendDocument from './SendDocument.jsx';
+import '../styles/portal-extras.css';
 
 const shortDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short' }) : '');
 const longDate = (iso) => (iso ? dateLabel(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const BADGE = { paid: 'ok', partially_paid: 'warn', unpaid: 'danger', refunded: 'muted', part_refunded: 'muted' };
-const RECORD_ICON = { visit: ['stethoscope', 'teal'], form: ['clipboard', 'violet'], document: ['file', 'blue'] };
+const RECORD_ICON = { letter: ['mail', 'amber'], visit: ['stethoscope', 'teal'], form: ['clipboard', 'violet'], document: ['file', 'blue'] };
 
 export function MyBills() {
   return (
@@ -153,7 +156,10 @@ function Bills() {
           )}
 
           <section>
-            <h2 className="pt-card-h pt-section-h"><span className="pt-ic teal"><Icon name="file" size={16} /></span>Shared by the clinic{data.records.length > 0 && <span className="pt-tab-count">{data.records.length}</span>}</h2>
+            <div className="pt-records-head">
+              <h2 className="pt-card-h pt-section-h"><span className="pt-ic teal"><Icon name="file" size={16} /></span>Records{data.records.length > 0 && <span className="pt-tab-count">{data.records.length}</span>}</h2>
+              <SendDocument places={data.sendTo} maxMb={data.maxMb} onSent={(msg) => { setNotice(msg); reload(); }} />
+            </div>
             {data.records.length ? (
               <div className="pt-rows pt-rows-ic">
                 {data.records.map((r) => (
@@ -161,12 +167,12 @@ function Bills() {
                     <span className={`pt-row-ic ${(RECORD_ICON[r.type] ?? RECORD_ICON.document)[1]}`} aria-hidden="true"><Icon name={(RECORD_ICON[r.type] ?? RECORD_ICON.document)[0]} size={16} /></span>
                     <div className="pt-row-main">
                       <b>{r.title}</b>
-                      <span className="muted small">{[shortDate(r.date), r.clinic, data.people.length ? r.patient : null].filter(Boolean).join(' · ')}</span>
+                      <span className="muted small">{[r.mine ? `You sent it ${shortDate(r.date)}` : shortDate(r.date), r.clinic, data.people.length ? r.patient : null].filter(Boolean).join(' · ')}</span>
                     </div>
                     <div className="pt-row-side">
                       {r.type === 'document'
                         ? <a className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${r.id}`} target="_blank" rel="noopener" aria-label={`Open ${r.title}`}>Open</a>
-                        : <Link className="pt-pill-link" to={`/my/records/${r.type === 'visit' ? 'visits' : 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
+                        : <Link className="pt-pill-link" to={`/my/records/${{ visit: 'visits', letter: 'letters' }[r.type] ?? 'forms'}/${r.id}`} aria-label={`View ${r.title}`}>View</Link>}
                     </div>
                   </div>
                 ))}
@@ -461,6 +467,7 @@ export function MyVisitRecord() {
 function VisitRecord() {
   const { id } = useParams();
   const { data, error, reload } = usePortal(`/records/visits/${id}`);
+  const [printing, setPrinting] = useState(false);
   const v = data?.summary;
   return (
     <PortalPage title={v ? `Visit summary: ${v.service}` : 'Visit summary'} subtitle={v ? `${v.clinic} · ${v.patient}` : '\u00a0'} back="/my/bills">
@@ -479,12 +486,58 @@ function VisitRecord() {
               <h2 className="pt-h2 mt-0">Prescription</h2>
               <ul className="pt-rx">
                 {v.prescription.map((r, i) => (
-                  <li key={i}><b>{r.medicine}</b>{[r.dose, r.frequency, r.duration].some(Boolean) && <span className="muted"> · {[r.dose, r.frequency, r.duration].filter(Boolean).join(' · ')}</span>}</li>
+                  <li key={i}><b>{r.medicine}</b>{[r.dose, r.frequency, r.duration, r.instructions].some(Boolean) && <span className="muted"> · {[r.dose, r.frequency, r.duration, r.instructions].filter(Boolean).join(' · ')}</span>}</li>
                 ))}
               </ul>
+              <button type="button" className="btn sm mt-12 pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={14} />Print prescription</button>
+              {printing && (
+                <PrintSheet onDone={() => setPrinting(false)}>
+                  <Letterhead head={data.letterhead} title="Prescription" facts={[['Patient', v.patient], ['Date', longDate(v.date)], ['Date of birth', v.dateOfBirth && longDate(v.dateOfBirth)]]}>
+                    <RxTable items={v.prescription} />
+                  </Letterhead>
+                </PrintSheet>
+              )}
             </div>
           )}
           <p className="muted small">Questions about this visit? Call {v.clinic}{v.phone ? ` on ${v.phone}` : ''}.</p>
+        </section>
+      )}
+    </PortalPage>
+  );
+}
+
+// ---------------------------------------------------------------- a letter the clinic shared
+export function MyLetter() {
+  return (
+    <SignedIn title="Letter" subtitle={'\u00a0'} back="/my/bills">
+      <LetterRecord />
+    </SignedIn>
+  );
+}
+
+function LetterRecord() {
+  const { id } = useParams();
+  const { data, error, reload } = usePortal(`/records/letters/${id}`);
+  const [printing, setPrinting] = useState(false);
+  const l = data?.letter;
+  return (
+    <PortalPage title={l?.title ?? 'Letter'} subtitle={l ? `${l.clinic} · ${l.patient}` : '\u00a0'} back="/my/bills">
+      <ErrorBox error={error} onRetry={reload} />
+      {!data && !error && <Skeleton kind="detail" />}
+      {l && (
+        <section className="pt-card pt-stack">
+          <dl className="pt-facts">
+            <div><dt>Date</dt><dd>{longDate(l.date)}</dd></div>
+            {l.to && <div><dt>To</dt><dd>{l.to}</dd></div>}
+            <div><dt>From</dt><dd>{data.letterhead.practitioner}</dd></div>
+          </dl>
+          <p className="pt-letter">{l.body}</p>
+          <div><button type="button" className="btn primary pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={15} />Print or save as PDF</button></div>
+          {printing && (
+            <PrintSheet onDone={() => setPrinting(false)}>
+              <Letterhead head={data.letterhead} title={l.title} facts={[['Date', longDate(l.date)], ['Patient', l.patient], ['To', l.to]]}><p className="ps-body">{l.body}</p></Letterhead>
+            </PrintSheet>
+          )}
         </section>
       )}
     </PortalPage>

@@ -15,11 +15,16 @@ import {
   addFamily, changePassword, consents, exportData, forgotPassword, login, me, removeFamily, requestClose, resetPassword, saveSelf, savePrefs, signOut,
   updateFamily, GENDERS,
 } from '../services/patientAccount.js';
-import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, signedForm, visitSummary } from '../services/portalBills.js';
+import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, sharedLetter, signedForm, visitSummary } from '../services/portalBills.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { declineOffer } from '../services/waitlist.js';
 import { payLink, payPage } from '../services/payLinks.js';
 import { requestCallback, requestStatus, urgentInfo } from '../services/urgent.js';
+import { queueScreen } from '../services/queueScreen.js';
+import { ask, myQuestions, questionsRead } from '../services/questions.js';
+import { giveFeedback, sayArrival } from '../services/visitDay.js';
+import { sendFromPatient } from '../services/documents.js';
+import { takeFile } from '../lib/takeFile.js';
 import {
   clinicBySlug, clinicInfo, clinicServices, nearOf, requirePublished, searchClinics, serviceDays, serviceFor, servicePractitioners, serviceTimes,
 } from '../services/portal.js';
@@ -42,6 +47,11 @@ router.get('/clinics', async (req, res) => {
 
 router.get('/c/:slug', async (req, res) => {
   res.json({ clinic: clinicInfo(await clinicBySlug(req.params.slug)) });
+});
+
+// The waiting-room screen: opened by its secret link on the clinic's TV, queue numbers only.
+router.get('/queue/:slug/:key', async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await queueScreen(req.params.slug, req.params.key));
 });
 
 const published = async (req) => {
@@ -135,7 +145,7 @@ router.put('/me', requirePatient, async (req, res) => {
   res.json({ signedIn: true, ...(await me({ ...req.patient, email: req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() || null : req.patient.email })) });
 });
 router.put('/me/password', requirePatient, async (req, res) => {
-  res.json(await changePassword(req.patient, req.body, clientIp(req)));
+  res.json(await changePassword(req.patient, req.body, clientIp(req), req.cookies?.[PATIENT_COOKIE]));
 });
 router.put('/me/prefs', requirePatient, async (req, res) => {
   res.json({ prefs: await savePrefs(req.patient, req.body, clientIp(req)) });
@@ -231,6 +241,31 @@ router.get('/records/visits/:id', requirePatient, async (req, res) => {
 router.get('/records/documents/:id', requirePatient, async (req, res) => {
   const { d, buf } = await sharedDocument(req.patient, req.params.id, clientIp(req));
   sendDocument(res, d, buf, req.query.download === '1');
+});
+
+router.post('/records/documents', requirePatient, async (req, res) => {
+  await takeFile(req, res);
+  res.status(201).json(await sendFromPatient(req.patient, req.file, req.body, clientIp(req)));
+});
+router.get('/records/letters/:id', requirePatient, async (req, res) => {
+  res.json(await sharedLetter(req.patient, req.params.id));
+});
+
+// ---------------------------------------------------------------- questions to the clinic, the visit day and after
+router.get('/messages', requirePatient, async (req, res) => {
+  res.json(await myQuestions(req.patient));
+});
+router.post('/messages', requirePatient, async (req, res) => {
+  res.status(201).json(await ask(req.patient, req.body, clientIp(req)));
+});
+router.post('/messages/read', requirePatient, async (req, res) => {
+  res.json(await questionsRead(req.patient, req.body));
+});
+router.post('/bookings/:id/arrival', requirePatient, async (req, res) => {
+  res.json(await sayArrival(req.patient, req.params.id, req.body, clientIp(req)));
+});
+router.post('/bookings/:id/feedback', requirePatient, async (req, res) => {
+  res.status(201).json(await giveFeedback(req.patient, req.params.id, req.body, clientIp(req)));
 });
 
 // A payment link sent by the clinic: no account needed.

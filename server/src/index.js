@@ -3,6 +3,7 @@ import { pool } from './db.js';
 import { createApp } from './app.js';
 import { startMessageScheduler } from './services/messages.js';
 import { startTaskScheduler } from './services/taskSchedules.js';
+import { startDaySummaryScheduler } from './services/daySummary.js';
 
 const app = createApp();
 
@@ -22,6 +23,7 @@ const server = app.listen(config.port, () => {
 
 startMessageScheduler();
 startTaskScheduler();
+startDaySummaryScheduler();
 
 const shutdown = () => {
   server.close(() => pool.end().then(() => process.exit(0)));

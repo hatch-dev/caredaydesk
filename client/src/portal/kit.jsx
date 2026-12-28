@@ -258,6 +258,8 @@ function PortalTabs({ head = false }) {
     { to: '/my/home', label: 'Home', short: 'Home', icon: 'grid', on: here === '/my/home' },
     { to: '/my', label: 'Bookings', short: 'Bookings', icon: 'calendar', on: here === '/my' },
     { to: '/my/bills', label: 'Bills & records', short: 'Bills', icon: 'receipt', on: here.startsWith('/my/bills') },
+    // On phones the bar at the bottom has room for five; messages are reached from Home and from each booking.
+    ...(head ? [{ to: '/my/messages', label: 'Ask the clinic', short: 'Ask', icon: 'message', on: here.startsWith('/my/messages') }] : []),
     { to: '/my/profile', label: 'Profile & family', short: 'Profile', icon: 'users', on: here.startsWith('/my/profile') },
     { to: '/book', label: 'Book', short: 'Book', icon: 'plus', on: here.startsWith('/book'), book: true },
   ];

@@ -1,4 +1,4 @@
-// The platform admin: sign-in, clinics, plans, system health and the support access log.
+// The platform admin: sign-in, clinics, plans, system health, the support access log and the audit log.
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AuthProvider, useAuth } from './auth.jsx';
 import { Loading, MessagePage } from './components/ui.jsx';
@@ -14,6 +14,7 @@ import ClinicReady from './pages/ClinicReady.jsx';
 import Plans from './pages/Plans.jsx';
 import SystemHealth from './pages/SystemHealth.jsx';
 import SupportAccess from './pages/SupportAccess.jsx';
+import AuditLog from './pages/AuditLog.jsx';
 import Wizard from './pages/wizard/Wizard.jsx';
 
 function RequireAdmin({ children }) {
@@ -51,6 +52,7 @@ export default function AdminApp() {
           <Route path="plans" element={<Plans />} />
           <Route path="system-health" element={<SystemHealth />} />
           <Route path="support-access" element={<SupportAccess />} />
+          <Route path="audit-log" element={<AuditLog />} />
           <Route path="*" element={(
             <MessagePage icon="search" title="Page not found" action={<Link to="/" className="btn primary">Go to the dashboard</Link>}>
               That address doesn’t exist in the admin panel.

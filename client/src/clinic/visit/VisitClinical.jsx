@@ -8,6 +8,8 @@ import PatientDocuments from '../desk/PatientDocuments.jsx';
 import { useClinic } from '../session.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 import Measurements from './Measurements.jsx';
+import Letters from './Letters.jsx';
+import Prescription from './Prescription.jsx';
 
 const AUTOSAVE_MS = 4000;
 const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -84,10 +86,7 @@ function Addenda({ data }) {
   );
 }
 
-const VITALS = [['bp', 'BP', '120/80', 'mmHg'], ['pulse', 'Pulse', '72', 'bpm'], ['temp', 'Temp', '98.6', '°'], ['weight', 'Weight', '60', 'kg']];
-const EMPTY_RX = { medicine: '', dose: '', frequency: '', duration: '' };
-const RX_LABEL = { medicine: 'Medicine', dose: 'Dose', frequency: 'How often', duration: 'For how long' };
-const RX_PH = { medicine: 'e.g. Amoxicillin', dose: 'e.g. 500 mg', frequency: 'e.g. Twice a day', duration: 'e.g. 5 days' };
+const VITALS = [['bp', 'BP', '120/80', 'mmHg'], ['pulse', 'Pulse', '72', 'bpm'], ['temp', 'Temp', '98.6', '°'], ['spo2', 'SpO₂', '98', '%'], ['weight', 'Weight', '60', 'kg']];
 
 /** Worked out as the note is written; the server does the same when it saves. */
 function calcOf(kind, f, day) {
@@ -104,11 +103,18 @@ function calcOf(kind, f, day) {
 export function Consultation({ data, done, stepTo }) {
   const { appointment: a, notes: n, can } = data;
   const [f, setF] = useState(() => ({
-    complaint: n?.complaint ?? '', history: n?.history || data.historyFromRecord || '', vitals: { bp: '', pulse: '', temp: '', weight: '', ...n?.vitals },
+    complaint: n?.complaint ?? '', history: n?.history || data.historyFromRecord || '', vitals: { bp: '', pulse: '', temp: '', spo2: '', weight: '', ...n?.vitals },
     assessment: { ...n?.assessment }, notes: n?.notes ?? '', diagnoses: n?.diagnoses ?? [], restricted: !!n?.restricted,
     shareSummary: !!n?.shareSummary, prescription: n?.prescription ?? [],
   }));
   const [dx, setDx] = useState('');
+  // What this practitioner has prescribed and diagnosed before, and the saved sets: typing help, never needed to go on.
+  const { api } = useClinic();
+  const [help, setHelp] = useState(null);
+  const writes = can.write && !n?.signedAt;
+  useEffect(() => {
+    if (writes) api('/prescribing').then(setHelp, () => {});
+  }, [api, writes]);
   const act = useVisitAction(a.id, null);
   const locked = !!n?.signedAt || n?.hidden || !can.vitals;
   // Only the vitals changed here are sent: someone else may have recorded the others since this page opened.
@@ -119,7 +125,7 @@ export function Consultation({ data, done, stepTo }) {
   const vitalsOnly = !can.write;
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
   const setIn = (k, key, v) => { if (k === 'vitals') setTouched((x) => (x.includes(key) ? x : [...x, key])); setF((x) => ({ ...x, [k]: { ...x[k], [key]: v } })); act.clear(`${k}.${key}`); };
-  const setRx = (i, k, v) => { setF((x) => ({ ...x, prescription: x.prescription.map((r, j) => (j === i ? { ...r, [k]: v } : r)) })); act.clear(`prescription.${i}.${k}`); };
+  const setRx = (rows, field) => { set('prescription', rows); if (field) act.clear(field); };
   const addDx = () => {
     const t = dx.trim();
     if (t && !f.diagnoses.includes(t)) set('diagnoses', [...f.diagnoses, t]);
@@ -245,9 +251,10 @@ export function Consultation({ data, done, stepTo }) {
                 <div className="field">
                   <label htmlFor="dx">Diagnoses</label>
                   <div className="dx-row">
-                    <input id="dx" className="input" maxLength={120} placeholder="Type a diagnosis and press Enter" value={dx} onChange={(e) => setDx(e.target.value)}
+                    <input id="dx" className="input" maxLength={120} placeholder="Type a diagnosis and press Enter" list="dx-known" autoComplete="off" value={dx} onChange={(e) => setDx(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addDx(); } }} />
                     <button type="button" className="btn" onClick={addDx} disabled={!dx.trim()}>Add</button>
+                    <datalist id="dx-known">{help?.diagnoses.map((d) => <option key={d} value={d} />)}</datalist>
                   </div>
                   {f.diagnoses.length > 0 && (
                     <div className="alert-chips cs-chips">
@@ -272,34 +279,10 @@ export function Consultation({ data, done, stepTo }) {
                   </div>
                 )}
               </section>
-              <section className="card rec-card" aria-labelledby="rx-title">
-                <CardTitle id="rx-title" icon="file" tone="teal" title="Prescription" sub={f.prescription.length ? `${f.prescription.length} medicine${f.prescription.length === 1 ? '' : 's'}` : 'No medicines yet.'}>
-                  {!locked && <button type="button" className="btn sm" onClick={() => set('prescription', [...f.prescription, { ...EMPTY_RX }])}>+ Add medicine</button>}
-                </CardTitle>
-                {f.prescription.length > 0 && (
-                  <ol className="cs-rx">
-                    {f.prescription.map((r, i) => (
-                      // eslint-disable-next-line react/no-array-index-key
-                      <li key={i}>
-                        <span className="cs-rx-no" aria-hidden="true">{i + 1}</span>
-                        <div className="cs-rx-fields">
-                          {Object.keys(EMPTY_RX).map((k) => (
-                            <div key={k} className="cs-rx-field">
-                              <span className="cs-rx-label" aria-hidden="true">{RX_LABEL[k]}</span>
-                              <input className="input" aria-label={`${RX_LABEL[k]} ${i + 1}`} maxLength={120} placeholder={RX_PH[k]} value={r[k]} onChange={(e) => setRx(i, k, e.target.value)} />
-                              <FieldError error={act.errors[`prescription.${i}.${k}`]} />
-                            </div>
-                          ))}
-                        </div>
-                        <button type="button" className="btn sm cs-rx-x" aria-label={`Remove medicine ${i + 1}`} onClick={() => set('prescription', f.prescription.filter((_, j) => j !== i))}>×</button>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
             </>
           )}
         </fieldset>
+        {!vitalsOnly && <Prescription data={data} value={f.prescription} onChange={setRx} errors={act.errors} locked={locked} help={help} onHelp={setHelp} />}
         <Failure failure={act.failure} />
         {!locked && (
           <div className="cs-bar">
@@ -329,6 +312,12 @@ export function Consultation({ data, done, stepTo }) {
         <Addenda data={data} />
         <Measurements list={data.measurements} />
         {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
+        {data.visit && !n?.hidden && (
+          <Letters patient={data.patient} visit={{
+            appointmentId: a.id, date: a.date, diagnoses: f.restricted ? [] : f.diagnoses,
+            medicines: f.restricted ? [] : f.prescription.filter((r) => r.medicine).map((r) => [r.medicine, r.dose, r.frequency].filter(Boolean).join(' ')),
+          }} />
+        )}
         <section className="card rec-card" aria-labelledby="prev-title">
           <CardTitle id="prev-title" icon="calendarCheck" tone="amber" title="Previous visits" sub={data.previous.length ? `${data.previous.length} before this one` : 'This is the first visit.'} />
           {data.previous.length > 0 && (
@@ -338,6 +327,7 @@ export function Consultation({ data, done, stepTo }) {
                   <strong>{longDate(v.date)}</strong>
                   <span className="muted small">{v.service} · {v.practitioner}</span>
                   {v.diagnoses.length > 0 && <span className="small">{v.diagnoses.join('; ')}</span>}
+                  {v.prescription?.length > 0 && <span className="small">℞ {v.prescription.map((r) => r.medicine).join(', ')}</span>}
                   {v.notes && <span className="muted small">{v.notes.slice(0, 160)}{v.notes.length > 160 ? '…' : ''}</span>}
                 </li>
               ))}

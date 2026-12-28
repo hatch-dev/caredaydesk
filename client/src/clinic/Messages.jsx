@@ -16,7 +16,7 @@ const OTHER = { whatsapp: 'sms', sms: 'email', email: 'sms' };
 const fill = (text, vars) => String(text ?? '').replace(/\{([a-z_]+)\}/g, (_, k) => (vars[k] == null ? '' : String(vars[k])));
 const CH_ICON = { whatsapp: 'message', sms: 'phone', email: 'mail' };
 const MSG_ICON = { booking_confirmed: 'calendarCheck', reminder_24h: 'bell', reminder_2h: 'clock', booking_moved: 'calendar', booking_cancelled: 'close',
-  intake_form: 'clipboard', receipt: 'receipt', estimate: 'file', followup_due: 'calendar', waitlist_offer: 'users' };
+  intake_form: 'clipboard', receipt: 'receipt', payment_due: 'bell', estimate: 'file', followup_due: 'calendar', waitlist_offer: 'users' };
 const RESULT_TONE = (r) => (r.status === 'failed' ? 'danger' : /deliver|read/i.test(r.result ?? '') ? 'ok' : 'info');
 const nameOf = (m) => (m.key.startsWith('reminder') ? `${m.label} ${m.when}` : m.label);
 
@@ -140,11 +140,11 @@ function DeliveryLog({ connected }) {
             <tbody>
               {data.rows.map((r) => {
                 const other = OTHER[r.channel];
-                const open = r.status === 'failed' && !r.resent;
+                const open = r.status === 'failed' && !r.resent && !!r.patient;
                 return (
                   <tr key={r.id} className={r.status === 'failed' && !r.resent ? 'msg-failed' : undefined}>
                     <td className="nowrap muted">{whenIn(meta.timezone, r.at)}</td>
-                    <td>{r.patient ? <Link to={to(`patients/${r.patient.id}`)}>{r.patient.name}</Link> : '—'}</td>
+                    <td>{r.patient ? <Link to={to(`patients/${r.patient.id}`)}>{r.patient.name}</Link> : r.to ? <>{r.to}<span className="muted small block">Not a patient yet</span></> : '—'}</td>
                     <td><b>{r.message}</b>{r.retry && <span className="muted small block">Sent again{r.by ? ` by ${r.by}` : ''}</span>}</td>
                     <td><span className="msg-ch"><Icon name={CH_ICON[r.channel] ?? 'message'} size={14} /> {CHANNELS.find(([k]) => k === r.channel)?.[1] ?? r.channelLabel}</span></td>
                     <td>

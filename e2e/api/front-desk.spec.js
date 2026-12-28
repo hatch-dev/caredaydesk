@@ -305,7 +305,7 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   expect((await status(later.id, 'check_in')).json.error.code).toBe('NOT_TODAY');
   expect((await status(later.id, 'no_show')).json.error.code).toBe('NOT_YET');
   expect((await status(a1.id, 'send_in')).json.error).toMatchObject({ code: 'WRONG_STATUS', message: 'This appointment is scheduled, so it can’t be sent in.' });
-  expect((await status(a1.id, 'check_in')).json).toEqual({ status: 'arrived', statusLabel: 'Arrived', depositOutcome: null });
+  expect((await status(a1.id, 'check_in')).json).toEqual({ status: 'arrived', statusLabel: 'Arrived', token: 1, depositOutcome: null });
   expect((await status(a1.id, 'send_in')).json.status).toBe('in_treatment');
   // The practitioner completes it by signing; the desk can only where the clinic keeps no clinical records here.
   expect((await status(a1.id, 'complete')).json.error.code).toBe('SIGN_TO_COMPLETE');
@@ -322,7 +322,7 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   const t = (await desk.get(at('/today'))).json;
   expect(t.counts).toEqual({ confirmed: 0, arrived: 1, in_treatment: 0, completed: 1, no_show: 1, cancelled: 0 });
   expect(t.queue.map((a) => [a.patient.name, a.statusLabel, a.actions])).toEqual([
-    ['Priya Sharma', 'Completed', []], ['Ravi Kumar', 'No-show', ['rebook']], ['Ravi Kumar', 'Arrived', ['send_in', 'complete', 'leave']],
+    ['Priya Sharma', 'Completed', []], ['Ravi Kumar', 'No-show', ['undo_no_show', 'rebook']], ['Ravi Kumar', 'Arrived', ['send_in', 'complete', 'leave']],
   ]);
   expect(t.queue[2]).toMatchObject({ id: walk.id, walkIn: true, waitingMin: 0 });
 

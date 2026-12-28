@@ -6,7 +6,7 @@ import nodemailer from 'nodemailer';
 import { config, SERVER_ROOT } from '../config.js';
 import { query } from '../db.js';
 
-const outboxDir = path.join(SERVER_ROOT, '.outbox');
+const { outboxDir } = config;
 
 const transporter = config.smtp.host
   ? nodemailer.createTransport({

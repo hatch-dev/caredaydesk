@@ -236,7 +236,8 @@ function Details({ hold, reload }) {
                     onChange={(m) => { setV((x) => ({ ...x, mobile: m })); clearError('mobile'); }} />
                   <div className="field">
                     <label htmlFor="d-email">Email <span className="req" aria-hidden="true">*</span></label>
-                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true"
+                    {/* Signed in: the sign-in email is changed on the Profile page, with the password. */}
+                    <input id="d-email" className="input" type="email" placeholder="e.g. priya@gmail.com" autoComplete="email" required aria-required="true" readOnly={!guest && !!me.account.email}
                       value={email} onChange={(e) => { setEmail(e.target.value.trim()); clearError('email'); }} aria-invalid={!!errors.email} aria-describedby="d-email-hint" />
                     {!errors.email && <p id="d-email-hint" className="hint">{guest ? 'Your booking and sign-in details are sent here.' : 'You sign in with this email.'}</p>}
                     <FieldErr msg={errors.email} />

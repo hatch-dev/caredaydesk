@@ -7,7 +7,7 @@ import { enrollAdmin, signIn } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
-import { P, removePatients, signInPatient } from '../support/portal.js';
+import { P, PATIENT_PASSWORD, removePatients, signInPatient } from '../support/portal.js';
 
 freshApiServerPerFile();
 // Each admin sign-in waits for an unused 30-second authenticator code, and a test here can need two of them.
@@ -118,7 +118,7 @@ test('a patient’s own changes, data downloads and close requests are in the cl
   const self = await one(`INSERT INTO patients (account_id, name, relation) VALUES ($1, 'Priya Sharma', 'self') RETURNING id`, [acc.id]);
   await q('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2)', [c.clinicId, self.id]);
 
-  expect((await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-04-12', gender: 'Female', email: 'priya@example.test' })).status).toBe(200);
+  expect((await priya.put(P('/me'), { name: 'Priya Sharma', dateOfBirth: '1990-04-12', gender: 'Female', email: 'priya@example.test', currentPassword: PATIENT_PASSWORD })).status).toBe(200);
   expect((await priya.put(P('/me/prefs'), { whatsapp: false, sms: true, email: true })).status).toBe(200);
   expect((await priya.post(P('/me/family'), { name: 'Aarav Sharma', relation: 'child', dateOfBirth: '2018-06-01', gender: 'Male' })).status).toBe(201);
   expect((await priya.get(P('/me/export'))).status).toBe(200);

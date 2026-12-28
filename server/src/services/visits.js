@@ -21,6 +21,8 @@ import { ONCE, ensureStarterForms } from './clinicForms.js';
 import { OFFERED } from '../lib/offered.js';
 import { packForm, restrictedByDefault } from '../specialtyPacks.js';
 import { measurementsOf } from './measurements.js';
+import { checkPrescription } from './prescribing.js';
+import { letterhead } from './letters.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -192,10 +194,10 @@ async function checklist(clinic, a, patient) {
   const [forms, signed, deposit, balance] = await Promise.all([
     query(
       `SELECT id, key, title, version, kind, timing FROM clinic_forms
-        WHERE clinic_id = $1 AND status = 'ready' AND (specialty IS NULL OR specialty = $2) ORDER BY kind = 'consent', created_at`,
-      [clinic.id, a.specialty],
+        WHERE clinic_id = $1 AND status = 'ready' AND (specialty IS NULL OR specialty IN (SELECT s.specialty FROM clinic_services s WHERE s.id = ANY($2))) ORDER BY kind = 'consent', created_at`,
+      [clinic.id, [a.service_id, ...(a.extra_service_ids ?? [])]],
     ),
-    query(`SELECT form_key, version, appointment_id, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
+    query(`SELECT id, form_key, version, appointment_id, to_char(signed_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day FROM patient_form_responses WHERE clinic_id = $1 AND patient_id = $2`, [
       clinic.id, a.patient_id, clinic.timezone || 'UTC',
     ]),
     query(`SELECT amount, status, receipt_no FROM patient_payments WHERE appointment_id = $1 AND kind = 'deposit' AND status IN ('paid', 'pending') ORDER BY created_at DESC LIMIT 1`, [a.id]),
@@ -206,11 +208,9 @@ async function checklist(clinic, a, patient) {
     ),
   ]);
   const rows = forms.rows.map((f) => {
-    const mine = signed.rows.filter((s) => s.form_key === f.key && s.version === f.version);
     // "Before procedures" and "every visit" are for this visit: filled in for it, or at the desk today.
-    const done = ONCE.includes(f.timing) ? mine.length > 0
-      : signed.rows.some((s) => s.form_key === f.key && (s.appointment_id === a.id || (!s.appointment_id && s.day === today)));
-    return { key: `form:${f.id}`, label: f.title, formId: f.id, state: done ? 'done' : 'missing', detail: done ? 'On file' : 'Not filled in' };
+    const hit = signed.rows.find((s) => s.form_key === f.key && (ONCE.includes(f.timing) ? s.version === f.version : s.appointment_id === a.id || (!s.appointment_id && s.day === today)));
+    return { key: `form:${f.id}`, label: f.title, formId: f.id, state: hit ? 'done' : 'missing', detail: hit ? 'On file' : 'Not filled in', ...(hit ? { responseId: hit.id } : {}) };
   });
   const d = deposit.rows[0];
   if (d) rows.push({ key: 'deposit', label: 'Deposit', state: d.status === 'paid' ? 'done' : 'info', detail: d.status === 'paid' ? `${Number(d.amount)} paid online${d.receipt_no ? `, receipt ${d.receipt_no}` : ''}` : 'Pending at the payment gateway' });
@@ -378,7 +378,7 @@ export async function getVisit(clinic, user, id, ip) {
       id: a.id, ref: a.ref, status: a.status, statusLabel: statusLabel(a.status), date, time: w.time, when: w.label,
       service: a.service, serviceId: a.service_id, extraServiceIds: a.extra_service_ids ?? [], testOnly: a.test_only, urgent: a.urgent, practitionerId: a.practitioner_id, practitioner: a.practitioner,
       rooms: roomNames(data, a.resource_ids), roomId: (a.resource_ids ?? []).find((r) => rooms.some((x) => x.id === r)) ?? null, note: a.desk_note ?? '',
-      arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
+      token: a.token_no, arrivedAt: a.arrived_at, arrivedTime: a.arrived_at ? whenOf(clinic, a.arrived_at).time : null,
       lateMin: a.arrived_at ? Math.round((new Date(a.arrived_at) - new Date(a.starts_at)) / 60_000) : null, startedAt: a.started_at, completedAt: a.completed_at, isToday: date === clinicNow(clinic).date,
     },
     patient,
@@ -394,15 +394,16 @@ export async function getVisit(clinic, user, id, ip) {
     out.measurements = await measurementsOf(clinic, user, a.patient_id);
     out.plan = await planJson(plan);
     const prev = await query(
-      `SELECT v.id, v.diagnoses, v.notes, v.restricted, v.author_id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
+      `SELECT v.id, v.diagnoses, v.notes, v.prescription, v.restricted, v.author_id, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
         WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.appointment_id <> $3 AND v.signed_at IS NOT NULL ORDER BY a.starts_at DESC LIMIT 5`,
       [clinic.id, a.patient_id, a.id],
     );
     out.previous = prev.rows.map((p) => {
       const n = notesJson(p, can, user);
-      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: n.diagnoses, notes: n.notes };
+      return { id: p.id, date: whenOf(clinic, p.starts_at).date, service: p.service, practitioner: p.practitioner, diagnoses: n.diagnoses, notes: n.notes, prescription: n.hidden ? [] : n.prescription };
     });
+    out.letterhead = await letterhead(clinic, a.practitioner_id);
     out.practitioners = data.practitioners.map((p) => ({ id: p.id, name: p.display_name || p.name }));
     // Who can be named as having done a procedure: the practitioners, and the person signed in (a nurse or assistant).
     out.me = { id: user.id, name: user.display_name || user.name };
@@ -523,6 +524,7 @@ const VITALS = {
   pulse: { min: 20, max: 250, msg: 'Enter beats per minute' },
   temp: { min: 30, max: 110, msg: 'Enter a temperature' },
   weight: { min: 0.5, max: 400, msg: 'Enter kilograms' },
+  spo2: { min: 50, max: 100, msg: 'Enter 50 to 100' },
 };
 /** The vitals on file with the ones sent changed: those not sent stay (the nurse and the practitioner may both have the visit open). */
 function checkVitals(vitals, errors, before = {}) {
@@ -561,13 +563,7 @@ export async function saveNotes(ctx, id, body) {
     const answers = checkAnswers(fields, body?.assessment, errors, { vitals, day: whenOf(clinic, a.starts_at).date });
     const diagnoses = [...new Set((Array.isArray(body?.diagnoses) ? body.diagnoses : []).map((d) => String(d ?? '').trim()).filter(Boolean))];
     if (diagnoses.length > 20 || diagnoses.some((d) => d.length > 120)) errors.diagnoses = 'Up to 20 diagnoses of 120 characters';
-    const prescription = (Array.isArray(body?.prescription) ? body.prescription : []).map((r, i) => {
-      const row = { medicine: '', dose: '', frequency: '', duration: '' };
-      for (const k of Object.keys(row)) row[k] = text(r?.[k], 120, `prescription.${i}.${k}`, errors);
-      return row;
-    }).filter((r) => Object.values(r).some(Boolean));
-    prescription.forEach((r, i) => { if (!r.medicine) errors[`prescription.${i}.medicine`] = 'Enter the medicine'; });
-    if (prescription.length > 30) errors.prescription = 'Up to 30 medicines';
+    const prescription = checkPrescription(body?.prescription, errors);
     if (Object.keys(errors).length) throw validationError(errors);
     const restricted = (body?.restricted ?? startsRestricted(v, a.specialty, can)) === true && can.restricted !== 'none';
     // Only someone with records.share changes what the patient sees; a restricted note is never shared.

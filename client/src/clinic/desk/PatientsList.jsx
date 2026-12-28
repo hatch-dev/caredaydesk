@@ -22,8 +22,13 @@ const SHOWS = [
   ['booked', 'Visit booked', 'with a visit booked'],
   ['new', 'New this month', 'added this month'],
   ['alerts', 'With alerts', 'with an alert'],
+  ['owing', 'Owe money', 'with money due'],
+  ['lapsed', 'Not seen for 6 months', 'not seen for 6 months'],
+  ['followup', 'Follow-up due', 'with a follow-up due'],
 ];
-const showOf = (v) => (SHOWS.some(([k]) => k === v) ? v : 'all');
+// Who owes money shows to people who see invoices.
+const showsFor = (user) => SHOWS.filter(([k]) => k !== 'owing' || ['view', 'full'].includes(user.permissions?.['billing.invoices']));
+const showOf = (v, shows) => (shows.some(([k]) => k === v) ? v : 'all');
 
 /** Page numbers to show: the first, the last and two either side of this one, with gaps as null. */
 function pageList(page, pages) {
@@ -34,7 +39,7 @@ function pageList(page, pages) {
   return sorted.flatMap((n, i) => (i && n - sorted[i - 1] > 1 ? [null, n] : [n]));
 }
 
-function Pager({ page, pages, total, pageSize, onPage }) {
+export function Pager({ page, pages, total, pageSize, onPage }) {
   const from = (page - 1) * pageSize + 1;
   const upto = Math.min(page * pageSize, total);
   return (
@@ -64,7 +69,8 @@ export default function PatientsList() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const urlQ = effective(params.get('q') ?? '');
-  const urlShow = showOf(params.get('show'));
+  const shows = showsFor(user);
+  const urlShow = showOf(params.get('show'), shows);
   const urlPage = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
   const [q, setQ] = useState(urlQ);
   const box = useRef(null);
@@ -91,7 +97,7 @@ export default function PatientsList() {
   useEffect(() => {
     const t = setTimeout(() => commit(q), 250);
     return () => clearTimeout(t);
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, urlQ, urlShow]); // eslint-disable-line react-hooks/exhaustive-deps
   // Back and Forward bring their own search back into the box.
   useEffect(() => {
     setQ((now) => (effective(now) === urlQ ? now : urlQ));
@@ -100,7 +106,8 @@ export default function PatientsList() {
     setParams(address({ page: n }));
     card.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
-  const setShow = (show) => setParams(address({ show }));
+  // With what is in the search box, so a filter chosen right after typing keeps both.
+  const setShow = (show) => setParams(address({ q: effective(q), show }));
   const canEdit = user.permissions?.['patients.edit'] === true;
   const canBook = user.permissions?.['appointments.manage'] && user.permissions['appointments.manage'] !== 'none';
   const tz = meta?.timezone;
@@ -132,7 +139,7 @@ export default function PatientsList() {
       empty = {
         icon: 'search',
         title: `No patients match “${data.q}”${phrase ? ` ${phrase}` : ''}.`,
-        hint: `Check the spelling, or try the mobile number or the patient ID.${canEdit ? ' New here? Use Register patient above.' : ''}`,
+        hint: `Check the spelling, or try the mobile number, the email or the patient ID.${canEdit ? ' New here? Use Register patient above.' : ''}`,
       };
     } else if (phrase) {
       empty = { icon: 'users', title: `No patients ${phrase}.`, hint: 'Choose All to see every patient.' };
@@ -168,7 +175,7 @@ export default function PatientsList() {
                 if (data && !stale && data.q && data.q === effective(q) && total === 1) open(list[0]);
                 else commit(q);
               }}
-              placeholder="Search by name, mobile or patient ID" aria-label="Find a patient"
+              placeholder="Search by name, mobile, email or patient ID" aria-label="Find a patient"
               aria-describedby="pl-search-hint"
             />
             {q
@@ -177,11 +184,11 @@ export default function PatientsList() {
           </div>
           <Seg
             label="Show" value={urlShow} onChange={setShow}
-            options={SHOWS.map(([k, l]) => [k, l, counts ? counts[k] : undefined])}
+            options={shows.map(([k, l]) => [k, l, counts ? counts[k] : undefined])}
           />
         </div>
         <p id="pl-search-hint" className={`pl-hint${typed === 1 ? '' : ' sr-only'}`}>
-          {typed === 1 ? 'Type one more letter to search.' : 'Search by name, any part of the mobile number, or the patient ID. Press / to search from anywhere on this page.'}
+          {typed === 1 ? 'Type one more letter to search.' : 'Search by name, any part of the mobile number, the email, or the patient ID. Press / to search from anywhere on this page.'}
         </p>
 
         {error ? <ErrorBox error={error} onRetry={reload} /> : !list ? <Loading /> : empty ? (

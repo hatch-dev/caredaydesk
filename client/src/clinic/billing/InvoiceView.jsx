@@ -8,6 +8,7 @@ import { formatMoney } from '../desk/deskKit.jsx';
 import { ListTable } from '../pageKit.jsx';
 import { payMethods } from '../visit/visitKit.jsx';
 import PayLinkButton from './PayLinkButton.jsx';
+import RemindButton, { remindedOn } from './RemindButton.jsx';
 
 const REF_LABEL = { cash: 'Reference (optional)', card: 'POS approval code', upi: 'UTR', bank: 'Transfer reference' };
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -99,8 +100,13 @@ export default function InvoiceView() {
           {failure && <div className="mt-12"><ErrorBox error={failure} /></div>}
           <div className="row-actions mt-12">
             <button type="button" className="btn primary" disabled={busy || !(Number(row.amount) > 0)} onClick={record}>{busy ? 'Recording…' : `Record ${money(Number(row.amount) || 0)}`}</button>
+            {data.canRemind && (
+              <RemindButton invoiceId={invoiceId} number={inv.number} remindedAt={data.remindedAt}
+                onSent={async (m) => { setFailure(null); setNotice(m); await reload(); }} onError={(err) => { setNotice(null); setFailure(err); }} />
+            )}
             {data.canSendLink && <PayLinkButton invoiceId={invoiceId} link={data.payLink} onSent={reload} />}
           </div>
+          {data.remindedAt && <p className="muted small mt-8">Reminded {remindedOn(data.remindedAt, meta.timezone)}{data.remindedVia ? ` by ${data.remindedVia}` : ''}.</p>}
         </section>
       )}
 

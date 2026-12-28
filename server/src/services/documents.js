@@ -8,6 +8,7 @@ import { HttpError, validationError } from '../lib/http.js';
 import { discardDocument, readDocument, scanDocument, sniffDocument, storeDocument } from '../lib/documentStore.js';
 import { config } from '../config.js';
 import { ownIds } from './desk.js';
+import { notify } from './notifications.js';
 import { loadPatient } from './patients.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
@@ -30,7 +31,7 @@ export async function documentAccess(clinic, user, patientId) {
 
 const json = (d) => ({
   id: d.id, title: d.title, fileName: d.file_name, mime: d.mime, size: d.size_bytes, uploadedAt: d.created_at, uploadedBy: d.uploaded_by_name ?? null,
-  shared: !!d.shared_at, sharedAt: d.shared_at, scanned: d.scan === 'clean', visitId: d.visit_id ?? null,
+  fromPatient: !!d.from_patient, shared: !!d.shared_at, sharedAt: d.shared_at, scanned: d.scan === 'clean', visitId: d.visit_id ?? null,
 });
 
 /**
@@ -68,26 +69,41 @@ const titleFrom = (name) => String(name ?? '').replace(/\.[a-z0-9]{1,5}$/i, '').
 /** POST /patients/:id/documents (multipart: file, title?, share?, visitId?: attach it to one of the patient's visits). */
 export async function uploadDocument({ clinic, user, ip }, patientId, file, body = {}) {
   const { can } = await documentOf(clinic, user, patientId, undefined, 'upload');
-  if (!file?.buffer?.length) throw validationError({ file: 'Choose a file' });
-  const type = sniffDocument(file.buffer);
-  if (!type) throw validationError({ file: 'Upload a PDF, JPG, PNG or WebP file' });
-  const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || titleFrom(file.originalname) || 'Document';
   const share = body.share === 'true' || body.share === true;
   if (share && !can.share) throw new HttpError(403, 'FORBIDDEN', 'Your role can’t share records with this patient.');
-  const fileName = `${titleFrom(file.originalname) || 'document'}.${type.ext}`;
   let visitId = null;
   if (body.visitId) {
     const visit = isUuid(body.visitId) && (await query('SELECT id FROM visits WHERE id = $1 AND clinic_id = $2 AND patient_id = $3', [body.visitId, clinic.id, patientId])).rows[0];
     if (!visit) throw validationError({ visitId: 'That visit isn’t on this record' });
     visitId = visit.id;
   }
+  return keepDocument({ clinic, ip, by: { actorType: 'clinic_user', actorId: user.id } }, patientId, file, body.title, async (t, title, doc) => {
+    const d = (await t.query(
+      `UPDATE patient_documents SET uploaded_by = $2, visit_id = $3, shared_at = CASE WHEN $4 THEN now() END, shared_by = CASE WHEN $4 THEN $2::uuid END WHERE id = $1 RETURNING *`,
+      [doc.id, user.id, visitId, share],
+    )).rows[0];
+    if (share) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.shared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id } }, t);
+    return { document: json({ ...d, uploaded_by_name: user.display_name || user.name }) };
+  }, visitId ? { visit: visitId } : {});
+}
+
+/**
+ * Checks a file, scans it for viruses, encrypts and stores it, and adds it to the record within the clinic's storage
+ * limit. `finish(t, title, row)` runs in the same transaction and gives the answer; if anything fails the file is discarded.
+ */
+async function keepDocument({ clinic, ip, by }, patientId, file, name, finish, meta = {}) {
+  if (!file?.buffer?.length) throw validationError({ file: 'Choose a file' });
+  const type = sniffDocument(file.buffer);
+  if (!type) throw validationError({ file: 'Upload a PDF, JPG, PNG or WebP file' });
+  const title = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || titleFrom(file.originalname) || 'Document';
+  const fileName = `${titleFrom(file.originalname) || 'document'}.${type.ext}`;
 
   let scan;
   try {
     scan = await scanDocument(file.buffer);
   } catch (err) {
     if (err.code === 'FILE_INFECTED') {
-      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.blocked', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title } });
+      await audit({ ...by, action: 'document.blocked', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title } });
     }
     throw err;
   }
@@ -102,21 +118,51 @@ export async function uploadDocument({ clinic, user, ip }, patientId, file, body
         [clinic.id],
       )).rows[0];
       if (lim && Number(lim.used) + file.buffer.length > lim.storage_gb * GB) {
-        throw new HttpError(409, 'STORAGE_FULL', `The clinic’s ${lim.storage_gb} GB of document storage is full. Remove documents you no longer need, or ask CareDayDesk for a bigger plan.`);
+        throw new HttpError(409, 'STORAGE_FULL', by.actorType === 'patient'
+          ? 'The clinic can’t take files right now. Bring it to your visit, or ask the clinic.'
+          : `The clinic’s ${lim.storage_gb} GB of document storage is full. Remove documents you no longer need, or ask CareDayDesk for a bigger plan.`);
       }
       const d = (await t.query(
-        `INSERT INTO patient_documents (clinic_id, patient_id, title, file_name, mime, size_bytes, sha256, storage_key, iv, auth_tag, scan, uploaded_by, shared_at, shared_by, visit_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $13 THEN now() END, CASE WHEN $13 THEN $12::uuid END, $14) RETURNING *`,
-        [clinic.id, patientId, title, fileName, type.mime, file.buffer.length, stored.sha256, stored.storageKey, stored.iv, stored.authTag, scan, user.id, share, visitId],
+        `INSERT INTO patient_documents (clinic_id, patient_id, title, file_name, mime, size_bytes, sha256, storage_key, iv, auth_tag, scan)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        [clinic.id, patientId, title, fileName, type.mime, file.buffer.length, stored.sha256, stored.storageKey, stored.iv, stored.authTag, scan],
       )).rows[0];
-      await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.uploaded', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id, size: d.size_bytes, scan, ...(visitId ? { visit: visitId } : {}) } }, t);
-      if (share) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'document.shared', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id } }, t);
-      return { document: json({ ...d, uploaded_by_name: user.display_name || user.name }) };
+      await audit({ ...by, action: 'document.uploaded', clinicId: clinic.id, targetType: 'patient', targetId: patientId, ip, meta: { title, document: d.id, size: d.size_bytes, scan, ...meta } }, t);
+      return finish(t, title, d);
     });
   } catch (err) {
     discardDocument(stored.storageKey);
     throw err;
   }
+}
+
+const FROM_PATIENT_PER_DAY = 10;
+/**
+ * POST /portal/records/documents (multipart: file, title?, clinic, patientId): a report the patient sends. It goes on
+ * the record of the person it is about, marked as theirs, and stays visible to them; the practitioner they see next
+ * (or saw last) is told.
+ */
+export async function sendFromPatient(account, file, body = {}, ip = null) {
+  const c = isUuid(body.patientId) && (await query(
+    `SELECT c.*, p.name AS patient FROM patients p JOIN clinic_patients cp ON cp.patient_id = p.id JOIN clinics c ON c.id = cp.clinic_id
+      WHERE p.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL AND c.slug = $3 AND c.status = 'active'`,
+    [body.patientId, account.id, String(body.clinic ?? '')],
+  )).rows[0];
+  if (!c) throw validationError({ clinic: 'Choose the clinic to send it to' });
+  const today = (await query(
+    `SELECT count(*)::int AS n FROM patient_documents d JOIN patients p ON p.id = d.patient_id WHERE p.account_id = $1 AND d.from_patient AND d.created_at > now() - interval '1 day'`, [account.id],
+  )).rows[0].n;
+  if (today >= FROM_PATIENT_PER_DAY) throw new HttpError(429, 'TOO_MANY', `You can send ${FROM_PATIENT_PER_DAY} files a day. Bring the rest to your visit.`);
+  return keepDocument({ clinic: c, ip, by: { actorType: 'patient', actorId: account.id } }, body.patientId, file, body.title, async (t, title, d) => {
+    await t.query('UPDATE patient_documents SET from_patient = true, shared_at = now() WHERE id = $1', [d.id]);
+    const who = (await t.query(
+      `SELECT practitioner_id FROM appointments WHERE clinic_id = $1 AND patient_id = $2 AND status IN ('confirmed', 'arrived', 'in_treatment', 'completed')
+        ORDER BY (status = 'confirmed' AND starts_at > now()) DESC, abs(extract(epoch FROM starts_at - now())) LIMIT 1`,
+      [c.id, body.patientId],
+    )).rows[0];
+    if (who) await notify(t, c.id, [who.practitioner_id], { kind: 'document', title: `${c.patient} sent a document`, body: title, path: `patients/${body.patientId}?tab=documents` });
+    return { document: { id: d.id, title } };
+  }, { by: 'patient' });
 }
 
 /** GET /patients/:id/documents/:documentId: the decrypted file, logged. */

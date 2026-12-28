@@ -1,0 +1,22 @@
+/* A printed prescription or letter (components/PrintSheet.jsx): hidden on screen, alone on paper. */
+.print-sheet { display: none; }
+@media print {
+  body.printing-sheet > *:not(.print-sheet) { display: none !important; }
+  body.printing-sheet .print-sheet { display: block; color: #000; background: #fff; font-size: 13px; line-height: 1.5; }
+  .print-sheet .ps-head { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 2px solid #333; }
+  .print-sheet .ps-head img { width: 56px; height: 56px; object-fit: contain; }
+  .print-sheet .ps-head div { display: grid; }
+  .print-sheet .ps-head strong { font-size: 18px; }
+  .print-sheet h1 { font-size: 17px; margin: 16px 0 10px; }
+  .print-sheet .ps-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0 0 14px; }
+  .print-sheet .ps-facts div { display: flex; gap: 6px; }
+  .print-sheet .ps-facts dt { color: #444; }
+  .print-sheet .ps-facts dt::after { content: ":"; }
+  .print-sheet .ps-facts dd { margin: 0; font-weight: 600; }
+  .print-sheet table { width: 100%; border-collapse: collapse; }
+  .print-sheet th, .print-sheet td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid #ccc; }
+  .print-sheet tr { break-inside: avoid; }
+  .print-sheet .ps-body { white-space: pre-wrap; margin: 0; }
+  .print-sheet .ps-sign { display: grid; justify-items: end; margin-top: 56px; break-inside: avoid; }
+  .print-sheet .ps-line { width: 200px; margin-bottom: 6px; border-top: 1px solid #333; }
+}

@@ -140,7 +140,7 @@ export async function resetPassword(body, ctx) {
 }
 
 /** PUT /me/password { current, password }: the current one isn't asked for while the temporary password is still in use. */
-export async function changePassword(account, body, ip = null) {
+export async function changePassword(account, body, ip = null, token = null) {
   const fields = {};
   if (!account.must_change_password) {
     if (!body?.current) fields.current = 'Enter your current password';
@@ -153,6 +153,8 @@ export async function changePassword(account, body, ip = null) {
     `UPDATE patient_accounts SET password_hash = $2, must_change_password = false, password_set_at = now(), updated_at = now() WHERE id = $1`,
     [account.id, await hashPassword(body.password)],
   );
+  // Every other device is signed out: whoever knew the old password is out.
+  await query('DELETE FROM patient_sessions WHERE account_id = $1 AND token_hash <> $2', [account.id, sha256(String(token ?? ''))]);
   await auditAccount(account, 'portal.password_changed', { ip });
   return { ok: true };
 }
@@ -325,6 +327,20 @@ async function auditAccount(account, action, { patientId = null, meta = {}, ip =
   }
 }
 
+/** The old address hears about the change, so a change the patient didn't make doesn't go unnoticed. */
+async function tellEmailChanged(to, email) {
+  const subject = 'Your CareDayDesk sign-in email changed';
+  await sendEmail({
+    to, subject, template: 'patient_email_changed',
+    ...renderEmail({
+      subject, preheader: 'You sign in with a new email from now on.', heading: 'Your sign-in email changed', greeting: 'Hello,',
+      paragraphs: [`You now sign in to your CareDayDesk patient account with ${email}. Your password stays the same.`],
+      note: 'If you didn’t change this, call your clinic straight away.',
+      footer: 'You’re getting this because this address was the sign-in email of a CareDayDesk patient account.',
+    }),
+  });
+}
+
 export async function saveSelf(account, body, db = { query }, ip = null) {
   const v = parsePerson(body);
   const email = String(body?.email ?? '').trim().toLowerCase();
@@ -333,6 +349,10 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
     if (!email) throw validationError({ email: 'Enter your email: you sign in with it' });
     const taken = (await db.query('SELECT 1 FROM patient_accounts WHERE lower(email) = $1 AND id <> $2 AND password_hash IS NOT NULL', [email, account.id])).rows.length;
     if (taken) throw validationError({ email: 'Another account signs in with this email' });
+    // The sign-in email changes only with the password, on the Profile page.
+    if (!ip) throw validationError({ email: 'To change the email you sign in with, open Profile & family' });
+    if (!body?.currentPassword) throw validationError({ currentPassword: 'Enter your password to change your email' });
+    if (!(await verifyPassword(String(body.currentPassword), account.password_hash))) throw validationError({ currentPassword: 'That isn’t your password' });
   }
   const values = [v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null];
   const existing = (await db.query(`SELECT id, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
@@ -357,6 +377,7 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
   );
   if (body?.email !== undefined && (email || null) !== (account.email || null)) {
     await db.query('UPDATE patient_accounts SET email = $2, updated_at = now() WHERE id = $1', [account.id, email || null]);
+    if (account.email && account.password_hash) await tellEmailChanged(account.email, email).catch((err) => console.error('email change notice failed', err));
   }
   // Logged for the Profile page (which passes the IP); a booking that fills in details isn't a profile change.
   if (existing && ip) await auditAccount(account, 'portal.profile_updated', { patientId: row.id, ip });

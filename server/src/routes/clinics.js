@@ -15,8 +15,10 @@ import { getPlan } from '../services/clinicSetup.js';
 import { SECTION_KEYS, practitionerKey, stateCodeOf, updateClinicSection } from '../services/clinicProfile.js';
 import { UPLOADS_DIR, sniffLogo, upload } from './drafts.js';
 import { discardDocument } from '../lib/documentStore.js';
-import { dashboardCharts, isUuid, listClinics, listDrafts, platformStats } from '../services/overview.js';
+import { dashboardCharts, isUuid, listClinics, listDrafts, platformStats, waitingSince } from '../services/overview.js';
 import { setupChecklist } from '../services/clinicWorkspace.js';
+import { changeOf, labelOf } from '../services/auditData.js';
+import { platformTrail } from '../services/platformAudit.js';
 import { liveSupportRequest, openSupport, requestSupport } from '../services/supportAccess.js';
 import { CLINIC_SESSION_COOKIE, clinicCookieOptions } from '../middleware/clinicAuth.js';
 
@@ -24,12 +26,22 @@ const router = Router();
 
 router.get('/dashboard', async (req, res) => {
   const [stats, clinics, drafts] = await Promise.all([platformStats(), listClinics(), listDrafts()]);
-  res.json({ stats, recentClinics: clinics.slice(0, 5), drafts, charts: await dashboardCharts(clinics) });
+  // The clinics that wait the longest come first.
+  const waiting = clinics.filter((c) => c.attention.length).sort((a, b) => waitingSince(a) - waitingSince(b));
+  res.json({
+    stats: { ...stats, needAttention: waiting.length }, recentClinics: clinics.slice(0, 5), drafts,
+    charts: await dashboardCharts(clinics),
+  });
 });
 
 router.get('/clinics', async (req, res) => {
   const [stats, clinics, drafts] = await Promise.all([platformStats(), listClinics(), listDrafts()]);
   res.json({ stats, clinics, drafts });
+});
+
+/** The platform's own audit log: admins and clinic workspaces, never what clinics do with their patients. */
+router.get('/audit-log', async (req, res) => {
+  res.json(await platformTrail(req.query));
 });
 
 async function loadClinic(id) {
@@ -78,6 +90,9 @@ router.get('/clinics/:id', async (req, res) => {
   const s = sub.rows[0];
   const owner = users.rows.find((u) => u.role === 'owner');
   const stateCode = await stateCodeOf(c);
+  // The clinic's own setup checklist (A02), as its staff see it. Before the overview, which reads what it saves.
+  const setup = await setupChecklist(c);
+  const [overview] = await listClinics({ id: c.id });
   const seatsUsed = users.rows.filter((u) => u.is_practitioner && u.status !== 'disabled').length;
   res.json({
     clinic: {
@@ -105,8 +120,9 @@ router.get('/clinics/:id', async (req, res) => {
       staff: users.rows.filter((u) => u.status !== 'disabled').length,
     },
     support: await liveSupportRequest(c.id),
-    // The clinic's own setup checklist (A02), as its staff see it.
-    setup: await setupChecklist(c),
+    setup,
+    activity: overview.activity,
+    attention: overview.attention,
     users: users.rows.map((u) => ({
       id: u.id, name: u.name, email: u.email, mobile: u.mobile, role: u.role, status: u.status, twoFactor: u.totp_enabled,
       isPractitioner: u.is_practitioner, practitionerType: u.practitioner_type, practitionerKey: practitionerKey(u.practitioner_type),
@@ -139,8 +155,14 @@ router.get('/clinics/:id/activity', async (req, res) => {
     `SELECT 1 FROM audit_log WHERE clinic_id = $1 AND actor_id = $2 AND action = 'clinic.activity_viewed' AND created_at > now() - interval '1 hour' LIMIT 1`,
     [c.id, req.admin.id],
   );
-  if (!seen.rowCount) await audit({ actorId: req.admin.id, action: 'clinic.activity_viewed', clinicId: c.id, ip: clientIp(req) });
-  res.json({ entries: rows.map((r) => ({ id: r.id, action: r.action, actorType: r.actor_type, actor: r.actor_name, meta: r.meta, at: r.created_at })) });
+  if (!seen.rowCount) await audit({ actorId: req.admin.id, action: 'clinic.activity_viewed', clinicId: c.id, targetType: 'clinic', targetId: c.id, ip: clientIp(req) });
+  res.json({
+    entries: rows.map((r) => ({
+      id: r.id, action: r.action, label: labelOf(r), actorType: r.actor_type, actor: r.actor_name, at: r.created_at,
+      // Whose account it was, for staff entries that name them.
+      details: [r.action.startsWith('staff.') && typeof r.meta?.name === 'string' ? r.meta.name : null, changeOf(r, c.currency || 'INR')].filter(Boolean).join(' · '),
+    })),
+  });
 });
 
 // ---------------------------------------------------------------- edit what was set at creation
@@ -215,7 +237,7 @@ router.post('/clinics/:id/extend-trial', async (req, res) => {
       WHERE clinic_id = $1 RETURNING trial_ends_at`,
     [c.id, days],
   );
-  await audit({ actorId: req.admin.id, action: 'clinic.trial_extended', clinicId: c.id, meta: { days, trialEndsAt: rows[0].trial_ends_at }, ip: clientIp(req) });
+  await audit({ actorId: req.admin.id, action: 'clinic.trial_extended', clinicId: c.id, targetType: 'clinic', targetId: c.id, meta: { days, trialEndsAt: rows[0].trial_ends_at }, ip: clientIp(req) });
   res.json({ trialEndsAt: rows[0].trial_ends_at });
 });
 
@@ -255,7 +277,7 @@ router.post('/clinics/:id/change-plan', async (req, res) => {
     `UPDATE clinic_subscriptions SET plan_code = $2, practitioner_seats = $3, billing_cycle = $4, staff_logins_included = $5 WHERE clinic_id = $1`,
     [c.id, plan.code, body.seats, body.billingCycle, plan.staff_logins_included],
   );
-  await audit({ actorId: req.admin.id, action: 'clinic.plan_changed', clinicId: c.id, meta: body, ip: clientIp(req) });
+  await audit({ actorId: req.admin.id, action: 'clinic.plan_changed', clinicId: c.id, targetType: 'clinic', targetId: c.id, meta: body, ip: clientIp(req) });
   res.json({ ok: true });
 });
 
@@ -274,7 +296,7 @@ router.put('/clinics/:id/limits', async (req, res) => {
       'UPDATE clinic_subscriptions SET storage_gb = $2, sms_per_month = $3, whatsapp_per_month = $4, staff_logins_included = COALESCE($5, staff_logins_included) WHERE clinic_id = $1',
       [c.id, body.storageGb, body.smsPerMonth, body.whatsappPerMonth, body.staffLogins ?? null],
     );
-    if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, meta: { limits: changed }, ip: clientIp(req) }, t);
+    if (changed.length) await audit({ actorId: req.admin.id, action: 'clinic.modules_changed', clinicId: c.id, targetType: 'clinic', targetId: c.id, meta: { limits: changed }, ip: clientIp(req) }, t);
   });
   res.json({ ok: true, changed });
 });
@@ -298,7 +320,7 @@ router.post('/clinics/:id/suspend', async (req, res) => {
     await t.query(`UPDATE clinics SET status = 'suspended', status_before_suspension = status, suspended_at = now() WHERE id = $1 AND status <> 'suspended'`, [c.id]);
     // Everyone on its staff is signed out at once; nothing is deleted.
     await t.query('DELETE FROM clinic_sessions WHERE clinic_user_id IN (SELECT id FROM clinic_users WHERE clinic_id = $1)', [c.id]);
-    await audit({ actorId: req.admin.id, action: 'clinic.suspended', clinicId: c.id, meta: { reason }, ip: clientIp(req) }, t);
+    await audit({ actorId: req.admin.id, action: 'clinic.suspended', clinicId: c.id, targetType: 'clinic', targetId: c.id, meta: { reason }, ip: clientIp(req) }, t);
   });
   res.json({ ok: true });
 });
@@ -311,7 +333,7 @@ router.post('/clinics/:id/reactivate', async (req, res) => {
       `UPDATE clinics SET status = COALESCE(status_before_suspension, 'active'), status_before_suspension = NULL, suspended_at = NULL WHERE id = $1`,
       [c.id],
     );
-    await audit({ actorId: req.admin.id, action: 'clinic.reactivated', clinicId: c.id, ip: clientIp(req) }, t);
+    await audit({ actorId: req.admin.id, action: 'clinic.reactivated', clinicId: c.id, targetType: 'clinic', targetId: c.id, ip: clientIp(req) }, t);
   });
   res.json({ ok: true });
 });
@@ -326,8 +348,11 @@ router.delete('/clinics/:id', async (req, res) => {
   const c = await loadClinic(req.params.id);
   if (confirmSlug !== c.slug) throw validationError({ confirmSlug: `Type ${c.slug} to confirm` });
   let files = [];
+  let photos = [];
   await tx(async (t) => {
-    files = (await t.query('SELECT storage_key FROM patient_documents WHERE clinic_id = $1', [c.id])).rows.map((r) => r.storage_key);
+    // Patient documents and files on tasks (encrypted), and the photos of the staff.
+    files = (await t.query('SELECT storage_key FROM patient_documents WHERE clinic_id = $1 UNION ALL SELECT storage_key FROM clinic_task_files WHERE clinic_id = $1', [c.id])).rows.map((r) => r.storage_key);
+    photos = (await t.query('SELECT photo_path FROM clinic_users WHERE clinic_id = $1 AND photo_path IS NOT NULL', [c.id])).rows.map((r) => r.photo_path);
     await audit(
       { actorId: req.admin.id, action: 'clinic.deleted', targetType: 'clinic', targetId: c.id, meta: { name: c.display_name, slug: c.slug }, ip: clientIp(req) },
       t,
@@ -336,6 +361,7 @@ router.delete('/clinics/:id', async (req, res) => {
     await t.query('DELETE FROM clinics WHERE id = $1', [c.id]);
   });
   if (c.logo_path) fs.rm(path.join(UPLOADS_DIR, c.logo_path), { force: true }, () => {});
+  for (const p of photos) fs.rm(path.join(UPLOADS_DIR, p), { force: true }, () => {});
   files.forEach(discardDocument);
   res.json({ ok: true, name: c.display_name });
 });

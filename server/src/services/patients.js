@@ -68,7 +68,8 @@ function ageOn(dob, today) {
 function alertsOf(r) {
   const own = (r.alerts ?? []).map((a) => ({ ...a, label: `${ALERT_KINDS.find((k) => k.key === a.kind)?.label ?? 'Alert'}: ${a.text}` }));
   const reported = [];
-  if (r.has_account) {
+  // Also once the account is closed: what they told the clinic about allergies still counts.
+  if (r.account_id) {
     const seen = new Set(own.map((a) => a.text.trim().toLowerCase()));
     for (const [kind, label, text] of [['allergy', 'Allergy', r.allergies], ['condition', 'Condition', r.conditions]]) {
       itemsOf(text).forEach((t, i) => {
@@ -100,22 +101,39 @@ export async function loadPatient(clinic, user, id, db = { query }) {
     ? (await db.query(`${SELECT} WHERE cp.clinic_id = $1 AND p.id = $2 AND p.removed_at IS NULL ${scope === 'own' ? `AND ${OWN(3)}` : ''}`,
       scope === 'own' ? [clinic.id, id, await ownOf(user, db)] : [clinic.id, id])).rows[0]
     : null;
-  if (!r) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that patient.');
+  if (!r) {
+    // An old link to a duplicate that was merged leads to the record that was kept.
+    const kept = isUuid(id) ? (await db.query(
+      'SELECT p.merged_into AS id FROM patients p JOIN clinic_patients cp ON cp.patient_id = p.merged_into AND cp.clinic_id = $1 WHERE p.id = $2', [clinic.id, id],
+    )).rows[0] : null;
+    if (kept) throw new HttpError(404, 'MERGED', 'This record was merged into another one.', { mergedInto: kept.id });
+    throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that patient.');
+  }
   return r;
 }
 
 // ---------------------------------------------------------------- search
 // The Patients page's filters. Each is a condition on one patient row (cp, p, acc); tz is the clinic's time zone.
-export const PATIENT_SHOWS = ['all', 'booked', 'new', 'alerts'];
+export const PATIENT_SHOWS = ['all', 'booked', 'new', 'alerts', 'owing', 'lapsed', 'followup'];
+/** Who owes money is for those who may see invoices. */
+const showsFor = (user) => PATIENT_SHOWS.filter((k) => k !== 'owing' || ['view', 'full'].includes(user.permissions?.['billing.invoices']));
 const SHOW_WHERE = (tz) => ({
   booked: `EXISTS (SELECT 1 FROM appointments sa WHERE sa.clinic_id = cp.clinic_id AND sa.patient_id = p.id AND sa.status = 'confirmed' AND sa.starts_at > now())`,
   new: `cp.created_at >= (date_trunc('month', now() AT TIME ZONE '${tz}') AT TIME ZONE '${tz}')`,
-  alerts: `(jsonb_array_length(cp.alerts) > 0 OR (acc.id IS NOT NULL AND (coalesce(p.allergies, '') <> '' OR coalesce(p.conditions, '') <> '')))`,
+  alerts: `(jsonb_array_length(cp.alerts) > 0 OR (p.account_id IS NOT NULL AND (coalesce(p.allergies, '') <> '' OR coalesce(p.conditions, '') <> '')))`,
+  owing: `EXISTS (SELECT 1 FROM invoices si WHERE si.clinic_id = cp.clinic_id AND si.patient_id = p.id AND si.status = 'issued' AND si.total - si.credited - (si.paid - si.refunded) > 0.005)`,
+  // Seen before, not for 6 months, and nothing booked.
+  lapsed: `(EXISTS (SELECT 1 FROM appointments sa WHERE sa.clinic_id = cp.clinic_id AND sa.patient_id = p.id AND sa.status = 'completed')
+           AND NOT EXISTS (SELECT 1 FROM appointments sa WHERE sa.clinic_id = cp.clinic_id AND sa.patient_id = p.id
+                            AND ((sa.status = 'completed' AND sa.starts_at > now() - interval '6 months') OR sa.status IN ('arrived', 'in_treatment') OR (sa.status = 'confirmed' AND sa.starts_at > now()))))`,
+  followup: `EXISTS (SELECT 1 FROM patient_recalls sr WHERE sr.clinic_id = cp.clinic_id AND sr.patient_id = p.id AND sr.status = 'due' AND sr.remind_on <= (now() AT TIME ZONE '${tz}')::date)`,
 });
 
+const EMAIL = `coalesce(p.email, CASE WHEN p.relation = 'self' THEN acc.email END, '')`;
+
 /**
- * The patients the user can see, newest first, or those matching q by name, mobile (any part of the digits)
- * or patient ID, best matches first. One page of them, and how many there are in all.
+ * The patients the user can see, newest first, or those matching q by name, mobile (any part of the digits), email
+ * (its start, or any part once there is an @) or patient ID, best matches first. One page of them, and how many there are in all.
  */
 async function findPatients(clinic, user, { q = '', limit = 20, page = 1, show = 'all', counts: withCounts = false } = {}) {
   const scope = patientScope(user);
@@ -128,8 +146,9 @@ async function findPatients(clinic, user, { q = '', limit = 20, page = 1, show =
   if (search) {
     params.push(`%${text.toLowerCase()}%`, num.length >= 3 ? `%${num}%` : null, text.toUpperCase());
     where += ` AND (lower(p.name) LIKE $2::text OR upper(p.patient_no) LIKE '%' || $4::text || '%'
-             OR ($3::text IS NOT NULL AND regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g') LIKE $3::text))`;
-    order = 'upper(p.patient_no) = $4::text DESC, lower(p.name) LIKE substr($2::text, 2) DESC, lower(p.name)';
+             OR ($3::text IS NOT NULL AND regexp_replace(coalesce(p.mobile, acc.mobile, ''), '\\D', '', 'g') LIKE $3::text)
+             OR (length($4::text) >= 3 AND lower(${EMAIL}) LIKE CASE WHEN position('@' IN $4::text) > 0 THEN $2::text ELSE substr($2::text, 2) END))`;
+    order = 'upper(p.patient_no) = $4::text DESC, lower(p.name) LIKE substr($2::text, 2) DESC, lower(p.name) LIKE $2::text DESC, lower(p.name)';
   }
   if (scope === 'own') {
     params.push(await ownOf(user));
@@ -137,15 +156,16 @@ async function findPatients(clinic, user, { q = '', limit = 20, page = 1, show =
   }
   const FROM = 'FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id LEFT JOIN patient_accounts acc ON acc.id = p.account_id';
   const conds = SHOW_WHERE(String(clinic.timezone || 'UTC').replace(/'/g, "''"));
-  const filter = PATIENT_SHOWS.includes(show) && show !== 'all' ? show : 'all';
+  const shows = showsFor(user);
+  const filter = shows.includes(show) && show !== 'all' ? show : 'all';
   let counts = null;
   if (withCounts) {
     // How many each filter would show, for this search: one pass over the same rows.
     const c = (await query(
-      `SELECT count(*) AS "all", ${Object.entries(conds).map(([k, w]) => `count(*) FILTER (WHERE ${w}) AS "${k}"`).join(', ')} ${FROM} WHERE ${where}`,
+      `SELECT count(*) AS "all", ${Object.entries(conds).filter(([k]) => shows.includes(k)).map(([k, w]) => `count(*) FILTER (WHERE ${w}) AS "${k}"`).join(', ')} ${FROM} WHERE ${where}`,
       params,
     )).rows[0];
-    counts = Object.fromEntries(PATIENT_SHOWS.map((k) => [k, Number(c[k])]));
+    counts = Object.fromEntries(shows.map((k) => [k, Number(c[k])]));
   }
   if (filter !== 'all') where += ` AND ${conds[filter]}`;
   const total = counts ? counts[filter] : Number((await query(`SELECT count(*) AS n ${FROM} WHERE ${where}`, params)).rows[0].n);
@@ -156,7 +176,7 @@ async function findPatients(clinic, user, { q = '', limit = 20, page = 1, show =
   return { patients: rows.map((r) => listItem(r, today)), total, page: at, pages, pageSize: limit, q: search ? text : '', show: filter, counts };
 }
 
-/** By name, mobile or patient ID, for the pickers. Twenty at most, best matches first. */
+/** By name, mobile, email or patient ID, for the pickers. Twenty at most, best matches first. */
 export async function searchPatients(clinic, user, q) {
   if (String(q ?? '').trim().length < 2) return [];
   return (await findPatients(clinic, user, { q, limit: 20 })).patients;
@@ -441,6 +461,11 @@ export async function patientRecord(clinic, user, id) {
   const signedKeys = new Set(signed.rows.map((s) => `${s.form_key}@${s.version}`));
   const relationLabel = (rel) => RELATIONS.find((x) => x.key === rel)?.label.replace(/ of$/, '').toLowerCase() ?? rel;
   const billing = ['view', 'full'].includes(user.permissions?.['billing.invoices']) ? await patientBalance(clinic, id) : null;
+  const urgent = (await query(
+    `SELECT r.id, r.created_at, r.problem, r.pain, r.description, r.status, r.outcome, u.name AS by_name FROM urgent_requests r LEFT JOIN clinic_users u ON u.id = r.handled_by
+      WHERE r.clinic_id = $1 AND r.patient_id = $2 ORDER BY r.created_at DESC LIMIT 10`,
+    [clinic.id, id],
+  )).rows;
   return {
     patient,
     billing,
@@ -452,6 +477,8 @@ export async function patientRecord(clinic, user, id) {
       cancelReason: a.cancel_reason, reason: a.reason ?? '', note: noteOf(a),
       intake: a.intake && (a.intake.allergies || a.intake.conditions) ? { allergies: a.intake.allergies ?? '', conditions: a.intake.conditions ?? '' } : null,
     })),
+    // "Need to be seen today?" requests, with what the clinic did about each.
+    urgentRequests: urgent.map((u) => ({ id: u.id, at: u.created_at, problem: u.problem, pain: u.pain, description: u.description, status: u.status, outcome: u.outcome ?? '', by: u.by_name })),
     onlineConsents: consents.rows.map((c) => ({ kind: c.kind, detail: c.detail, givenAt: c.given_at })),
     family: family.rows.map((f) => ({
       id: f.id, name: f.name, patientNo: f.patient_no, age: ageOn(f.dob, today),

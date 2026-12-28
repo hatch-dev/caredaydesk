@@ -6,43 +6,16 @@ import { useMeta } from '../meta.jsx';
 import { Badge, BreakableUrl, CopyButton, CopyField, ErrorBox, Field, Loading, Modal, noLeadingSpace } from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
 import { initials } from '../components/AdminLayout.jsx';
-import { fmtDate, fmtDateTime, shortUrl, statusLabel } from '../format.js';
+import { fmtAgo, fmtBytes, fmtDate, fmtDateTime, fmtNumber, shortUrl, statusLabel } from '../format.js';
 import ClinicProfile from './ClinicProfile.jsx';
 import { InviteChannels, JourneySteps } from './ClinicReady.jsx';
 import { ListTable } from '../clinic/pageKit.jsx';
+import '../styles/platform.css';
 
 const TABS = [
   ['overview', 'Overview'],
   ['activity', 'Activity log'],
 ];
-
-const ACTION_LABELS = {
-  'clinic.created': 'Clinic workspace created',
-  'clinic.invite_sent': 'Invite sent',
-  'clinic.invite_accepted': 'Invite accepted, password and 2FA set',
-  'clinic.trial_extended': 'Trial extended',
-  'clinic.plan_changed': 'Plan changed',
-  'clinic.modules_changed': 'Modules or limits changed',
-  'clinic.suspended': 'Clinic suspended',
-  'clinic.reactivated': 'Clinic reactivated',
-  'clinic.deleted': 'Clinic deleted',
-  'clinic.updated': 'Clinic details changed',
-  'support_access.requested': 'Support access requested',
-  'support_access.allowed': 'Support access allowed',
-  'support_access.declined': 'Support access declined',
-  'support_access.ended': 'Support access ended',
-  'support_access.opened': 'Workspace opened by support',
-  'staff.invited': 'Staff invited',
-  'staff.role_changed': 'Staff role changed',
-  'staff.updated': 'Staff profile changed',
-  'staff.deactivated': 'Staff deactivated',
-  'staff.reactivated': 'Staff reactivated',
-  'staff.invite_cancelled': 'Staff invite cancelled',
-  'staff.signed_out': 'Staff signed out everywhere',
-  'staff.leave_added': 'Leave added',
-  'staff.leave_changed': 'Leave changed',
-  'staff.leave_removed': 'Leave removed',
-};
 
 export function InviteSentModal({ invite, onClose }) {
   const failed = invite.status === 'failed';
@@ -137,9 +110,8 @@ function LimitsModal({ clinic, limits, onClose, reload }) {
 /** PA-19: usage against the clinic's limits. */
 function UsageCard({ d, onEdit }) {
   const { usage: u, subscription: s } = d;
-  const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
   const rows = [
-    ['Document storage', `${gb(u.storageBytes)} of ${s.limits.storageGb} GB`, u.storageBytes / (s.limits.storageGb * 1e9 || 1)],
+    ['Document storage', `${fmtBytes(u.storageBytes)} of ${s.limits.storageGb} GB`, u.storageBytes / (s.limits.storageGb * 1024 ** 3 || 1)],
     ['SMS this month', `${u.sms} of ${s.limits.smsPerMonth}`, u.sms / (s.limits.smsPerMonth || 1)],
     ['WhatsApp this month', `${u.whatsapp} of ${s.limits.whatsappPerMonth}`, u.whatsapp / (s.limits.whatsappPerMonth || 1)],
     ['Staff sign-ins', `${u.staff} of ${s.staffLoginsIncluded ?? '—'} included`, s.staffLoginsIncluded ? u.staff / s.staffLoginsIncluded : 0],
@@ -154,7 +126,7 @@ function UsageCard({ d, onEdit }) {
         {rows.map(([label, value, share]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd><b>{value}</b>{share > 1 && <span className="small error-text">Over the limit</span>}</dd>
+            <dd><b>{value}</b>{share > 1 ? <span className="small error-text">Over the limit</span> : label === 'Document storage' && share > 0.8 && <span className="small pa-near">Close to the limit</span>}</dd>
           </div>
         ))}
       </dl>
@@ -322,10 +294,12 @@ function DeleteModal({ clinic, onClose }) {
 function ActivityTab({ id }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     api(`/clinics/${id}/activity`).then(setData, setError);
   }, [id]);
-  if (error) return <ErrorBox error={error} />;
+  useEffect(load, [load]);
+  if (error) return <ErrorBox error={error} onRetry={load} />;
   if (!data) return <Loading />;
   return (
     <div className="card flush">
@@ -336,14 +310,9 @@ function ActivityTab({ id }) {
             {data.entries.map((e) => (
               <tr key={e.id}>
                 <td className="nowrap">{fmtDateTime(e.at)}</td>
-                <td>{ACTION_LABELS[e.action] ?? e.action}</td>
+                <td>{e.label}</td>
                 <td>{e.actor ?? (e.actorType === 'system' ? 'System' : '-')}</td>
-                <td className="small muted">
-                  {e.action === 'clinic.updated' ? `${e.meta.section}: ${e.meta.changed}` : Object.entries(e.meta ?? {})
-                    .filter(([, v]) => v != null && typeof v !== 'object')
-                    .map(([k, v]) => `${k}: ${v}`)
-                    .join(' · ')}
-                </td>
+                <td className="small muted">{e.details || null}</td>
               </tr>
             ))}
           </tbody>
@@ -446,6 +415,11 @@ export default function ClinicDetail() {
   const owner = d.users.find((u) => u.role === 'owner');
   const country = meta.worldCountry[c.country];
   const s = d.subscription;
+  const free = s.planCode === 'free';
+  // Only worth offering while there is another plan to move to, or seats to change on this one.
+  const plan = meta.plan[s.planCode];
+  const canChangePlan = meta.plans.some((p) => p.available && p.code !== s.planCode) || plan?.minPractitioners !== plan?.maxPractitioners;
+  const used = d.activity;
 
   const resend = () => actions.run('resend-invite').then((r) => setInvite(r.invite), () => {});
   const copyInvite = async () => {
@@ -493,7 +467,7 @@ export default function ClinicDetail() {
               </button>
             )}
             {c.status === 'trial' && <button className="btn" onClick={() => setModal('trial')}>Extend trial</button>}
-            <button className="btn" onClick={() => setModal('plan')}><Icon name="card" size={16} /> Change plan</button>
+            {canChangePlan && <button className="btn" onClick={() => setModal('plan')}><Icon name="card" size={16} /> Change plan</button>}
             <button className="btn" onClick={() => setModal('support')}><Icon name="support" size={16} /> Support access</button>
             <span className="divider" aria-hidden="true" />
             {c.status === 'suspended' ? (
@@ -507,7 +481,7 @@ export default function ClinicDetail() {
         <dl className="clinic-facts">
           <div>
             <dt>Plan</dt>
-            <dd><b>{s.planName}</b><span className="small">{s.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} · renews {fmtDate(s.renewsAt)}</span></dd>
+            <dd><b>{s.planName}</b><span className="small">{free ? `Since ${fmtDate(s.startDate)}` : `${s.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} · renews ${fmtDate(s.renewsAt)}`}</span></dd>
           </div>
           <div>
             <dt>Practitioner seats</dt>
@@ -528,7 +502,31 @@ export default function ClinicDetail() {
             <dd><b>{c.bookingPagePublished ? 'Live' : 'Not published yet'}</b><span className="small"><BreakableUrl value={c.bookingUrl} /></span></dd>
           </div>
         </dl>
+        <dl className="clinic-facts pa-use" aria-label="Activity">
+          <div>
+            <dt>Setup</dt>
+            <dd>
+              <b>{d.setup.done === d.setup.total ? 'Done' : `${d.setup.done} of ${d.setup.total} steps`}</b>
+              <span className="mini-progress" aria-hidden="true"><span style={{ width: `${(d.setup.done / d.setup.total) * 100}%` }} /></span>
+            </dd>
+          </div>
+          <div>
+            <dt>Last activity</dt>
+            <dd><b>{fmtAgo(used.lastActivityAt)}</b><span className="small">{used.lastSignInAt ? `Last sign-in ${fmtDateTime(used.lastSignInAt)}` : 'Nobody has signed in yet'}</span></dd>
+          </div>
+          <div>
+            <dt>Patients</dt>
+            <dd><b>{fmtNumber(used.patients)}</b></dd>
+          </div>
+          <div>
+            <dt>Bookings, 30 days</dt>
+            <dd><b>{fmtNumber(used.bookings30)}</b></dd>
+          </div>
+        </dl>
       </section>
+      {d.attention.length > 0 && (
+        <div className="alert warn mt-12"><b>Needs attention:</b> {d.attention.map((a) => a.label).join(' · ')}</div>
+      )}
       {actions.error && <div className="mt-12"><ErrorBox error={actions.error} /></div>}
       {c.status === 'suspended' && <div className="alert warn mt-12">Suspended {fmtDateTime(c.suspendedAt)}. Its staff can’t sign in and online booking is closed. Nothing is deleted.</div>}
 

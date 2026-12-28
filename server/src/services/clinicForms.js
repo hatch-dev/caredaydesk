@@ -158,8 +158,8 @@ export async function formsDueFor(appointmentIds) {
   const { rows } = await query(
     `SELECT a.id AS appointment_id, f.id, f.title, f.kind
        FROM appointments a
-       JOIN clinic_services s ON s.id = a.service_id
-       JOIN clinic_forms f ON f.clinic_id = a.clinic_id AND f.status = 'ready' AND (f.specialty IS NULL OR f.specialty = s.specialty)
+       JOIN clinic_forms f ON f.clinic_id = a.clinic_id AND f.status = 'ready'
+        AND (f.specialty IS NULL OR f.specialty IN (SELECT s.specialty FROM clinic_services s WHERE s.id = a.service_id OR s.id = ANY(a.extra_service_ids)))
       WHERE a.id = ANY($1) AND a.patient_id IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM patient_form_responses r
@@ -181,7 +181,8 @@ async function bookingForm(account, bookingId, formId) {
       [bookingId, account.id],
     )).rows[0]
     : null;
-  if (!a || a.status !== 'confirmed') throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that booking.');
+  // Also in the waiting room: a form can be filled in on the phone until the visit is over.
+  if (!a || !['confirmed', 'arrived', 'in_treatment'].includes(a.status)) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that booking.');
   const due = (await formsDueFor([a.id])).get(a.id);
   const f = isUuid(formId) ? (await query('SELECT * FROM clinic_forms WHERE id = $1 AND clinic_id = $2', [formId, a.clinic_id])).rows[0] : null;
   if (!f || f.status !== 'ready') throw new HttpError(404, 'NOT_FOUND', 'That form isn’t available any more.');

@@ -70,6 +70,8 @@ test('overview, chart, tabs, a filter, a custom range and CSV', async ({ page })
   });
 
   await test.step('tabs: receivables and daily collections, exported to CSV', async () => {
+    await page.getByRole('tab', { name: 'Money' }).click();
+    await expect(page.getByRole('tab', { name: 'Money' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: 'Receivables' }).click();
     await expect(page.getByRole('tab', { name: 'Receivables' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.table tbody tr')).toHaveCount(1);

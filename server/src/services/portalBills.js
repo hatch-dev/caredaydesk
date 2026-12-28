@@ -1,6 +1,7 @@
 // P09 Bills & records in the patient portal: the account's bills (for everyone on it), paying what is owed through
 // the same hosted checkout as deposits, receipts, treatment plans waiting for the patient to accept, and the signed
 // forms on file. Only a verified gateway event marks a bill paid (settleBalance, called from paymentEvent).
+import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
@@ -8,9 +9,11 @@ import { localParts } from '../lib/zonedTime.js';
 import { readDocument } from '../lib/documentStore.js';
 import { dueOf, PAYMENT_STATE, paymentStateOf } from './billing.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
+import { myQuestions } from './questions.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendChosen } from './messages.js';
 import { signedFormJson } from './clinicForms.js';
+import { letterhead } from './letters.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -49,7 +52,7 @@ async function openBills(db, clinicId, ids, lock = false) {
 export async function bills(account, q = {}) {
   const { ppl, ids } = await peopleOf(account, q.patient);
   if (!ids.length) return { people: [], balances: [], bills: [], plans: [], records: [] };
-  const [inv, rec, pending, plans, forms, docs, visits] = await Promise.all([
+  const [inv, rec, pending, plans, forms, docs, visits, letters, places] = await Promise.all([
     query(`${BILL_SELECT} WHERE i.patient_id = ANY($1) AND i.status IN ('issued', 'cancelled') ORDER BY i.issued_at DESC LIMIT 200`, [ids]),
     query(
       `SELECT r.id, r.invoice_id, r.number, r.total, r.created_at FROM receipts r JOIN invoices i ON i.id = r.invoice_id
@@ -73,7 +76,7 @@ export async function bills(account, q = {}) {
     ),
     // What the clinic chose to share: documents, and summaries of signed visits.
     query(
-      `SELECT d.id, d.title, d.shared_at, c.display_name AS clinic, c.timezone, p.name AS patient
+      `SELECT d.id, d.title, d.shared_at, d.from_patient, c.display_name AS clinic, c.timezone, p.name AS patient
          FROM patient_documents d JOIN clinics c ON c.id = d.clinic_id JOIN patients p ON p.id = d.patient_id
         WHERE d.patient_id = ANY($1) AND d.shared_at IS NOT NULL AND d.removed_at IS NULL ORDER BY d.shared_at DESC LIMIT 50`,
       [ids],
@@ -83,6 +86,18 @@ export async function bills(account, q = {}) {
          FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
          JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
         WHERE v.patient_id = ANY($1) AND ${SHARED_VISIT} ORDER BY a.starts_at DESC LIMIT 50`,
+      [ids],
+    ),
+    query(
+      `SELECT l.id, l.title, l.created_at, c.display_name AS clinic, c.timezone, p.name AS patient
+         FROM patient_letters l JOIN clinics c ON c.id = l.clinic_id JOIN patients p ON p.id = l.patient_id
+        WHERE l.patient_id = ANY($1) AND l.shared_at IS NOT NULL AND l.withdrawn_at IS NULL ORDER BY l.created_at DESC LIMIT 50`,
+      [ids],
+    ),
+    // Where the patient can send a report to: the clinics they (or the person shown) are a patient of.
+    query(
+      `SELECT c.slug, c.display_name AS clinic, p.id AS patient_id, p.name AS patient FROM clinic_patients cp JOIN clinics c ON c.id = cp.clinic_id JOIN patients p ON p.id = cp.patient_id
+        WHERE cp.patient_id = ANY($1) AND c.status = 'active' ORDER BY p.relation <> 'self', p.created_at, c.display_name`,
       [ids],
     ),
   ]);
@@ -121,9 +136,12 @@ export async function bills(account, q = {}) {
     })),
     records: [
       ...forms.rows.map((f) => ({ id: f.id, type: 'form', title: f.title, kind: f.kind, date: dayOf(f.signed_at, f.timezone), clinic: f.clinic, patient: f.patient })),
-      ...docs.rows.map((d) => ({ id: d.id, type: 'document', title: d.title, date: dayOf(d.shared_at, d.timezone), clinic: d.clinic, patient: d.patient })),
+      ...letters.rows.map((l) => ({ id: l.id, type: 'letter', title: l.title, date: dayOf(l.created_at, l.timezone), clinic: l.clinic, patient: l.patient })),
+      ...docs.rows.map((d) => ({ id: d.id, type: 'document', ...(d.from_patient ? { mine: true } : {}), title: d.title, date: dayOf(d.shared_at, d.timezone), clinic: d.clinic, patient: d.patient })),
       ...visits.rows.map((v) => ({ id: v.id, type: 'visit', title: `Visit summary: ${v.service}`, date: dayOf(v.starts_at, v.timezone), clinic: v.clinic, patient: v.patient })),
     ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0)),
+    sendTo: places.rows.map((p) => ({ slug: p.slug, clinic: p.clinic, patientId: p.patient_id, patient: p.patient })),
+    maxMb: config.documentMaxMb,
   };
 }
 
@@ -339,7 +357,7 @@ export async function sharedDocument(account, id, ip) {
 /** GET /portal/records/visits/:id: the summary of a visit the clinic shared (never the clinical notes). */
 export async function visitSummary(account, id) {
   const v = isUuid(id) && (await query(
-    `SELECT v.id, v.diagnoses, v.prescription, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner,
+    `SELECT v.id, v.clinic_id, a.practitioner_id, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, v.diagnoses, v.prescription, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner,
             c.display_name AS clinic, c.phone AS clinic_phone, c.timezone, p.name AS patient
        FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
        JOIN clinic_users u ON u.id = a.practitioner_id JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
@@ -349,11 +367,29 @@ export async function visitSummary(account, id) {
   if (!v) throw new HttpError(404, 'NOT_FOUND', 'That visit summary couldn’t be found.');
   const done = (await query('SELECT name, area FROM visit_procedures WHERE visit_id = $1 AND done ORDER BY sort', [v.id])).rows;
   const at = localParts(v.starts_at, v.timezone || 'UTC');
+  const clinic = (await query('SELECT * FROM clinics WHERE id = $1', [v.clinic_id])).rows[0];
   return {
+    letterhead: await letterhead(clinic, v.practitioner_id),
     summary: {
+      dateOfBirth: v.dob,
       service: v.service, practitioner: v.practitioner, clinic: v.clinic, phone: v.clinic_phone, patient: v.patient, date: at.date, time: at.time,
       diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: v.prescription ?? [],
     },
+  };
+}
+
+/** GET /portal/records/letters/:id: a letter the clinic shared (a certificate, a referral). */
+export async function sharedLetter(account, id) {
+  const l = isUuid(id) && (await query(
+    `SELECT l.*, p.name AS patient FROM patient_letters l JOIN patients p ON p.id = l.patient_id
+      WHERE l.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL AND l.shared_at IS NOT NULL AND l.withdrawn_at IS NULL`,
+    [id, account.id],
+  )).rows[0];
+  if (!l) throw new HttpError(404, 'NOT_FOUND', 'That letter couldn’t be found.');
+  const clinic = (await query('SELECT * FROM clinics WHERE id = $1', [l.clinic_id])).rows[0];
+  return {
+    letterhead: await letterhead(clinic, l.author_id),
+    letter: { title: l.title, to: l.addressed_to ?? '', body: l.body, date: dayOf(l.created_at, clinic.timezone), patient: l.patient, clinic: clinic.display_name },
   };
 }
 
@@ -371,7 +407,12 @@ export async function exportRecords(account) {
   )).rows;
   const visits = [];
   for (const r of records.filter((x) => x.type === 'visit')) visits.push((await visitSummary(account, r.id)).summary);
+  const letters = [];
+  for (const r of records.filter((x) => x.type === 'letter')) letters.push((await sharedLetter(account, r.id)).letter);
+  const { threads } = await myQuestions(account);
   return {
+    letters,
+    messages: threads.flatMap((t) => t.messages.map((m) => ({ clinic: t.clinic, patient: t.patient, from: m.mine ? 'patient' : m.by ?? 'clinic', text: m.text, at: m.at }))),
     invoices: invoices.map(({ id, clinicSlug, paying, receipts, ...i }) => ({ ...i, receipts: receipts.map(({ id: _, ...x }) => x) })),
     treatmentPlans: plans,
     documents: records.filter((x) => x.type === 'document').map(({ title, date, clinic, patient }) => ({ title, date, clinic, patient })),

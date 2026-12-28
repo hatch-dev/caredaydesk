@@ -1,0 +1,54 @@
+/* Invoices: the filters and the line under them. */
+.inv-filters { margin-top: -6px; }
+.inv-filters .field { margin: 0; min-width: 160px; }
+.inv-filter-btn { gap: 6px; }
+.inv-filter-btn .seg-count { margin-left: 2px; }
+.inv-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: -4px 0 12px; font-size: 13.5px; color: var(--text-muted); }
+.inv-sum b { color: var(--text); font-weight: 600; }
+.inv-sum b.due { color: #b45309; }
+.inv-sum .linklike { margin-left: auto; }
+.inv-reminded { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+
+/* Collections: earlier days still open. */
+.col-unclosed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.col-unclosed .linklike { color: inherit; font-weight: 600; }
+
+/* Reports: a second row of tabs inside a group, and the weekday by hour table. */
+.pk-tabs.rp-groups { margin-bottom: 8px; }
+.rp-sub { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.rp-sub button { height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-muted); font: inherit; font-size: 13.5px; cursor: pointer; }
+.rp-sub button:hover { color: var(--text); border-color: var(--border-strong); }
+.rp-sub button.on { border-color: var(--primary); background: #e9f0ff; color: var(--primary); font-weight: 600; }
+.rp-sub button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rp-note { margin: 0 0 14px; }
+.rp-sec .pk-tiles { margin: 0 0 18px; }
+.rp-sec tfoot td { font-weight: 600; }
+.rp-chart { margin: 4px 0 18px; }
+.rp-chart h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.rp-heat-wrap { overflow-x: auto; }
+.rp-heat { width: 100%; table-layout: fixed; margin-top: 12px; border-collapse: separate; border-spacing: 2px; font-size: 13px; }
+.rp-heat th { padding: 4px 6px; font-weight: 500; color: var(--text-muted); text-align: center; white-space: nowrap; }
+.rp-heat tbody th, .rp-heat tfoot th { text-align: left; padding-left: 0; }
+.rp-heat td { height: 34px; padding: 0; border-radius: 5px; background: var(--surface-muted); text-align: center; }
+.rp-heat td.none { color: #98a2b3; }
+.rp-heat td.dark { color: #fff; }
+.rp-heat td.sum { background: none; font-weight: 600; }
+@media (max-width: 760px) {
+  .inv-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .inv-filters .field { min-width: 0; }
+  .inv-sum .linklike { margin-left: 0; }
+  .pk-tabs.rp-groups { gap: 0; }
+  .pk-tabs.rp-groups button { flex: 1 0 auto; padding: 0 4px; font-size: 12.5px; }
+  .pk-table.rp-two tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .pk-table.rp-two td { text-align: left !important; }
+  .pk-table.rp-two td:first-child { grid-column: 1 / -1; }
+  .pk-table.rp-two td:first-child::before { display: none; }
+  /* A short row stays one line: the period, then its figures. */
+  .pk-table.rp-line tr { display: grid; grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 8px 0; }
+  .pk-table.rp-line td:first-child::before { display: none; }
+  /* The weekdays go across and the hours down, so a phone shows them all. */
+  .rp-heat { font-size: 12px; border-spacing: 1px; }
+  .rp-heat th { padding: 4px 0; }
+  .rp-heat th:first-child { width: 40px; }
+}
+@media print { .rp-heat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

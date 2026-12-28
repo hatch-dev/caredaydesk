@@ -9,7 +9,8 @@ import PayLink from './PayLink.jsx';
 import { FillForm } from './FillForm.jsx';
 import { MyHome } from './Home.jsx';
 import { SelfRegister } from './Register.jsx';
-import { MyBills, MyDepositReceipt, MyFormRecord, MyPlan, MyReceipt, MyVisitRecord } from './Bills.jsx';
+import { MyBills, MyDepositReceipt, MyFormRecord, MyLetter, MyPlan, MyReceipt, MyVisitRecord } from './Bills.jsx';
+import { MyMessages } from './Messages.jsx';
 
 function PortalShell() {
   return (
@@ -39,6 +40,8 @@ export default function PortalApp() {
         <Route path="/my/deposit-receipts/:id" element={<MyDepositReceipt />} />
         <Route path="/my/records/forms/:id" element={<MyFormRecord />} />
         <Route path="/my/records/visits/:id" element={<MyVisitRecord />} />
+        <Route path="/my/records/letters/:id" element={<MyLetter />} />
+        <Route path="/my/messages" element={<MyMessages />} />
         <Route path="/my/bookings/:bookingId/forms/:formId" element={<FillForm />} />
         <Route path="/my/sign-in" element={<MySignIn />} />
         <Route path="/my/reset-password" element={<MyResetPassword />} />

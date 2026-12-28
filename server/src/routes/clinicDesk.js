@@ -2,8 +2,7 @@
 // /api/clinic/:slug after sign-in. Each service checks the person's role: patients.view / patients.edit for records,
 // calendar.view for the day and the calendar, appointments.manage to book and change appointments.
 import { Router } from 'express';
-import multer from 'multer';
-import { config } from '../config.js';
+import { takeFile } from '../lib/takeFile.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { listDocuments, openDocument, removeDocument, shareDocument, uploadDocument } from '../services/documents.js';
 import { HttpError, clientIp } from '../lib/http.js';
@@ -70,12 +69,7 @@ router.post('/patients/:patientId/forms/:formId', async (req, res) => {
 });
 
 // ---------------------------------------------------------------- documents on the record
-const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.documentMaxMb * 1024 * 1024, files: 1, fields: 5 } }).single('file');
-const takeFile = (req, res) => new Promise((resolve, reject) => documentUpload(req, res, (err) => {
-  if (err?.code === 'LIMIT_FILE_SIZE') reject(new HttpError(413, 'FILE_TOO_LARGE', `The file is larger than ${config.documentMaxMb} MB.`, { fields: { file: `Up to ${config.documentMaxMb} MB` } }));
-  else if (err) reject(new HttpError(400, 'BAD_UPLOAD', 'Upload one file at a time.'));
-  else resolve();
-}));
+
 router.post('/patients/:patientId/documents', async (req, res) => {
   await takeFile(req, res);
   res.status(201).json(await uploadDocument(ctx(req), req.params.patientId, req.file, req.body));

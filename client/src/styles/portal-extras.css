@@ -1,0 +1,35 @@
+/* The patient portal's messages, visit-day status and rating (portal/Messages.jsx, VisitDay.jsx). */
+.pm-split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pm-list { display: grid; gap: 8px; }
+.pm-list button { display: grid; gap: 2px; justify-items: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pm-list button.on { border-color: var(--pt-teal); box-shadow: inset 3px 0 0 var(--pt-teal); }
+.pm-list small { color: var(--text-muted); }
+.pm-thread { display: grid; gap: 14px; }
+.pm-warn { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); font-size: 13.5px; }
+.pm-warn svg { flex: 0 0 auto; margin-top: 2px; }
+.pm-messages { list-style: none; margin: 0; padding: 2px; display: grid; gap: 12px; max-height: 52vh; overflow-y: auto; }
+.pm-messages li { max-width: 82%; justify-self: start; }
+.pm-messages li.mine { justify-self: end; text-align: right; }
+.pm-messages li p { margin: 0 0 3px; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: var(--surface-muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pm-messages li.mine p { border-radius: 14px 14px 4px 14px; background: #e1f5f2; }
+.pm-messages small { color: var(--text-muted); }
+.pm-messages .pm-end { height: 1px; }
+.pm-send { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.vd-token { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 12px; background: #e1f5f2; }
+.vd-token > b { font-size: 30px; line-height: 1.1; color: var(--pt-teal); font-variant-numeric: tabular-nums; }
+.vd-token span { display: grid; }
+.vd-day { display: grid; gap: 8px; }
+.vd-day p { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--pt-teal); font-size: 14px; }
+.vd-day p svg { flex: 0 0 auto; margin-top: 3px; }
+.vd-late { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vd-stars { display: flex; align-items: center; gap: 4px; margin: 14px 0 0; padding: 0; border: 0; }
+.vd-stars label { position: relative; padding: 0 4px; color: #c3cad9; font-size: 36px; line-height: 1.2; cursor: pointer; }
+.vd-stars label.on { color: #d97706; }
+.vd-stars input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.vd-stars label:has(input:focus-visible) { outline: 2px solid var(--pt-teal, var(--primary)); border-radius: 8px; }
+.vd-stars b { margin-left: 8px; }
+.pt-records-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.pt-letter { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .pm-split { grid-template-columns: minmax(0, 1fr); } }
+.ph-ask { margin: 12px 0 0; }
+.ph-ask a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }

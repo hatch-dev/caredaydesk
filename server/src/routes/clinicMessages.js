@@ -29,7 +29,7 @@ router.put('/messages/templates/:key', requireSetupRole, async (req, res) => {
   res.json(await saveTemplate(await ctx(req), req.params.key, req.body));
 });
 router.get('/messages/log', mayOpen, async (req, res) => {
-  res.json(await messageLog(req.clinic, req.query));
+  res.json(await messageLog(req.clinic, req.clinicUser, req.query));
 });
 router.post('/messages/log/:id/resend', mayOpen, async (req, res) => {
   if (!isUuid(req.params.id)) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that message.');

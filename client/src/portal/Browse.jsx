@@ -311,7 +311,7 @@ export function ChoosePractitioner() {
               <span className="pt-avatar any" aria-hidden="true"><Icon name="users" size={18} /></span>
               <span className="pt-choice-body">
                 <b>Any available</b>
-                {data.any ? <span className="pt-tags"><span className="pt-next"><Icon name="clock" size={13} />Next: {data.any}</span></span> : <span className="muted small">No free times in the next 60 days</span>}
+                {data.any ? <span className="pt-tags"><span className="pt-next"><Icon name="clock" size={13} />Next: {data.any}</span></span> : <span className="muted small">No free times in the next {data.aheadDays} days</span>}
               </span>
             </ChoiceCard>
             {data.practitioners.map((p) => {
@@ -329,7 +329,7 @@ export function ChoosePractitioner() {
                       ) : p.next ? (
                         <span className="pt-next"><Icon name="clock" size={13} />Next: {p.next}</span>
                       ) : (
-                        <span className="muted small">No free times in the next 60 days</span>
+                        <span className="muted small">No free times in the next {data.aheadDays} days</span>
                       )}
                     </span>
                   </span>

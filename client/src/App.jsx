@@ -8,6 +8,7 @@ import { Loading } from './components/ui.jsx';
 const AdminApp = lazy(() => import('./AdminApp.jsx'));
 const ClinicApp = lazy(() => import('./clinic/ClinicApp.jsx'));
 const PortalApp = lazy(() => import('./portal/PortalApp.jsx'));
+const QueueScreen = lazy(() => import('./pages/QueueScreen.jsx'));
 const AcceptInvite = lazy(() => import('./pages/AcceptInvite.jsx'));
 
 const PORTAL = /^\/(book|my|register|pay)(\/|$)/i;
@@ -22,6 +23,8 @@ export default function App() {
           <Route path="/clinic/:slug/*" element={<ClinicApp />} />
           {/* Clinic-facing page (served from the clinic app domain in production). */}
           <Route path="/invite/:token" element={<AcceptInvite />} />
+          {/* The waiting-room TV: queue numbers only, by a secret link. */}
+          <Route path="/queue/:slug/:key" element={<QueueScreen />} />
           <Route path="*" element={<AdminApp />} />
         </Routes>
       )}

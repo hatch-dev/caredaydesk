@@ -3,6 +3,9 @@
 import { z } from 'zod';
 import { query } from '../db.js';
 import { parse } from '../lib/http.js';
+import { addDays } from '../lib/zonedTime.js';
+import { clinicNow } from './availability.js';
+import { whoMay } from './ownScope.js';
 
 /**
  * Adds one notification per person (the person who caused it is left out: nobody is told about their own action).
@@ -17,6 +20,33 @@ export async function notify(db, clinicId, userIds, { kind, title, body = '', pa
     );
   }
   return ids.length;
+}
+
+/**
+ * What a patient did online that the desk could miss: a booking, move or cancellation for today or tomorrow. Later ones
+ * wait under "New online bookings" on Today. Told: whoever manages that practitioner's appointments.
+ * `what`: 'booked' | 'moved' | 'cancelled'.
+ */
+export async function notifyOnlineChange(t, appointmentId, what) {
+  const a = (await t.query(
+    `SELECT a.clinic_id, a.practitioner_id, a.starts_at, o.starts_at AS old_at, coalesce(a.service_label, s.name) AS service, coalesce(p.name, 'A patient') AS patient,
+            coalesce(u.display_name, u.name) AS practitioner, c.timezone
+       FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinics c ON c.id = a.clinic_id JOIN clinic_users u ON u.id = a.practitioner_id
+       LEFT JOIN patients p ON p.id = a.patient_id LEFT JOIN appointments o ON o.id = a.rescheduled_from WHERE a.id = $1`,
+    [appointmentId],
+  )).rows[0];
+  if (!a) return;
+  const timeZone = a.timezone || 'UTC';
+  const dateOf = (at) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+  const say = (at) => new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+  const until = addDays(clinicNow({ timezone: timeZone }).date, 1);
+  if (![a.starts_at, what === 'moved' && a.old_at].filter(Boolean).some((at) => dateOf(at) <= until)) return;
+  await notify(t, a.clinic_id, await whoMay(t, a.clinic_id, 'appointments.manage', [a.practitioner_id]), {
+    kind: `online.${what}`,
+    title: { booked: `${a.patient} booked online`, moved: `${a.patient} moved their booking`, cancelled: `${a.patient} cancelled` }[what],
+    body: `${a.service} with ${a.practitioner}, ${what === 'moved' && a.old_at ? `${say(a.old_at)}, now ${say(a.starts_at)}` : say(a.starts_at)}`,
+    path: `calendar?date=${dateOf(a.starts_at)}`,
+  });
 }
 
 /** The person's last 30 notifications and how many are unread. Read ones older than 30 days are left out. */

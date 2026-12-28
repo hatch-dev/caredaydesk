@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SERVER_DIR = path.join(ROOT, 'server');
 export const CLIENT_DIR = path.join(ROOT, 'client');
-export const OUTBOX_DIR = path.join(SERVER_DIR, '.outbox');
 
 function devDatabaseUrl() {
   const file = path.join(SERVER_DIR, '.env');
@@ -39,6 +38,9 @@ if (!/(_e2e|_test)$/.test(databaseName)) {
 const apiPort = Number(process.env.E2E_API_PORT || 4101);
 const webPort = Number(process.env.E2E_WEB_PORT || 5180);
 const clamdPort = Number(process.env.E2E_CLAMD_PORT || apiPort + 1000);
+
+// Each test database has its own outbox, so parts of the suite can run side by side (e2e/run-parallel.js).
+export const OUTBOX_DIR = path.join(SERVER_DIR, '.outbox', databaseName);
 
 export const E2E = {
   databaseUrl,
@@ -74,6 +76,7 @@ export const SERVER_ENV = {
   QUIET_HOURS: 'off', // the default quiet hours don't hold messages back (the tests run at any hour)
   TASK_SCHEDULER: 'off', // the tests run task reminders and recurring tasks on demand (POST tasks/run-due)
   SEAT_LIMITS: 'on', // the staff tests check the plan's seat limits; seat-limits-off.spec.js turns them off
+  OUTBOX_DIR,
   DOCUMENTS_DIR: E2E.documentsDir,
   DOCUMENT_MAX_MB: '2',
   CLAMD_HOST: '127.0.0.1', // the documents tests start a stand-in clamd here; elsewhere uploads aren't tried

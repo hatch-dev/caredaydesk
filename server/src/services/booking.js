@@ -20,9 +20,11 @@ import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
+import { notifyOnlineChange } from './notifications.js';
 import { addFamily, createAccountForBooking, parsePerson, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
+import { aheadOf, followUpsOf, mayRate } from './visitDay.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const PENDING_EXTRA_MINUTES = 15;
@@ -102,7 +104,7 @@ export async function placeHold(slug, body, account) {
           starts, ends, busy, entry.resources[practitionerId] ?? [], rules.checkoutHoldMinutes, sha256(token),
           service.price, original ? 0 : depositFor(rules, service), original?.id ?? null, service.ids?.slice(1) ?? [], service.ids ? service.name : null,
           // "Others": the service the patient wrote on the list comes with the hold (the details step shows it).
-          !original && service.kind !== 'regular' ? String(body?.reason ?? '').trim().slice(0, 300) || null : original?.reason ?? null,
+          !original && service.kind !== 'regular' ? String(body?.reason ?? '').trim().slice(0, 1000) || null : original?.reason ?? null,
           original ? original.terms : termsNow(clinic),
           original ? original.urgent : service.kind === 'emergency',
         ],
@@ -277,11 +279,12 @@ export async function saveDetails(id, token, account, body, ctx = {}) {
       account = made.account;
     }
     const patientId = await patientFor(t, account, body);
-    const intake = { allergies: String(body?.details?.allergies ?? '').trim().slice(0, 300), conditions: String(body?.details?.conditions ?? '').trim().slice(0, 500) };
+    // What the form says about the person booked for, a family member just added included.
+    const intake = { allergies: String(person.allergies ?? '').trim().slice(0, 300), conditions: String(person.conditions ?? '').trim().slice(0, 500) };
     const reminders = { whatsapp: !!body?.reminders?.whatsapp, sms: !!body?.reminders?.sms };
     await t.query(
       `UPDATE appointments SET account_id = $2, patient_id = $3, reason = $4, intake = $5, reminders = $6, updated_at = now() WHERE id = $1`,
-      [a.id, account.id, patientId, String(body?.reason ?? '').trim().slice(0, 300) || null, JSON.stringify(intake), JSON.stringify(reminders)],
+      [a.id, account.id, patientId, String(body?.reason ?? '').trim().slice(0, 1000) || null, JSON.stringify(intake), JSON.stringify(reminders)],
     );
     for (const [kind, detail] of [['terms', 'Clinic terms'], ['privacy', 'Privacy notice'], ['cancellation', `Free cancellation until ${rulesOf(clinic).freeCancellationHours} hours before`]]) {
       await t.query('INSERT INTO patient_consents (account_id, clinic_id, kind, detail) VALUES ($1, $2, $3, $4)', [account.id, clinic.id, kind, detail]);
@@ -362,6 +365,7 @@ async function confirm(t, a) {
     clinicId: a.clinic_id, targetType: 'appointment', targetId: a.id,
     meta: r.rescheduled_from ? { from: fmtWhen(tz, r.old_at), when: fmtWhen(tz, r.starts_at), online: true } : { service: r.service, when: fmtWhen(tz, r.starts_at), online: true },
   }, t);
+  await notifyOnlineChange(t, a.id, r.rescheduled_from ? 'moved' : 'booked');
 }
 
 /** The moved booking is cancelled once its new time is confirmed; its deposit goes with the new one. */
@@ -372,9 +376,13 @@ async function finishReschedule(t, a) {
     `UPDATE appointments SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'patient', cancel_reason = 'Rescheduled', updated_at = now() WHERE id = $1`,
     [old.id],
   );
-  await t.query(`UPDATE appointments SET deposit = $2, reschedules = $3, reason = coalesce(reason, $4), intake = coalesce(intake, $5) WHERE id = $1`, [
-    a.id, old.deposit, old.reschedules + 1, old.reason, old.intake,
-  ]);
+  // Everything the booking carried comes along: the desk's note, its place in a series, who booked it and the forms filled in for it.
+  await t.query(
+    `UPDATE appointments SET deposit = $2, reschedules = $3, reason = coalesce(reason, $4), intake = coalesce(intake, $5), desk_note = coalesce(desk_note, $6),
+            series_id = $7, series_no = $8, series_of = $9, source = $10, booked_by = $11 WHERE id = $1`,
+    [a.id, old.deposit, old.reschedules + 1, old.reason, old.intake, old.desk_note, old.series_id, old.series_no, old.series_of, old.source, old.booked_by],
+  );
+  await t.query('UPDATE patient_form_responses SET appointment_id = $2 WHERE appointment_id = $1', [old.id, a.id]);
   await t.query(`UPDATE patient_payments SET appointment_id = $2, updated_at = now() WHERE appointment_id = $1 AND (status = 'paid' OR link_id IS NOT NULL)`, [old.id, a.id]);
   await t.query('UPDATE payment_links SET appointment_id = $2 WHERE appointment_id = $1', [old.id, a.id]);
 }
@@ -574,12 +582,14 @@ function checkReschedule(clinic, a) {
 
 export async function myBookings(account) {
   const { rows } = await query(
-    `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, u.display_name, u.name AS practitioner_name, p.name AS patient, p.relation,
+    `SELECT a.*, coalesce(a.service_label, s.name) AS service, s.duration_min, u.display_name, u.name AS practitioner_name, p.name AS patient, p.relation, vf.rating,
+            (u.status = 'active' AND u.show_online AND (SELECT bool_and(x.is_active AND x.online_booking AND x.kind = 'regular') FROM clinic_services x WHERE x.id = a.service_id OR x.id = ANY(a.extra_service_ids))) AS same_again,
             c.display_name AS clinic_name, c.slug, c.timezone, c.currency, c.settings, c.phone AS clinic_phone, c.address_line, c.address_line2, c.city,
             (SELECT json_build_object('id', pp.id, 'amount', pp.amount, 'status', pp.status, 'receiptNo', pp.receipt_no) FROM patient_payments pp
               WHERE pp.appointment_id = a.id AND pp.status IN ('paid', 'refunded') ORDER BY pp.created_at DESC LIMIT 1) AS payment
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
        JOIN clinics c ON c.id = a.clinic_id LEFT JOIN patients p ON p.id = a.patient_id
+        LEFT JOIN visit_feedback vf ON vf.appointment_id = a.id
       WHERE a.account_id = $1 AND a.status IN ('confirmed', 'arrived', 'in_treatment', 'cancelled', 'completed', 'no_show') AND NOT (a.status = 'cancelled' AND a.cancel_reason = 'Rescheduled')
       ORDER BY a.starts_at`,
     [account.id],
@@ -587,14 +597,26 @@ export async function myBookings(account) {
   const now = new Date();
   const bookings = rows.map((r) => {
     const clinic = { timezone: r.timezone, settings: r.settings };
-    const upcoming = r.status === 'confirmed' && new Date(r.starts_at) > now;
-    const cutoff = cutoffOf(clinic, r);
     const local = localParts(r.starts_at, r.timezone || 'UTC');
+    const ahead = r.status === 'confirmed' && new Date(r.starts_at) > now;
+    // Today's visit stays under Upcoming until it is over, also once its time has come or the patient is checked in.
+    const today = local.date === localParts(now, r.timezone || 'UTC').date;
+    const upcoming = ahead || (today && ['confirmed', 'arrived', 'in_treatment'].includes(r.status));
+    const cutoff = cutoffOf(clinic, r);
     return {
       id: r.id,
       ref: r.ref,
       status: r.status,
       upcoming,
+      isToday: today,
+      canCancel: ahead,
+      sameAgain: !!r.same_again,
+      // On the day: tell the desk "I'm here" or "running late"; once checked in, the queue number.
+      canSayArrival: today && r.status === 'confirmed',
+      arrival: today && r.status === 'confirmed' && r.arrival_said ? { status: r.arrival_said, minutes: r.arrival_late_min } : null,
+      token: today && ['arrived', 'in_treatment'].includes(r.status) ? r.token_no : null,
+      rating: r.rating ?? null,
+      canRate: r.rating == null && mayRate(r),
       serviceId: r.service_id,
       serviceIds: [r.service_id, ...(r.extra_service_ids ?? [])].join(','),
       price: r.price == null ? null : Number(r.price),
@@ -612,8 +634,8 @@ export async function myBookings(account) {
       freeUntil: cutoff,
       freeCancellationHours: termsOf(clinic, r).freeCancellationHours,
       insideCutoff: now > cutoff,
-      canReschedule: upcoming && !rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r),
-      rescheduleNote: upcoming ? rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r)?.[1] ?? null : null,
+      canReschedule: ahead && !rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r),
+      rescheduleNote: ahead ? rescheduleBlock({ ...clinic, display_name: r.clinic_name }, r)?.[1] ?? null : null,
       lateCancel: termsOf(clinic, r).lateCancel,
       policy: policyText(termsOf(clinic, r)),
       cancelledBy: r.cancelled_by,
@@ -632,7 +654,10 @@ export async function myBookings(account) {
   ).rows;
   const due = await formsDueFor(bookings.filter((b) => b.upcoming).map((b) => b.id));
   for (const b of bookings) b.forms = due.get(b.id) ?? [];
+  const before = await aheadOf(bookings.filter((b) => b.isToday && b.status === 'arrived').map((b) => b.id));
+  for (const b of bookings) b.ahead = before.get(b.id) ?? null;
   return {
+    followUps: await followUpsOf(account),
     upcoming: bookings.filter((b) => b.upcoming),
     past: bookings.filter((b) => !b.upcoming).reverse(),
     waiting: waiting.map((w) => ({
@@ -674,6 +699,7 @@ export async function cancelBooking(id, account, body) {
       meta: { from: 'confirmed', to: 'cancelled', reason: inside ? `${reason} (late)` : reason, ...(depositOutcome ? { deposit: depositOutcome } : {}) },
     }, t);
     await queueMessage(t, clinic.id, 'booking_cancelled', { appointmentId: a.id });
+    await notifyOnlineChange(t, a.id, 'cancelled');
     return { depositOutcome, amount: paid ? Number(paid.amount) : 0, ...(charged ? { charged } : {}), clinic, appt: a };
   });
   const { clinic, appt, ...result } = out;

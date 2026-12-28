@@ -41,7 +41,9 @@ export const NAV = [
     items: [
       { path: 'patients', label: 'Patients', icon: 'users', perm: 'patients.view' },
       { path: 'calendar', label: 'Calendar', icon: 'calendar', perm: 'calendar.view' },
+      { path: 'appointments', label: 'Appointments', icon: 'calendarCheck', perm: 'calendar.view' },
       { path: 'today', label: 'Today', icon: 'sun', end: true },
+      { path: 'questions', label: 'Patient questions', icon: 'headset', perm: 'messages.reply' },
       { path: 'messages', label: 'Messages', icon: 'message', perm: 'messages.reply' },
       { path: 'leave', label: 'Leave', icon: 'sunrise' },
     ],
@@ -77,6 +79,7 @@ export const NAV = [
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
       { path: 'tasks/reports', label: 'Task reports', icon: 'clipboard', when: (u) => u.tracksTeam || granted(u.permissions?.['reports.view']) },
+      { path: 'feedback', label: 'Patient feedback', icon: 'sparkle', when: (u) => u.isPractitioner || granted(u.permissions?.['reports.view']) },
       { path: 'audit', label: 'Audit & data', icon: 'shield', perm: 'audit.view' },
     ],
   },

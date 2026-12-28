@@ -14,6 +14,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { channelStatus, sendEmail, sendSms, sendWhatsApp } from '../lib/messaging.js';
 import { patientEmailHtml } from '../lib/patientEmail.js';
+import { ownIds } from './ownScope.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 
 export const CHANNELS = ['whatsapp', 'sms', 'email'];
@@ -59,9 +60,9 @@ export const MESSAGES = [
     subject: 'Refunded: your payment to {clinic} came too late',
   },
   {
-    key: 'running_late', label: 'Running late', when: 'When an urgent visit delays the patients after it', channels: ['whatsapp', 'sms', 'email'], anyHour: true,
-    vars: [...BASE, 'service', 'practitioner', 'time', 'minutes', 'new_time'],
-    text: '{patient_first_name}, {practitioner} is running about {minutes} minutes late today because of an urgent visit. Your {time} {service} at {clinic} is now expected at about {new_time}. Sorry for the wait.',
+    key: 'running_late', label: 'Running late', when: 'When an urgent visit delays the patients after it, or the desk says someone is running late', channels: ['whatsapp', 'sms', 'email'], anyHour: true,
+    vars: [...BASE, 'service', 'practitioner', 'time', 'minutes', 'new_time', 'reason'],
+    text: '{patient_first_name}, {practitioner} is running about {minutes} minutes late today{reason}. Your {time} {service} at {clinic} is now expected at about {new_time}. Sorry for the wait.',
     subject: 'Running late today: {clinic}, now about {new_time}',
   },
   {
@@ -82,6 +83,12 @@ export const MESSAGES = [
     subject: 'Payment for {pay_for}, {clinic}',
   },
   {
+    key: 'payment_due', label: 'Payment reminder', when: 'When the desk sends one for an unpaid invoice (never by itself)', channels: ['whatsapp', 'sms', 'email'], anyHour: true,
+    vars: [...BASE, 'invoice_number', 'amount', 'where_to_pay'],
+    text: '{patient_first_name}, a reminder from {clinic}: {amount} is still to pay on invoice {invoice_number}. {where_to_pay} Questions? Call {clinic_phone}.',
+    subject: 'Reminder: {amount} to pay, invoice {invoice_number} from {clinic}',
+  },
+  {
     key: 'estimate', label: 'Treatment estimate', when: 'When the practitioner sends it from the treatment plan', manual: true,
     vars: [...BASE, 'plan_title', 'amount', 'plan_link'],
     text: '{clinic}: your treatment estimate "{plan_title}" comes to {amount}. Review and accept it here: {plan_link}',
@@ -91,6 +98,11 @@ export const MESSAGES = [
     key: 'followup_due', label: 'Follow-up due', when: '3 days before the follow-up date', channels: ['whatsapp', 'sms', 'email'], vars: [...BASE, 'service', 'date', 'manage_link'],
     text: '{patient_first_name}, your follow-up ({service}) at {clinic} is due on {date}. To book: {manage_link}',
     subject: 'Follow-up due {date}: {service} at {clinic}',
+  },
+  {
+    key: 'clinic_reply', label: 'Reply waiting', when: 'When the clinic answers a question asked in the portal', manual: true, vars: [...BASE, 'messages_link'],
+    text: '{patient_first_name}, {clinic} answered your question. Read it here: {messages_link}',
+    subject: '{clinic} answered your question',
   },
   {
     key: 'waitlist_offer', label: 'Waiting-list offer', when: 'When a booked time is freed, or the desk offers one', channels: ['whatsapp', 'sms', 'email'], vars: [...BASE, 'service', 'date', 'time', 'offer_minutes', 'manage_link'],
@@ -133,9 +145,10 @@ export function messageSettings(clinic) {
 
 const sample = (clinic) => ({
   patient_first_name: 'Priya', clinic: clinic.display_name, clinic_phone: clinic.phone || '', service: 'Check-up', date: 'Mon 21 Dec', time: '10:00',
-  day: 'today', practitioner: 'Dr. Mehta', ref: 'CDD-1042', manage_link: `${config.clinicAppUrl}/my`, repeats: '', receipt_number: 'RCP-0001', invoice_number: 'INV-0001',
-  book_link: `${config.clinicAppUrl}/book/${clinic.slug}`, amount: `${clinic.currency || 'INR'} 1500.00`, amount_due: 'Paid in full. Thank you.', minutes: '20', new_time: '10:20',
+  day: 'today', practitioner: 'Dr. Mehta', ref: 'CDD-1042', manage_link: `${config.clinicAppUrl}/my`, messages_link: `${config.clinicAppUrl}/my/messages`, repeats: '', receipt_number: 'RCP-0001', invoice_number: 'INV-0001',
+  book_link: `${config.clinicAppUrl}/book/${clinic.slug}`, amount: `${clinic.currency || 'INR'} 1500.00`, amount_due: 'Paid in full. Thank you.', minutes: '20', new_time: '10:20', reason: ' because of an urgent visit',
   plan_title: 'Root canal and crown', plan_link: `${config.clinicAppUrl}/my/plans`,
+  where_to_pay: `You can pay online at ${config.clinicAppUrl}/my/bills or at the clinic.`,
 });
 
 /** Who may open A04: managers, and staff who reply to patient messages (they see the delivery log). */
@@ -300,7 +313,7 @@ async function deliver(clinic, channel, to, { text, subject, vars }, extra) {
   return channel === 'sms' ? sendSms({ ...base, body: text }) : sendWhatsApp({ ...base, body: text });
 }
 
-const baseVars = (clinic, to) => ({ patient_first_name: to.firstName, clinic: clinic.display_name, clinic_phone: clinic.phone || '', manage_link: to.manageLink });
+const baseVars = (clinic, to) => ({ patient_first_name: to.firstName, clinic: clinic.display_name, clinic_phone: clinic.phone || '', manage_link: to.manageLink, messages_link: `${config.clinicAppUrl}/my/messages` });
 
 // ---------------------------------------------------------------- the queue
 // Tried again after 5 minutes, then after half an hour; then it stays failed in the log, where the desk can send it again.
@@ -595,7 +608,7 @@ export function startMessageScheduler() {
 const RESULT = { sent: 'Sent', logged: 'Sent (test mode)', failed: 'Failed' };
 
 const logRow = (r) => ({
-  id: r.id, at: r.created_at, patient: r.patient_id ? { id: r.patient_id, name: r.patient } : null,
+  id: r.id, at: r.created_at, patient: r.patient_id ? { id: r.patient_id, name: r.patient } : null, to: r.patient_id ? null : r.recipient,
   message: MSG[r.template]?.label ? `${MSG[r.template].label}${r.template.startsWith('reminder') ? ` (${MSG[r.template].when})` : ''}` : r.template,
   channel: r.channel, channelLabel: CHANNEL_LABEL[r.channel], status: r.status, result: RESULT[r.status], error: r.error,
   resent: !!r.resent, retry: !!r.retry_of, by: r.sent_by_name ?? null,
@@ -606,12 +619,17 @@ const LOG_SELECT = `
          EXISTS (SELECT 1 FROM message_log x WHERE x.retry_of = m.id AND x.status <> 'failed') AS resent
     FROM message_log m LEFT JOIN patients p ON p.id = m.patient_id LEFT JOIN clinic_users u ON u.id = m.sent_by`;
 
-export async function messageLog(clinic, q = {}) {
+// Patient messages: to a patient, or (waiting-list offers) to someone who isn't one yet. Staff emails stay out.
+const PATIENT_MESSAGE = `(m.patient_id IS NOT NULL OR m.template = 'waitlist_offer')`;
+export async function messageLog(clinic, user, q = {}) {
   const failed = q.failed === '1';
+  // "Own patients" only sees the messages of the patients booked with them (or whom they assist).
+  const own = !user.canManageSetup && user.permissions?.['messages.reply'] === 'own' ? await ownIds(user) : null;
   const { rows } = await query(
-    `${LOG_SELECT} WHERE m.clinic_id = $1 AND m.patient_id IS NOT NULL ${failed ? `AND m.status = 'failed'` : ''}
+    `${LOG_SELECT} WHERE m.clinic_id = $1 AND ${PATIENT_MESSAGE} ${failed ? `AND m.status = 'failed'` : ''}
+        AND ($2::uuid[] IS NULL OR EXISTS (SELECT 1 FROM appointments oa WHERE oa.clinic_id = m.clinic_id AND oa.patient_id = m.patient_id AND oa.practitioner_id = ANY($2)))
       ORDER BY m.created_at DESC LIMIT 100`,
-    [clinic.id],
+    [clinic.id, own],
   );
   const ready = channelStatus();
   return { rows: rows.map(logRow), channels: CHANNELS.filter((c) => ready[c] !== 'off') };

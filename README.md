@@ -1,6 +1,6 @@
 # CareDayDesk
 
-Clinic management platform. This repository currently contains the **platform admin panel**: CareDayDesk staff sign in, create clinic workspaces, and each clinic's owner receives a one-time invite to set their own login.
+Clinic management platform, three apps in one: the **platform admin panel** (CareDayDesk staff create and support clinics), the **clinic app** (owners, managers, practitioners, nurses, reception and custom roles run the clinic) and the **patient portal** (patients book, pay, fill in forms and see their records).
 
 | Part | Tech | Folder |
 | --- | --- | --- |
@@ -24,17 +24,21 @@ npm run dev                                   # API on :4000, admin panel on htt
 
 ## What's built
 
-| Screen | Route |
-| --- | --- |
-| S01 Admin sign-in (lockout after 5 failed tries for 30 min) | `/sign-in` |
-| S02 Two-step verification, first-time enrolment, backup codes | `/sign-in/verify` |
-| S03 Dashboard | `/` |
-| S04 Clinics list and drafts in progress | `/clinics` |
-| S05 to S11 Create clinic, 7 steps, saved as a draft after each step | `/clinics/new` |
-| S12 Created, invite sent | `/clinics/:id/ready` |
-| S13 Clinic detail: resend invite, extend trial, change plan, modules, suspend, support access request | `/clinics/:id` |
-| Plans, System health, Support access log | `/plans`, `/system-health`, `/support-access` |
-| Owner accepts invite: sets password and 2FA (first part of A00) | `/invite/:token` |
+**Platform admin** (`/`)
+- Sign-in with two-step verification, dashboard, clinics list with activity and what needs attention, the 5-step create-clinic wizard, clinic page (invite, plan, modules, suspend, delete, support access)
+- Plans, System health, Support access, Audit log
+
+**Clinic app** (`/clinic/<workspace>`)
+- Setup: profile, services, rooms, hours, forms, booking rules, payments, staff, roles and permissions, departments and teams
+- Front desk: patients (register, send a link, merge duplicates), calendar, appointments list, Today with queue numbers and a waiting-room screen, urgent visits, waiting list, patient questions, messages and reminders, leave
+- Clinical: the visit in eight steps from check-in to follow-up, prescriptions with saved sets, letters and certificates, treatment plans, documents, measurements
+- Billing: invoices, payment reminders, receipts, refunds with approval, collections and day closing, an end-of-day summary email
+- Review: reports with CSV and PDF, patient feedback, task reports, audit log
+- Tasks, repeating tasks and templates; a dashboard for each role
+
+**Patient portal** (`/book`, `/my`)
+- Booking with holds, deposits, waiting list and urgent requests; an account for the family
+- Home, bookings (reschedule, cancel, "I'm here", queue number, rating), bills and records, forms and consent, sending a report, Ask the clinic, profile and data download
 
 ### How a clinic gets its login
 
@@ -98,7 +102,6 @@ npm run test:e2e:report   # open the HTML report from the last run
 
 ## Not built yet
 
-- The clinic app itself (staff sign-in A00, setup checklist A02, staff and roles A03, audit log A05, booking page P02). The invite page lives in this app for now and should move to the clinic domain.
-- A payment gateway for subscriptions. Past-due status and invoices stay manual until one is connected.
-- A real SMS provider (`SMS_PROVIDER` only supports `dev-log`).
-- Owner approval of support access requests (happens in the clinic app).
+- A real online payment provider: deposits and bills use the built-in test checkout.
+- Real SMS and WhatsApp providers: without one, messages are written to `server/.outbox/`. Email works once SMTP is set.
+- Packages, insurance claims, price lists and expenses.

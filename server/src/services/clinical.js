@@ -23,7 +23,7 @@ export async function myVisits(clinic, user, q = {}) {
   const today = clinicNow(clinic).date;
   const date = DATE.test(q.date ?? '') ? q.date : today;
   const rows = (await query(
-    `SELECT a.id, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, a.urgent, (SELECT coalesce(u.display_name, u.name) FROM clinic_users u WHERE u.id = a.practitioner_id) AS with_name, coalesce(a.service_label, s.name) AS service, p.name AS patient,
+    `SELECT a.id, a.token_no, a.arrived_at, a.starts_at, a.ends_at, a.status, a.patient_id, a.desk_note, a.reason, a.urgent, (SELECT coalesce(u.display_name, u.name) FROM clinic_users u WHERE u.id = a.practitioner_id) AS with_name, coalesce(a.service_label, s.name) AS service, p.name AS patient,
             to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.allergies, p.conditions, p.account_id, cp.alerts,
             (SELECT json_build_object('signed', v.signed_at IS NOT NULL) FROM visits v WHERE v.appointment_id = a.id) AS visit
        FROM appointments a JOIN clinic_services s ON s.id = a.service_id LEFT JOIN patients p ON p.id = a.patient_id
@@ -62,7 +62,8 @@ export async function myVisits(clinic, user, q = {}) {
     const alerts = r.account_id ? withPortalAlerts(own, r) : own;
     return {
       id: r.id, time: w.time, endTime: localParts(r.ends_at, tz).time, status: r.status, statusLabel: STATUS[r.status] ?? r.status,
-      patient: { id: r.patient_id, name: r.patient, age, alerts }, service: r.service, note: r.desk_note ?? '', urgent: r.urgent, practitioner: user.isPractitioner ? null : r.with_name,
+      token: ['arrived', 'in_treatment', 'completed'].includes(r.status) ? r.token_no : null, waitingMin: r.status === 'arrived' && r.arrived_at ? Math.max(0, Math.round((Date.now() - new Date(r.arrived_at)) / 60_000)) : null,
+      patient: { id: r.patient_id, name: r.patient, age, alerts }, service: r.service, note: r.desk_note ?? '', reason: r.reason ?? '', urgent: r.urgent, practitioner: user.isPractitioner ? null : r.with_name,
       lastVisit: prev ? {
         date: localParts(prev.starts_at, tz).date, service: prev.service, practitioner: prev.practitioner,
         diagnoses: prev.restricted ? [] : prev.diagnoses ?? [], restricted: prev.restricted,

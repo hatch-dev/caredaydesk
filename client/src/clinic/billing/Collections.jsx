@@ -2,6 +2,7 @@
 // reconciliation state, marking matched payments reconciled or flagging a mismatch, a CSV export, and closing the day
 // with the drawer count. A closed day's payments are locked.
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
@@ -9,6 +10,7 @@ import { formatMoney, longDate } from '../desk/deskKit.jsx';
 import Icon from '../../components/Icon.jsx';
 import { csvCell } from '../../format.js';
 import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
+import '../../styles/billing-reports.css';
 
 const CARDS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card (POS)'], ['bank', 'Bank transfer'], ['online', 'Online (gateway)']];
 const LOOK = { cash: ['cash', 'teal'], upi: ['upi', 'violet'], card: ['card', 'blue'], bank: ['building', 'amber'], online: ['globe', 'blue'] };
@@ -21,6 +23,22 @@ const TONE = { recorded_offline: 'muted', reconciled: 'ok', gateway_verified: 'o
 function csvOf(rows) {
   const head = ['Time', 'Patient', 'Invoice', 'Method', 'Reference', 'Collected by', 'Amount', 'Reconciliation'];
   return [head, ...rows.map((r) => [r.time, r.patient, r.what, r.methodLabel, r.reference, r.by, r.amount, r.stateLabel])].map((l) => l.map(csvCell).join(',')).join('\r\n');
+}
+
+/** "3 earlier days aren't closed", each a link to the day; the oldest five, as they are closed first. */
+function Unclosed({ days, shown, onOpen }) {
+  if (!days?.length) return null;
+  const short = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const list = days.slice(0, 5);
+  return (
+    <div className="alert warn mb-16 col-unclosed no-print" role="note">
+      <span>{days.length === 1 ? '1 earlier day isn’t closed:' : `${days.length} earlier days aren’t closed:`}</span>
+      {list.map((d) => (
+        <button key={d.date} type="button" className="linklike" aria-current={d.date === shown ? 'date' : undefined} onClick={() => onOpen(d.date)}>{short(d.date)}</button>
+      ))}
+      {days.length > list.length && <span>and {days.length - list.length} more</span>}
+    </div>
+  );
 }
 
 /** Flag a mismatch (note) or close the day (cash counted). */
@@ -57,7 +75,9 @@ function Ask({ title, label, button, field, initial = '', placeholder, onClose, 
 export default function Collections() {
   const { api } = useClinic();
   const meta = useClinicMeta();
-  const [date, setDate] = useState('');
+  const [params] = useSearchParams();
+  // The day can come in the address (the end-of-day email links to it).
+  const [date, setDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : ''));
   const [staff, setStaff] = useState('');
   const [show, setShow] = useState('all');
   const [picked, setPicked] = useState([]);
@@ -137,6 +157,7 @@ export default function Collections() {
       <p className="print-only"><strong>Daily collections · {longDate(data.date)}</strong>{staff ? ` · ${data.staff.find((s) => s.id === staff)?.name ?? ''}` : ''}</p>
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
+      <Unclosed days={data.unclosed} shown={data.date} onOpen={(d) => { setDate(d); setStaff(''); setPicked([]); setNotice(null); setFailure(null); }} />
       <section className={`card col-day${locked ? ' is-closed' : toCheck ? ' is-todo' : ' is-ready'}`} aria-label="The day">
         <div className="col-day-total">
           <span className="col-day-label">Collected · {longDate(data.date)}{staff ? ` · ${data.staff.find((x) => x.id === staff)?.name ?? ''}` : ''}</span>
@@ -155,6 +176,7 @@ export default function Collections() {
             )}
           </div>
           {can && <button type="button" className={`btn${toCheck ? '' : ' primary'} col-close`} onClick={() => setAsking({ kind: 'close' })}><Icon name="lock" size={15} /> Close the day</button>}
+          {locked && data.canReconcile && data.date === data.today && <button type="button" className="btn col-close" onClick={() => setAsking({ kind: 'reopen' })}>Reopen the day</button>}
         </div>
       </section>
       <div className="pk-tiles five col-tiles">
@@ -216,6 +238,12 @@ export default function Collections() {
         <Ask title="Flag a mismatch" label="What doesn’t match" placeholder="e.g. Bank statement shows ₹90" button="Flag mismatch" field="note" onClose={() => setAsking(null)}
           onSubmit={async (note) => { await api('/collections/mismatch', { method: 'POST', body: { id: asking.row.id, note } }); await after('Flagged as a mismatch.'); }}>
           <p className="muted small">{asking.row.methodLabel} · {asking.row.reference || 'no reference'} · {money(asking.row.amount)} · {asking.row.patient}</p>
+        </Ask>
+      )}
+      {asking?.kind === 'reopen' && (
+        <Ask title="Reopen today?" label="Why" placeholder="e.g. A payment came in after closing" button="Reopen the day" field="reason" onClose={() => setAsking(null)}
+          onSubmit={async (reason) => { await api('/collections/reopen', { method: 'POST', body: { reason } }); await after('Today is open again. Close it once more when you’re done.'); }}>
+          <p className="muted small">Payments and refunds can be recorded again. The audit log keeps who reopened it and why.</p>
         </Ask>
       )}
       {asking?.kind === 'close' && (

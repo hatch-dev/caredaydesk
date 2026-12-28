@@ -8,8 +8,8 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
 import { checkOwnCode, clinicToday } from './staff.js';
-import { ownIds } from './ownScope.js';
 import { nextNumber } from './taxInvoices.js';
+import { unclosedDays } from './unclosedDays.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,7 +37,7 @@ export function paymentStateOf(inv) {
 
 // ---------------------------------------------------------------- who may do what
 const level = (user) => user.permissions?.['billing.invoices'] ?? 'none';
-function requireView(user) {
+export function requireView(user) {
   if (!['view', 'full'].includes(level(user))) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include invoices and payments.');
 }
 function requireFull(user) {
@@ -49,65 +49,24 @@ function requireApprover(user, what) {
 }
 
 /** Whose money: everyone's for those who run the clinic's appointments or approve refunds, else the bills of their own patients' visits. */
-const seesAll = (user) => canApprove(user) || user.permissions?.['calendar.view'] === 'all';
+export const seesAll = (user) => canApprove(user) || user.permissions?.['calendar.view'] === 'all';
 function requireAll(user) {
   requireView(user);
   if (!seesAll(user)) throw new HttpError(403, 'FORBIDDEN', 'Your role doesn’t include the clinic’s refunds and collections.');
 }
 
-// ---------------------------------------------------------------- the Invoices list
-const INVOICE_SELECT = `
+// ---------------------------------------------------------------- an invoice in a list (the Invoices page: invoiceList.js)
+export const INVOICE_SELECT = `
   SELECT i.*, p.name AS patient, p.patient_no, v.appointment_id
     FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN visits v ON v.id = i.visit_id`;
-function invoiceRow(i) {
+export function invoiceRow(i) {
   return {
     id: i.id, number: i.number, status: i.status, statusLabel: i.status === 'draft' ? 'Draft' : i.status === 'issued' ? 'Issued' : 'Cancelled',
     paymentState: i.payment_state, paymentStateLabel: PAYMENT_STATE[i.payment_state] ?? i.payment_state,
     date: i.issued_at ?? i.created_at, patient: { id: i.patient_id, name: i.patient, patientNo: i.patient_no }, appointmentId: i.appointment_id,
     total: Number(i.total), paid: Number(i.paid), refunded: Number(i.refunded), credited: Number(i.credited), due: Math.max(0, dueOf(i)),
+    remindedAt: i.reminded_at,
   };
-}
-
-/** Newest first; a search by invoice number or patient; a filter: owing, draft, paid, refunded. */
-export async function listInvoices(clinic, user, q = {}) {
-  requireView(user);
-  const text = String(q.q ?? '').trim().slice(0, 60);
-  const show = String(q.show ?? '');
-  // One patient's bills are part of their record, which the person can open already.
-  const mine = seesAll(user) || isUuid(q.patient) ? null : await ownIds(user);
-  const OWN = `($2::uuid[] IS NULL OR i.issued_by = $3 OR EXISTS (SELECT 1 FROM visits ov JOIN appointments oa ON oa.id = ov.appointment_id WHERE ov.id = i.visit_id AND oa.practitioner_id = ANY($2)))`;
-  const where = ['i.clinic_id = $1', OWN];
-  const params = [clinic.id, mine, user.id];
-  if (text.length >= 2) {
-    params.push(`%${text.toLowerCase()}%`);
-    where.push(`(lower(coalesce(i.number, '')) LIKE $${params.length} OR lower(p.name) LIKE $${params.length} OR lower(p.patient_no) LIKE $${params.length})`);
-  }
-  if (show === 'owing') where.push(`i.status = 'issued' AND i.payment_state IN ('unpaid', 'partially_paid')`);
-  else if (show === 'draft') where.push(`i.status = 'draft'`);
-  else if (show === 'paid') where.push(`i.status = 'issued' AND i.payment_state = 'paid'`);
-  else if (show === 'refunded') where.push('i.refunded > 0');
-  if (q.issued === '1') where.push(`i.status = 'issued'`);
-  if (isUuid(q.patient)) {
-    params.push(q.patient);
-    where.push(`i.patient_id = $${params.length}`);
-  }
-  const { rows } = await query(`${INVOICE_SELECT} WHERE ${where.join(' AND ')} ORDER BY coalesce(i.issued_at, i.created_at) DESC LIMIT 100`, params);
-  const owing = (await query(
-    `SELECT count(*)::int AS n, coalesce(sum(total - credited - (paid - refunded)), 0) AS due FROM invoices i
-      WHERE clinic_id = $1 AND status = 'issued' AND payment_state IN ('unpaid', 'partially_paid') AND ${OWN}`,
-    [clinic.id, mine, user.id],
-  )).rows[0];
-  const c = (await query(
-    `SELECT count(*)::int AS all_n,
-            count(*) FILTER (WHERE status = 'issued' AND payment_state IN ('unpaid', 'partially_paid'))::int AS owing,
-            count(*) FILTER (WHERE status = 'draft')::int AS draft,
-            count(*) FILTER (WHERE status = 'issued' AND payment_state = 'paid')::int AS paid,
-            count(*) FILTER (WHERE refunded > 0)::int AS refunded
-       FROM invoices i WHERE clinic_id = $1 AND ${OWN}`,
-    [clinic.id, mine, user.id],
-  )).rows[0];
-  const counts = { '': c.all_n, owing: c.owing, draft: c.draft, paid: c.paid, refunded: c.refunded };
-  return { invoices: rows.map(invoiceRow), owing: { count: owing.n, due: r2(owing.due) }, counts, canRefund: level(user) === 'full' && seesAll(user) };
 }
 
 /** A patient's balance (R05): what they owe on issued invoices, and advances (credit notes) not used yet. */
@@ -194,7 +153,8 @@ export async function refundsPage(clinic, user) {
   requireAll(user);
   const [pending, recent] = await Promise.all([
     query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status = 'pending' ORDER BY c.created_at`, [clinic.id]),
-    query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status <> 'pending' ORDER BY coalesce(c.decided_at, c.created_at) DESC LIMIT 30`, [clinic.id]),
+    // Approved ones still to be paid out stay on top, however old they are.
+    query(`${CN_SELECT} WHERE c.clinic_id = $1 AND c.status <> 'pending' ORDER BY c.status = 'approved' DESC, coalesce(c.decided_at, c.created_at) DESC LIMIT 60`, [clinic.id]),
   ]);
   return {
     pending: pending.rows.map(cnJson), recent: recent.rows.map(cnJson), reasons: REFUND_REASONS,
@@ -379,6 +339,7 @@ export async function assertDayOpen(db, clinic) {
 /** An approved offline refund, paid out at the desk with its reference (receipt number, UTR). */
 export async function payOutRefund({ clinic, user, ip }, id, body) {
   requireFull(user);
+  requireAll(user);
   return tx(async (t) => {
     const c = await loadCreditNote(t, clinic, id);
     if (c.status !== 'approved') throw new HttpError(409, 'WRONG_STATUS', 'Only an approved refund can be paid out.');
@@ -421,7 +382,7 @@ const TOTAL_KEYS = ['cash', 'upi', 'card', 'bank', 'online'];
 export const DIRECT_GATEWAY_REFUND = `pp.status = 'refunded' AND pp.refunded_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM credit_notes cn JOIN invoice_payments cip ON cip.id = cn.payment_id WHERE cip.patient_payment_id = pp.id AND cn.kind = 'refund')
   AND NOT EXISTS (SELECT 1 FROM credit_notes dn WHERE dn.deposit_payment_id = pp.id)`;
-async function dayRows(clinic, day) {
+export async function dayRows(clinic, day) {
   const tz = clinic.timezone || 'UTC';
   const from = zonedInstant(day, '00:00', tz);
   const to = zonedInstant(addDays(day, 1), '00:00', tz);
@@ -515,6 +476,8 @@ export async function collections(clinic, user, q = {}) {
       cashExpected: Number(closed.totals?.cash ?? 0), cashOver: Number(closed.totals?.cashOver ?? r2(Number(closed.cash_counted) - Number(closed.totals?.cash ?? 0))),
     } : null,
     canReconcile: canApprove(user),
+    // For those who can close them.
+    unclosed: canApprove(user) ? await unclosedDays(clinic, today) : [],
   };
 }
 
@@ -556,6 +519,22 @@ export async function flagMismatch({ clinic, user, ip }, body) {
 }
 
 /** Closes a day: the counted cash and the totals are kept, and that day's payments are locked. */
+/** Closed by mistake: today can be opened again, with a reason (the audit log keeps both). */
+export async function reopenDay({ clinic, user, ip }, body) {
+  requireApprover(user, 'reopen the day');
+  const reason = String(body?.reason ?? '').trim();
+  if (reason.length < 3) throw validationError({ reason: 'Write why the day is opened again' });
+  if (reason.length > 200) throw validationError({ reason: 'Use at most 200 characters' });
+  const day = clinicToday(clinic);
+  return tx(async (t) => {
+    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`day-close:${clinic.id}`]);
+    const r = await t.query('DELETE FROM clinic_day_closes WHERE clinic_id = $1 AND day = $2 RETURNING cash_counted', [clinic.id, day]);
+    if (!r.rowCount) throw new HttpError(409, 'NOT_CLOSED', 'Only today can be opened again, and it isn’t closed.');
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'day.reopened', clinicId: clinic.id, ip, meta: { day, reason, cashCounted: Number(r.rows[0].cash_counted) } }, t);
+    return { ok: true };
+  });
+}
+
 export async function closeDay({ clinic, user, ip }, body) {
   requireApprover(user, 'close the day');
   const today = clinicToday(clinic);

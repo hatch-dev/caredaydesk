@@ -186,6 +186,7 @@ export async function servicePractitioners(c, service) {
   return {
     service: serviceJson(service, who.length, rulesOf(c)),
     any: any ? whenLabel(c, any) : null,
+    aheadDays: ahead,
     practitioners: who.map((p) => {
       const next = nextFree(data, service, today, ahead, { practitionerId: p.id });
       const away = leaveOn(data, p, today);

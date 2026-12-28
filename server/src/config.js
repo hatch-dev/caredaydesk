@@ -68,6 +68,8 @@ export const config = {
   // practitioners and staff as it needs, and the clinic app shows no seat counts.
   seatLimits: env.SEAT_LIMITS === 'on',
 
+  // Without SMTP or an SMS provider (development): where messages are written instead of being sent.
+  outboxDir: path.resolve(SERVER_ROOT, env.OUTBOX_DIR || '.outbox'),
   // Patient documents, encrypted, outside the public uploads folder. Back this folder up with the database.
   documentsDir: path.resolve(SERVER_ROOT, env.DOCUMENTS_DIR || 'storage/documents'),
   // Largest document a clinic may upload, in MB.
