@@ -131,7 +131,7 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   const codes = watchOutbox();
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   const box = page.getByRole('group', { name: 'Email code' });
-  await expect(box).toContainText('Enter the 6-digit code we sent to qa-portal-ui-priya@example.test.');
+  await expect(box).toContainText('Enter the 6-digit code we sent to qa-portal-ui-priya@example.test');
   await expect(box).toContainText(/New code in \d+ s/);
   const code = bookingCodeIn(codes, 'qa-portal-ui-priya@example.test');
   await page.getByLabel('Digit 1').fill(code === '000000' ? '111111' : '000000');

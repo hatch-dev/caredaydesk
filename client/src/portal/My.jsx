@@ -6,7 +6,7 @@ import { DayStatus, RateDialog } from './VisitDay.jsx';
 import Icon from '../components/Icon.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox, Modal } from '../components/ui.jsx';
-import { dateLabel, FieldErr, MobileField, money, NewPasswordCard, portal, PortalPage, rememberHold, SignInCard, Skeleton, toneOf, usePatient, usePortal } from './kit.jsx';
+import { dateLabel, FieldErr, MobileField, money, NewPasswordCard, portal, PortalPage, rememberHold, SIGNED_OUT, SignInCard, Skeleton, toneOf, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -436,7 +436,7 @@ function Profile() {
   const [closeError, setCloseError] = useState(null);
   const signOut = async () => {
     await portal('/auth/sign-out', { method: 'POST' }).catch(() => {});
-    setMe({ signedIn: false });
+    setMe(SIGNED_OUT);
     navigate('/book');
   };
   const savePref = async (k, on) => {

@@ -58,9 +58,25 @@ export function usePortal(path, { hold } = {}) {
 
 // ---------------------------------------------------------------- the signed-in patient
 const PatientContext = createContext(null);
+/** `me` for someone signed out, as the server sends it: the booking form needs the genders. */
+export const SIGNED_OUT = { signedIn: false, genders: ['Female', 'Male'] };
+const RETRY_AFTER = [1000, 2000, 4000];
 export function PatientProvider({ children }) {
   const [me, setMe] = useState(null);
-  const reload = useCallback(() => portal('/me').then(setMe, () => setMe({ signedIn: false })), []);
+  // A request that fails (a restart, a dropped connection) says nothing about being signed in: ask again, and if there
+  // is still no answer keep what was known.
+  const reload = useCallback(async () => {
+    for (let i = 0; ; i++) {
+      try {
+        setMe(await portal('/me'));
+        return;
+      } catch {
+        if (i === RETRY_AFTER.length) break;
+        await new Promise((done) => { setTimeout(done, RETRY_AFTER[i]); });
+      }
+    }
+    setMe((known) => known ?? SIGNED_OUT);
+  }, []);
   useEffect(() => {
     reload();
   }, [reload]);
