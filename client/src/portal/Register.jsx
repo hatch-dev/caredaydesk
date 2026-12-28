@@ -53,7 +53,7 @@ function RegisterForm({ token, data, onDone }) {
       <label htmlFor={`reg-${k}`}>{label} {optional && <span className="opt">Optional</span>}</label>
       {tags
         ? <TagInput id={`reg-${k}`} maxLength={k === 'allergies' ? 300 : 500} value={v[k]} onChange={(t) => set(k)({ target: { value: t } })} invalid={!!errors[k]} />
-        : <input id={`reg-${k}`} className="input" type={type} placeholder={placeholder} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />}
+        : <input id={`reg-${k}`} className="input" type={type} data-picker={type === 'date' ? 'birth' : undefined} placeholder={placeholder} autoComplete={auto} value={v[k]} onChange={set(k)} aria-invalid={!!errors[k]} />}
       <FieldErr msg={errors[k]} />
     </div>
   );

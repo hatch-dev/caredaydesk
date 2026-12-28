@@ -61,6 +61,19 @@ async function signInWithPassword(page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+/** The "Trusted & secure" strip is 75px under the page above it (its content or "Your booking", whichever is longer), on a phone and a computer. */
+async function stripGap(page) {
+  await expect(page.locator('.pt-skeleton')).toHaveCount(0);
+  const phone = page.viewportSize();
+  for (const size of [{ width: 1440, height: 900 }, phone]) {
+    await page.setViewportSize(size);
+    await expect.poll(() => page.evaluate(() => {
+      const above = [...document.querySelectorAll('.pt-aside, .pt-content > *, .pt-done-grid')].map((el) => el.getBoundingClientRect().bottom);
+      return Math.round(document.querySelector('.pt-trust').getBoundingClientRect().top - Math.max(...above));
+    }), { message: `${size.width}px wide` }).toBe(75);
+  }
+}
+
 test('book without a deposit, see it in My bookings and cancel it', async ({ page }) => {
   await page.goto(`/clinic/${C.slug}/book`);
   await expect(page).toHaveURL(new RegExp(`/book/${C.slug}$`));
@@ -70,6 +83,7 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(page.locator('.pt-summary')).toContainText(C.name);
   await expect(page.locator('.pt-summary').getByRole('link', { name: 'Change clinic' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(svc.withDeposit.name.replace(/[()]/g, '.')) })).toContainText('₹300 deposit');
+  await stripGap(page);
   await shot(page, 'p02-service.png');
   // A click anywhere on the card ticks it (and again unticks it); Continue goes on.
   const plainCard = page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) });
@@ -81,11 +95,13 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
 
   await expect(page.getByText('Step 2 of 6 · Practitioner')).toBeVisible();
   await expect(page.getByRole('button', { name: /Dr\. QA Owner/ })).toContainText('Next:');
+  await stripGap(page);
   await shot(page, 'p03-practitioner.png');
   await page.getByRole('button', { name: /^Any available/ }).click();
 
   await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
   const time = await holdATime(page);
+  await stripGap(page);
   await shot(page, 'p04-time.png');
   await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
 
@@ -108,6 +124,7 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await page.getByLabel(/^Date of birth/).fill('1990-05-14');
   await page.getByLabel(/^Gender/).selectOption('Female');
   await page.getByLabel(/I agree to the clinic's terms/).check();
+  await stripGap(page);
   await shot(page, 'p05-details.png');
   await page.getByRole('button', { name: 'Confirm booking' }).click();
 
@@ -115,6 +132,7 @@ test('book without a deposit, see it in My bookings and cancel it', async ({ pag
   await expect(page.locator('.pt-ticket-main')).toContainText(time);
   await expect(page.locator('.pt-facts')).toContainText('Dr. QA Owner');
   await expect(page.getByRole('status').filter({ hasText: 'Your patient account is ready' })).toContainText('qa-portal-ui-priya@example.test');
+  await stripGap(page);
   await shot(page, 'p07-booked.png');
   await page.getByRole('link', { name: 'View my bookings' }).click();
   // The account was made with a temporary password: she chooses her own first.

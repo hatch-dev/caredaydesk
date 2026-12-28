@@ -481,12 +481,12 @@ export default function Calendar() {
           <span className="cal-pick">
             <button
               type="button" className={`cal-date${week ? ' week' : ''}`} aria-label={`Choose a date (${span ?? dayLabel})`}
-              onClick={() => { try { picker.current.showPicker(); } catch { picker.current.focus(); } }}
+              onClick={() => picker.current.click()}
             >
               {span ?? dayLabel}
               <Icon name="calendar" size={15} />
             </button>
-            <input ref={picker} type="date" tabIndex={-1} aria-hidden="true" value={data.date} onChange={(e) => e.target.value && go({ date: e.target.value })} />
+            <input ref={picker} type="date" required tabIndex={-1} aria-hidden="true" value={data.date} onChange={(e) => e.target.value && go({ date: e.target.value })} />
           </span>
           <button type="button" className="btn cal-step" aria-label={`Next ${unit}`} onClick={() => step(1)}><Icon name="chevron" size={16} /></button>
           {away && <button type="button" className="btn cal-today" onClick={() => go({ date: null })}>Today</button>}

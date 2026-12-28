@@ -663,7 +663,7 @@ function PersonForm({ person, self = false, email: emailNow = '', accountMobile 
       <div className="pt-two">
         <div className="field">
           <label htmlFor={`${idp}-dob`}>Date of birth <span className="req" aria-hidden="true">*</span></label>
-          <input id={`${idp}-dob`} className="input" type="date" required aria-required="true" max={new Date().toISOString().slice(0, 10)} value={v.dateOfBirth} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
+          <input id={`${idp}-dob`} className="input" type="date" data-picker="birth" required aria-required="true" max={new Date().toISOString().slice(0, 10)} value={v.dateOfBirth} onChange={set('dateOfBirth')} aria-invalid={!!errors.dateOfBirth} />
           <FieldErr msg={errors.dateOfBirth} />
         </div>
         <div className="field">

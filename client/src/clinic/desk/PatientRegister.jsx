@@ -202,7 +202,7 @@ function PatientForm({ form, record }) {
               </div>
               <div className="field">
                 <label htmlFor="dateOfBirth">Date of birth <Req /></label>
-                <input type="date" className="input" required aria-required="true" max={new Date().toISOString().slice(0, 10)} {...bind('dateOfBirth')} {...invalid('dateOfBirth')} />
+                <input type="date" data-picker="birth" className="input" required aria-required="true" max={new Date().toISOString().slice(0, 10)} {...bind('dateOfBirth')} {...invalid('dateOfBirth')} />
                 {age != null && !errors.dateOfBirth && <span className="hint">{ageText(age)}</span>}
                 <FieldErr msg={errors.dateOfBirth} />
               </div>
