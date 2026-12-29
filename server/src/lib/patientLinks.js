@@ -20,6 +20,7 @@ export const MOVED = [
   // Moved without a word: a task's own page shows whose it is.
   ['clinic_tasks', 'patient_id', null],
   ['clinic_task_schedules', 'patient_id', null],
+  ['clinic_task_repeats', 'patient_id', null],
   ['urgent_requests', 'patient_id', null],
   ['patient_self_registrations', 'patient_id', null],
   ['message_log', 'patient_id', ['message', 'messages']],

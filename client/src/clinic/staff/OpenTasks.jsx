@@ -40,7 +40,7 @@ export default function OpenTasks({ staffId, onCount }) {
             const people = data.people.filter((p) => p.id !== t.by.id);
             return (
               <li key={t.id}>
-                <span className="tk-hand"><b>{t.title}</b><span className="muted small block">{t.due} · from {t.by.name}{t.overdue && <> <span className="badge danger">Overdue</span></>}</span></span>
+                <span className="tk-hand"><b>{t.title}</b><span className="muted small block">{t.repeats ?? t.due} · from {t.by.name}{t.overdue && <> <span className="badge danger">Overdue</span></>}</span></span>
                 <span className="upcoming-actions">
                   {people.length ? (
                     <>
@@ -52,7 +52,7 @@ export default function OpenTasks({ staffId, onCount }) {
                       <button type="button" className="btn sm" disabled={!!busy || !pick[t.id]} onClick={() => act(t, { action: 'give', to: pick[t.id] })}>Give</button>
                     </>
                   ) : <span className="muted small">No one else can take it</span>}
-                  <button type="button" className="btn sm danger-text" disabled={!!busy} onClick={() => act(t, { action: 'cancel' })}>Cancel it</button>
+                  <button type="button" className="btn sm danger-text" disabled={!!busy} onClick={() => act(t, { action: 'cancel' })}>{t.repeats ? 'Stop it' : 'Cancel it'}</button>
                 </span>
               </li>
             );

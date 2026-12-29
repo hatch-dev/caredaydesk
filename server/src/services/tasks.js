@@ -6,7 +6,8 @@
 // with them. A task is seen by the person it is for, who gave it, and those who may give tasks to anyone. Only the
 // person it is for does it; nobody checks their own work. A patient can be linked only when that person may open the
 // patient's record. The history is the audit log (target_type 'clinic_task').
-// Reminders and overdue alerts: taskAlerts.js. Handing over the tasks of someone who leaves: taskHandover.js.
+// Reminders and overdue alerts: taskAlerts.js. Repeating tasks: taskRepeats.js. Photos and files: taskFiles.js. Handing
+// over the tasks of someone who leaves: taskHandover.js. These files load each other: use nothing of theirs outside functions.
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { PERSON_SETTINGS, ROLE_LABELS, personSettings } from '../lib/clinicRoles.js';
@@ -18,8 +19,10 @@ import { notify } from './notifications.js';
 import { ownIds } from './ownScope.js';
 import { loadPatient } from './patients.js';
 import { clinicToday } from './staff.js';
+import { filesOf, hasProof } from './taskFiles.js';
+import { createRepeat, listRepeats, repeatText } from './taskRepeats.js';
 
-const STATUS = { open: 'Not started', in_progress: 'Started', to_check: 'To check', done: 'Done', not_done: 'Couldn’t do', cancelled: 'Cancelled' };
+const STATUS = { open: 'Not started', in_progress: 'Started', to_check: 'To check', done: 'Done', not_done: 'Couldn’t do', missed: 'Missed', cancelled: 'Cancelled' };
 export const TODO = `('open', 'in_progress')`; // with the person it is for
 const LIVE = `('open', 'in_progress', 'to_check', 'not_done')`; // not closed yet
 const isLive = (t) => ['open', 'in_progress', 'to_check', 'not_done'].includes(t.status);
@@ -28,11 +31,11 @@ const LIMIT = 200;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const nameOf = (user) => user.display_name || user.name;
-const givesAny = (user) => perm(user, 'tasks.give') === 'all';
+export const givesAny = (user) => perm(user, 'tasks.give') === 'all';
 export const SELECT = `SELECT t.*, coalesce(a.display_name, a.name) AS to_name, a.status AS to_status, coalesce(g.display_name, g.name) AS by_name, g.status AS by_status, coalesce(k.display_name, k.name) AS checked_name,
-    p.name AS patient_name, p.patient_no
+    p.name AS patient_name, p.patient_no, r.every, r.weekdays, r.month_day, to_char(r.until, 'YYYY-MM-DD') AS until
   FROM clinic_tasks t JOIN clinic_users a ON a.id = t.assigned_to JOIN clinic_users g ON g.id = t.created_by
-  LEFT JOIN clinic_users k ON k.id = t.checked_by LEFT JOIN patients p ON p.id = t.patient_id`;
+  LEFT JOIN clinic_users k ON k.id = t.checked_by LEFT JOIN patients p ON p.id = t.patient_id LEFT JOIN clinic_task_repeats r ON r.id = t.repeat_id AND r.ended_at IS NULL`;
 const OVERDUE = `(t.status IN ${TODO} AND t.due_at < now())`;
 /** The person it is for was deactivated since. */
 const gone = (t) => t.to_status === 'disabled';
@@ -73,7 +76,7 @@ export async function opensPatient(clinic, person, patientId, db) {
   }
 }
 
-const manages = (t, user) => t.assigned_to !== user.id && (t.created_by === user.id || givesAny(user));
+export const manages = (t, user) => t.assigned_to !== user.id && (t.created_by === user.id || givesAny(user));
 function abilities(t, user) {
   const mine = t.assigned_to === user.id;
   const manage = manages(t, user);
@@ -93,7 +96,7 @@ function json(t, clinic, user, patients) {
     to: { id: t.assigned_to, name: t.to_name, me: t.assigned_to === user.id, left: gone(t) }, by: { id: t.created_by, name: t.by_name, me: t.created_by === user.id },
     // A linked patient shows only to those who may open the record.
     patient: t.patient_id && patients.has(t.patient_id) ? { id: t.patient_id, name: t.patient_name, patientNo: t.patient_no } : null,
-    needsCheck: t.needs_check, givenAt: t.created_at, seenAt: t.seen_at, startedAt: t.started_at, doneAt: t.done_at, note: t.done_note, sentBack: t.sent_back_note,
+    repeats: t.every ? repeatText(t) : null, needsFile: t.needs_file, needsCheck: t.needs_check, givenAt: t.created_at, seenAt: t.seen_at, startedAt: t.started_at, doneAt: t.done_at, note: t.done_note, sentBack: t.sent_back_note,
     checkedAt: t.checked_at, checkedBy: t.checked_name, can: abilities(t, user),
   };
 }
@@ -108,12 +111,13 @@ async function jsonAll(rows, clinic, user) {
 const TABS = { mine: 't.assigned_to = $2', given: 't.created_by = $2', all: '$2::uuid IS NOT NULL' };
 const tabsOf = (user) => ['mine', ...(can(user, 'tasks.give') ? ['given'] : []), ...(givesAny(user) ? ['all'] : [])];
 // On "my tasks", one I couldn't do is out of my hands; for the others it still needs a decision.
-const SHOWS = { open: (tab) => `t.status IN ${tab === 'mine' ? `('open', 'in_progress', 'to_check')` : LIVE}`, overdue: () => OVERDUE, closed: (tab) => `t.status IN ('done', 'cancelled'${tab === 'mine' ? `, 'not_done'` : ''})` };
+const SHOWS = { open: (tab) => `t.status IN ${tab === 'mine' ? `('open', 'in_progress', 'to_check')` : LIVE}`, overdue: () => OVERDUE, closed: (tab) => `t.status IN ('done', 'missed', 'cancelled'${tab === 'mine' ? `, 'not_done'` : ''})` };
 
-/** GET /tasks?tab=mine|given|all&show=open|overdue|closed&person=&q=. Open: what needs me first, then by due time. */
+/** GET /tasks?tab=mine|given|all&show=open|overdue|closed|repeats&person=&q=. Open: what needs me first, then by due time. */
 export async function listTasks(clinic, user, q = {}) {
   const tabs = tabsOf(user);
   const tab = tabs.includes(q.tab) ? q.tab : 'mine';
+  const repeats = q.show === 'repeats' && tab !== 'mine';
   const show = Object.hasOwn(SHOWS, q.show) ? q.show : 'open';
   const base = ['t.clinic_id = $1', 'NOT t.archived', TABS[tab]];
   const params = [clinic.id, user.id];
@@ -122,7 +126,7 @@ export async function listTasks(clinic, user, q = {}) {
   if (s) { params.push(likeOf(s)); base.push(`t.title ILIKE $${params.length}`); }
   const order = show === 'closed' ? 't.updated_at DESC' : `${tab === 'mine' ? '' : `(t.status IN ('to_check', 'not_done')) DESC, `}t.due_at, (t.priority = 'high') DESC, t.created_at`;
   const [list, counts, given, people] = await Promise.all([
-    query(`${SELECT} WHERE ${base.join(' AND ')} AND ${SHOWS[show](tab)} ORDER BY ${order} LIMIT ${LIMIT + 1}`, params),
+    repeats ? { rows: [] } : query(`${SELECT} WHERE ${base.join(' AND ')} AND ${SHOWS[show](tab)} ORDER BY ${order} LIMIT ${LIMIT + 1}`, params),
     query(`SELECT count(*) FILTER (WHERE ${SHOWS.open(tab)})::int AS open, count(*) FILTER (WHERE ${OVERDUE})::int AS overdue FROM clinic_tasks t WHERE ${base.join(' AND ')}`, params),
     query(`SELECT count(*) FILTER (WHERE t.assigned_to = $2 AND t.status IN ${TODO})::int AS mine, count(*) FILTER (WHERE t.created_by = $2 AND t.status IN ${LIVE})::int AS given,
                   count(*) FILTER (WHERE t.status IN ${LIVE})::int AS all FROM clinic_tasks t WHERE t.clinic_id = $1 AND NOT t.archived`, [clinic.id, user.id]),
@@ -130,7 +134,8 @@ export async function listTasks(clinic, user, q = {}) {
     tab === 'mine' ? { rows: [] } : query(`SELECT DISTINCT a.id, coalesce(a.display_name, a.name) AS name FROM clinic_tasks t JOIN clinic_users a ON a.id = t.assigned_to WHERE t.clinic_id = $1 AND NOT t.archived AND ${TABS[tab]} ORDER BY 2`, [clinic.id, user.id]),
   ]);
   return {
-    tab, tabs: tabs.map((k) => ({ key: k, count: given.rows[0][k] })), show, counts: counts.rows[0], people: people.rows, canGive: can(user, 'tasks.give'),
+    tab, tabs: tabs.map((k) => ({ key: k, count: given.rows[0][k] })), show: repeats ? 'repeats' : show, counts: counts.rows[0], people: people.rows, canGive: can(user, 'tasks.give'),
+    ...(repeats ? { repeats: await listRepeats(clinic, user, tab, { person: q.person, q: s }) } : {}),
     more: list.rows.length > LIMIT, tasks: await jsonAll(list.rows.slice(0, LIMIT), clinic, user),
   };
 }
@@ -148,10 +153,16 @@ export async function taskCounts(clinic, user) {
   )).rows[0];
 }
 
-/** GET /tasks/form: who a task can be given to. */
-export async function taskForm(clinic, user) {
+/** GET /tasks/form?patient=: who a task can be given to; with a patient, only those who may open that record. */
+export async function taskForm(clinic, user, q = {}) {
   if (!can(user, 'tasks.give')) throw deny('giving tasks');
-  return { today: clinicToday(clinic), people: (await peopleFor(clinic, user)).map(({ id, name, role, permissions, practitioner }) => ({ id, name, role, practitioner, patients: permissions['patients.view'] !== 'none' })), canLinkPatient: can(user, 'patients.view') };
+  let people = await peopleFor(clinic, user);
+  if (q.patient) {
+    if (!isUuid(q.patient) || !(await opensPatient(clinic, user, q.patient))) throw missing('patient');
+    const may = await Promise.all(people.map((p) => opensPatient(clinic, p, q.patient)));
+    people = people.filter((_, i) => may[i]);
+  }
+  return { today: clinicToday(clinic), people: people.map(({ id, name, role, permissions, practitioner }) => ({ id, name, role, practitioner, patients: permissions['patients.view'] !== 'none' })), canLinkPatient: can(user, 'patients.view') };
 }
 
 const DAY_NAME = Object.fromEntries(DAY_KEYS.map((k, i) => [k, ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'][i]]));
@@ -170,17 +181,18 @@ export async function dayOff(clinic, user, q = {}) {
   return say(`${person.name} doesn’t work on ${DAY_NAME[dayKeyOf(q.date)]}.`);
 }
 
-async function load(db, clinic, user, id, lock = false) {
+export async function load(db, clinic, user, id, lock = false) {
   if (lock && isUuid(id)) await db.query('SELECT 1 FROM clinic_tasks WHERE id = $1 AND clinic_id = $2 FOR UPDATE', [id, clinic.id]);
   const t = isUuid(id) && (await db.query(`${SELECT} WHERE t.id = $1 AND t.clinic_id = $2 AND NOT t.archived`, [id, clinic.id])).rows[0];
   if (!t || (t.assigned_to !== user.id && t.created_by !== user.id && !givesAny(user))) throw missing('task');
   return t;
 }
-export const log = (db, { clinic, user, ip }, action, t, meta = {}) => audit({ actorType: 'clinic_user', actorId: user.id, action: `task.${action}`, clinicId: clinic.id, targetType: 'clinic_task', targetId: t.id, meta: { title: t.title, ...meta }, ip }, db);
+/** `user` null: the app itself. */
+export const log = (db, { clinic, user, ip }, action, t, meta = {}, targetType = 'clinic_task') => audit({ actorType: user ? 'clinic_user' : 'system', actorId: user?.id ?? null, action: `task.${action}`, clinicId: clinic.id, targetType, targetId: t.id, meta: { title: t.title, ...meta }, ip }, db);
 
-const STEP = { created: 'Given', updated: 'Changed', reassigned: 'Given', seen: 'Seen', started: 'Started', done: 'Done', to_check: 'Done, to be checked', accepted: 'Checked and accepted', sent_back: 'Sent back', not_done: 'Couldn’t do', cancelled: 'Cancelled' };
+const STEP = { created: 'Given', updated: 'Changed', reassigned: 'Given', seen: 'Seen', started: 'Started', done: 'Done', to_check: 'Done, to be checked', accepted: 'Checked and accepted', sent_back: 'Sent back', not_done: 'Couldn’t do', missed: 'Missed', cancelled: 'Cancelled', file_added: 'File added', file_removed: 'File removed' };
 function stepText(m, action) {
-  if (action === 'created') return `to ${m.to}`;
+  if (action === 'created') return `to ${m.to}${m.repeats ? ` · ${m.repeats.toLowerCase()}` : ''}`;
   if (action === 'reassigned') return m.from === m.to ? `to ${m.to} again` : `to ${m.to} instead of ${m.from}`;
   return [m.changed?.join(', '), m.note].filter(Boolean).join(' · ');
 }
@@ -197,28 +209,33 @@ export async function getTask(ctx, id) {
     t = await load({ query }, clinic, user, id);
   }
   const { rows } = await query(
-    `SELECT l.id, l.action, l.meta, l.created_at, coalesce(u.display_name, u.name) AS who FROM audit_log l LEFT JOIN clinic_users u ON u.id::text = l.actor_id::text
-      WHERE l.clinic_id = $1 AND l.target_type = 'clinic_task' AND l.target_id = $2 ORDER BY l.created_at, l.id`, [clinic.id, t.id],
+    `SELECT l.id, l.action, l.actor_type, l.meta, l.created_at, coalesce(u.display_name, u.name) AS who FROM audit_log l LEFT JOIN clinic_users u ON u.id::text = l.actor_id::text
+      WHERE l.clinic_id = $1 AND l.target_type = 'clinic_task' AND l.target_id = $2 AND l.action <> 'task.file_opened' ORDER BY l.created_at, l.id`, [clinic.id, t.id],
   );
-  const [task] = await jsonAll([t], clinic, user);
-  return { task, history: rows.map((r) => { const a = r.action.slice(5); return { id: String(r.id), at: r.created_at, who: r.who ?? 'Former staff', label: STEP[a] ?? a, text: stepText(r.meta ?? {}, a) }; }) };
+  const [[task], files] = await Promise.all([jsonAll([t], clinic, user), filesOf(t, user)]);
+  return { task: { ...task, can: { ...task.can, attach: task.to.me && isTodo(t) } }, files, history: rows.map((r) => { const a = r.action.slice(5); return { id: String(r.id), at: r.created_at, who: r.actor_type === 'system' ? 'By itself' : r.who ?? 'Former staff', label: STEP[a] ?? a, text: stepText(r.meta ?? {}, a) }; }) };
 }
 
 // ---------------------------------------------------------------- giving and changing
-/** Checks what was filled in. `was`: the task being changed. Resolves with the columns and the person it is for. */
-async function readTask(db, { clinic, user }, body, was = null) {
-  const errors = {};
+/** The end of the day when there is no time. */
+export function dueAtOf(clinic, date, time) {
+  const tz = clinic.timezone || 'UTC';
+  return time ? zonedInstant(date, time, tz) : new Date(zonedInstant(date, '23:59', tz).getTime() + 59_000);
+}
+/**
+ * Checks what was filled in. `was`: the task being changed. Resolves with the columns and the person it is for.
+ * `rule`: for a repeating task, 'new' (the day is when it starts) or 'edit' (no day); `errors`: found already.
+ */
+export async function readTask(db, { clinic, user }, body, was = null, { rule = null, errors = {} } = {}) {
   const title = textOf(body?.title, 160, 'title', errors, 'Write what needs doing');
   const instructions = textOf(body?.instructions, 2000, 'instructions', errors);
   const today = clinicToday(clinic);
   const time = String(body?.dueTime ?? '').trim();
   let dueAt = null;
-  if (!isDay(body?.dueDate)) errors.dueDate = 'Choose the day it is due';
+  if (rule !== 'edit' && !isDay(body?.dueDate)) errors.dueDate = rule ? 'Choose the day it starts' : 'Choose the day it is due';
   else if (time && !TIME.test(time)) errors.dueTime = 'Enter a time like 14:30';
-  else {
-    const tz = clinic.timezone || 'UTC';
-    // Without a time, it is due by the end of the day.
-    dueAt = time ? zonedInstant(body.dueDate, time, tz) : new Date(zonedInstant(body.dueDate, '23:59', tz).getTime() + 59_000);
+  else if (rule) { if (rule === 'new' && body.dueDate < today) errors.dueDate = 'Choose today or a later day'; } else {
+    dueAt = dueAtOf(clinic, body.dueDate, time);
     const same = was && new Date(was.due_at).getTime() === dueAt.getTime();
     if (!same && body.dueDate < today) errors.dueDate = 'Choose today or a later day';
     else if (!same && dueAt < new Date()) errors.dueTime = 'That time has passed';
@@ -233,7 +250,21 @@ async function readTask(db, { clinic, user }, body, was = null) {
   if (patientId && patientId !== was?.patient_id && !(await opensPatient(clinic, user, patientId, db))) errors.patientId = 'Choose a patient you can open';
   else if (patientId && to && !to.unchanged && !(await opensPatient(clinic, to, patientId, db))) errors.patientId = `${to.name} can’t open this patient’s record. Take the patient off, or choose someone else.`;
   if (Object.keys(errors).length) throw validationError(errors);
-  return { to, v: { title, instructions, due_at: dueAt, due_all_day: !time, remind_at: remindAt(clinic, body.dueDate, time, dueAt), priority: body?.high === true ? 'high' : 'medium', patient_id: patientId, needs_check: body?.needsCheck === true } };
+  return {
+    to,
+    v: {
+      title, instructions, priority: body?.high === true ? 'high' : 'medium', patient_id: patientId, needs_check: body?.needsCheck === true, needs_file: body?.needsFile === true, due_time: time || null,
+      ...(rule ? {} : { due_at: dueAt, due_all_day: !time, remind_at: remindAt(clinic, body.dueDate, time, dueAt) }),
+    },
+  };
+}
+/** Saves a task due on `date` (at `v.due_time`). */
+export async function insertTask(db, clinic, v, date) {
+  const dueAt = dueAtOf(clinic, date, v.due_time);
+  return (await db.query(
+    `INSERT INTO clinic_tasks (clinic_id, title, instructions, patient_id, assigned_to, created_by, due_at, due_all_day, priority, needs_check, needs_file, remind_at, repeat_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+    [clinic.id, v.title, v.instructions, v.patient_id, v.assigned_to, v.created_by, dueAt, !v.due_time, v.priority, v.needs_check, v.needs_file, remindAt(clinic, date, v.due_time, dueAt), v.repeat_id ?? null],
+  )).rows[0];
 }
 /** An hour before the due time, or 08:00 on the day; none when that has passed: they are being told of the task right now. */
 function remindAt(clinic, date, time, dueAt) {
@@ -252,25 +283,23 @@ export const tell = (db, { clinic, user }, userId, kind, title, body, path, prio
 /** Those who run the clinic and may act on any task. */
 export const overseers = (db, clinic) => staffWho(clinic.id, (s) => s['setup.manage'] === true && s['tasks.give'] === 'all', db);
 /** Tells who gave the task; when they have left, or now do it themselves, the owner and managers decide instead. */
-export async function tellGiver(db, ctx, t, kind, title, body) {
-  if (t.by_status !== 'disabled' && t.created_by !== t.assigned_to) return tell(db, ctx, t.created_by, kind, title, body, pathOf(t.id, 'given'));
+export async function tellGiver(db, ctx, t, kind, title, body, path = null) {
+  if (t.by_status !== 'disabled' && t.created_by !== t.assigned_to) return tell(db, ctx, t.created_by, kind, title, body, path ?? pathOf(t.id, 'given'));
   const ids = (await overseers(db, ctx.clinic)).filter((id) => id !== t.assigned_to);
-  return notify(db, ctx.clinic.id, ids, { kind, title, body, path: pathOf(t.id, 'all') }, ctx.user?.id ?? null);
+  return notify(db, ctx.clinic.id, ids, { kind, title, body, path: path?.replace('tab=given', 'tab=all') ?? pathOf(t.id, 'all') }, ctx.user?.id ?? null);
 }
 /** What starts afresh when a task goes to someone (again). */
 export const AFRESH = `status = 'open', seen_at = NULL, started_at = NULL, started_by = NULL, done_at = NULL, done_by = NULL, done_note = '', sent_back_note = ''`;
 
-/** POST /tasks { title, instructions, assignedTo, dueDate, dueTime, high, patientId, needsCheck }. */
+/** POST /tasks { title, instructions, assignedTo, dueDate, dueTime, high, patientId, needsCheck, needsFile, repeat }. */
 export async function createTask(ctx, body) {
   const { clinic, user } = ctx;
   if (!can(user, 'tasks.give')) throw deny('giving tasks');
+  if (body?.repeat) return createRepeat(ctx, body);
   return tx(async (db) => {
     const { to, v } = await readTask(db, ctx, body);
     await holdPerson(db, to.id);
-    const t = (await db.query(
-      `INSERT INTO clinic_tasks (clinic_id, title, instructions, patient_id, assigned_to, created_by, due_at, due_all_day, priority, needs_check, remind_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-      [clinic.id, v.title, v.instructions, v.patient_id, to.id, user.id, v.due_at, v.due_all_day, v.priority, v.needs_check, v.remind_at],
-    )).rows[0];
+    const t = await insertTask(db, clinic, { ...v, assigned_to: to.id, created_by: user.id }, body.dueDate);
     await log(db, ctx, 'created', t, { to: to.name });
     await tell(db, ctx, to.id, 'task.given', `New task: ${v.title}`, `${dueText(clinic, v)} · from ${nameOf(user)}`, pathOf(t.id), v.priority === 'high' ? 'high' : null);
     return { id: t.id, to: to.name };
@@ -287,16 +316,16 @@ export async function updateTask(ctx, id, body) {
     const { to, v } = await readTask(db, ctx, body, t);
     const again = to.id !== t.assigned_to || t.status === 'not_done' || gone(t);
     if (again) await holdPerson(db, to.id);
-    const LABEL = { title: 'what to do', instructions: 'details', due_at: 'due time', priority: 'priority', patient_id: 'patient', needs_check: 'check' };
+    const LABEL = { title: 'what to do', instructions: 'details', due_at: 'due time', priority: 'priority', patient_id: 'patient', needs_check: 'check', needs_file: 'photo or file' };
     const same = (k) => (k === 'due_at' ? new Date(t.due_at).getTime() === v.due_at.getTime() && t.due_all_day === v.due_all_day : (t[k] ?? null) === (v[k] ?? null));
     const changed = Object.keys(LABEL).filter((k) => !same(k)).map((k) => LABEL[k]);
     if (!again && !changed.length) return { id: t.id, to: to.name, changed: false };
     // The alerts start again with a new due time or person. Past its time already: they hear of it now, so not of "overdue" too.
     await db.query(
-      `UPDATE clinic_tasks SET title = $2, instructions = $3, patient_id = $4, due_at = $5, due_all_day = $6, priority = $7, needs_check = $8, assigned_to = $9, updated_at = now()
+      `UPDATE clinic_tasks SET title = $2, instructions = $3, patient_id = $4, due_at = $5, due_all_day = $6, priority = $7, needs_check = $8, assigned_to = $9, needs_file = $11, updated_at = now()
          ${again || !same('due_at') ? `, remind_at = $10, late_told_at = CASE WHEN $5 < now() THEN now() END, escalated_at = NULL` : ', remind_at = CASE WHEN $10::timestamptz IS NULL THEN NULL ELSE remind_at END'}
          ${again ? `, ${AFRESH}` : ''} WHERE id = $1`,
-      [t.id, v.title, v.instructions, v.patient_id, v.due_at, v.due_all_day, v.priority, v.needs_check, to.id, v.remind_at],
+      [t.id, v.title, v.instructions, v.patient_id, v.due_at, v.due_all_day, v.priority, v.needs_check, to.id, v.remind_at, v.needs_file],
     );
     if (again) await log(db, ctx, 'reassigned', { ...t, title: v.title }, { from: t.to_name, to: to.name });
     if (changed.length) await log(db, ctx, 'updated', { ...t, title: v.title }, { changed });
@@ -343,6 +372,7 @@ export async function actOnTask(ctx, id, body) {
     if (['check', 'sendBack', 'cancel'].includes(step.may) ? !manages(t, user) : t.assigned_to !== user.id) throw deny('this step');
     if (!abilities(t, user)[step.may]) throw conflict(`This task has moved on: it is now “${STATUS[t.status]}”. Reload to see where it is.`);
     if (Object.keys(errors).length) throw validationError(errors);
+    if (body.action === 'done' && t.needs_file && !(await hasProof(db, t))) throw conflict('Add a photo or file first: it was asked for with this task.');
     // Not every step uses all three values, so each is named once here.
     await db.query(`UPDATE clinic_tasks SET ${step.set}, updated_at = now() WHERE id = $1 AND $2::uuid IS NOT NULL AND $3::text IS NOT NULL`, [t.id, user.id, note]);
     await log(db, ctx, step.log(t), t, note ? { note } : {});

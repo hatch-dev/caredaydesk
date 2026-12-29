@@ -4,6 +4,7 @@
 import { query, tx } from '../db.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { isUuid } from '../lib/records.js';
+import { endRule, giveRule, repeatText, rulesOf } from './taskRepeats.js';
 import { AFRESH, SELECT, TODO, activePeople, dueText, holdPerson, log, nameOf, opensPatient, pathOf, tell, tellGiver } from './tasks.js';
 
 // A function: this file and tasks.js load each other (through staff.js), so TODO may not exist yet when this line runs.
@@ -11,20 +12,31 @@ const theirs = () => `t.clinic_id = $1 AND t.assigned_to = $2 AND NOT t.archived
 
 /** Stops the change while they still have open tasks. */
 export async function assertNoTasks(db, clinic, u) {
-  const n = (await db.query(`SELECT count(*)::int AS n FROM clinic_tasks t WHERE ${theirs()}`, [clinic.id, u.id])).rows[0].n;
+  const n = (await db.query(`SELECT count(*)::int AS n FROM clinic_tasks t WHERE ${theirs()}`, [clinic.id, u.id])).rows[0].n + (await rulesOf(db, clinic.id, u.id)).length;
   if (n) throw new HttpError(409, 'HAS_TASKS', `${u.name} has ${n} open task${n === 1 ? '' : 's'}. Give each one to someone else or cancel it before deactivating them.`);
 }
 
 /** GET /staff/:id/tasks: their open tasks, and who else could do them (not whoever gave the task). */
 export async function openTasksOf({ clinic, user }, u) {
-  const [tasks, people] = await Promise.all([
+  const [tasks, rules, people] = await Promise.all([
     query(`${SELECT} WHERE ${theirs()} ORDER BY t.due_at, t.created_at`, [clinic.id, u.id]),
+    rulesOf({ query }, clinic.id, u.id),
     activePeople(clinic, u.id),
   ]);
   return {
-    tasks: tasks.rows.map((t) => ({ id: t.id, title: t.title, due: dueText(clinic, t), overdue: new Date(t.due_at) < new Date(), high: t.priority === 'high', by: { id: t.created_by, name: t.by_name } })),
+    tasks: [...rules.map((r) => ({ id: r.id, title: r.title, repeats: repeatText(r), by: { id: r.created_by, name: r.by_name } })), ...tasks.rows.map((t) => ({ id: t.id, title: t.title, due: dueText(clinic, t), overdue: new Date(t.due_at) < new Date(), high: t.priority === 'high', by: { id: t.created_by, name: t.by_name } }))],
     people: people.filter((p) => p.id !== user.id).map(({ id, name, role }) => ({ id, name, role })),
   };
+}
+
+/** A repeating task: from the next one on. */
+async function handRule(db, ctx, u, r, body) {
+  if (body.action === 'cancel') { await endRule(db, ctx, r); return `“${r.title}” no longer repeats.`; }
+  const to = (await activePeople(ctx.clinic, u.id, db)).find((p) => p.id === body.to && p.id !== ctx.user.id && p.id !== r.created_by);
+  if (!to) throw validationError({ to: 'Choose who does it now' });
+  await giveRule(db, ctx, r, to);
+  await tellGiver(db, ctx, r, 'task.moved', `Now with ${to.name}: ${r.title}`, `${r.to_name} is leaving`, 'tasks?tab=given&show=repeats');
+  return `Gave “${r.title}” to ${to.name}.`;
 }
 
 /** POST /staff/:id/tasks/:taskId { action: 'give', to } or { action: 'cancel' }. */
@@ -33,6 +45,8 @@ export async function handOver(ctx, u, taskId, body) {
   if (!['give', 'cancel'].includes(body?.action)) throw validationError({ action: 'Choose to give it to someone or cancel it' });
   const done = await tx(async (db) => {
     const t = isUuid(taskId) && (await db.query(`${SELECT} WHERE ${theirs()} AND t.id = $3 FOR UPDATE OF t`, [clinic.id, u.id, taskId])).rows[0];
+    const r = !t && isUuid(taskId) ? (await rulesOf(db, clinic.id, u.id, taskId))[0] : null;
+    if (r) return handRule(db, ctx, u, r, body);
     if (!t) throw new HttpError(404, 'NOT_FOUND', 'That task was already handed over or closed.');
     if (body.action === 'cancel') {
       await db.query(`UPDATE clinic_tasks SET status = 'cancelled', updated_at = now() WHERE id = $1`, [t.id]);

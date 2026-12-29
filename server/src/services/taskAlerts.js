@@ -4,6 +4,7 @@
 import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { notify } from './notifications.js';
+import { makeRepeats } from './taskRepeats.js';
 import { SELECT, TODO, dayText, dueText, overseers, pathOf, tell, tellGiver } from './tasks.js';
 
 /** What each alert waits for, what marks it as sent, and who hears it. */
@@ -55,10 +56,11 @@ let running = false;
 async function sweep() {
   if (running) return;
   running = true;
-  try { await sendTaskAlerts(); } finally { running = false; }
+  // New ones first: one that is missed isn't told as overdue as well.
+  try { await makeRepeats(); await sendTaskAlerts(); } finally { running = false; }
 }
 
-/** Every minute, with the message scheduler (off with MESSAGE_SCHEDULER=off). */
+/** Every minute: the repeating tasks of a new day, then the alerts. With the message scheduler (off with MESSAGE_SCHEDULER=off). */
 export function startTaskAlerts() {
   if (!config.messageScheduler) return null;
   const timer = setInterval(() => sweep().catch((e) => console.error('[task alerts] scheduler:', e.message)), 60_000);

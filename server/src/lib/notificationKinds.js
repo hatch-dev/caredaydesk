@@ -37,7 +37,7 @@ const KINDS = {
   approval: ['approvals', 'high'],
   'task.given': ['tasks', 'normal'], 'task.changed': ['tasks', 'normal'], 'task.taken': ['tasks', 'normal'], 'task.done': ['tasks', 'normal'], 'task.accepted': ['tasks', 'normal'],
   'task.cancelled': ['tasks', 'normal'], 'task.to_check': ['tasks', 'high'], 'task.cant': ['tasks', 'high'], 'task.sent_back': ['tasks', 'high'],
-  'task.reminder': ['tasks', 'normal'], 'task.late': ['tasks', 'high'], 'task.still_late': ['tasks', 'high'], 'task.moved': ['tasks', 'normal'],
+  'task.reminder': ['tasks', 'normal'], 'task.late': ['tasks', 'high'], 'task.still_late': ['tasks', 'high'], 'task.missed': ['tasks', 'high'], 'task.moved': ['tasks', 'normal'],
   'feedback.low': ['operations', 'high'], 'staff.joined': ['operations', 'normal'], 'support.requested': ['operations', 'high'],
 };
 export const kindOf = (kind) => {

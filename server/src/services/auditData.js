@@ -70,6 +70,7 @@ const LABELS = {
   'task.created': 'Task given', 'task.updated': 'Task changed', 'task.done': 'Task done', 'task.reopened': 'Task reopened', 'task.cancelled': 'Task cancelled',
   'task.assigned': 'Task given', 'task.reassigned': 'Task passed to someone else', 'task.started': 'Task started', 'task.not_done': 'Task couldn’t be done',
   'task.deadline': 'Task deadline near', 'task.overdue': 'Task overdue', 'task.reminder': 'Task reminder sent', 'task.generated': 'Repeating task created',
+  'task.missed': 'Repeating task missed', 'task.repeat_changed': 'Repeating task changed', 'task.repeat_stopped': 'Repeating task stopped', 'task.file_opened': 'File on a task opened',
   'task.file_added': 'File added to a task', 'task.file_removed': 'File removed from a task',
   'task_category.created': 'Task category added', 'task_category.updated': 'Task category changed',
   'task_schedule.created': 'Repeating task set up', 'task_schedule.updated': 'Repeating task changed', 'task_schedule.file_added': 'File added to a repeating task',

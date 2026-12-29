@@ -1,12 +1,12 @@
 // Notifications across the portals: each event reaches the people it is for, by role, by whose patient it is and by
 // department, and nobody else; they arrive on open screens at once; each person's preferences; the patient's own list.
-import { execFileSync } from 'node:child_process';
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
+import { runJob } from '../support/job.js';
 import { AdminClient } from '../support/client.js';
-import { E2E, SERVER_DIR, SERVER_ENV } from '../support/env.js';
+import { E2E } from '../support/env.js';
 import { P, freeTime, hold, makeBookable, publish, removePatients, signInPatient } from '../support/portal.js';
 
 freshApiServerPerFile();
@@ -280,16 +280,16 @@ test('waiting list, "I’m here", a low rating, support access and a question', 
 test('the daily check tells of expiring stock and days never closed, once', async () => {
   await q(`UPDATE stock_batches SET expires_on = current_date + 20 WHERE clinic_id = $1`, [c.clinicId]);
   await q(`UPDATE invoice_payments SET collected_at = now() - interval '2 days' WHERE clinic_id = $1 AND method = 'cash'`, [c.clinicId]);
-  const check = () => execFileSync(process.execPath, ['--input-type=module', '-e', `
+  const check = () => runJob(`
     const { checkClinic } = await import('./src/services/dailyNotifications.js'); const { pool } = await import('./src/db.js');
-    await checkClinic((await pool.query("SELECT * FROM clinics WHERE slug = '${C.slug}'")).rows[0]); await pool.end();`], { cwd: SERVER_DIR, env: SERVER_ENV });
+    await checkClinic((await pool.query("SELECT * FROM clinics WHERE slug = '${C.slug}'")).rows[0]); await pool.end();`);
   await news();
-  check();
+  await check();
   const first = await news();
   expect(first.pharmacy).toEqual(['1 batch expires soon']);
   expect(first.finance).toEqual([expect.stringMatching(/^Collections of .* aren’t closed$/)]);
   expect(Object.keys(first).sort()).toEqual(['finance', 'manager', 'owner', 'pharmacy']);
-  check();
+  await check();
   expect(await news()).toEqual({});
 });
 

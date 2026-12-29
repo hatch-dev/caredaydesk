@@ -928,7 +928,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .modal-backdrop { position: fixed; inset: 0; background: rgba(20, 23, 28, 0.45); display: grid; place-items: center; padding: 16px; z-index: 50; }
 .modal { background: var(--surface); border-radius: 12px; width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
 .modal h2 { margin-bottom: 8px; }
-.modal .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.modal .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 .copy-field { display: flex; gap: 8px; }
 .copy-field input { flex: 1; }
@@ -6032,6 +6032,12 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .tk-found li { padding: 2px 4px; }
 .tk-found button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; font: inherit; text-align: left; cursor: pointer; }
 .tk-found button:hover, .tk-found button:focus-visible { background: var(--surface-muted); }
+.tk-name { overflow-wrap: anywhere; }
+.tk-files { margin-top: 16px; }
+.tk-files-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-files-head .tk-h3 { margin: 0; }
+.tk-file-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.tk-file-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
 .tk-hand { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .tk-h3 { margin: 16px 0 8px; font-size: 15px; }
 .tk-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

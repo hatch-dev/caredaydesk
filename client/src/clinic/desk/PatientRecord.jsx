@@ -14,6 +14,7 @@ import Letters from '../visit/Letters.jsx';
 import { ListTable } from '../pageKit.jsx';
 import Measurements from '../visit/Measurements.jsx';
 import { LabCard, ReferralsCard, RxCard } from '../ops/CareCards.jsx';
+import TaskForm from '../TaskForm.jsx';
 import MergePatients, { mayMerge } from './MergePatients.jsx';
 
 const DOB = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
@@ -194,6 +195,7 @@ export default function PatientRecord() {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState(location.state?.notice ?? null);
   const [merging, setMerging] = useState(false);
+  const [giving, setGiving] = useState(false);
   useEffect(() => {
     if (location.state?.notice) navigate('.', { replace: true, state: null });
   }, [location.state, navigate]);
@@ -283,8 +285,10 @@ export default function PatientRecord() {
           {canBook && <Link to={bookTo} className="btn primary"><Icon name="calendar" size={15} /> Book</Link>}
           {canInvoice && <Link to={to(`patients/${p.id}/invoice`)} className="btn"><Icon name="receipt" size={15} /> New invoice</Link>}
           {canEdit && <Link to={editTo} className="btn"><Icon name="edit" size={15} /> Edit</Link>}
+          {perm['tasks.give'] && perm['tasks.give'] !== 'none' && <button type="button" className="btn" onClick={() => { setNotice(null); setGiving(true); }}><Icon name="listChecks" size={15} /> Give a task</button>}
           {mayMerge(user) && <button type="button" className="linklike small" onClick={() => setMerging(true)}>Merge duplicate…</button>}
         </div>
+        {giving && <TaskForm patient={{ id: p.id, name: p.name, patientNo: p.patientNo }} onClose={() => setGiving(false)} onDone={(m) => { setGiving(false); setNotice(m); }} />}
         {merging && (
           <MergePatients patient={p} onClose={() => setMerging(false)} onDone={(r) => {
             setMerging(false);

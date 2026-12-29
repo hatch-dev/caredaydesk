@@ -1,13 +1,13 @@
 // Staff tasks: who may give them to whom, who sees them, each step and who may take it, the check, patients on a task,
 // the history, the notifications, and the permission on the role editor. Then: reminders and overdue alerts (each sent
 // once), days off, and handing over the tasks of someone who is deactivated.
-import { execFileSync } from 'node:child_process';
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
+import { runJob } from '../support/job.js';
 import { AdminClient } from '../support/client.js';
-import { E2E, SERVER_DIR, SERVER_ENV } from '../support/env.js';
+import { E2E } from '../support/env.js';
 import { removePatients } from '../support/portal.js';
 
 freshApiServerPerFile();
@@ -228,12 +228,12 @@ test('the permission can be changed per role; the audit log has the tasks', asyn
 /** What the scheduler does every minute (it is off in the tests), then who was told what: { role: ['title | path'] }. */
 async function alerts() {
   await q('DELETE FROM clinic_notifications WHERE clinic_id = $1', [c.clinicId]);
-  execFileSync(process.execPath, ['--input-type=module', '-e', `
+  await runJob(`
     const { sendTaskAlerts, startTaskAlerts } = await import('./src/services/taskAlerts.js'); const { pool } = await import('./src/db.js');
     const { setInterval } = globalThis; let tick;
     globalThis.setInterval = (fn) => { tick = fn; return { unref() {} }; };
     startTaskAlerts(); globalThis.setInterval = setInterval;
-    await Promise.all([tick(), sendTaskAlerts('${c.clinicId}')]); await pool.end();`], { cwd: SERVER_DIR, env: { ...SERVER_ENV, MESSAGE_SCHEDULER: 'on' } });
+    await Promise.all([tick(), sendTaskAlerts('${c.clinicId}')]); await pool.end();`, { MESSAGE_SCHEDULER: 'on' });
   return told();
 }
 async function told() {
