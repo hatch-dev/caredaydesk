@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { startMessageScheduler } from './services/messages.js';
 import { startDaySummaryScheduler } from './services/daySummary.js';
 import { startDailyNotifications } from './services/dailyNotifications.js';
+import { startTaskAlerts } from './services/taskAlerts.js';
 import { startLive, stopLive } from './services/live.js';
 
 const app = createApp();
@@ -25,6 +26,7 @@ const server = app.listen(config.port, () => {
 startMessageScheduler();
 startDaySummaryScheduler();
 startDailyNotifications();
+startTaskAlerts();
 startLive();
 
 const shutdown = () => {

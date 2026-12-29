@@ -55,7 +55,7 @@ function PatientPick({ value, onChange, error }) {
 function TaskForm({ task = null, onClose, onDone }) {
   const { data, error } = useClinicData('/tasks/form');
   const act = useAct();
-  const again = task?.status === 'not_done';
+  const again = task?.status === 'not_done' || !!task?.to.left;
   const [f, setF] = useState(() => (task
     ? { title: task.title, instructions: task.instructions, assignedTo: again ? '' : task.to.id, dueDate: task.dueDate, dueTime: task.dueTime ?? '', high: task.high, needsCheck: task.needsCheck, patient: task.patient }
     : { title: '', instructions: '', assignedTo: '', dueDate: '', dueTime: '', high: false, needsCheck: false, patient: null }));
@@ -64,10 +64,14 @@ function TaskForm({ task = null, onClose, onDone }) {
   // The person who has it now stays in the list, even when this person may no longer give them tasks.
   const listed = task && !again && data && !people.some((p) => p.id === task.to.id) ? [{ id: task.to.id, name: task.to.name, role: '' }, ...people] : people;
   const chosen = people.find((p) => p.id === f.assignedTo);
+  const dueDate = f.dueDate || (task ? '' : data?.today);
+  // Only practitioners' days off are known. A warning: the task can still be given.
+  const { data: day } = useClinicData(chosen?.practitioner && dueDate ? `/tasks/off?${new URLSearchParams({ person: chosen.id, date: dueDate })}` : null);
+  const off = chosen?.practitioner && day?.person === chosen.id && day.date === dueDate ? day.off : null;
   const mayLink = data?.canLinkPatient && (chosen?.patients !== false || f.patient);
   const send = async () => {
     const { patient, ...rest } = f;
-    const body = { ...rest, dueDate: f.dueDate || (task ? '' : data.today), ...(patient !== task?.patient ? { patientId: patient?.id ?? null } : {}) };
+    const body = { ...rest, dueDate, ...(patient !== task?.patient ? { patientId: patient?.id ?? null } : {}) };
     const r = await act.run('save', task ? `/tasks/${task.id}` : '/tasks', body, { method: task ? 'PUT' : 'POST' });
     if (r) onDone(!task || r.again ? `Given to ${r.to}.` : r.changed ? 'The task is changed.' : 'Nothing changed.');
   };
@@ -90,8 +94,9 @@ function TaskForm({ task = null, onClose, onDone }) {
               {listed.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role ? ` · ${p.role}` : ''}</option>)}
             </select>
           </Field>
-          <Field label="Due on" error={act.errors.dueDate} htmlFor="tk-day"><input id="tk-day" type="date" className="input" min={task && task.dueDate < data.today ? task.dueDate : data.today} value={f.dueDate || (task ? '' : data.today)} onChange={(e) => set('dueDate', e.target.value)} /></Field>
+          <Field label="Due on" error={act.errors.dueDate} htmlFor="tk-day"><input id="tk-day" type="date" className="input" min={task && task.dueDate < data.today ? task.dueDate : data.today} value={dueDate} onChange={(e) => set('dueDate', e.target.value)} /></Field>
           <Field label="Time (optional)" error={act.errors.dueTime} htmlFor="tk-time"><input id="tk-time" type="time" className="input" value={f.dueTime} onChange={(e) => set('dueTime', e.target.value)} /></Field>
+          {off && <p className="full alert warn" role="status">{off} You can still give the task.</p>}
           <Field className="full" label="Details (optional)" error={act.errors.instructions} htmlFor="tk-how"><textarea id="tk-how" className="textarea" rows={3} maxLength={2000} value={f.instructions} onChange={(e) => set('instructions', e.target.value)} /></Field>
           {mayLink && <PatientPick value={f.patient} error={act.errors.patientId} onChange={(p) => set('patient', p, 'patientId')} />}
           {!mayLink && act.errors.patientId && <p className="full error">{act.errors.patientId}</p>}
@@ -135,11 +140,11 @@ function TaskView({ id, onClose, onEdit, onDone, onSeen }) {
       <>
         <button type="button" className="btn" onClick={onClose}>Close</button>
         {can.cancel && <button type="button" className="btn ghost danger" onClick={() => setAsk('cancel')}>Cancel task</button>}
-        {can.edit && <button type="button" className={`btn${t.status === 'not_done' ? ' primary' : ''}`} onClick={() => onEdit(t)}>{t.status === 'not_done' ? 'Give it again' : 'Change'}</button>}
+        {can.edit && <button type="button" className={`btn${t.status === 'not_done' ? ' primary' : ''}`} onClick={() => onEdit(t)}>{t.status === 'not_done' || t.to.left ? 'Give it again' : 'Change'}</button>}
         {can.cant && <button type="button" className="btn" onClick={() => setAsk('cant')}>Can’t do it</button>}
         {can.start && <button type="button" className="btn" disabled={!!act.busy} onClick={() => step('start')}>Start</button>}
         {can.finish && <button type="button" className="btn primary" onClick={() => setAsk('done')}>Done</button>}
-        {can.check && <button type="button" className="btn" onClick={() => setAsk('send-back')}>Send back</button>}
+        {can.sendBack && <button type="button" className="btn" onClick={() => setAsk('send-back')}>Send back</button>}
         {can.check && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => step('accept', 'Accepted.')}>Accept</button>}
       </>
     )}>
@@ -149,7 +154,7 @@ function TaskView({ id, onClose, onEdit, onDone, onSeen }) {
       {t.instructions && <p className="op-comment">{t.instructions}</p>}
       <div className="mt-12">
         <Facts rows={[
-          ['Due', dueText(t)], ['For', t.to.me ? 'You' : t.to.name], ['Given by', [t.by.me ? 'You' : t.by.name, when(t.givenAt)]],
+          ['Due', dueText(t)], ['For', t.to.me ? 'You' : t.to.left ? [t.to.name, 'No longer works here'] : t.to.name], ['Given by', [t.by.me ? 'You' : t.by.name, when(t.givenAt)]],
           ['Patient', t.patient && [<Link key="p" to={to(`patients/${t.patient.id}`)}>{t.patient.name}</Link>, t.patient.patientNo]],
           ['Seen', !t.to.me && (t.seenAt ? when(t.seenAt) : 'Not yet')], ['Note', t.status !== 'not_done' && t.note], ['Check', t.needsCheck && !t.checkedAt && 'Checked when it’s done'],
         ]} />

@@ -6,54 +6,64 @@
 // with them. A task is seen by the person it is for, who gave it, and those who may give tasks to anyone. Only the
 // person it is for does it; nobody checks their own work. A patient can be linked only when that person may open the
 // patient's record. The history is the audit log (target_type 'clinic_task').
+// Reminders and overdue alerts: taskAlerts.js. Handing over the tasks of someone who leaves: taskHandover.js.
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { PERSON_SETTINGS, ROLE_LABELS, personSettings } from '../lib/clinicRoles.js';
 import { HttpError, conflict, validationError } from '../lib/http.js';
-import { can, deny, isDay, isUuid, likeOf, missing, perm, textOf } from '../lib/records.js';
-import { localParts, zonedInstant } from '../lib/zonedTime.js';
+import { can, deny, isDay, isUuid, likeOf, missing, perm, staffWho, textOf } from '../lib/records.js';
+import { DAY_KEYS, dayKeyOf, localParts, zonedInstant } from '../lib/zonedTime.js';
+import { leaveOn, loadBookingData, sessionsOn } from './availability.js';
 import { notify } from './notifications.js';
 import { ownIds } from './ownScope.js';
 import { loadPatient } from './patients.js';
 import { clinicToday } from './staff.js';
 
 const STATUS = { open: 'Not started', in_progress: 'Started', to_check: 'To check', done: 'Done', not_done: 'Couldn’t do', cancelled: 'Cancelled' };
-const TODO = `('open', 'in_progress')`; // with the person it is for
+export const TODO = `('open', 'in_progress')`; // with the person it is for
 const LIVE = `('open', 'in_progress', 'to_check', 'not_done')`; // not closed yet
 const isLive = (t) => ['open', 'in_progress', 'to_check', 'not_done'].includes(t.status);
 const isTodo = (t) => ['open', 'in_progress'].includes(t.status);
 const LIMIT = 200;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-const nameOf = (user) => user.display_name || user.name;
+export const nameOf = (user) => user.display_name || user.name;
 const givesAny = (user) => perm(user, 'tasks.give') === 'all';
-const SELECT = `SELECT t.*, coalesce(a.display_name, a.name) AS to_name, coalesce(g.display_name, g.name) AS by_name, coalesce(k.display_name, k.name) AS checked_name,
+export const SELECT = `SELECT t.*, coalesce(a.display_name, a.name) AS to_name, a.status AS to_status, coalesce(g.display_name, g.name) AS by_name, g.status AS by_status, coalesce(k.display_name, k.name) AS checked_name,
     p.name AS patient_name, p.patient_no
   FROM clinic_tasks t JOIN clinic_users a ON a.id = t.assigned_to JOIN clinic_users g ON g.id = t.created_by
   LEFT JOIN clinic_users k ON k.id = t.checked_by LEFT JOIN patients p ON p.id = t.patient_id`;
 const OVERDUE = `(t.status IN ${TODO} AND t.due_at < now())`;
+/** The person it is for was deactivated since. */
+const gone = (t) => t.to_status === 'disabled';
 
 // ---------------------------------------------------------------- who
-/** The active people this person may give tasks to, with what each may open: [{ id, name, role, permissions }]. */
-async function peopleFor(clinic, user, db = { query }) {
-  if (!can(user, 'tasks.give')) return [];
-  const rows = (await db.query(
+/** Everyone active except `exceptId`, with what each may open: [{ id, name, role, permissions, practitioner, row }]. */
+export async function activePeople(clinic, exceptId, db = { query }) {
+  const { rows } = await db.query(
     `SELECT u.id, u.role, u.is_practitioner, coalesce(u.display_name, u.name) AS name, ${PERSON_SETTINGS},
             (SELECT r.name FROM clinic_roles r WHERE r.clinic_id = u.clinic_id AND r.key = u.role) AS role_name
        FROM clinic_users u WHERE u.clinic_id = $1 AND u.status = 'active' AND u.id <> $2 ORDER BY lower(coalesce(u.display_name, u.name))`,
-    [clinic.id, user.id],
-  )).rows;
+    [clinic.id, exceptId],
+  );
+  return rows.map((u) => ({ id: u.id, name: u.name, role: u.role_name ?? ROLE_LABELS[u.role] ?? '', permissions: personSettings(u), practitioner: u.is_practitioner, row: u }));
+}
+/** Those this person may give tasks to. "Those who assist them": staff who aren't practitioners themselves and work with this one. */
+async function peopleFor(clinic, user, db = { query }) {
+  if (!can(user, 'tasks.give')) return [];
+  const all = await activePeople(clinic, user.id, db);
+  if (givesAny(user)) return all;
   const out = [];
-  for (const u of rows) {
-    // "Those who assist them": staff who aren't practitioners themselves and work with this one.
-    if (!givesAny(user) && (u.is_practitioner || !(await ownIds(u, db)).includes(user.id))) continue;
-    out.push({ id: u.id, name: u.name, role: u.role_name ?? ROLE_LABELS[u.role] ?? '', permissions: personSettings(u) });
-  }
+  for (const p of all) if (!p.practitioner && (await ownIds(p.row, db)).includes(user.id)) out.push(p);
   return out;
+}
+/** Kept active until the task is saved: deactivating them at the same moment waits, and then finds this task. */
+export async function holdPerson(db, id) {
+  if (!(await db.query(`SELECT 1 FROM clinic_users WHERE id = $1 AND status = 'active' FOR SHARE`, [id])).rowCount) throw validationError({ assignedTo: 'They no longer work here. Choose someone else.' });
 }
 
 /** May this person open the patient's record? */
-async function opensPatient(clinic, person, patientId, db) {
+export async function opensPatient(clinic, person, patientId, db) {
   try {
     await loadPatient(clinic, person, patientId, db);
     return true;
@@ -69,7 +79,9 @@ function abilities(t, user) {
   const manage = manages(t, user);
   return {
     start: mine && t.status === 'open', finish: mine && isTodo(t), cant: mine && isTodo(t),
-    check: manage && t.status === 'to_check', edit: manage && (isTodo(t) || t.status === 'not_done'), cancel: manage && isLive(t),
+    check: manage && t.status === 'to_check', sendBack: manage && t.status === 'to_check' && !gone(t),
+    // Work to check from someone who has left can't go back to them: it is given to someone else instead.
+    edit: manage && (isTodo(t) || t.status === 'not_done' || (t.status === 'to_check' && gone(t))), cancel: manage && isLive(t),
   };
 }
 
@@ -78,7 +90,7 @@ function json(t, clinic, user, patients) {
   return {
     id: t.id, title: t.title, instructions: t.instructions, status: t.status, statusLabel: STATUS[t.status], high: t.priority === 'high',
     dueDate: due.date, dueTime: t.due_all_day ? null : due.time, overdue: isTodo(t) && new Date(t.due_at) < new Date(),
-    to: { id: t.assigned_to, name: t.to_name, me: t.assigned_to === user.id }, by: { id: t.created_by, name: t.by_name, me: t.created_by === user.id },
+    to: { id: t.assigned_to, name: t.to_name, me: t.assigned_to === user.id, left: gone(t) }, by: { id: t.created_by, name: t.by_name, me: t.created_by === user.id },
     // A linked patient shows only to those who may open the record.
     patient: t.patient_id && patients.has(t.patient_id) ? { id: t.patient_id, name: t.patient_name, patientNo: t.patient_no } : null,
     needsCheck: t.needs_check, givenAt: t.created_at, seenAt: t.seen_at, startedAt: t.started_at, doneAt: t.done_at, note: t.done_note, sentBack: t.sent_back_note,
@@ -139,7 +151,23 @@ export async function taskCounts(clinic, user) {
 /** GET /tasks/form: who a task can be given to. */
 export async function taskForm(clinic, user) {
   if (!can(user, 'tasks.give')) throw deny('giving tasks');
-  return { today: clinicToday(clinic), people: (await peopleFor(clinic, user)).map(({ id, name, role, permissions }) => ({ id, name, role, patients: permissions['patients.view'] !== 'none' })), canLinkPatient: can(user, 'patients.view') };
+  return { today: clinicToday(clinic), people: (await peopleFor(clinic, user)).map(({ id, name, role, permissions, practitioner }) => ({ id, name, role, practitioner, patients: permissions['patients.view'] !== 'none' })), canLinkPatient: can(user, 'patients.view') };
+}
+
+const DAY_NAME = Object.fromEntries(DAY_KEYS.map((k, i) => [k, ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'][i]]));
+/** GET /tasks/off?person=&date=: why a practitioner isn't in that day, or null. Only their days off are known to the app. */
+export async function dayOff(clinic, user, q = {}) {
+  if (!can(user, 'tasks.give')) throw deny('giving tasks');
+  const person = (await peopleFor(clinic, user)).find((p) => p.id === q.person);
+  const say = (off) => ({ person: q.person, date: q.date, off });
+  if (!person?.practitioner || !isDay(q.date)) return say(null);
+  const data = await loadBookingData(clinic, q.date, q.date, undefined, { desk: true });
+  const p = data.practitioners.find((x) => x.id === person.id);
+  if (!p || sessionsOn(data, p, q.date).length) return say(null);
+  const holiday = data.holidays.get(q.date);
+  if (leaveOn(data, p, q.date)) return say(`${person.name} is on leave that day.`);
+  if (holiday && !holiday.open_from) return say(`The clinic is closed that day${holiday.name ? ` (${holiday.name})` : ''}.`);
+  return say(`${person.name} doesn’t work on ${DAY_NAME[dayKeyOf(q.date)]}.`);
 }
 
 async function load(db, clinic, user, id, lock = false) {
@@ -148,7 +176,7 @@ async function load(db, clinic, user, id, lock = false) {
   if (!t || (t.assigned_to !== user.id && t.created_by !== user.id && !givesAny(user))) throw missing('task');
   return t;
 }
-const log = (db, { clinic, user, ip }, action, t, meta = {}) => audit({ actorType: 'clinic_user', actorId: user.id, action: `task.${action}`, clinicId: clinic.id, targetType: 'clinic_task', targetId: t.id, meta: { title: t.title, ...meta }, ip }, db);
+export const log = (db, { clinic, user, ip }, action, t, meta = {}) => audit({ actorType: 'clinic_user', actorId: user.id, action: `task.${action}`, clinicId: clinic.id, targetType: 'clinic_task', targetId: t.id, meta: { title: t.title, ...meta }, ip }, db);
 
 const STEP = { created: 'Given', updated: 'Changed', reassigned: 'Given', seen: 'Seen', started: 'Started', done: 'Done', to_check: 'Done, to be checked', accepted: 'Checked and accepted', sent_back: 'Sent back', not_done: 'Couldn’t do', cancelled: 'Cancelled' };
 function stepText(m, action) {
@@ -198,22 +226,39 @@ async function readTask(db, { clinic, user }, body, was = null) {
   const people = await peopleFor(clinic, user, db);
   let to = people.find((p) => p.id === body?.assignedTo);
   // Someone with the right to give it may since have lost it: the rest of the task can still be changed.
-  if (!to && was && was.assigned_to === body?.assignedTo && was.status !== 'not_done') to = { id: was.assigned_to, name: was.to_name, unchanged: true };
+  if (!to && was && was.assigned_to === body?.assignedTo && was.status !== 'not_done' && !gone(was)) to = { id: was.assigned_to, name: was.to_name, unchanged: true };
   if (!to) errors.assignedTo = body?.assignedTo ? 'Choose someone from the list' : 'Choose who does it';
   // Not sent: it stays (whoever changes the task may not be able to open that patient).
   const patientId = body?.patientId === undefined ? was?.patient_id ?? null : body.patientId || null;
   if (patientId && patientId !== was?.patient_id && !(await opensPatient(clinic, user, patientId, db))) errors.patientId = 'Choose a patient you can open';
   else if (patientId && to && !to.unchanged && !(await opensPatient(clinic, to, patientId, db))) errors.patientId = `${to.name} can’t open this patient’s record. Take the patient off, or choose someone else.`;
   if (Object.keys(errors).length) throw validationError(errors);
-  return { to, v: { title, instructions, due_at: dueAt, due_all_day: !time, priority: body?.high === true ? 'high' : 'medium', patient_id: patientId, needs_check: body?.needsCheck === true } };
+  return { to, v: { title, instructions, due_at: dueAt, due_all_day: !time, remind_at: remindAt(clinic, body.dueDate, time, dueAt), priority: body?.high === true ? 'high' : 'medium', patient_id: patientId, needs_check: body?.needsCheck === true } };
 }
-function dueText(clinic, v) {
+/** An hour before the due time, or 08:00 on the day; none when that has passed: they are being told of the task right now. */
+function remindAt(clinic, date, time, dueAt) {
+  const at = time ? new Date(dueAt.getTime() - 3_600_000) : zonedInstant(date, '08:00', clinic.timezone || 'UTC');
+  return at > new Date() ? at : null;
+}
+/** "today, 14:30", "Fri 2 Jan". */
+export function dayText(clinic, v) {
   const p = localParts(v.due_at, clinic.timezone || 'UTC');
   const day = p.date === clinicToday(clinic) ? 'today' : new Date(`${p.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return v.due_all_day ? `Due ${day}` : `Due ${day}, ${p.time}`;
+  return v.due_all_day ? day : `${day}, ${p.time}`;
 }
-const pathOf = (id, tab) => `tasks?${tab ? `tab=${tab}&` : ''}task=${id}`;
-const tell = (db, { clinic, user }, userId, kind, title, body, path, priority = null) => notify(db, clinic.id, [userId], { kind, title, body, path, priority }, user.id);
+export const dueText = (clinic, v) => `Due ${dayText(clinic, v)}`;
+export const pathOf = (id, tab) => `tasks?${tab ? `tab=${tab}&` : ''}task=${id}`;
+export const tell = (db, { clinic, user }, userId, kind, title, body, path, priority = null) => notify(db, clinic.id, [userId], { kind, title, body, path, priority }, user?.id ?? null);
+/** Those who run the clinic and may act on any task. */
+export const overseers = (db, clinic) => staffWho(clinic.id, (s) => s['setup.manage'] === true && s['tasks.give'] === 'all', db);
+/** Tells who gave the task; when they have left, or now do it themselves, the owner and managers decide instead. */
+export async function tellGiver(db, ctx, t, kind, title, body) {
+  if (t.by_status !== 'disabled' && t.created_by !== t.assigned_to) return tell(db, ctx, t.created_by, kind, title, body, pathOf(t.id, 'given'));
+  const ids = (await overseers(db, ctx.clinic)).filter((id) => id !== t.assigned_to);
+  return notify(db, ctx.clinic.id, ids, { kind, title, body, path: pathOf(t.id, 'all') }, ctx.user?.id ?? null);
+}
+/** What starts afresh when a task goes to someone (again). */
+export const AFRESH = `status = 'open', seen_at = NULL, started_at = NULL, started_by = NULL, done_at = NULL, done_by = NULL, done_note = '', sent_back_note = ''`;
 
 /** POST /tasks { title, instructions, assignedTo, dueDate, dueTime, high, patientId, needsCheck }. */
 export async function createTask(ctx, body) {
@@ -221,9 +266,10 @@ export async function createTask(ctx, body) {
   if (!can(user, 'tasks.give')) throw deny('giving tasks');
   return tx(async (db) => {
     const { to, v } = await readTask(db, ctx, body);
+    await holdPerson(db, to.id);
     const t = (await db.query(
-      `INSERT INTO clinic_tasks (clinic_id, title, instructions, patient_id, assigned_to, created_by, due_at, due_all_day, priority, needs_check) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-      [clinic.id, v.title, v.instructions, v.patient_id, to.id, user.id, v.due_at, v.due_all_day, v.priority, v.needs_check],
+      `INSERT INTO clinic_tasks (clinic_id, title, instructions, patient_id, assigned_to, created_by, due_at, due_all_day, priority, needs_check, remind_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      [clinic.id, v.title, v.instructions, v.patient_id, to.id, user.id, v.due_at, v.due_all_day, v.priority, v.needs_check, v.remind_at],
     )).rows[0];
     await log(db, ctx, 'created', t, { to: to.name });
     await tell(db, ctx, to.id, 'task.given', `New task: ${v.title}`, `${dueText(clinic, v)} · from ${nameOf(user)}`, pathOf(t.id), v.priority === 'high' ? 'high' : null);
@@ -239,45 +285,50 @@ export async function updateTask(ctx, id, body) {
     if (!manages(t, user)) throw deny('changing this task');
     if (!abilities(t, user).edit) throw conflict('This task has moved on and can’t be changed any more. Reload to see where it is.');
     const { to, v } = await readTask(db, ctx, body, t);
-    const again = to.id !== t.assigned_to || t.status === 'not_done';
+    const again = to.id !== t.assigned_to || t.status === 'not_done' || gone(t);
+    if (again) await holdPerson(db, to.id);
     const LABEL = { title: 'what to do', instructions: 'details', due_at: 'due time', priority: 'priority', patient_id: 'patient', needs_check: 'check' };
     const same = (k) => (k === 'due_at' ? new Date(t.due_at).getTime() === v.due_at.getTime() && t.due_all_day === v.due_all_day : (t[k] ?? null) === (v[k] ?? null));
     const changed = Object.keys(LABEL).filter((k) => !same(k)).map((k) => LABEL[k]);
     if (!again && !changed.length) return { id: t.id, to: to.name, changed: false };
+    // The alerts start again with a new due time or person. Past its time already: they hear of it now, so not of "overdue" too.
     await db.query(
       `UPDATE clinic_tasks SET title = $2, instructions = $3, patient_id = $4, due_at = $5, due_all_day = $6, priority = $7, needs_check = $8, assigned_to = $9, updated_at = now()
-         ${again ? `, status = 'open', seen_at = NULL, started_at = NULL, started_by = NULL, done_at = NULL, done_by = NULL, done_note = '', sent_back_note = ''` : ''} WHERE id = $1`,
-      [t.id, v.title, v.instructions, v.patient_id, v.due_at, v.due_all_day, v.priority, v.needs_check, to.id],
+         ${again || !same('due_at') ? `, remind_at = $10, late_told_at = CASE WHEN $5 < now() THEN now() END, escalated_at = NULL` : ', remind_at = CASE WHEN $10::timestamptz IS NULL THEN NULL ELSE remind_at END'}
+         ${again ? `, ${AFRESH}` : ''} WHERE id = $1`,
+      [t.id, v.title, v.instructions, v.patient_id, v.due_at, v.due_all_day, v.priority, v.needs_check, to.id, v.remind_at],
     );
     if (again) await log(db, ctx, 'reassigned', { ...t, title: v.title }, { from: t.to_name, to: to.name });
     if (changed.length) await log(db, ctx, 'updated', { ...t, title: v.title }, { changed });
     if (again) {
       await tell(db, ctx, to.id, 'task.given', `New task: ${v.title}`, `${dueText(clinic, v)} · from ${nameOf(user)}`, pathOf(t.id), v.priority === 'high' ? 'high' : null);
-      if (to.id !== t.assigned_to && t.status !== 'not_done') await tell(db, ctx, t.assigned_to, 'task.taken', `No longer yours: ${t.title}`, 'It was given to someone else.', null);
+      if (to.id !== t.assigned_to && isTodo(t)) await tell(db, ctx, t.assigned_to, 'task.taken', `No longer yours: ${t.title}`, 'It was given to someone else.', null);
     } else await tell(db, ctx, to.id, 'task.changed', `Task changed: ${v.title}`, `${changed.join(', ')} · ${dueText(clinic, v)}`, pathOf(t.id));
     return { id: t.id, to: to.name, changed: true, again };
   });
 }
 
 // ---------------------------------------------------------------- the steps
-/** Each step: what it needs, what it changes, and who hears of it. */
+/** Each step: what it needs, what it changes, and who hears of it: the person it is for, or who gave it (`giver`). */
 const STEPS = {
   start: { may: 'start', set: `status = 'in_progress', started_at = now(), started_by = $2, seen_at = coalesce(seen_at, now())`, log: () => 'started' },
   done: {
     may: 'finish', note: 'optional', log: (t) => (t.needs_check ? 'to_check' : 'done'),
     set: `status = CASE WHEN needs_check THEN 'to_check' ELSE 'done' END, started_at = coalesce(started_at, now()), started_by = coalesce(started_by, $2), seen_at = coalesce(seen_at, now()), done_at = now(), done_by = $2, done_note = $3, sent_back_note = ''`,
-    tell: (t, me, note) => [t.created_by, t.needs_check ? 'task.to_check' : 'task.done', `${t.needs_check ? 'To check' : 'Done'}: ${t.title}`, [`by ${me}`, note].filter(Boolean).join(' · '), 'given'],
+    giver: true, tell: (t, me, note) => [t.needs_check ? 'task.to_check' : 'task.done', `${t.needs_check ? 'To check' : 'Done'}: ${t.title}`, [`by ${me}`, note].filter(Boolean).join(' · ')],
   },
   cant: {
     may: 'cant', note: 'Say why it can’t be done', log: () => 'not_done', set: `status = 'not_done', seen_at = coalesce(seen_at, now()), done_at = now(), done_by = $2, done_note = $3`,
-    tell: (t, me, note) => [t.created_by, 'task.cant', `Couldn’t do: ${t.title}`, `${me}: ${note}`, 'given'],
+    giver: true, tell: (t, me, note) => ['task.cant', `Couldn’t do: ${t.title}`, `${me}: ${note}`],
   },
-  accept: { may: 'check', log: () => 'accepted', set: `status = 'done', checked_at = now(), checked_by = $2`, tell: (t, me) => [t.assigned_to, 'task.accepted', `Accepted: ${t.title}`, `Checked by ${me}`, null] },
+  accept: { may: 'check', log: () => 'accepted', set: `status = 'done', checked_at = now(), checked_by = $2`, tell: (t, me) => ['task.accepted', `Accepted: ${t.title}`, `Checked by ${me}`] },
   'send-back': {
-    may: 'check', note: 'Say what still needs doing', log: () => 'sent_back', set: `status = 'in_progress', done_at = NULL, done_by = NULL, sent_back_note = $3`,
-    tell: (t, me, note) => [t.assigned_to, 'task.sent_back', `Sent back: ${t.title}`, `${me}: ${note}`, null],
+    may: 'sendBack', note: 'Say what still needs doing', log: () => 'sent_back',
+    // Past its due time by now: they hear that it came back, not also that it is overdue.
+    set: `status = 'in_progress', done_at = NULL, done_by = NULL, sent_back_note = $3, late_told_at = CASE WHEN due_at < now() THEN now() END, escalated_at = NULL`,
+    tell: (t, me, note) => ['task.sent_back', `Sent back: ${t.title}`, `${me}: ${note}`],
   },
-  cancel: { may: 'cancel', note: 'optional', log: () => 'cancelled', set: `status = 'cancelled'`, tell: (t, me, note) => [t.assigned_to, 'task.cancelled', `Cancelled: ${t.title}`, note || `by ${me}`, null] },
+  cancel: { may: 'cancel', note: 'optional', log: () => 'cancelled', set: `status = 'cancelled'`, tell: (t, me, note) => ['task.cancelled', `Cancelled: ${t.title}`, note || `by ${me}`] },
 };
 
 /** POST /tasks/:id/act { action: start|done|cant|accept|send-back|cancel, note }. */
@@ -289,15 +340,15 @@ export async function actOnTask(ctx, id, body) {
   const note = step.note ? textOf(body?.note, 300, 'note', errors, step.note === 'optional' ? null : step.note) : '';
   return tx(async (db) => {
     const t = await load(db, clinic, user, id, true);
-    if (['check', 'cancel'].includes(step.may) ? !manages(t, user) : t.assigned_to !== user.id) throw deny('this step');
+    if (['check', 'sendBack', 'cancel'].includes(step.may) ? !manages(t, user) : t.assigned_to !== user.id) throw deny('this step');
     if (!abilities(t, user)[step.may]) throw conflict(`This task has moved on: it is now “${STATUS[t.status]}”. Reload to see where it is.`);
     if (Object.keys(errors).length) throw validationError(errors);
     // Not every step uses all three values, so each is named once here.
     await db.query(`UPDATE clinic_tasks SET ${step.set}, updated_at = now() WHERE id = $1 AND $2::uuid IS NOT NULL AND $3::text IS NOT NULL`, [t.id, user.id, note]);
     await log(db, ctx, step.log(t), t, note ? { note } : {});
     if (step.tell) {
-      const [who, kind, title, text, tab] = step.tell(t, nameOf(user), note);
-      await tell(db, ctx, who, kind, title, text, pathOf(t.id, tab));
+      const said = step.tell(t, nameOf(user), note);
+      await (step.giver ? tellGiver(db, ctx, t, ...said) : tell(db, ctx, t.assigned_to, ...said, pathOf(t.id)));
     }
     const [task] = await jsonAll([await load(db, clinic, user, id)], clinic, user);
     return { task };

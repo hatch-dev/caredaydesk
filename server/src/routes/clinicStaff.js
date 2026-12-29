@@ -10,8 +10,8 @@ import { handleUpcoming, outsideHoursFor, upcomingFor } from '../services/affect
 import { upload } from './drafts.js';
 import { loadBookingData, timesOn } from '../services/availability.js';
 import {
-  addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, inviteStaff, listStaff, reactivate,
-  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, transferCandidates, transferOwnership, updateAssists,
+  addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, handOverTask, inviteStaff, listStaff, reactivate,
+  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, staffTasks, transferCandidates, transferOwnership, updateAssists,
   updateLeave, updateProfile,
 } from '../services/staff.js';
 
@@ -106,6 +106,13 @@ router.get('/:id/upcoming', async (req, res) => {
 });
 router.post('/:id/upcoming/:apptId', async (req, res) => {
   res.json(await handleUpcoming(await ctx(req), req.params.id, req.params.apptId, req.body));
+});
+// Their open tasks, to give to someone else or cancel before deactivating.
+router.get('/:id/tasks', async (req, res) => {
+  res.json(await staffTasks(await ctx(req), req.params.id));
+});
+router.post('/:id/tasks/:taskId', async (req, res) => {
+  res.json(await handOverTask(await ctx(req), req.params.id, req.params.taskId, req.body));
 });
 router.post('/:id/deactivate', async (req, res) => {
   res.json(await deactivate(await ctx(req), req.params.id, req.body));

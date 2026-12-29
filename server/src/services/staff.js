@@ -20,6 +20,7 @@ import { sendClinicPasswordReset } from './clinicPasswordReset.js';
 import { DAYS, DAY_LABEL, TIME, minutes } from './clinicWorkspace.js';
 import { UPLOADS_DIR } from '../routes/drafts.js';
 import { assertNoUpcoming } from './affected.js';
+import { assertNoTasks, handOver, openTasksOf } from './taskHandover.js';
 import { OFFERED } from '../lib/offered.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
@@ -550,6 +551,18 @@ export const DEACTIVATION_REASONS = [
 ];
 const REASON = Object.fromEntries(DEACTIVATION_REASONS.map((r) => [r.key, r.label]));
 
+/** Someone's open tasks, for whoever may deactivate them. */
+export async function staffTasks(ctx, id) {
+  const u = await loadStaff(ctx.clinic.id, id);
+  guardOther(u, ctx.user, 'access');
+  return openTasksOf(ctx, u);
+}
+export async function handOverTask(ctx, id, taskId, body) {
+  const u = await loadStaff(ctx.clinic.id, id);
+  guardOther(u, ctx.user, 'access');
+  return handOver(ctx, u, taskId, body);
+}
+
 /**
  * Deactivates someone (A03.7): signed out at once, their open invite and reset links stop working, their seat is freed
  * and they leave the booking page; their records stay. A security concern also clears their password and 2-step
@@ -574,6 +587,8 @@ export async function deactivate(ctx, id, body) {
   if (u.is_practitioner) await assertNoUpcoming(clinic, u, 'deactivating them');
   await tx(async (t) => {
     await t.query(`UPDATE clinic_users SET status = 'disabled', deactivated_at = now(), deactivation_reason = $2 WHERE id = $1`, [u.id, reason]);
+    // Asked after the change, so a task given to them at the same moment is found too.
+    await assertNoTasks(t, clinic, u);
     if (security) {
       await t.query('UPDATE clinic_users SET password_hash = NULL, totp_enabled = false, totp_secret_enc = NULL, totp_last_counter = NULL WHERE id = $1', [u.id]);
       await t.query('DELETE FROM clinic_user_backup_codes WHERE clinic_user_id = $1', [u.id]);

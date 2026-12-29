@@ -1,5 +1,6 @@
 // Staff tasks in the browser: the owner gives a nurse a task to be checked, it arrives by itself, is done, sent back,
-// done again and accepted; the Dashboard box; phone, tablet and computer sizes.
+// done again and accepted; the Dashboard box; a warning for a day off; handing over tasks before someone is deactivated;
+// phone, tablet and computer sizes.
 import { test, expect } from '../support/fixtures.js';
 import { q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
@@ -132,5 +133,51 @@ test('a task from the owner to a nurse and back', async ({ page, browser }) => {
     await again.getByRole('button', { name: 'Give task' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Given to QA reception.' })).toBeVisible();
     await expect(page.locator('.tk-rows li')).toContainText('Not started');
+  });
+
+  await test.step('a practitioner on leave that day: a warning, and the task can still be given', async () => {
+    const { id } = (await q(`INSERT INTO clinic_users (clinic_id, name, email, role, status, is_practitioner, practitioner_type) VALUES ($1, 'QA Dentist', 'qa-ui-tasks-dentist@example.test', 'practitioner', 'active', true, 'dental') RETURNING id`, [c.clinicId]))[0];
+    await q(`INSERT INTO clinic_staff_leave (clinic_id, clinic_user_id, start_date, end_date, kind, status) VALUES ($1, $2, current_date - 1, current_date + 2, 'leave', 'approved')`, [c.clinicId, id]);
+    await page.getByRole('button', { name: '+ Give a task' }).click();
+    const form = page.getByRole('dialog', { name: 'Give a task' });
+    await form.getByLabel('What needs doing').fill('Sign the letters');
+    await form.getByLabel('Who does it').selectOption({ label: 'QA Dentist · Practitioner' });
+    await expect(form.getByRole('status')).toHaveText('QA Dentist is on leave that day. You can still give the task.');
+    await shot(page, 'task-day-off.png');
+    await form.getByLabel('Who does it').selectOption({ label: 'QA nurse · Nurse / assistant' });
+    await expect(form.getByRole('status')).toHaveCount(0);
+    await form.getByLabel('Who does it').selectOption({ label: 'QA reception · Reception' });
+    await form.getByRole('button', { name: 'Give task' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Given to QA reception.' })).toBeVisible();
+  });
+
+  await test.step('reception leaves: both tasks are handed over first', async () => {
+    const { id } = (await q(`SELECT id FROM clinic_users WHERE clinic_id = $1 AND role = 'reception'`, [c.clinicId]))[0];
+    await page.goto(url(`staff/${id}/deactivate`));
+    const card = page.getByRole('region', { name: 'Open tasks' });
+    await expect(card).toContainText('2 to give to someone else or cancel first.');
+    await page.getByRole('combobox', { name: /^Reason/ }).selectOption({ label: 'Left the clinic' });
+    const leave = page.getByRole('button', { name: 'Deactivate' });
+    await expect(leave).toBeDisabled();
+    await shot(page, 'deactivate-tasks.png');
+    await fitsAt(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await card.screenshot({ path: test.info().outputPath('deactivate-tasks-phone.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const row = (title) => card.getByRole('listitem').filter({ hasText: title });
+    await expect(row('Sign the letters').getByRole('button', { name: 'Give' })).toBeDisabled();
+    await card.getByLabel('Give Sign the letters to').selectOption({ label: 'QA nurse · Nurse / assistant' });
+    await row('Sign the letters').getByRole('button', { name: 'Give' }).click();
+    await expect(card).toContainText('Gave “Sign the letters” to QA nurse. 1 to give');
+    // A nurse can't open this patient: said so, and it stays.
+    await card.getByLabel('Give Call about the bill to').selectOption({ label: 'QA nurse · Nurse / assistant' });
+    await row('Call about the bill').getByRole('button', { name: 'Give' }).click();
+    await expect(card.getByRole('alert')).toContainText('can’t open the record');
+    await row('Call about the bill').getByRole('button', { name: 'Cancel it' }).click();
+    await expect(card).toContainText('None left.');
+    await leave.click();
+    await expect(page.getByRole('status')).toContainText('was deactivated and signed out.');
+    await nurse.goto(url('tasks'));
+    await expect(nurse.locator('.tk-rows')).toContainText('Sign the letters');
   });
 });

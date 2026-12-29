@@ -1,11 +1,12 @@
 // Deactivate (A03.7): they lose access at once; their records and history stay. A practitioner's upcoming appointments
-// are first moved to someone else or cancelled (patients are told). A security concern also clears their password and
+// are first moved to someone else or cancelled (patients are told), and anyone's open tasks are handed over. A security concern also clears their password and
 // 2-step sign-in.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Field, Loading, noLeadingSpace } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Crumbs } from './staffKit.jsx';
+import OpenTasks from './OpenTasks.jsx';
 import UpcomingAppointments from './UpcomingAppointments.jsx';
 
 export default function StaffDeactivate() {
@@ -19,6 +20,7 @@ export default function StaffDeactivate() {
   const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
   const [upcoming, setUpcoming] = useState(null);
+  const [tasks, setTasks] = useState(null);
 
   if (error) {
     return (
@@ -78,6 +80,8 @@ export default function StaffDeactivate() {
           {s.isPractitioner && <p className="muted small mt-8">They’re taken off the patient booking page.</p>}
         </section>
 
+        <OpenTasks staffId={s.id} onCount={setTasks} />
+
         <section className="card role-card mt-16" aria-labelledby="reason-title">
           <h2 id="reason-title" className="sr-only">Reason</h2>
           <Field label="Reason *" htmlFor="deactivate-reason" error={errors.reason} hint="A security concern also clears their password and 2-step sign-in.">
@@ -94,7 +98,7 @@ export default function StaffDeactivate() {
         <div className="card staff-bar mt-16">
           <p>Frees their {s.isPractitioner ? 'practitioner seat' : 'staff login'}. They can be reactivated later.</p>
           <Link to={to(`staff/${s.id}`)} className="btn">Cancel</Link>
-          <button type="submit" className="btn danger-solid" disabled={busy || (s.isPractitioner && upcoming !== 0)}>{busy ? 'Deactivating…' : 'Deactivate'}</button>
+          <button type="submit" className="btn danger-solid" disabled={busy || tasks !== 0 || (s.isPractitioner && upcoming !== 0)}>{busy ? 'Deactivating…' : 'Deactivate'}</button>
         </div>
       </form>
     </div>

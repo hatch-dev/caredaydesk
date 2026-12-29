@@ -1,11 +1,13 @@
 // Staff tasks: who may give them to whom, who sees them, each step and who may take it, the check, patients on a task,
-// the history, the notifications, and the permission on the role editor.
+// the history, the notifications, and the permission on the role editor. Then: reminders and overdue alerts (each sent
+// once), days off, and handing over the tasks of someone who is deactivated.
+import { execFileSync } from 'node:child_process';
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
-import { E2E } from '../support/env.js';
+import { E2E, SERVER_DIR, SERVER_ENV } from '../support/env.js';
 import { removePatients } from '../support/portal.js';
 
 freshApiServerPerFile();
@@ -220,4 +222,168 @@ test('the permission can be changed per role; the audit log has the tasks', asyn
   await q(`UPDATE clinics SET status_before_suspension = status, status = 'suspended' WHERE id = $1`, [c.clinicId]);
   expect((await call('owner', 'POST', '/tasks', { title: 'x', assignedTo: ids.lab, dueDate: day(1) })).json.error.code).toBe('SUSPENDED');
   await q(`UPDATE clinics SET status = status_before_suspension, status_before_suspension = NULL WHERE id = $1`, [c.clinicId]);
+});
+
+// ---------------------------------------------------------------- reminders, overdue, days off, leaving
+/** What the scheduler does every minute (it is off in the tests), then who was told what: { role: ['title | path'] }. */
+async function alerts() {
+  await q('DELETE FROM clinic_notifications WHERE clinic_id = $1', [c.clinicId]);
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { sendTaskAlerts, startTaskAlerts } = await import('./src/services/taskAlerts.js'); const { pool } = await import('./src/db.js');
+    const { setInterval } = globalThis; let tick;
+    globalThis.setInterval = (fn) => { tick = fn; return { unref() {} }; };
+    startTaskAlerts(); globalThis.setInterval = setInterval;
+    await Promise.all([tick(), sendTaskAlerts('${c.clinicId}')]); await pool.end();`], { cwd: SERVER_DIR, env: { ...SERVER_ENV, MESSAGE_SCHEDULER: 'on' } });
+  return told();
+}
+async function told() {
+  const rows = await q('SELECT user_id, title, path FROM clinic_notifications WHERE clinic_id = $1 ORDER BY title', [c.clinicId]);
+  const out = {};
+  for (const r of rows) (out[Object.keys(ids).find((k) => ids[k] === r.user_id)] ??= []).push(`${r.title} | ${r.path?.replace(/task=.*/, 'task') ?? ''}`);
+  return out;
+}
+const col = async (id, name) => (await one(`SELECT ${name} AS v FROM clinic_tasks WHERE id = $1`, [id])).v;
+const local = (at) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16);
+
+test('a reminder an hour before, or at 08:00 on the day; not when it was given later than that; once', async () => {
+  await q(`UPDATE clinics SET status = 'active' WHERE id = $1`, [c.clinicId]);
+  await q(`UPDATE clinic_tasks SET status = 'cancelled' WHERE clinic_id = $1`, [c.clinicId]);
+  const timed = await give('doctor', 'nurse', { title: 'Timed', dueTime: '14:30' });
+  expect(local(await col(timed, 'remind_at'))).toBe(`${day(1)} 13:30`);
+  const allDay = await give('doctor', 'nurse', { title: 'All day' });
+  expect(local(await col(allDay, 'remind_at'))).toBe(`${day(1)} 08:00`);
+  expect(await alerts()).toEqual({});
+  // Moved to another time: the reminder moves too. Another change leaves it.
+  const same = { title: 'Timed', assignedTo: ids.nurse, dueDate: day(1) };
+  ok(await call('doctor', 'PUT', `/tasks/${timed}`, { ...same, dueTime: '16:00' }));
+  ok(await call('doctor', 'PUT', `/tasks/${timed}`, { ...same, dueTime: '16:00', high: true }));
+  expect(local(await col(timed, 'remind_at'))).toBe(`${day(1)} 15:00`);
+  // Its moment has come (two servers looking at the same time: still one).
+  await q(`UPDATE clinic_tasks SET remind_at = now() - interval '1 minute' WHERE id = $1`, [timed]);
+  expect(await alerts()).toEqual({ nurse: ['Reminder: Timed | tasks?task'] });
+  expect(await alerts()).toEqual({});
+  // Due within the hour when given: no reminder on top of "new task".
+  const [date, dueTime] = local(Date.now() + 30 * 60_000).split(' ');
+  expect(await col(await give('doctor', 'nurse', { title: 'Soon', dueDate: date, dueTime }), 'remind_at')).toBeNull();
+  ok(await act('nurse', allDay, 'done'));
+  await q(`UPDATE clinic_tasks SET remind_at = now() - interval '1 minute' WHERE id = $1`, [allDay]);
+  expect(await alerts(), 'done: no reminder').toEqual({});
+});
+
+test('overdue: the person and who gave it, once; a day later the owner and managers', async () => {
+  await q(`UPDATE clinic_tasks SET status = 'cancelled' WHERE clinic_id = $1`, [c.clinicId]);
+  const id = await give('doctor', 'nurse', { title: 'Sterilise' });
+  await q(`UPDATE clinic_tasks SET due_at = now() - interval '5 minutes' WHERE id = $1`, [id]);
+  expect(await alerts()).toEqual({ nurse: ['Overdue: Sterilise | tasks?task'], doctor: ['Overdue: Sterilise | tasks?tab=given&task'] });
+  expect((await get('doctor', '/notifications')).items[0]).toMatchObject({ priority: 'high', body: expect.stringContaining('QA nurse hasn’t finished it. It was due today') });
+  expect(await alerts()).toEqual({});
+  const dayLater = () => q(`UPDATE clinic_tasks SET late_told_at = now() - interval '25 hours' WHERE id = $1`, [id]);
+  await dayLater();
+  expect(await alerts()).toEqual({ owner: ['Still not done: Sterilise | tasks?tab=all&task'], manager: ['Still not done: Sterilise | tasks?tab=all&task'] });
+  await dayLater();
+  expect(await alerts()).toEqual({});
+  // A new due time: all of it starts again.
+  ok(await call('doctor', 'PUT', `/tasks/${id}`, { title: 'Sterilise', assignedTo: ids.nurse, dueDate: day(1), needsCheck: true }));
+  expect(await one('SELECT late_told_at, escalated_at FROM clinic_tasks WHERE id = $1', [id])).toEqual({ late_told_at: null, escalated_at: null });
+  // Finished, waiting for the check: nobody is chased. Sent back after its time: they hear that, not "overdue" as well.
+  ok(await act('nurse', id, 'done'));
+  await q(`UPDATE clinic_tasks SET due_at = now() - interval '5 minutes' WHERE id = $1`, [id]);
+  expect(await alerts()).toEqual({});
+  ok(await act('doctor', id, 'send-back', 'Again please'));
+  expect(await alerts()).toEqual({});
+  // A suspended clinic is left alone.
+  await dayLater();
+  await q(`UPDATE clinics SET status = 'suspended' WHERE id = $1`, [c.clinicId]);
+  expect(await alerts()).toEqual({});
+  await q(`UPDATE clinics SET status = 'active' WHERE id = $1`, [c.clinicId]);
+});
+
+test('a practitioner who is off that day: leave, a closed clinic, not a working day', async () => {
+  const off = async (person, date, by = 'owner') => (await get(by, `/tasks/off?person=${ids[person]}&date=${date}`)).off;
+  const all = [{ from: '09:00', to: '17:00' }];
+  const week = (skip) => JSON.stringify(Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((k) => [k, k === skip ? [] : all])));
+  await q('UPDATE clinics SET opening_hours = $2 WHERE id = $1', [c.clinicId, week()]);
+  const names = { mon: 'Mondays', tue: 'Tuesdays', wed: 'Wednesdays', thu: 'Thursdays', fri: 'Fridays', sat: 'Saturdays', sun: 'Sundays' };
+  const key = Object.keys(names)[(new Date(`${day(3)}T00:00:00Z`).getUTCDay() + 6) % 7];
+  await q('UPDATE clinic_users SET weekly_schedule = $2 WHERE id = $1', [ids.doctor, week(key)]);
+  await q(`INSERT INTO clinic_staff_leave (clinic_id, clinic_user_id, start_date, end_date, kind, status) VALUES ($1, $2, $3, $3, 'leave', 'approved')`, [c.clinicId, ids.doctor, day(1)]);
+  await q(`INSERT INTO clinic_holidays (clinic_id, day, name) VALUES ($1, $2, 'Founders’ Day')`, [c.clinicId, day(2)]);
+  expect(await off('doctor', day(1))).toBe('QA doctor is on leave that day.');
+  expect(await off('doctor', day(2))).toBe('The clinic is closed that day (Founders’ Day).');
+  expect(await off('doctor', day(3))).toBe(`QA doctor doesn’t work on ${names[key]}.`);
+  expect(await off('doctor', day(4))).toBeNull();
+  // Not known for other staff, and nothing for those who can't give them tasks.
+  expect(await off('reception', day(2))).toBeNull();
+  expect(await off('doctor', day(1), 'doctor2')).toBeNull();
+  expect((await call('reception', 'GET', `/tasks/off?person=${ids.doctor}&date=${day(1)}`)).status).toBe(403);
+  // A warning only.
+  await give('owner', 'doctor', { title: 'On a day off', dueDate: day(1) });
+});
+
+test('deactivating someone: their open tasks first go to someone else or are cancelled', async () => {
+  await q(`UPDATE clinic_tasks SET status = 'cancelled' WHERE clinic_id = $1`, [c.clinicId]);
+  const a = await give('doctor', 'nurse', { title: 'A: instruments', dueTime: '14:30' });
+  const b = await give('owner', 'nurse', { title: 'B: old one' });
+  const d = await give('owner', 'nurse', { title: 'C: with a patient' });
+  const checked = await give('doctor', 'nurse', { title: 'D: to check', needsCheck: true });
+  ok(await act('nurse', checked, 'done'));
+  await q(`UPDATE clinic_tasks SET due_at = now() - interval '2 hours' WHERE id = $1`, [b]);
+  await q('UPDATE clinic_tasks SET patient_id = $2 WHERE id = $1', [d, patient]);
+  const path = `/staff/${ids.nurse}/tasks`;
+  for (const r of ['nurse', 'doctor', 'reception']) expect((await call(r, 'GET', path)).status, r).toBe(403);
+  expect((await call('manager', 'GET', `/staff/${ids.owner}/tasks`)).status).toBe(409);
+  const list = await get('manager', path);
+  expect(list.tasks.map((t) => [t.title, t.overdue, t.by.name])).toEqual([['B: old one', true, expect.any(String)], ['A: instruments', false, 'QA doctor'], ['C: with a patient', false, expect.any(String)]]);
+  expect(list.people.map((p) => p.name)).not.toEqual(expect.arrayContaining(['QA nurse']));
+  expect(list.people.map((p) => p.name)).not.toEqual(expect.arrayContaining(['QA manager']));
+
+  const leave = () => call('manager', 'POST', `/staff/${ids.nurse}/deactivate`, { reason: 'left' });
+  const blocked = await leave();
+  expect(blocked.status).toBe(409);
+  expect(blocked.json.error).toMatchObject({ code: 'HAS_TASKS', message: expect.stringContaining('3 open tasks') });
+  expect((await one('SELECT status FROM clinic_users WHERE id = $1', [ids.nurse])).status, 'nothing was changed').toBe('active');
+
+  const hand = (id, body) => call('manager', 'POST', `${path}/${id}`, body);
+  expect((await hand(a, { action: 'give' })).json.error.fields).toEqual({ to: 'Choose who does it now' });
+  expect((await hand(a, { action: 'give', to: ids.doctor })).status, 'not to who gave it').toBe(422);
+  expect((await hand(a, { action: 'give', to: ids.nurse })).status).toBe(422);
+  expect((await hand(d, { action: 'give', to: ids.lab })).json.error.fields.to).toContain('can’t open the record');
+  expect((await hand(checked, { action: 'cancel' })).status, 'done already').toBe(404);
+  await q('DELETE FROM clinic_notifications WHERE clinic_id = $1', [c.clinicId]);
+  const given = ok(await hand(a, { action: 'give', to: ids.othernurse }));
+  expect(given.done).toBe('Gave “A: instruments” to QA othernurse.');
+  expect(given.tasks.map((t) => t.title)).toEqual(['B: old one', 'C: with a patient']);
+  ok(await hand(b, { action: 'give', to: ids.lab }));
+  ok(await hand(d, { action: 'cancel' }));
+  expect((await hand(a, { action: 'cancel' })).status, 'handed over already').toBe(404);
+  expect(await told()).toEqual({
+    othernurse: ['New task: A: instruments | tasks?task'], doctor: ['Now with QA othernurse: A: instruments | tasks?tab=given&task'], lab: ['New task: B: old one | tasks?task'],
+    owner: ['Cancelled: C: with a patient | tasks?tab=given&task', 'Now with QA lab: B: old one | tasks?tab=given&task'],
+  });
+  expect(local(await col(a, 'remind_at')), 'the reminder is still to come').toBe(`${day(1)} 13:30`);
+  expect(await alerts(), 'handed over late: not also "overdue"').toEqual({});
+  expect(await task('doctor', a)).toMatchObject({ status: 'open', seenAt: null, to: { name: 'QA othernurse' } });
+  expect((await get('doctor', `/tasks/${a}`)).history.map((h) => h.text)).toEqual(['to QA nurse', 'to QA othernurse instead of QA nurse']);
+  ok(await leave());
+
+  // The work that waited for a check: accepted, or given to someone else; it can't go back to them.
+  expect(await task('doctor', checked)).toMatchObject({ status: 'to_check', to: { left: true }, can: { check: true, sendBack: false, edit: true } });
+  expect((await act('doctor', checked, 'send-back', 'More')).status).toBe(409);
+  const body = { title: 'D: to check', dueDate: day(1), needsCheck: true };
+  expect((await call('doctor', 'PUT', `/tasks/${checked}`, { ...body, assignedTo: ids.nurse })).status).toBe(422);
+  await q('UPDATE clinic_users SET assists = $2 WHERE id = $1', [ids.othernurse, [ids.doctor]]);
+  expect(ok(await call('doctor', 'PUT', `/tasks/${checked}`, { ...body, assignedTo: ids.othernurse }))).toMatchObject({ again: true, to: 'QA othernurse' });
+});
+
+test('who gave it has left: the owner and managers decide instead', async () => {
+  await q(`UPDATE clinic_users SET status = 'disabled' WHERE id = $1`, [ids.doctor]);
+  await q('DELETE FROM clinic_notifications WHERE clinic_id = $1', [c.clinicId]);
+  const { id } = await one(`SELECT id FROM clinic_tasks WHERE clinic_id = $1 AND title = 'D: to check'`, [c.clinicId]);
+  ok(await act('othernurse', id, 'done'));
+  expect(await told()).toEqual({ owner: ['To check: D: to check | tasks?tab=all&task'], manager: ['To check: D: to check | tasks?tab=all&task'] });
+  ok(await act('manager', id, 'accept'));
+  const late = await one(`SELECT id FROM clinic_tasks WHERE clinic_id = $1 AND title = 'A: instruments'`, [c.clinicId]);
+  await q(`UPDATE clinic_tasks SET due_at = now() - interval '1 minute' WHERE id = $1`, [late.id]);
+  const all = 'Overdue: A: instruments | tasks?tab=all&task';
+  expect(await alerts()).toEqual({ othernurse: ['Overdue: A: instruments | tasks?task'], owner: [all], manager: [all] });
 });
