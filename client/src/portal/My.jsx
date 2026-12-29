@@ -312,6 +312,9 @@ function BookingCard({ b, onCancel, onChange, onRate }) {
       </div>
       {b.upcoming && b.isToday && <DayStatus b={b} onChange={onChange} />}
       <div className="pt-actions pt-booking-actions">
+        {!b.upcoming && b.rating && (
+          <span className="pt-rated"><span aria-hidden="true">Your rating</span><span className="pt-rated-stars" role="img" aria-label={`You gave ${b.rating} of 5 stars`}>{'★'.repeat(b.rating)}<i>{'★'.repeat(5 - b.rating)}</i></span></span>
+        )}
         {b.upcoming ? (
           <>
             {b.canReschedule && <Link className="btn sm" to={`/book/${b.clinic.slug}/${b.serviceIds}/time?with=${b.practitionerId}&reschedule=${b.id}`}><Icon name="calendar" size={14} />Reschedule</Link>}
@@ -322,7 +325,6 @@ function BookingCard({ b, onCancel, onChange, onRate }) {
             {/* The same service and practitioner, straight to the times, while the clinic still offers both. */}
             <Link className="btn sm" to={b.sameAgain ? `/book/${b.clinic.slug}/${b.serviceIds}/time?with=${b.practitionerId}` : `/book/${b.clinic.slug}`}><Icon name="refund" size={14} />Book again</Link>
             {b.canRate && <button type="button" className="btn sm" onClick={onRate}><Icon name="sparkle" size={14} />Rate this visit</button>}
-            {b.rating && <span className="muted small">You gave {b.rating} of 5 stars</span>}
           </>
         )}
         <Link className="btn sm ghost" to={`/my/messages?clinic=${b.clinic.slug}`}><Icon name="message" size={14} />Ask the clinic</Link>
