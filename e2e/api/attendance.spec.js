@@ -345,8 +345,9 @@ test('the morning after: reminders and one message for those who correct, each s
   await quiet();
   await came('nurse', -1, [[at(-1, '05:00'), null]], { missed: true });
   await came('lab', -1, [[at(-1, '09:00'), at(-1, '18:00')]]);
-  await came('reception', -1, [[at(-1, '22:00'), null]]);
   await get('owner', '/attendance/today'); // closes yesterday
+  // Added after that: late in the day the night shift would already count as forgotten.
+  await came('reception', -1, [[at(-1, '22:00'), null]]);
   const run = (time) => execFileSync(process.execPath, ['--input-type=module', '-e', `
     const { sendAttendanceAlerts } = await import('./src/services/attendanceAlerts.js'); const { pool, query } = await import('./src/db.js');
     const c = (await query("SELECT * FROM clinics WHERE id = '${c.clinicId}'")).rows[0];
