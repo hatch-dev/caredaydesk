@@ -168,8 +168,18 @@ test('question, arrival, queue number, prescription, letter, report and rating',
   });
 
   await test.step('the patient sends a report and rates the visit', async () => {
+    const before = phone.viewportSize();
     await phone.goto('/my/bills');
     await phone.getByRole('button', { name: 'Send a report' }).click();
+    // The page behind is covered edge to edge; the dialog is centred on a computer and sits at the bottom on a tablet or phone.
+    for (const [width, height, sheet] of [[1440, 900, false], [820, 1180, true], [390, 844, true]]) {
+      await phone.setViewportSize({ width, height });
+      await expect.poll(() => phone.locator('.modal-backdrop').boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      await expect.poll(async () => { const b = await phone.getByRole('dialog').boundingBox(); return Math.round(height - b.y - b.height) < 1; }).toBe(sheet);
+      if (sheet) expect((await phone.getByRole('dialog').boundingBox()).width).toBe(width);
+      await shot(phone, `portal-send-${width}.png`);
+    }
+    await phone.setViewportSize(before);
     await phone.getByLabel('File', { exact: true }).setInputFiles({ name: 'blood_test.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
     await expect(phone.getByLabel('What is it?')).toHaveValue('blood test');
     await shot(phone, 'portal-send.png');
@@ -190,6 +200,18 @@ test('question, arrival, queue number, prescription, letter, report and rating',
     await shot(phone, 'portal-rate.png');
     await phone.getByRole('dialog').getByRole('button', { name: 'Send', exact: true }).click();
     await expect(phone.getByRole('dialog')).toHaveCount(0);
+    // The rating sits on the card without touching the buttons.
+    const rated = phone.getByRole('img', { name: 'You gave 4 of 5 stars' });
+    await expect(rated).toBeVisible();
+    for (const width of [1440, 820, 390]) {
+      await phone.setViewportSize({ width, height: 844 });
+      // Measured in one go, so the card's fade-in can't come between.
+      const [r, again, ask] = await phone.locator('.pt-booking-actions').evaluate((row) => [...row.children].map((el) => el.getBoundingClientRect().toJSON()));
+      expect(r.right <= again.left || r.bottom <= again.top).toBe(true);
+      expect(again.top).toBe(ask.top);
+      await shot(phone, `portal-rated-${width}.png`);
+    }
+    await phone.setViewportSize(before);
     await page.goto(`/clinic/${C.slug}/feedback`);
     await expect(page.getByText('Kind and on time')).toBeVisible();
     await shot(page, 'feedback.png');
