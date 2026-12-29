@@ -3537,7 +3537,7 @@ button[aria-busy='true']::after, .btn.busy::after {
 .pt-pick-box:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .pt-pick-box:checked {
   border-color: #fff;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232643c9' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a756f' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
 }
 .pt-pick:has(.pt-pick-box:checked)::before { background: linear-gradient(135deg, #0e9d96, #085d59); box-shadow: 0 6px 14px -8px rgba(10, 117, 111, 0.8); }
 .pt-pick-box:disabled { cursor: default; border-color: #d3d8e2; background-color: var(--surface-muted); }
@@ -4037,7 +4037,7 @@ tr.busy td { background: var(--warn-soft); }
 
 /* The stepper, the same on every screen size: a dot per step joined by a line. */
 .pt-hero .pt-steps { background: none; border: 0; box-shadow: none; padding: 0 0 2px; margin-bottom: 18px; }
-.pt-hero .pt-bar { gap: 0; }
+.pt-hero .pt-bar { gap: 0; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .pt-hero .pt-bar li { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
 .pt-hero .pt-bar-line { position: absolute; top: 13px; left: calc(-50% + 18px); right: calc(50% + 18px); height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
 .pt-hero .pt-bar li:first-child .pt-bar-line { display: none; }
@@ -4067,6 +4067,45 @@ tr.busy td { background: var(--warn-soft); }
 .pt-top.compact .pt-hero .pt-bar-dot, .pt-top.compact .pt-hero .pt-bar-label { display: none; }
 .pt-top.compact .pt-hero .pt-bar li.now .pt-bar-line { background: #fff; }
 .pt-top.compact .pt-hero .pt-step-label { margin-top: 6px; }
+/* Phones: the button stays on one line, and a booking step shows only the numbered steps, centred. The title is under
+   them in the page, so the band keeps it and "Step 1 of 6" for screen readers only. Going back is the Change links in
+   the booking card (steps 2 to 5) and the phone's own back button. */
+.pt .pt-head-link { white-space: nowrap; flex: none; }
+@media (max-width: 759.98px) {
+  .pt-hero-in.has-steps { position: relative; padding-top: 16px; padding-bottom: 14px; }
+  .pt-hero-in.has-steps .pt-steps { margin-bottom: 0; }
+  .pt-hero-in.has-steps .pt-fold-in { padding: 0; margin: 0; }
+  .pt-hero-in.has-steps .pt-back { display: none; }
+  .pt-hero-in.has-steps .pt-titles-text, .pt-top .pt-hero-in.has-steps .pt-step-label { margin: 0; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pt-top.compact .pt-hero-in.has-steps { padding-top: 12px; padding-bottom: 12px; }
+  /* Step 1 has only the clinic in its booking card, so the card starts at step 2. */
+  .pt-layout.first-step > .pt-aside { display: none; }
+  /* Services two in a row (the practitioners of step 2 share this list and stay one in a row): the tick box and the price on top, the name and the length under them. */
+  .first-step .pt-svc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .first-step .pt-svc-list > .pt-group { grid-column: 1 / -1; }
+  .first-step .pt-svc-list .pt-pick > .pt-choice { position: relative; height: 100%; flex-direction: column; align-items: flex-start; justify-content: flex-start; padding: 64px 14px 14px; }
+  .first-step .pt-svc-list .pt-pick::before { left: 14px; top: 14px; width: 40px; height: 40px; margin-top: 0; }
+  .first-step .pt-svc-list .pt-pick-box { left: 23px; top: 23px; margin-top: 0; }
+  .first-step .pt-svc-list .pt-choice b { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  .first-step .pt-svc-list .pt-choice-body { flex: none; width: 100%; }
+  .first-step .pt-svc-list .pt-meta { font-size: 12.5px; }
+  .first-step .pt-svc-list .pt-meta svg { display: none; }
+  .first-step .pt-svc-list .pt-price { position: absolute; top: 14px; right: 14px; left: 62px; display: flex; align-items: center; justify-content: flex-end; min-height: 40px; text-align: right; font-size: 15.5px; }
+}
+@media (max-width: 400px) {
+  .pt .pt-head-in { gap: 8px; }
+  .pt .pt-head-right { gap: 2px; }
+  .pt .pt-head-link { padding: 0 12px; font-size: 13.5px; gap: 6px; }
+}
+@media (max-width: 379.98px) {
+  .pt .pt-head-link svg { display: none; }
+  .pt .pt-logo img { height: 24px; }
+}
+@media (max-width: 345px) {
+  .pt .pt-logo img { height: 22px; }
+  .pt .pt-head-link { height: 36px; padding: 0 10px; font-size: 12.5px; }
+  .pt .pt-bell { width: 36px; }
+}
 
 /* Each step's opening: an eyebrow, a large title and one line of help. */
 .pt-intro { margin: 2px 0 18px; }

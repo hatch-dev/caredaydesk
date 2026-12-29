@@ -194,7 +194,7 @@ export function ChooseService() {
           <div key={g.specialty} className="pt-list pt-svc-list">
             {groups.length > 1 && <h3 className="pt-group">{g.specialty}</h3>}
             {g.items.map((s) => {
-              const facts = [`${s.durationMin} min`, s.online && `${s.practitioners} ${s.practitioners === 1 ? 'practitioner' : 'practitioners'}`].filter(Boolean).join(' · ');
+              const facts = [`${s.durationMin} min`, s.online && `${s.practitioners}\u00a0${s.practitioners === 1 ? 'practitioner' : 'practitioners'}`].filter(Boolean).join(' · ');
               const price = s.price != null && <span className="pt-price">{money(s.price, clinic.currency)}</span>;
               const on = picked.includes(s.id);
               return s.online ? (
