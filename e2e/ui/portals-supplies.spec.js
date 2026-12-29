@@ -1,7 +1,7 @@
 // The Pharmacy and Finance portals in the browser: medicines and batches, a prescription signed and dispensed, a
 // purchase order approved and received, an expense approved, and the finance summary.
 import { test, expect } from '../support/fixtures.js';
-import { resetAuthState } from '../support/db.js';
+import { q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
 import { OWNER_PASSWORD, clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { makeBookable, removePatients } from '../support/portal.js';
@@ -65,7 +65,7 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
   const handOut = pharmacy.getByRole('textbox', { name: 'Hand out' });
   let visit;
   await test.step('the practitioner picks it from the list, with the quantity, and signs', async () => {
-    const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41102' } })).json()).patient;
+    const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41102', alerts: [{ kind: 'allergy', text: 'Penicillin' }, { kind: 'allergy', text: 'Latex' }, { kind: 'condition', text: 'Asthma' }] } })).json()).patient;
     visit = (await (await page.request.post(at('/appointments'), { headers: HEADERS, data: { patientId: patient.id, serviceId: svc.plain.id, mode: 'walk_in' } })).json()).appointments[0].id;
     await page.request.post(at(`/visits/${visit}/check-in`), { headers: HEADERS, data: { identityConfirmed: true } });
     await page.goto(url(`visits/${visit}/2`));
@@ -102,6 +102,18 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
     await pharmacy.goto(url('prescriptions'));
     await expect(pharmacy.locator('tbody tr')).toHaveCount(1);
     await pharmacy.getByRole('link', { name: 'RX-0002' }).click();
+    // Whoever hands out medicine must see the allergies on the record; a condition alone is not an allergy.
+    const warning = pharmacy.locator('p.alert').first();
+    await expect(warning).toHaveText('Allergies: Penicillin, Latex. Condition: Asthma.');
+    await expect(warning).toHaveClass(/error/);
+    await shot(pharmacy, 'rx-allergies.png');
+    const setAlerts = (alerts) => q('UPDATE clinic_patients SET alerts = $2 WHERE clinic_id = $1', [c.clinicId, JSON.stringify(alerts)]);
+    await setAlerts([{ id: 'a1', kind: 'condition', text: 'Asthma' }]);
+    await pharmacy.reload();
+    await expect(warning).toHaveText('No allergies recorded. Condition: Asthma.');
+    await setAlerts([]);
+    await pharmacy.reload();
+    await expect(warning).toHaveText('No allergies recorded.');
     await expect(handOut.nth(0)).toHaveValue('8');
     await expect(handOut.nth(1)).toHaveValue('2');
     await handOut.nth(1).fill('1');

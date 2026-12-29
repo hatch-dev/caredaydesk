@@ -10,6 +10,7 @@ import { ListTable } from '../pageKit.jsx';
 import { CardTitle, FieldError } from '../visit/visitKit.jsx';
 import { Ask, Facts, PageHead, RxStatus, Said, shortDay, useAct, useWhen } from './opsKit.jsx';
 import MedicineSearch from './MedicineSearch.jsx';
+import { allergiesOf } from './CareCards.jsx';
 
 const doseLine = (i) => [i.dose, i.route, i.frequency, i.duration].filter(Boolean).join(' · ');
 const batchLabel = (b) => `${b.batchNo} · ${b.qty} left${b.expiresOn ? ` · expires ${shortDay(b.expiresOn)}` : ''}`;
@@ -179,8 +180,9 @@ export default function Prescription() {
     await reload();
     act.setNotice(ask === 'cancel' ? 'The prescription is cancelled.' : 'Closed.');
   };
-  const allergies = p.alerts.filter((a) => a.kind === 'allergy');
-  const others = p.alerts.filter((a) => a.kind !== 'allergy');
+  // The alerts come as labels: "Allergy: Penicillin", "Condition: Asthma".
+  const allergies = allergiesOf(p.alerts);
+  const others = p.alerts.filter((a) => !allergies.includes(a));
   return (
     <div className="page desk-page pk-page op-page">
       <PageHead title={x.number} back={['Prescriptions', 'prescriptions']}
@@ -191,7 +193,7 @@ export default function Prescription() {
       <Said act={act} />
       {x.status !== 'active' && <p className="alert error mb-16">{x.statusLabel}: {x.cancelReason}. Don’t hand it out.</p>}
       <p className={`alert ${allergies.length ? 'error' : 'info'} mb-16`}>
-        <Icon name="alert" size={15} /> {allergies.length ? <b>Allergies: {allergies.map((a) => a.text).join(', ')}</b> : 'No allergies recorded.'}{others.length > 0 && <> Also: {others.map((a) => a.text).join(', ')}.</>}
+        <Icon name="alert" size={15} /> {allergies.length ? <b>Allergies: {allergies.map((a) => a.replace(/^allergy:\s*/i, '')).join(', ')}.</b> : 'No allergies recorded.'}{others.length > 0 && ` ${others.join(', ')}.`}
       </p>
       <div className="two-col visit-cols">
         <div className="desk-col">
