@@ -199,6 +199,13 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Grown back: once it has settled, the spacer takes the real height. A height from before (another step's title, a
+  // phone that was turned) would otherwise leave an empty gap under the band.
+  useEffect(() => {
+    if (compact) return undefined;
+    const id = setTimeout(() => { if (topRef.current) setFullH(topRef.current.offsetHeight); }, 400);
+    return () => clearTimeout(id);
+  }, [compact]);
   // Each page and each booking step opens at the top with the full band: the scroll left over from the step before
   // (or a reload) would otherwise open it shrunk.
   const { pathname } = useLocation();
@@ -239,7 +246,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </header>
       <div className="pt-hero">
-        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? '' : 'no-steps'}`}>
+        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? 'has-steps' : 'no-steps'} ${back ? 'has-back' : ''}`}>
         {step && (
           <div className="pt-steps">
             <ol className="pt-bar" aria-hidden="true">

@@ -4037,7 +4037,7 @@ tr.busy td { background: var(--warn-soft); }
 
 /* The stepper, the same on every screen size: a dot per step joined by a line. */
 .pt-hero .pt-steps { background: none; border: 0; box-shadow: none; padding: 0 0 2px; margin-bottom: 18px; }
-.pt-hero .pt-bar { gap: 0; }
+.pt-hero .pt-bar { gap: 0; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .pt-hero .pt-bar li { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
 .pt-hero .pt-bar-line { position: absolute; top: 13px; left: calc(-50% + 18px); right: calc(50% + 18px); height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
 .pt-hero .pt-bar li:first-child .pt-bar-line { display: none; }
@@ -4067,6 +4067,34 @@ tr.busy td { background: var(--warn-soft); }
 .pt-top.compact .pt-hero .pt-bar-dot, .pt-top.compact .pt-hero .pt-bar-label { display: none; }
 .pt-top.compact .pt-hero .pt-bar li.now .pt-bar-line { background: #fff; }
 .pt-top.compact .pt-hero .pt-step-label { margin-top: 6px; }
+/* Phones: the button stays on one line, and a booking step shows only the steps, centred. Its title is under them in
+   the page, so the band keeps it for screen readers only, with the back button beside the steps. */
+.pt .pt-head-link { white-space: nowrap; flex: none; }
+@media (max-width: 759.98px) {
+  .pt-hero .pt-step-label { text-align: center; }
+  .pt-hero-in.has-steps { position: relative; padding-top: 16px; padding-bottom: 14px; }
+  .pt-hero-in.has-steps .pt-steps { margin-bottom: 0; }
+  .pt-hero-in.has-steps.has-back .pt-steps { padding-inline: 46px; }
+  .pt-hero-in.has-steps .pt-fold, .pt-top.compact .has-steps .pt-fold { display: block; opacity: 1; }
+  .pt-hero-in.has-steps .pt-fold-in { padding: 0; margin: 0; }
+  .pt-hero-in.has-steps .pt-titles-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pt-hero-in.has-steps .pt-back { position: absolute; left: 16px; top: 50%; width: 40px; height: 40px; margin-top: -20px; }
+  .pt-top.compact .pt-hero-in.has-steps { padding-top: 10px; padding-bottom: 12px; }
+}
+@media (max-width: 400px) {
+  .pt .pt-head-in { gap: 8px; }
+  .pt .pt-head-right { gap: 2px; }
+  .pt .pt-head-link { padding: 0 12px; font-size: 13.5px; gap: 6px; }
+}
+@media (max-width: 379.98px) {
+  .pt .pt-head-link svg { display: none; }
+  .pt .pt-logo img { height: 24px; }
+}
+@media (max-width: 345px) {
+  .pt .pt-logo img { height: 22px; }
+  .pt .pt-head-link { height: 36px; padding: 0 10px; font-size: 12.5px; }
+  .pt .pt-bell { width: 36px; }
+}
 
 /* Each step's opening: an eyebrow, a large title and one line of help. */
 .pt-intro { margin: 2px 0 18px; }

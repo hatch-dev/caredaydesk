@@ -23,7 +23,7 @@ test.beforeAll(async ({ apiServer }) => {
   await resetAuthState();
   const { secret } = await enrollAdmin();
   await removeClinics([C.slug]);
-  await removePatients(['+91 98450 10003']);
+  await removePatients(['+91 98450 10003', '+91 98450 10023']);
   const admin = await signIn(await AdminClient.create(E2E.apiUrl), secret);
   try {
     c = await clinicWithOwner(admin.ctx, C);
@@ -38,7 +38,7 @@ test.beforeAll(async ({ apiServer }) => {
 });
 test.afterAll(async () => {
   await removeClinics([C.slug]);
-  await removePatients(['+91 98450 10003']);
+  await removePatients(['+91 98450 10003', '+91 98450 10023']);
 });
 
 /** Step 4: the third day in the strip (clear of today and the 24-hour window), its first free time, then hold it. */
@@ -73,6 +73,71 @@ async function stripGap(page) {
     }), { message: `${size.width}px wide` }).toBe(75);
   }
 }
+
+/** The band at the top: where its parts are, in pixels. */
+const band = (page) => page.evaluate(() => {
+  const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, width: r.width }; };
+  const dots = [...document.querySelectorAll('.pt-bar li')].map((el) => el.getBoundingClientRect());
+  return {
+    width: window.innerWidth, scroll: document.documentElement.scrollWidth,
+    off: Math.abs((dots[0].left + dots.at(-1).right) / 2 - window.innerWidth / 2),
+    logo: box('.pt-logo img'), link: box('.pt-head-link'), bell: box('.pt-bell'), back: box('.pt-back'), firstStep: dots[0].left,
+    title: box('.pt-titles-text'), gap: Math.abs(box('.pt-top-space').height - box('.pt-top').height),
+    linkLines: document.querySelector('.pt-head-link').scrollHeight,
+  };
+});
+
+test('the top of a booking step: steps in the middle, no clinic block on a phone, no empty gap under it', async ({ page }) => {
+  // Signed in, so the bell is there too and the top bar is at its fullest.
+  await page.goto('/my/sign-in');
+  await page.getByLabel('Email', { exact: true }).fill(await patientLogin('98450 10023'));
+  await page.getByLabel('Password', { exact: true }).fill(PATIENT_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('.pt-bell')).toBeVisible();
+  await page.goto(`/book/${C.slug}`);
+  await expect(page.getByRole('heading', { name: 'Choose a service' })).toBeVisible();
+  for (const width of [320, 360, 393, 430, 700, 768, 1440]) {
+    await page.setViewportSize({ width, height: 852 });
+    await expect.poll(async () => (await band(page)).gap, { message: `gap at ${width}px` }).toBeLessThanOrEqual(1);
+    const b = await band(page);
+    expect(b.off, `steps centred at ${width}px`).toBeLessThanOrEqual(1);
+    expect(b.scroll, `no sideways scroll at ${width}px`).toBeLessThanOrEqual(width);
+    expect(b.linkLines, `"My bookings" on one line at ${width}px`).toBeLessThanOrEqual(40);
+    expect(b.link.left, `logo and button apart at ${width}px`).toBeGreaterThanOrEqual(b.logo.right + 4);
+    expect(b.bell.left, `button and bell apart at ${width}px`).toBeGreaterThanOrEqual(b.link.right);
+    expect(b.bell.right).toBeLessThanOrEqual(width);
+    expect(b.title.width > 1, `the clinic block at ${width}px`).toBe(width >= 760);
+    await page.screenshot({ path: test.info().outputPath(`band-${width}.png`), animations: 'disabled' });
+  }
+
+  // Shrunk on a computer, then a phone's width, then back at the top: the space under the band is the band's height.
+  await page.mouse.move(700, 500);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(page.locator('.pt-top')).toHaveClass(/compact/);
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator('.pt-top')).not.toHaveClass(/compact/);
+  await expect.poll(async () => (await band(page)).gap).toBeLessThanOrEqual(1);
+
+  // Step 2 has a way back beside the steps, also once the band has shrunk.
+  await page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) }).click();
+  await page.getByRole('button', { name: /^Continue with 1 service/ }).click();
+  await expect(page.getByText('Step 2 of 6 · Practitioner')).toBeVisible();
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 852 });
+    const b = await band(page);
+    expect(b.off).toBeLessThanOrEqual(1);
+    expect(b.back.right).toBeLessThanOrEqual(b.firstStep + 1);
+    await page.screenshot({ path: test.info().outputPath(`band-back-${width}.png`), animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 393, height: 500 });
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(page.locator('.pt-top')).toHaveClass(/compact/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: test.info().outputPath('band-back-compact.png') });
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page.getByText('Step 1 of 6 · Service')).toBeVisible();
+});
 
 test('book without a deposit, see it in My bookings and cancel it', async ({ page }) => {
   await page.goto(`/clinic/${C.slug}/book`);
