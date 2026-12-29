@@ -1,6 +1,6 @@
 # Staff attendance: implementation plan
 
-Status: approved on 29 December 2026 with all recommended answers. Stage 1 is on `main` and UAT. Stage 2 is built on the branch `feat/attendance-reports` and is not on `main` or UAT.
+Status: approved on 29 December 2026 with all recommended answers. Stages 1 and 2 are on `main` and UAT. Stage 3 is built on the branch `feat/attendance-location` and is not on `main` or UAT.
 
 ## 1. What it does
 
@@ -148,7 +148,8 @@ Number 060, or the next free one when the build starts. 059 belongs to the staff
 | `attendance_requests` (stage 2) | Correction requests: day, times asked for, reason, status, who decided and when |
 | `clinic_users.work_hours` | Weekly hours of staff who aren't practitioners. Practitioners keep `weekly_schedule` |
 | `clinic_users.attendance_counted` | Whether they can be marked late or absent. On for everyone except the owner |
-| `clinics.settings.attendance` | On or off, the date it was turned on, allowed minutes |
+| `attendance_entries.in_away` (stage 3) | Whether the check-in came from another connection than the clinic's, as saved at that moment |
+| `clinics.settings.attendance` | On or off, the date it was turned on, allowed minutes, the clinic's internet connections (stage 3) |
 
 - **Separate hours column:** booking reads `weekly_schedule` directly. If a receptionist with early hours later became a practitioner, sharing the column could offer patients times when the clinic is closed.
 - **Own on/off setting:** the existing Modules switches count as on until someone turns them off. Attendance must start off, or every clinic would begin recording absences on the day we deploy.
@@ -207,6 +208,8 @@ Each stage is shown to you locally before the next one starts. Nothing goes to U
 | **3. Location check** | Save the clinic's internet address and mark check-ins made elsewhere | A check-in on mobile data is marked, and one on the clinic's Wi-Fi isn't |
 
 Stage 3 only marks check-ins and never blocks them. Many clinics' internet addresses change from time to time, and staff may be on mobile data, so a mark is a prompt to ask, not proof.
+
+How stage 3 works: whoever manages the clinic setup presses Save this connection at the clinic (up to five connections). A check-in from any other connection shows "Not on clinic internet" in Today, Records and the day itself, and the person sees it on their own days too. Changing the saved connections never changes earlier check-ins.
 
 ## 9. Testing
 

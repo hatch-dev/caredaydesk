@@ -6,6 +6,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { PERSON_SETTINGS } from '../lib/clinicRoles.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
+import { networkOf } from '../lib/network.js';
 import { can, deny, missing, perm, staffWho } from '../lib/records.js';
 import { addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { clip, sessionsOn } from './availability.js';
@@ -25,6 +26,9 @@ const isDay = (s) => DAY.test(s ?? '') && !Number.isNaN(Date.parse(`${s}T00:00:0
 
 export const attendanceOn = (clinic) => clinic.settings?.attendance?.on === true;
 const graceOf = (clinic) => clinic.settings?.attendance?.graceMinutes ?? DEFAULT_GRACE;
+/** The clinic's own internet connections, saved from the clinic itself. */
+const networksOf = (clinic) => clinic.settings?.attendance?.networks ?? [];
+const MAX_NETWORKS = 5;
 const tzOf = (clinic) => clinic.timezone || 'UTC';
 const seesAll = (user) => can(user, 'attendance.staff');
 export const corrects = (user) => perm(user, 'attendance.staff') === 'manage';
@@ -120,14 +124,16 @@ export function readDay(clinic, d, entries, now = Date.now()) {
     // Expected by now, and not in.
     overdue: status === 'not_in' && now > start + (d.grace + 1) * 60_000,
     breaks: Math.max(0, list.length - 1),
+    // Checked in from another connection than the clinic's: something to ask about, not proof.
+    away: list.some((e) => e.away === true),
   };
 }
-const has = (r, status) => (status === 'late' ? r.late > 0 : status === 'left_early' ? r.early > 0 : status === 'present' ? !!r.firstIn : r.status === status);
+const has = (r, status) => (status === 'away' ? r.away : status === 'late' ? r.late > 0 : status === 'left_early' ? r.early > 0 : status === 'present' ? !!r.firstIn : r.status === status);
 
 // ---------------------------------------------------------------- reading saved days
 const DAYS = `
   SELECT d.id, d.clinic_user_id, to_char(d.day, 'YYYY-MM-DD') AS day, d.kind, d.expected, d.grace_minutes AS grace, d.counted, d.marked, d.closed_at,
-         coalesce((SELECT json_agg(json_build_object('id', e.id, 'in', e.in_at, 'out', e.out_at, 'missed', e.missed_out, 'inIp', e.in_ip, 'inDevice', e.in_device,
+         coalesce((SELECT json_agg(json_build_object('id', e.id, 'in', e.in_at, 'out', e.out_at, 'missed', e.missed_out, 'away', e.in_away, 'inIp', e.in_ip, 'inDevice', e.in_device,
                                                      'outIp', e.out_ip, 'outDevice', e.out_device) ORDER BY e.in_at) FROM attendance_entries e WHERE e.day_id = d.id), '[]') AS entries
     FROM attendance_days d`;
 
@@ -238,14 +244,16 @@ export async function checkIn(ctx) {
   mayCheck(ctx);
   const { clinic, user } = ctx;
   const { ip, device } = stamp(ctx);
+  const from = networkOf(ip);
+  const away = networksOf(clinic).length && from ? !networksOf(clinic).includes(from) : null;
   await tx(async (t) => {
     await lockPerson(t, user.id);
     await markForgotten(t, clinic.id, user.id);
     const d = await ensureDay(t, clinic, await person(clinic, user.id, t), clinicToday(clinic));
     await t.query(
-      `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, in_ip, in_device) VALUES ($1, $2, now(), $3, $4)
+      `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, in_ip, in_device, in_away) VALUES ($1, $2, now(), $3, $4, $5)
        ON CONFLICT (clinic_user_id) WHERE out_at IS NULL AND NOT missed_out DO NOTHING`,
-      [d.id, user.id, ip, device],
+      [d.id, user.id, ip, device, away],
     );
   });
   return myState(clinic, user);
@@ -310,17 +318,17 @@ export async function todayList(clinic, user) {
   const [people, rows, open, cal] = await Promise.all([
     query(`${PEOPLE} WHERE u.clinic_id = $1 AND u.status = 'active' ORDER BY lower(coalesce(u.display_name, u.name))`, [clinic.id]),
     query(`${DAYS} WHERE d.clinic_id = $1 AND d.day = $2::date`, [clinic.id, today]),
-    query('SELECT e.clinic_user_id, e.in_at FROM attendance_entries e JOIN attendance_days d ON d.id = e.day_id WHERE d.clinic_id = $1 AND d.day < $2::date AND e.out_at IS NULL AND NOT e.missed_out', [clinic.id, today]),
+    query('SELECT e.clinic_user_id, e.in_at, e.in_away FROM attendance_entries e JOIN attendance_days d ON d.id = e.day_id WHERE d.clinic_id = $1 AND d.day < $2::date AND e.out_at IS NULL AND NOT e.missed_out', [clinic.id, today]),
     loadCalendar(clinic, today, today),
   ]);
   const by = new Map(rows.rows.map((r) => [r.clinic_user_id, r]));
   // Still on a shift that began yesterday.
-  const since = new Map(open.rows.map((r) => [r.clinic_user_id, r.in_at]));
+  const since = new Map(open.rows.map((r) => [r.clinic_user_id, r]));
   const list = people.rows.map((p) => {
     const d = current(clinic, cal, p, today, by.get(p.id));
     const r = readDay(clinic, d, d.entries);
     const over = since.get(p.id);
-    return { person: { id: p.id, name: p.name, role: roleOf(p) }, ...r, ...(over ? { status: 'working', statusLabel: LABEL.working, openSince: over, overdue: false, sinceYesterday: true } : {}) };
+    return { person: { id: p.id, name: p.name, role: roleOf(p) }, ...r, ...(over ? { status: 'working', statusLabel: LABEL.working, openSince: over.in_at, away: r.away || over.in_away === true, overdue: false, sinceYesterday: true } : {}) };
   });
   const order = ['working', 'not_in', 'no_check_out', 'present', 'leave', 'not_counted', 'holiday', 'off'];
   list.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
@@ -355,12 +363,12 @@ export async function records(clinic, user, q = {}) {
     const d = r.day === today ? current(clinic, cal, p, today, r) : r;
     return { person: { id: p.id, name: p.name, role: roleOf(p) }, ...readDay(clinic, d, d.entries) };
   });
-  if (STATUSES.includes(q.status)) list = list.filter((r) => has(r, q.status));
+  if ([...STATUSES, 'away'].includes(q.status)) list = list.filter((r) => has(r, q.status));
   const page = Math.max(1, Math.floor(Number(q.page)) || 1);
   const roles = [...new Map(people.map((p) => [p.role, roleOf(p)]))].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
   return {
     from, to, today, page, total: list.length, pages: Math.max(1, Math.ceil(list.length / PAGE)), rows: list.slice((page - 1) * PAGE, page * PAGE),
-    people: people.map((p) => ({ id: p.id, name: p.name })), roles, statuses: [['present', 'Present'], ['late', 'Late'], ['left_early', 'Left early'], ['no_check_out', 'No check-out'], ['absent', 'Absent'], ['leave', 'On leave']],
+    people: people.map((p) => ({ id: p.id, name: p.name })), roles, statuses: [['present', 'Present'], ['late', 'Late'], ['left_early', 'Left early'], ['no_check_out', 'No check-out'], ['absent', 'Absent'], ['leave', 'On leave'], ...(networksOf(clinic).length || q.status === 'away' ? [['away', 'Not on clinic internet']] : [])],
   };
 }
 
@@ -447,7 +455,7 @@ export async function dayDetail(clinic, user, id, date) {
     person: { id: p.id, name: p.name, role: roleOf(p), me }, ...readDay(clinic, d, d.entries),
     recorded: !!row, marked: d.marked === 'leave', onLeave: d.kind === 'leave',
     entries: d.entries.map((e) => ({
-      id: e.id, in: time(e.in), out: time(e.out), missed: e.missed, nextDay: !!e.out && localParts(e.out, tz).date > date,
+      id: e.id, in: time(e.in), out: time(e.out), missed: e.missed, away: e.away === true, nextDay: !!e.out && localParts(e.out, tz).date > date,
       // Where it was done from is for those who look after attendance.
       ...(all ? { from: [e.inDevice && deviceOf(e.inDevice), e.inIp].filter(Boolean).join(' · '), to: [e.outDevice && deviceOf(e.outDevice), e.outIp].filter(Boolean).join(' · ') } : {}),
     })),
@@ -542,8 +550,8 @@ export async function savePlan(t, { clinic, user, ip }, p, date, d, plan, { mark
     const k = e.keep;
     const sameOut = k && k.out === e.end;
     await t.query(
-      `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, out_at, missed_out, in_ip, in_device, out_ip, out_device) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [d.id, p.id, new Date(e.start), e.end ? new Date(e.end) : null, e.missed, k?.inIp ?? null, k?.inDevice ?? null, sameOut ? k.outIp : null, sameOut ? k.outDevice : null],
+      `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, out_at, missed_out, in_ip, in_device, out_ip, out_device, in_away) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [d.id, p.id, new Date(e.start), e.end ? new Date(e.end) : null, e.missed, k?.inIp ?? null, k?.inDevice ?? null, sameOut ? k.outIp : null, sameOut ? k.outDevice : null, k?.away ?? null],
     );
   }
   // A finished day that had no row yet is closed with it, so its hours are kept too.
@@ -589,25 +597,39 @@ export async function correctDay(ctx, id, date, body) {
 }
 
 // ---------------------------------------------------------------- settings (Clinic setup)
-export const settingsJson = (clinic) => ({ on: attendanceOn(clinic), graceMinutes: graceOf(clinic), since: clinic.settings?.attendance?.since ?? null });
+const saved = (clinic) => ({ on: attendanceOn(clinic), graceMinutes: graceOf(clinic), since: clinic.settings?.attendance?.since ?? null, networks: networksOf(clinic) });
+/** `here`: the connection this is asked from, to save it as the clinic's. A support session isn't at the clinic. */
+export const settingsJson = ({ clinic, user, ip }) => ({ ...saved(clinic), here: user.role === 'support' ? null : networkOf(ip) });
 
 const settingsSchema = z.object({
   on: z.boolean({ error: 'Choose on or off' }).optional(),
   graceMinutes: z.coerce.number({ error: 'Enter the minutes' }).int('Use whole minutes').min(0, 'Use 0 to 120 minutes').max(120, 'Use 0 to 120 minutes').optional(),
+  // The connection it is sent from becomes one of the clinic's: nobody has to look up an address.
+  addNetwork: z.literal(true).optional(),
+  removeNetwork: z.string().optional(),
 });
 
 /** Turning it on starts today: no one is absent for the days before, nor for the time it was off. */
-export async function saveSettings({ clinic, user, ip }, body) {
+export async function saveSettings(ctx, body) {
+  const { clinic, user, ip } = ctx;
   const v = parse(settingsSchema, body);
-  const before = settingsJson(clinic);
-  const next = { on: v.on ?? before.on, graceMinutes: v.graceMinutes ?? before.graceMinutes, since: before.since };
+  const before = saved(clinic);
+  const { here } = settingsJson(ctx);
+  const networks = before.networks.filter((n) => n !== v.removeNetwork);
+  if (v.addNetwork) {
+    if (!here) throw new HttpError(409, 'NO_NETWORK', 'This connection can’t be saved. Open this page at the clinic.');
+    if (!networks.includes(here)) networks.push(here);
+    if (networks.length > MAX_NETWORKS) throw new HttpError(409, 'TOO_MANY_NETWORKS', `Up to ${MAX_NETWORKS} connections. Remove one that isn’t used any more.`);
+  }
+  const next = { on: v.on ?? before.on, graceMinutes: v.graceMinutes ?? before.graceMinutes, since: before.since, networks };
   const today = clinicToday(clinic);
   // The days it was on are closed before it goes off.
   if (before.on && !next.on) await closeDays(clinic);
   const starts = next.on && !before.on;
   if (starts) next.since = today;
-  const changed = [before.on !== next.on && `Attendance ${next.on ? 'on' : 'off'}`, before.graceMinutes !== next.graceMinutes && `Late after ${next.graceMinutes} minutes`].filter(Boolean);
-  if (!changed.length) return { ...next, changed };
+  const changed = [before.on !== next.on && `Attendance ${next.on ? 'on' : 'off'}`, before.graceMinutes !== next.graceMinutes && `Late after ${next.graceMinutes} minutes`,
+    ...networks.filter((n) => !before.networks.includes(n)).map((n) => `Clinic internet ${n} added`), ...before.networks.filter((n) => !networks.includes(n)).map((n) => `Clinic internet ${n} removed`)].filter(Boolean);
+  if (!changed.length) return { ...next, here, changed };
   await tx(async (t) => {
     await t.query(
       `UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{attendance}', $2::jsonb), updated_at = now(),
@@ -616,5 +638,5 @@ export async function saveSettings({ clinic, user, ip }, body) {
     );
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'clinic.updated', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, ip, meta: { section: 'Attendance', changed } }, t);
   });
-  return { ...next, changed };
+  return { ...next, here, changed };
 }

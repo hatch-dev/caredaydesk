@@ -96,7 +96,7 @@ function DayDialog({ id, date, edit = false, onClose, onDone }) {
         <Facts rows={[
           ['Expected', day.expected.length ? [hoursText(day.expected), fmtMinutes(day.expectedMinutes)] : null],
           ...day.entries.flatMap((e, i) => [
-            [day.entries.length > 1 ? `Check-in ${i + 1}` : 'Check-in', [e.in, e.from]],
+            [day.entries.length > 1 ? `Check-in ${i + 1}` : 'Check-in', [e.in, [e.away && 'Not on clinic internet', e.from].filter(Boolean).join(' · ')]],
             [day.entries.length > 1 ? `Check-out ${i + 1}` : 'Check-out', [e.out ? `${e.out}${e.nextDay ? ' the next day' : ''}` : e.missed ? 'Missing' : 'Still working', e.to]],
           ]),
           ['Worked', day.entries.length ? fmtMinutes(day.workedMinutes) : null],

@@ -15,6 +15,7 @@ export function DayStatus({ d }) {
     <span className="op-badges">
       {!only && <span className={`badge ${d.status === 'not_in' ? (d.overdue ? 'warn' : 'muted') : TONE[d.status]}`}>{d.statusLabel}</span>}
       {d.late > 0 && <span className="badge warn">Late {fmtMinutes(d.late)}</span>}
+      {d.away && <span className="badge warn">Not on clinic internet</span>}
       {d.early > 0 && <span className="badge warn">Left {fmtMinutes(d.early)} early</span>}
     </span>
   );

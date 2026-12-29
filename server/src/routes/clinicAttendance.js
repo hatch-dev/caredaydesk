@@ -27,7 +27,7 @@ router.get('/attendance/requests', async (req, res) => res.json(await waitingReq
 router.post('/attendance/requests', async (req, res) => res.json(await askCorrection(ctx(req), req.body)));
 router.post('/attendance/requests/:id/decide', async (req, res) => res.json(await decideRequest(ctx(req), req.params.id, req.body)));
 router.post('/attendance/requests/:id/withdraw', async (req, res) => res.json(await withdrawRequest(ctx(req), req.params.id)));
-router.get('/attendance/settings', requireSetupRole, async (req, res) => res.json(settingsJson(req.now)));
+router.get('/attendance/settings', requireSetupRole, async (req, res) => res.json(settingsJson(ctx(req))));
 router.put('/attendance/settings', requireSetupRole, async (req, res) => res.json(await saveSettings(ctx(req), req.body)));
 router.get('/attendance/people/:userId', async (req, res) => res.json(await personMonth(req.now, req.clinicUser, req.params.userId === 'me' ? req.clinicUser.id : req.params.userId, req.query)));
 router.get('/attendance/people/:userId/days/:day', async (req, res) => res.json(await dayDetail(req.now, req.clinicUser, req.params.userId, req.params.day)));

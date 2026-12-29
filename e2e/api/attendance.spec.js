@@ -1,5 +1,6 @@
 // Staff attendance: every role checks in and out, what each day comes to, closing days, who sees and corrects whom,
-// working hours and leave for every role, turning it on and off, correction requests, the morning's alerts and the report.
+// working hours and leave for every role, turning it on and off, correction requests, the morning's alerts, the report, and
+// check-ins from another connection than the clinic's.
 import { execFileSync } from 'node:child_process';
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
@@ -25,9 +26,9 @@ const TZ = 'Asia/Kolkata';
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('en-CA', { timeZone: TZ });
 const at = (n, time) => new Date(`${day(n)}T${time}:30+05:30`);
 const WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [{ from: '09:00', to: '18:00' }]]));
-async function call(role, method, path, body, slug = C.slug) {
+async function call(role, method, path, body, slug = C.slug, from = null) {
   const res = await fetch(`${E2E.apiUrl}/api/clinic/${slug}${path}`, {
-    method, headers: { Cookie: `cdd_clinic=${tokens[role]}`, 'X-Requested-With': 'caredaydesk', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body),
+    method, headers: { Cookie: `cdd_clinic=${tokens[role]}`, 'X-Requested-With': 'caredaydesk', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0', ...(from ? { 'X-Forwarded-For': from } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body),
   });
   return { status: res.status, json: await res.json().catch(() => null) };
 }
@@ -405,4 +406,59 @@ test('the report adds up to the records, needs its own permission, and is logged
   // The category appears where attendance is kept, and not elsewhere.
   expect((await get('nurse', '/notifications/settings')).categories.map((x) => x.key)).toContain('attendance');
   expect(ok(await call('other', 'GET', '/notifications/settings', null, OTHER.slug)).categories.map((x) => x.key)).not.toContain('attendance');
+});
+
+test('a check-in from another connection than the clinic’s is marked, never blocked', async () => {
+  await startedAgo(1);
+  const CLINIC = '203.0.113.7';
+  const V6 = '2001:db8:10:20:aaaa::1';
+  const MOBILE = '198.51.100.44';
+  const inFrom = async (role, ip) => { ok(await call(role, 'POST', '/attendance/check-in', null, C.slug, ip)); return dayOf('owner', role, 0); };
+  const set = (role, body, ip) => call(role, 'PUT', '/attendance/settings', body, C.slug, ip);
+
+  // Nothing saved yet: nothing to compare with.
+  expect((await inFrom('lab', MOBILE)).away).toBe(false);
+  expect((await get('owner', '/attendance/records')).statuses.map(([k]) => k)).not.toContain('away');
+
+  expect((await set('reception', { addNetwork: true }, CLINIC)).status).toBe(403);
+  expect(ok(await call('owner', 'GET', '/attendance/settings', null, C.slug, CLINIC))).toMatchObject({ networks: [], here: CLINIC });
+  expect(ok(await set('owner', { addNetwork: true }, CLINIC)).networks).toEqual([CLINIC]);
+  expect(ok(await set('manager', { addNetwork: true }, CLINIC)).networks).toEqual([CLINIC]);
+  expect(ok(await set('manager', { addNetwork: true }, V6)).networks).toEqual([CLINIC, '2001:db8:10:20::/64']);
+
+  expect((await inFrom('nurse', CLINIC)).away).toBe(false);
+  // Another device on the same IPv6 connection.
+  expect((await inFrom('finance', '2001:db8:10:20:bbbb::9')).away).toBe(false);
+  const marked = await inFrom('reception', MOBILE);
+  expect(marked).toMatchObject({ away: true, status: 'working', entries: [{ away: true }] });
+  expect(marked.entries[0].from).toContain(MOBILE);
+  // They see the mark on their own day, without the address.
+  const own = await dayOf('reception', 'reception', 0);
+  expect(own.away).toBe(true);
+  expect(own.entries[0].from).toBeUndefined();
+
+  const today = (await get('owner', '/attendance/today')).rows;
+  expect(today.filter((r) => r.away).map((r) => r.person.id)).toEqual([ids.reception]);
+  const list = await get('owner', '/attendance/records?status=away');
+  expect(list.statuses.map(([k]) => k)).toContain('away');
+  expect(list.rows.map((r) => r.person.id)).toEqual([ids.reception]);
+
+  // Correcting the check-out keeps the mark; a check-in time entered by hand has none.
+  await q("UPDATE attendance_entries SET in_at = in_at - interval '1 minute' WHERE clinic_user_id = $1", [ids.reception]);
+  ok(await call('reception', 'POST', '/attendance/check-out'));
+  const [e] = (await dayOf('owner', 'reception', 0)).entries;
+  const more = await fix('owner', 'reception', 0, { entries: [{ in: e.in, out: e.in }] });
+  expect(ok(more).away).toBe(true);
+
+  // Removing a connection doesn't change what was marked, and stops the marking when none is left.
+  ok(await set('owner', { removeNetwork: '2001:db8:10:20::/64' }));
+  expect(ok(await set('owner', { removeNetwork: CLINIC })).networks).toEqual([]);
+  expect((await dayOf('owner', 'reception', 0)).away).toBe(true);
+  expect((await inFrom('custom', MOBILE)).away).toBe(false);
+  // Late minutes saved on their own keep the connections, and there are at most five.
+  for (let i = 1; i <= 5; i++) ok(await set('owner', { addNetwork: true }, `203.0.113.${i}`));
+  expect((await set('owner', { addNetwork: true }, '203.0.113.6')).status).toBe(409);
+  expect(ok(await set('owner', { graceMinutes: 12 })).networks).toHaveLength(5);
+  const rows = await q(`SELECT meta->'changed'->>0 AS t FROM audit_log WHERE clinic_id = $1 AND meta->>'section' = 'Attendance'`, [c.clinicId]);
+  expect(rows.map((r) => r.t)).toEqual(expect.arrayContaining([`Clinic internet ${CLINIC} added`, `Clinic internet ${CLINIC} removed`]));
 });

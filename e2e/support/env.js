@@ -68,6 +68,7 @@ export const SERVER_ENV = {
   CLINIC_APP_URL: E2E.webUrl,
   ROOT_DOMAIN: '', // as when running locally: clinics are at CLINIC_APP_URL/clinic/<slug>
   SECURITY_ALERT_EMAIL,
+  TRUST_PROXY: '1', // the attendance tests say where a check-in comes from with X-Forwarded-For
   SMTP_HOST: '', // emails go to OUTBOX_DIR, where the tests read reset links
   OUTBOX_DIR,
   SMS_PROVIDER: 'dev-log',

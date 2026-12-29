@@ -1,6 +1,7 @@
 // Staff attendance in the browser: turned on in Clinic setup, a nurse checks in and out on the Dashboard, the owner sees
 // who is in, corrects a day, and sets someone's hours; the nurse asks for a correction and the owner accepts it; the
-// report with its files; the question when signing out. Phone, tablet and computer sizes.
+// report with its files; the clinic's internet connection saved and a check-in from another one marked; the question when
+// signing out. Phone, tablet and computer sizes.
 import fs from 'node:fs';
 import { test, expect } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
@@ -154,6 +155,31 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
     };
     expect(await file('Export CSV')).toContain('QA nurse,Nurse / assistant,1,1,0,0,0,0,0,9.08,9');
     expect(await file('Day by day CSV')).toContain(`${day},QA nurse,Nurse / assistant,09:00–18:00,09:00–18:05,9.08,Present,,`);
+  });
+
+  await test.step('the clinic’s internet is saved, and a check-in from elsewhere is marked', async () => {
+    await page.goto(url('setup/modules'));
+    await page.getByRole('button', { name: /^Save this connection/ }).click();
+    await expect(page.getByRole('list', { name: 'Clinic internet' })).toContainText('you are on it now');
+    await expect(page.getByRole('button', { name: /^(Save|Add) this connection/ })).toHaveCount(0);
+    await shot(page, 'internet.png');
+    await fitsAt(page);
+    await nurse.goto(url('dashboard'));
+    await card(nurse).getByRole('button', { name: 'Check out' }).click();
+    await nurse.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.44' });
+    await card(nurse).getByRole('button', { name: 'Check in again' }).click();
+    await expect(card(nurse)).toContainText('Working since');
+    await nurse.setExtraHTTPHeaders({});
+    await page.goto(url('attendance?tab=records&status=away'));
+    const row = page.locator('.pk-table tbody tr');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Not on clinic internet');
+    await shot(page, 'elsewhere.png');
+    await fitsAt(page);
+    await row.getByRole('button').click();
+    await expect(page.getByRole('dialog')).toContainText('198.51.100.44');
+    await page.screenshot({ path: test.info().outputPath('elsewhere-day.png') });
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
   });
 
   await test.step('signing out while checked in asks about checking out', async () => {

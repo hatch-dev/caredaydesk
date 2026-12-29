@@ -45,6 +45,18 @@ function AttendanceRow() {
             {minutes !== null && minutes !== String(data.graceMinutes) && <button type="submit" className="btn sm primary" disabled={busy}>Save</button>}
           </form>
         )}
+        {data.on && user.canManageSetup && (
+          <div className="at-net">
+            <b>Clinic internet</b>
+            <p>{data.networks.length ? 'Check-ins from any other connection are marked, never blocked.' : 'Save it at the clinic, on its own internet. Check-ins from any other connection are then marked, never blocked.'}</p>
+            {data.networks.length > 0 && (
+              <ul aria-label="Clinic internet">
+                {data.networks.map((n) => <li key={n}><span>{n}{n === data.here && <span className="muted"> · you are on it now</span>}</span><button type="button" className="linklike" disabled={busy} aria-label={`Remove ${n}`} onClick={() => save({ removeNetwork: n })}>Remove</button></li>)}
+              </ul>
+            )}
+            {data.here && !data.networks.includes(data.here) && <button type="button" className="btn sm" disabled={busy} onClick={() => save({ addNetwork: true })}>{data.networks.length ? 'Add this connection' : 'Save this connection'} ({data.here})</button>}
+          </div>
+        )}
         {said && <p className={said.ok ? 'small' : 'error small'} role="status">{said.text}</p>}
       </div>
       {user.canManageSetup && <button type="button" className={`btn sm${data.on ? '' : ' primary'}`} disabled={busy} onClick={flip} aria-label={`Turn ${data.on ? 'off' : 'on'} Attendance`}>{data.on ? 'Turn off' : 'Turn on'}</button>}
