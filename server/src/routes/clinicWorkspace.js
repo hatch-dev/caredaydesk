@@ -40,8 +40,10 @@ import auditRoutes from './clinicAudit.js';
 import notificationRoutes from './clinicNotifications.js';
 import portalRoutes from './clinicPortals.js';
 import taskRoutes from './clinicTasks.js';
+import attendanceRoutes from './clinicAttendance.js';
 import { moduleOn, MODULES } from '../lib/records.js';
 import { saveModules } from '../services/modules.js';
+import { attendanceOn } from '../services/attendance.js';
 import { approvalsWaiting } from '../services/expenses.js';
 import { changeMyPassword, myProfile, saveMyMobile, signOutOthers } from '../services/myProfile.js';
 
@@ -83,8 +85,8 @@ router.get('/meta', async (req, res) => {
     timezone: c.timezone,
     country: c.country,
     clinicalRecords: clinicalRecordsOn(c),
-    // The Lab, Pharmacy and Expenses parts of the workspace that are on.
-    modules: Object.fromEntries(MODULES.map((m) => [m.key, moduleOn(c, m.key)])),
+    // The Lab, Pharmacy, Expenses and Attendance parts of the workspace that are on.
+    modules: { ...Object.fromEntries(MODULES.map((m) => [m.key, moduleOn(c, m.key)])), attendance: attendanceOn(c) },
     idleMinutes: idleMinutesOf(c),
   });
 });
@@ -141,6 +143,7 @@ router.use(auditRoutes);
 router.use(notificationRoutes);
 router.use(portalRoutes);
 router.use(taskRoutes);
+router.use(attendanceRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);

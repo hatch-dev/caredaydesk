@@ -475,13 +475,29 @@ export async function listPractitioners(clinicId) {
   return rows.map((u) => ({ id: u.id, name: u.name, practitionerType: u.practitioner_type, status: u.status, schedule: u.weekly_schedule }));
 }
 
+/**
+ * Someone's weekly hours. A practitioner's are what patients can book (weekly_schedule): inside the opening hours, with
+ * rooms. Everyone else's are for attendance only (work_hours), and may start before the clinic opens.
+ */
 export async function saveSchedule({ clinic, user, ip }, practitionerId, body) {
   const p = (
-    await query(`SELECT id, name, weekly_schedule FROM clinic_users WHERE id = $1 AND clinic_id = $2 AND is_practitioner AND status <> 'disabled'`, [
+    await query(`SELECT id, name, is_practitioner, weekly_schedule, work_hours FROM clinic_users WHERE id = $1 AND clinic_id = $2 AND status <> 'disabled'`, [
       practitionerId, clinic.id,
     ])
   ).rows[0];
-  if (!p) throw new HttpError(404, 'NOT_FOUND', "That practitioner doesn't exist.");
+  if (!p) throw new HttpError(404, 'NOT_FOUND', "That person isn't on this clinic's staff.");
+  if (!p.is_practitioner) {
+    const { week, fields } = checkWeek(body?.schedule);
+    if (!Object.keys(fields).length && !openDays(week)) fields._ = 'Add working hours on at least one day';
+    if (Object.keys(fields).length) throw validationError(fields);
+    const changed = changedDaysOf(p.work_hours, week).map((d) => DAY_LABEL[d]);
+    if (!changed.length) return { changed: [] };
+    await tx(async (t) => {
+      await t.query('UPDATE clinic_users SET work_hours = $2 WHERE id = $1', [p.id, week]);
+      await logChange(t, { clinic, user, ip, section: `Working hours of ${p.name}`, changed: changed.join(', ') });
+    });
+    return { changed };
+  }
   if (!clinic.opening_hours) throw new HttpError(409, 'NO_HOURS', 'Set the clinic’s opening hours first.');
   const { week, fields } = checkWeek(body?.schedule, { withRoom: true });
   checkWithinHours(week, clinic.opening_hours, fields);

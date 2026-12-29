@@ -24,13 +24,13 @@ const requireAudit = (user) => {
 // ---------------------------------------------------------------- what each action means
 export const AREAS = {
   sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing', stock: 'Medicines and stock',
-  messages: 'Messages', tasks: 'Staff tasks', settings: 'Settings', permissions: 'Staff and permissions',
+  messages: 'Messages', tasks: 'Staff tasks', attendance: 'Attendance', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.form_viewed', 'clinical'], ['patient.', 'patients'],
   ['lab.', 'clinical'], ['prescription.', 'clinical'], ['referral.', 'clinical'], ['medicine.', 'stock'], ['stock.', 'stock'], ['supplier.', 'stock'], ['purchase_order.', 'stock'], ['expense.', 'billing'],
   ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['urgent.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
-  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['task_', 'tasks'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
+  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['attendance.', 'attendance'], ['task_', 'tasks'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
 const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] ?? 'settings';
@@ -40,6 +40,7 @@ const AREA_SQL = `(CASE ${AREA_PREFIX.map(([p, a]) => `WHEN l.action LIKE '${p}%
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 // Workspace, staff, role, sign-in and support-access entries are named in auditLabels.js (the platform admin shows them too).
 const LABELS = {
+  'attendance.corrected': 'Attendance corrected',
   'visit.addendum': 'Addendum to signed notes', 'invoice.line_added': 'Invoice item added', 'invoice.line_removed': 'Invoice item removed',
   'portal.profile_updated': 'Patient updated their profile',
   'portal.prefs_updated': 'Patient changed contact preferences', 'portal.family_added': 'Patient added a family member',
@@ -145,6 +146,7 @@ export function changeOf(r, cur) {
   if (a.startsWith('staff.') || a.startsWith('role.')) return list(m.changed) || m.role || (m.copiedFrom ? `Copied from ${m.copiedFrom}` : '');
   if (a === 'task.created') return [m.title, `to ${m.to}`, m.patient ? `patient ${m.patient}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
   if (a.startsWith('task.')) return [m.title, m.to ? `for ${m.to}` : null, list(m.changed), m.note ? `note: ${m.note}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
+  if (a === 'attendance.corrected') return `${shortDate(m.day)}: ${m.from} → ${m.to} · reason: ${m.reason}`;
   if (a === 'team.updated') return list(m.changed);
   if (a.startsWith('leave.')) return [m.person, m.leave, m.status === 'approved' ? 'no approval needed' : null, m.note ? `note: ${m.note}` : null, m.was ? `was ${m.was}` : null].filter(Boolean).join(' · ');
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;

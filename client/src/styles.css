@@ -1772,7 +1772,8 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .hours-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .hours-main { display: grid; gap: 16px; min-width: 0; }
 .hours-side { position: sticky; top: 16px; }
-@media (max-width: 1100px) { .hours-layout { grid-template-columns: 1fr; } .hours-side { position: static; } }
+.hours-layout.one { grid-template-columns: minmax(0, 860px); }
+@media (max-width: 1100px) { .hours-layout, .hours-layout.one { grid-template-columns: 1fr; } .hours-side { position: static; } }
 .slots-card .select { width: 100%; margin-top: 12px; }
 .slots-day { margin-top: 12px; font-size: 14px; }
 .slot-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; }
@@ -6035,3 +6036,18 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .tk-h3 { margin: 16px 0 8px; font-size: 15px; }
 .tk-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .tk-history li { padding-left: 12px; border-left: 2px solid var(--border); overflow-wrap: anywhere; }
+
+/* ---- staff attendance: the Dashboard card, the page's filters, correcting a day, the setting ---- */
+.at-card-text { flex: 1 1 200px; min-width: 0; }
+.at-card-text p { margin: 2px 0 0; }
+.at-table td:empty::after { content: '–'; color: var(--text-soft); }
+.at-date { width: 160px; }
+.at-rows { display: grid; gap: 10px; }
+.at-rows .error { display: block; margin-top: 4px; }
+.at-pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+.at-grace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+.at-grace .input { width: 80px; }
+@media (max-width: 700px) {
+  .at-card .btn { flex: 1 1 100%; justify-content: center; }
+  .pk-toolbar .at-date, .pk-toolbar .tk-person { flex: 1 1 140px; width: auto; max-width: none; }
+}

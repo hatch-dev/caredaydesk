@@ -29,6 +29,7 @@ export const NAV = [
     items: [
       { path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true },
       { path: 'tasks', label: 'Tasks', icon: 'listChecks', when: (u) => u.role !== 'support' },
+      { path: 'attendance', label: 'Attendance', icon: 'clipboardCheck', when: (u) => u.role !== 'support', module: 'attendance' },
     ],
   },
   {

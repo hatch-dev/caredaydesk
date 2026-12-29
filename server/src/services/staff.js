@@ -21,6 +21,7 @@ import { DAYS, DAY_LABEL, TIME, minutes } from './clinicWorkspace.js';
 import { UPLOADS_DIR } from '../routes/drafts.js';
 import { assertNoUpcoming } from './affected.js';
 import { assertNoTasks, handOver, openTasksOf } from './taskHandover.js';
+import { attendanceOn, countedOf, endOpen } from './attendance.js';
 import { OFFERED } from '../lib/offered.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
@@ -389,6 +390,13 @@ export async function staffDetail(clinic, id, viewer) {
           }
         : null,
       assists: u.role === 'nurse' ? assists.map((a) => ({ id: a.id, name: a.name, status: a.status })) : null,
+      // Attendance (when the clinic keeps it): the hours they are expected, and whether they can be late or absent.
+      attendance: attendanceOn(clinic)
+        ? {
+            counted: countedOf(u), workDays: workDays((u.is_practitioner ? u.weekly_schedule : u.work_hours) ?? clinic.opening_hours),
+            hoursSet: !!(u.is_practitioner ? u.weekly_schedule : u.work_hours), leave: await upcomingLeave(clinic, u.id),
+          }
+        : null,
     },
     // What the viewer may do to this person (the page shows only these buttons).
     can: {
@@ -402,6 +410,7 @@ export async function staffDetail(clinic, id, viewer) {
       signOut: u.status === 'active' && !isSelf && !ownerOnly && sessions.length > 0,
       editProfile: u.is_practitioner && u.status !== 'disabled' && (isSelf || !ownerOnly),
       editAssists: u.role === 'nurse' && u.status !== 'disabled',
+      attendanceCounted: u.status !== 'disabled' && (viewer.role === 'owner' || (!isSelf && !ownerOnly && !isOwner)),
     },
     ownerOnly,
     deactivationReasons: DEACTIVATION_REASONS,
@@ -415,6 +424,21 @@ function guardOther(u, viewer, what) {
   if (managesClinic(roleRowOf(u)) && viewer.role !== 'owner') {
     throw new HttpError(403, 'OWNER_ONLY', `Only the owner can change the ${what} of someone who manages the clinic.`);
   }
+}
+
+/** Whether someone can be late or absent. The owner decides it for themself and for those who manage the clinic. */
+export async function setAttendanceCounted(ctx, id, body) {
+  const { clinic, user } = ctx;
+  const u = await loadStaff(clinic.id, id);
+  if (user.role !== 'owner') guardOther(u, user, 'attendance');
+  const v = parse(z.object({ counted: z.boolean({ error: 'Choose yes or no' }) }), body ?? {});
+  if (countedOf(u) === v.counted) return { changed: [] };
+  const changed = v.counted ? 'Attendance counted' : 'Attendance not counted';
+  await tx(async (t) => {
+    await t.query('UPDATE clinic_users SET attendance_counted = $2 WHERE id = $1', [u.id, v.counted]);
+    await logStaff(t, ctx, 'staff.updated', u, { changed });
+  });
+  return { changed: [changed] };
 }
 
 /** The account and profile of someone who manages the clinic are the owner's (and their own) to change. */
@@ -589,6 +613,8 @@ export async function deactivate(ctx, id, body) {
     await t.query(`UPDATE clinic_users SET status = 'disabled', deactivated_at = now(), deactivation_reason = $2 WHERE id = $1`, [u.id, reason]);
     // Asked after the change, so a task given to them at the same moment is found too.
     await assertNoTasks(t, clinic, u);
+    // Still checked in to work: their day ends here.
+    await endOpen(t, u.id);
     if (security) {
       await t.query('UPDATE clinic_users SET password_hash = NULL, totp_enabled = false, totp_secret_enc = NULL, totp_last_counter = NULL WHERE id = $1', [u.id]);
       await t.query('DELETE FROM clinic_user_backup_codes WHERE clinic_user_id = $1', [u.id]);
@@ -774,8 +800,8 @@ async function checkLeave(clinic, practitioner, body, exceptId = null) {
       if (minutes(sessions[i].from) < minutes(sessions[i - 1].to)) fields.sessions = `${sessions[i - 1].from}–${sessions[i - 1].to} and ${sessions[i].from}–${sessions[i].to} overlap`;
     }
     if (!sessions.length && !fields.sessions) fields.sessions = 'Add the hours they work on these dates, or choose leave';
-    // The hours must fit the clinic's opening hours on every open day in the range.
-    if (!fields.sessions && !fields.endDate && !fields.startDate) {
+    // Bookable hours must fit the clinic's opening hours on every open day in the range.
+    if (practitioner.is_practitioner && !fields.sessions && !fields.endDate && !fields.startDate) {
       const hours = clinic.opening_hours ?? {};
       let open = 0;
       for (let d = v.startDate; d <= v.endDate && !fields.sessions; d = addDays(d, 1)) {
@@ -804,9 +830,10 @@ async function checkLeave(clinic, practitioner, body, exceptId = null) {
   return v;
 }
 
-async function loadPractitioner(clinic, id) {
+/** Practitioners have hours and leave for their bookings; everyone else only where the clinic keeps attendance. */
+async function loadWorker(clinic, id) {
   const u = await loadStaff(clinic.id, id);
-  if (!u.is_practitioner) throw new HttpError(409, 'NOT_PRACTITIONER', 'Working hours and leave are for practitioners.');
+  if (!u.is_practitioner && !attendanceOn(clinic)) throw new HttpError(409, 'NOT_PRACTITIONER', 'Working hours and leave are for practitioners, unless the clinic keeps attendance.');
   return u;
 }
 
@@ -814,7 +841,7 @@ const leaveSummary = (v) => `${fmtRange(v.startDate, v.endDate)}: ${v.kind === '
 
 export async function addLeave(ctx, id, body) {
   const { clinic, user } = ctx;
-  const p = await loadPractitioner(clinic, id);
+  const p = await loadWorker(clinic, id);
   const v = await checkLeave(clinic, p, body);
   const row = await tx(async (t) => {
     const r = (
@@ -832,7 +859,7 @@ export async function addLeave(ctx, id, body) {
 
 export async function updateLeave(ctx, id, leaveId, body) {
   const { clinic } = ctx;
-  const p = await loadPractitioner(clinic, id);
+  const p = await loadWorker(clinic, id);
   const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE}`, [leaveId, p.id])).rows[0];
   if (!existing) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
   const v = await checkLeave(clinic, p, body, leaveId);
@@ -847,7 +874,7 @@ export async function updateLeave(ctx, id, leaveId, body) {
 
 export async function deleteLeave(ctx, id, leaveId) {
   const { clinic } = ctx;
-  const p = await loadPractitioner(clinic, id);
+  const p = await loadWorker(clinic, id);
   await tx(async (t) => {
     const r = (await t.query(`DELETE FROM clinic_staff_leave WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE} RETURNING to_char(start_date, 'YYYY-MM-DD') AS s, to_char(end_date, 'YYYY-MM-DD') AS e, kind`, [leaveId, p.id])).rows[0];
     if (!r) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
@@ -858,7 +885,7 @@ export async function deleteLeave(ctx, id, leaveId) {
 
 /** The working hours page: weekly hours, the clinic's hours and rooms, the services (for the slot preview), leave. */
 export async function hoursPage(clinic, id) {
-  const p = await loadPractitioner(clinic, id);
+  const p = await loadWorker(clinic, id);
   const services = p.service_ids.length
     ? (await query('SELECT id, name, duration_min, buffer_min FROM clinic_services WHERE clinic_id = $1 AND id = ANY($2) AND is_active ORDER BY created_at, name', [clinic.id, p.service_ids])).rows
     : [];
@@ -866,7 +893,8 @@ export async function hoursPage(clinic, id) {
   return {
     practitioner: {
       id: p.id, name: p.name, displayName: p.display_name || p.name, practitionerLabel: practitionerLabelOf(p),
-      specialtyLabel: specialtiesOf(p).map((k) => SPECIALTY[k]?.label ?? k).join(', ') || null, status: p.status, schedule: p.weekly_schedule,
+      specialtyLabel: specialtiesOf(p).map((k) => SPECIALTY[k]?.label ?? k).join(', ') || null, status: p.status,
+      bookable: p.is_practitioner, roleLabel: roleLabel(p), schedule: p.is_practitioner ? p.weekly_schedule : p.work_hours,
     },
     hours: clinic.opening_hours,
     rooms,

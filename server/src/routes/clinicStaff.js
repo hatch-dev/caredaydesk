@@ -11,7 +11,7 @@ import { upload } from './drafts.js';
 import { loadBookingData, timesOn } from '../services/availability.js';
 import {
   addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, handOverTask, inviteStaff, listStaff, reactivate,
-  removePhoto, resendInvite, seatUsage, sendPasswordReset, setPhoto, signOutEverywhere, staffDetail, staffTasks, transferCandidates, transferOwnership, updateAssists,
+  removePhoto, resendInvite, seatUsage, sendPasswordReset, setAttendanceCounted, setPhoto, signOutEverywhere, staffDetail, staffTasks, transferCandidates, transferOwnership, updateAssists,
   updateLeave, updateProfile,
 } from '../services/staff.js';
 
@@ -99,6 +99,9 @@ router.put('/:id/profile', async (req, res) => {
 });
 router.put('/:id/assists', async (req, res) => {
   res.json(await updateAssists(await ctx(req), req.params.id, req.body));
+});
+router.put('/:id/attendance', async (req, res) => {
+  res.json(await setAttendanceCounted(await ctx(req), req.params.id, req.body));
 });
 // Their upcoming appointments, to move to someone else or cancel before deactivating or a role change (A03.6, A03.7).
 router.get('/:id/upcoming', async (req, res) => {

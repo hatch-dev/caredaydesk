@@ -338,7 +338,7 @@ test('referrals to a colleague and outside, the waiting room, and modules turned
   // Off: hidden and refused, whatever the role; on again with everything there.
   expect((await who.reception.put(at('/modules'), { lab: false })).status).toBe(403);
   ok(await who.owner.put(at('/modules'), { lab: false, pharmacy: false }));
-  expect(ok(await who.lab.get(at('/meta'))).modules).toEqual({ lab: false, pharmacy: false, expenses: true });
+  expect(ok(await who.lab.get(at('/meta'))).modules).toEqual({ lab: false, pharmacy: false, expenses: true, attendance: false });
   expect((await who.lab.get(at('/lab/orders'))).error.code).toBe('MODULE_OFF');
   expect((await who.pharmacy.get(at('/stock'))).status).toBe(404);
   expect((await who.owner.get(at(`/visits/${id}`))).status).toBe(200);

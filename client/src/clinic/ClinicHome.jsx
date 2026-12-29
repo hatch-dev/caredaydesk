@@ -12,6 +12,7 @@ import { TodayBoard } from './desk/Today.jsx';
 import HomeCharts from './HomeCharts.jsx';
 import MyDashboard from './MyDashboard.jsx';
 import TaskBox from './TaskBox.jsx';
+import AttendanceCard from './AttendanceCard.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
 
@@ -148,6 +149,7 @@ export function Dashboard() {
     return (
       <div className="page dashboard-page">
         <Greeting user={user} clinic={info?.clinic ?? { name: '' }} />
+        <AttendanceCard />
         <TaskBox />
         <MyDashboard emergency={<EmergencyCard />} />
       </div>
@@ -165,6 +167,7 @@ export function Dashboard() {
   return (
     <div className="page dashboard-page">
       <Greeting user={user} clinic={clinic} />
+      <AttendanceCard />
       <TaskBox />
 
       {notice && (

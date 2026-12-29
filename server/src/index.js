@@ -5,6 +5,7 @@ import { startMessageScheduler } from './services/messages.js';
 import { startDaySummaryScheduler } from './services/daySummary.js';
 import { startDailyNotifications } from './services/dailyNotifications.js';
 import { startTaskAlerts } from './services/taskAlerts.js';
+import { startAttendanceClose } from './services/attendanceClose.js';
 import { startLive, stopLive } from './services/live.js';
 
 const app = createApp();
@@ -27,6 +28,7 @@ startMessageScheduler();
 startDaySummaryScheduler();
 startDailyNotifications();
 startTaskAlerts();
+startAttendanceClose();
 startLive();
 
 const shutdown = () => {

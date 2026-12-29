@@ -92,6 +92,10 @@ export const PERMISSIONS = [
     group: 'Admin',
     items: [
       { key: 'reports.view', label: 'Reports and exports', hint: 'Numbers and downloads', kind: 'scope', options: SCOPE('Own only'), sensitive: true },
+      {
+        key: 'attendance.staff', label: 'Staff attendance', hint: 'Everyone checks in and out and sees their own. Nobody corrects their own times, except the owner', kind: 'level',
+        options: [{ value: 'none', label: 'Own only' }, { value: 'view', label: 'See everyone' }, { value: 'manage', label: 'See and correct everyone' }],
+      },
       { key: 'setup.manage', label: 'Clinic setup, staff and roles', hint: 'Prices, hours, inviting staff, these permissions', kind: 'bool' },
       { key: 'audit.view', label: 'Audit log and privacy requests', hint: 'Patient data download and account closing', kind: 'bool', sensitive: true },
     ],
@@ -115,7 +119,7 @@ export const SYSTEM_ROLES = [
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
-      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all',
+      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all', 'attendance.staff': 'manage',
     },
   },
   {

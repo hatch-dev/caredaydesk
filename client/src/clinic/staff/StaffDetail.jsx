@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
-import { Badge, ErrorBox, Loading, Modal } from '../../components/ui.jsx';
+import { Badge, Checkbox, ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { fmtDate } from '../../format.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Avatar, Crumbs, StatusBadge, fmtSeen, inviteSentText } from './staffKit.jsx';
@@ -105,6 +105,29 @@ function AssistsDialog({ s, onClose, onDone }) {
 }
 
 const bookingText = (p) => (p.showOnline ? 'On · shown on the patient booking page' : 'Off · not on the patient booking page');
+
+/** Attendance: the hours they are expected, whether they can be late or absent, and their records. */
+function AttendanceCard({ s, can, act, action }) {
+  const { api, to, user } = useClinic();
+  const a = s.attendance;
+  const level = user.permissions?.['attendance.staff'];
+  return (
+    <section className="card staff-card" aria-labelledby="attendance-title">
+      <h2 id="attendance-title">Attendance</h2>
+      <dl className="staff-facts">
+        <Fact label="Working hours">{[a.workDays, a.hoursSet ? null : 'Clinic hours', leaveLine(a)].filter(Boolean).join(' · ') || <span className="warn-text">Not set yet</span>}</Fact>
+      </dl>
+      <div className="mt-12">
+        <Checkbox
+          checked={a.counted} disabled={!can.attendanceCounted || !!act.busy} title="Can be late or absent" desc="Off: they can still check in, and are never marked."
+          onChange={(counted) => action('counted', () => api(`/staff/${s.id}/attendance`, { method: 'PUT', body: { counted } }), null)}
+        />
+      </div>
+      {!s.isPractitioner && s.status !== 'disabled' && <Link to={to(`staff/${s.id}/hours`)} className="btn sm mt-12">Working hours and leave</Link>}
+      {(level === 'view' || level === 'manage') && s.status !== 'invited' && <p className="staff-side-link"><Link to={to(`attendance?tab=records&person=${s.id}`)}>View their attendance</Link></p>}
+    </section>
+  );
+}
 
 function leaveLine(p) {
   const next = p.leave[0];
@@ -282,6 +305,8 @@ export default function StaffDetail() {
             )}
             {can.auditLog && s.status !== 'invited' && <p className="staff-side-link"><Link to={to(`audit?who=${s.id}`)}>View their activity in the audit log</Link></p>}
           </section>
+
+          {s.attendance && <AttendanceCard s={s} can={can} act={act} action={action} />}
 
           {s.assists && (
             <section className="card staff-card" aria-labelledby="assists-title">

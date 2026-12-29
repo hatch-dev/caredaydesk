@@ -120,7 +120,7 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
 }
 
 /** Sessions cut to a holiday's shorter hours; none when the clinic is closed. */
-function clip(sessions, holiday) {
+export function clip(sessions, holiday) {
   if (!holiday) return sessions;
   if (!holiday.open_from) return [];
   const a = mins(holiday.open_from);

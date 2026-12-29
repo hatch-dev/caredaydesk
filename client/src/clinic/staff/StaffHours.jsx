@@ -1,5 +1,6 @@
-// A practitioner's working hours and leave: the weekly hours (inside the clinic's opening hours), leave or changed
-// hours on given dates, and a preview of the slots patients would see on an example day.
+// Someone's working hours and leave: the weekly hours, leave or changed hours on given dates. For practitioners the hours
+// are inside the clinic's opening hours, with rooms and a preview of the slots patients would see on an example day; for
+// everyone else they are what attendance expects.
 import { useEffect, useMemo, useState } from 'react';
 import OutsideList from '../OutsideList.jsx';
 import { Link, useParams } from 'react-router';
@@ -109,7 +110,7 @@ function SlotsPreview({ practitionerId, week, leave, holidays = [], services, to
   );
 }
 
-function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
+function LeaveDialog({ practitionerId, bookable, entry, today, onClose, onSaved }) {
   const { api } = useClinic();
   const [kind, setKind] = useState(entry?.kind ?? 'leave');
   const [startDate, setStart] = useState(entry?.startDate ?? today);
@@ -145,7 +146,7 @@ function LeaveDialog({ practitionerId, entry, today, onClose, onSaved }) {
           <legend className="sr-only">Type</legend>
           <label className={`role-choice${kind === 'leave' ? ' on' : ''}`}>
             <input type="radio" name="kind" checked={kind === 'leave'} onChange={() => setKind('leave')} />
-            <span className="role-choice-text"><b>Leave</b><span>Not bookable on these dates.</span></span>
+            <span className="role-choice-text"><b>Leave</b><span>{bookable ? 'Not bookable on these dates.' : 'Not expected on these dates.'}</span></span>
           </label>
           <label className={`role-choice${kind === 'hours' ? ' on' : ''}`}>
             <input type="radio" name="kind" checked={kind === 'hours'} onChange={() => setKind('hours')} />
@@ -218,7 +219,7 @@ function Hours({ data, onLeave, onOutside }) {
   const total = DAY_KEYS.reduce((n, d) => n + dayMinutes(week[d]), 0);
   // A room per session is rarely needed: its menus show only when asked for (or when a session already has one).
   const [byRoom, setByRoom] = useState(() => anyRoom(initial));
-  const rooms = data.rooms.length && byRoom ? data.rooms : undefined;
+  const rooms = p.bookable && data.rooms.length && byRoom ? data.rooms : undefined;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -231,7 +232,7 @@ function Hours({ data, onLeave, onOutside }) {
 
   return (
     <>
-      <div className="hours-layout">
+      <div className={`hours-layout${p.bookable ? '' : ' one'}`}>
         <div className="hours-main">
           <form id="hours-form" onSubmit={submit} noValidate>
             <section className="card staff-card hours-card" aria-labelledby="weekly-title">
@@ -242,9 +243,9 @@ function Hours({ data, onLeave, onOutside }) {
                 </button>
               </div>
               <p className="staff-card-sub">Repeats every week. Untick a day for a day off; the gap between two sessions is a break.</p>
-              {!p.schedule && <div className="alert info mb-12" role="note">Working the clinic’s opening hours. Change what differs and save.</div>}
+              {!p.schedule && data.hours && <div className="alert info mb-12" role="note">Working the clinic’s opening hours. Change what differs and save.</div>}
               <WeekEditor id="weekly-hours" days={meta.days} value={week} onChange={setWeek} errors={errors} rooms={rooms} limits={data.hours} compact />
-              {data.rooms.length > 0 && (
+              {p.bookable && data.rooms.length > 0 && (
                 <label className="check mt-12">
                   <input
                     type="checkbox"
@@ -282,7 +283,7 @@ function Hours({ data, onLeave, onOutside }) {
                     <tr key={l.id}>
                       <td className="nowrap">{fmtRange(l.startDate, l.endDate)}{l.note && <div className="meta">{l.note}</div>}</td>
                       <td>{l.kind === 'leave' ? 'Leave' : 'Changed hours'}</td>
-                      <td className="muted">{l.kind === 'leave' ? 'Not bookable' : `${l.sessions.map(span).join(', ')} only`}</td>
+                      <td className="muted">{l.kind === 'leave' ? (p.bookable ? 'Not bookable' : 'Not expected') : `${l.sessions.map(span).join(', ')} only`}</td>
                       <td className="staff-action act">
                         <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>
                       </td>
@@ -295,14 +296,17 @@ function Hours({ data, onLeave, onOutside }) {
             )}
           </section>
         </div>
-        <aside className="hours-side">
-          <SlotsPreview practitionerId={p.id} dirty={dirty} week={week} leave={data.leave} holidays={data.holidays} services={data.services} today={data.today} />
-        </aside>
+        {p.bookable && (
+          <aside className="hours-side">
+            <SlotsPreview practitionerId={p.id} dirty={dirty} week={week} leave={data.leave} holidays={data.holidays} services={data.services} today={data.today} />
+          </aside>
+        )}
       </div>
 
       {dialog && (
         <LeaveDialog
           practitionerId={p.id}
+          bookable={p.bookable}
           entry={dialog.id ? dialog : null}
           today={data.today}
           onClose={() => setDialog(null)}
@@ -327,10 +331,10 @@ export default function StaffHours({ own = false }) {
       <div className="page-head">
         <div>
           <h1>{own ? 'My hours and leave' : 'Working hours and leave'}</h1>
-          <p className="sub">{[p.displayName, p.specialtyLabel].filter(Boolean).join(' · ')}{p.status === 'invited' ? ' · invite not accepted yet' : ''}</p>
+          <p className="sub">{[p.displayName, p.bookable ? p.specialtyLabel : p.roleLabel].filter(Boolean).join(' · ')}{p.status === 'invited' ? ' · invite not accepted yet' : ''}</p>
         </div>
       </div>
-      {!data.hours ? (
+      {!data.hours && p.bookable ? (
         <div className="card empty-state">
           <span className="empty-icon" aria-hidden="true"><Icon name="clock" size={22} /></span>
           <h2>Set the clinic’s opening hours first</h2>
