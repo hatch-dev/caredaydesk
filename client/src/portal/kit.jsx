@@ -246,7 +246,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </header>
       <div className="pt-hero">
-        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? 'has-steps' : 'no-steps'} ${back ? 'has-back' : ''}`}>
+        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? 'has-steps' : 'no-steps'}`}>
         {step && (
           <div className="pt-steps">
             <ol className="pt-bar" aria-hidden="true">
@@ -279,7 +279,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
       <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${isWide ? 'wide' : ''}`}>
         {banner}
         {aside || bookingStep ? (
-          <div className="pt-layout">
+          <div className={`pt-layout ${step === 1 ? 'first-step' : ''}`}>
             <aside className="pt-aside" aria-label="Your booking">
               <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
               {aside || (
