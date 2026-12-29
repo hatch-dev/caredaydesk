@@ -142,7 +142,7 @@ export async function getPrescription(ctx, id) {
   const today = clinicToday(clinic);
   const give = dispenses(user) && moduleOn(clinic, 'pharmacy') && x.status === 'active' && ['waiting', 'partial'].includes(x.dispense_status);
   const [items, outs, patient] = await Promise.all([
-    query('SELECT i.*, m.name AS listed, m.unit FROM prescription_items i LEFT JOIN medicines m ON m.id = i.medicine_id WHERE i.prescription_id = $1 ORDER BY i.sort', [x.id]),
+    query('SELECT i.*, m.name AS listed, m.generic_name, m.unit FROM prescription_items i LEFT JOIN medicines m ON m.id = i.medicine_id WHERE i.prescription_id = $1 ORDER BY i.sort', [x.id]),
     query(
       `SELECT di.*, d.dispensed_at, d.note, coalesce(u.display_name, u.name) AS by_name, m.name, m.unit, b.batch_no, b.expires_on FROM dispense_items di JOIN dispenses d ON d.id = di.dispense_id
          JOIN medicines m ON m.id = di.medicine_id JOIN stock_batches b ON b.id = di.batch_id LEFT JOIN clinic_users u ON u.id = d.dispensed_by WHERE d.prescription_id = $1 ORDER BY d.dispensed_at, m.name`,
@@ -152,8 +152,8 @@ export async function getPrescription(ctx, id) {
   ]);
   // A medicine typed by hand is matched to the list by its exact name.
   const names = items.rows.filter((i) => !i.medicine_id).map((i) => i.medicine.toLowerCase());
-  const byName = give && names.length ? (await query('SELECT id, name, unit FROM medicines WHERE clinic_id = $1 AND is_active AND lower(name) = ANY($2)', [clinic.id, names])).rows : [];
-  const chosen = (i) => (i.medicine_id ? { id: i.medicine_id, name: i.listed, unit: i.unit } : byName.find((m) => m.name.toLowerCase() === i.medicine.toLowerCase()) ?? null);
+  const byName = give && names.length ? (await query('SELECT id, name, generic_name AS "genericName", unit FROM medicines WHERE clinic_id = $1 AND is_active AND lower(name) = ANY($2)', [clinic.id, names])).rows : [];
+  const chosen = (i) => (i.medicine_id ? { id: i.medicine_id, name: i.listed, genericName: i.generic_name, unit: i.unit } : byName.find((m) => m.name.toLowerCase() === i.medicine.toLowerCase()) ?? null);
   const batches = give ? await batchesOf(clinic, items.rows.map((i) => chosen(i)?.id).filter(Boolean), today) : [];
   await log(undefined, ctx, 'prescription.viewed', x);
   return {

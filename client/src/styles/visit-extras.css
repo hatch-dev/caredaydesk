@@ -7,7 +7,8 @@
 .rx-chip:hover, .rx-chip-x:hover { border-color: var(--primary); color: var(--primary); }
 .rx-chip-wrap .rx-chip:not(:last-child) { border-radius: 999px 0 0 999px; }
 .rx-chip-x { border-left: 0; border-radius: 0 999px 999px 0; padding: 0 10px 0 6px; }
-.cs-rx li.rx-clash { border-color: var(--danger); }
+.cs-rx li.rx-clash, .op-disp.rx-clash { border-color: var(--danger); }
+.op-disp > .rx-clash-text { margin-top: 8px; }
 .rx-clash-text { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 13px; font-weight: 600; }
 .rx-save-set { justify-self: start; margin-top: 10px; }
 .letter-body { white-space: pre-wrap; }

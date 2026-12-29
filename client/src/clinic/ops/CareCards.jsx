@@ -168,12 +168,20 @@ const RX_USUAL = {
   frequency: ['Once a day', 'Twice a day', '3 times a day', '4 times a day', 'Every 6 hours', 'Every 8 hours', 'At night', 'In the morning', 'When needed'],
   instructions: ['After food', 'Before food', 'With food', 'On an empty stomach', 'At bedtime', 'Apply on the skin'],
 };
-/** What the record says the patient reacts to, and the entry that names this medicine. */
+/** What the record says the patient reacts to. */
 export const allergiesOf = (alerts = []) => alerts.filter((a) => /^allerg/i.test(a));
-const clashOf = (medicine, allergies) => {
-  const words = medicine.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
-  return allergies.find((a) => words.some((w) => a.toLowerCase().includes(w)));
+const wordsOf = (s) => s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
+/**
+ * The allergy that names this medicine, by any of its names (written, on the list, generic). Only names are compared:
+ * a related medicine, such as amoxicillin for a penicillin allergy, isn't found.
+ */
+export const clashOf = (names, allergies) => {
+  const own = names.filter(Boolean).flatMap(wordsOf);
+  return allergies.find((a) => wordsOf(a.replace(/^allerg\w*:?\s*/i, '')).some((x) => own.some((w) => x.includes(w) || w.includes(x))));
 };
+export function ClashNote({ clash }) {
+  return clash ? <p className="rx-clash-text" role="alert">Check first. The record says: {clash}</p> : null;
+}
 
 /**
  * The rows of a prescription. Medicines on the clinic's list, and those the practitioner has written before (`known`), are
@@ -196,7 +204,7 @@ export function RxRows({ rows, routes = [], errors, onChange, locked = false, kn
     <>
     <ol className="cs-rx">
       {rows.map((r, i) => {
-        const clash = clashOf(r.medicine ?? '', allergies);
+        const clash = clashOf([r.medicine], allergies);
         return (
         // eslint-disable-next-line react/no-array-index-key
         <li key={i} className={clash ? 'rx-clash' : undefined}>
@@ -216,7 +224,7 @@ export function RxRows({ rows, routes = [], errors, onChange, locked = false, kn
                 </div>
               );
             })}
-            {clash && <p className="rx-clash-text" role="alert">Check first. The record says: {clash}</p>}
+            <ClashNote clash={clash} />
           </div>
           {!locked && <button type="button" className="btn sm cs-rx-x" aria-label={`Remove medicine ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>×</button>}
         </li>

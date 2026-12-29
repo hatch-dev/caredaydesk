@@ -10,7 +10,8 @@ import { ListTable } from '../pageKit.jsx';
 import { CardTitle, FieldError } from '../visit/visitKit.jsx';
 import { Ask, Facts, PageHead, RxStatus, Said, shortDay, useAct, useWhen } from './opsKit.jsx';
 import MedicineSearch from './MedicineSearch.jsx';
-import { allergiesOf } from './CareCards.jsx';
+import { ClashNote, allergiesOf, clashOf } from './CareCards.jsx';
+import '../../styles/visit-extras.css';
 
 const doseLine = (i) => [i.dose, i.route, i.frequency, i.duration].filter(Boolean).join(' · ');
 const batchLabel = (b) => `${b.batchNo} · ${b.qty} left${b.expiresOn ? ` · expires ${shortDay(b.expiresOn)}` : ''}`;
@@ -31,11 +32,13 @@ function startLines(i, medicine = i.listed, batches = i.batches) {
   return out;
 }
 
-function DispenseItem({ item, st, onChange, errorsOf }) {
+function DispenseItem({ item, st, allergies, onChange, errorsOf }) {
   const { api } = useClinic();
   const [other, setOther] = useState(false);
   const { medicine, batches, lines, reason, off } = st;
   const swapped = medicine && (!item.listed || medicine.id !== item.listed.id);
+  // What is about to be given counts: the medicine written no longer does once another one takes its place.
+  const clash = clashOf([medicine?.name, medicine?.genericName, !(swapped && item.listed) && item.medicine], allergies);
   const pick = async (m) => {
     const r = await api(`/medicines/${m.id}/batches`).catch(() => ({ batches: [] }));
     setOther(false);
@@ -43,7 +46,7 @@ function DispenseItem({ item, st, onChange, errorsOf }) {
   };
   const setLine = (n, k, v) => onChange({ ...st, lines: lines.map((l, j) => (j === n ? { ...l, [k]: v } : l)) });
   return (
-    <li className={`op-disp${off ? ' off' : ''}`}>
+    <li className={`op-disp${off ? ' off' : ''}${clash ? ' rx-clash' : ''}`}>
       <div className="op-disp-head">
         <div>
           <b>{item.medicine}</b>
@@ -53,6 +56,7 @@ function DispenseItem({ item, st, onChange, errorsOf }) {
         </div>
         <label className="check"><input type="checkbox" checked={off} onChange={(e) => onChange({ ...st, off: e.target.checked })} /><span className="title">Not now</span></label>
       </div>
+      <ClashNote clash={clash} />
       {!off && (
         <>
           {!medicine || other ? (
@@ -102,7 +106,7 @@ function DispenseItem({ item, st, onChange, errorsOf }) {
   );
 }
 
-function Dispense({ rx, items, act }) {
+function Dispense({ rx, items, allergies, act }) {
   const open = items.filter((i) => !i.closed);
   const [st, setSt] = useState(() => Object.fromEntries(open.map((i) => [i.id, { medicine: i.listed, batches: i.batches, lines: startLines(i), reason: '', off: false }])));
   const [later, setLater] = useState(true);
@@ -125,7 +129,7 @@ function Dispense({ rx, items, act }) {
   return (
     <form onSubmit={submit} noValidate>
       <ol className="op-disps">
-        {open.map((i) => <DispenseItem key={i.id} item={i} st={st[i.id]} errorsOf={errorsOf(i.id)} onChange={(v) => { setSt((x) => ({ ...x, [i.id]: v })); act.setErrors({}); }} />)}
+        {open.map((i) => <DispenseItem key={i.id} item={i} st={st[i.id]} allergies={allergies} errorsOf={errorsOf(i.id)} onChange={(v) => { setSt((x) => ({ ...x, [i.id]: v })); act.setErrors({}); }} />)}
       </ol>
       {short.length > 0 && (
         <div className="op-short">
@@ -200,14 +204,14 @@ export default function Prescription() {
           {can.dispense && (
             <section className="card rec-card no-print" aria-labelledby="disp-title">
               <CardTitle id="disp-title" icon="stack" tone="teal" title="Hand out" sub="The batch that expires first is chosen for you." />
-              <Dispense key={`${x.dispenseStatus}-${dispensed.length}`} rx={x} items={items} act={act} />
+              <Dispense key={`${x.dispenseStatus}-${dispensed.length}`} rx={x} items={items} allergies={allergies} act={act} />
             </section>
           )}
           <section className={`card rec-card${can.dispense ? ' print-only-block' : ''}`} aria-labelledby="rx-title">
             <CardTitle id="rx-title" icon="file" tone="blue" title="Prescribed" />
             <ol className="op-rx">
               {items.map((i) => (
-                <li key={i.id}><b>{i.medicine}</b>{i.quantity != null && <> × {i.quantity}</>}<span className="muted small block">{doseLine(i)}</span>{i.instructions && <span className="small block">{i.instructions}</span>}</li>
+                <li key={i.id}><b>{i.medicine}</b>{i.quantity != null && <> × {i.quantity}</>}<span className="muted small block">{doseLine(i)}</span>{i.instructions && <span className="small block">{i.instructions}</span>}<div className="no-print"><ClashNote clash={clashOf([i.medicine, i.listed?.name, i.listed?.genericName], allergies)} /></div></li>
               ))}
             </ol>
           </section>
