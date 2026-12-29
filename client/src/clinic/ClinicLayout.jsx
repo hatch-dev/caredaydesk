@@ -29,7 +29,8 @@ export const NAV = [
     items: [
       { path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true },
       { path: 'tasks', label: 'Tasks', icon: 'listChecks', when: (u) => u.role !== 'support' },
-      { path: 'attendance', label: 'Attendance', icon: 'clipboardCheck', when: (u) => u.role !== 'support', module: 'attendance' },
+      // Off until the clinic turns it on, so it isn't shown before that is known.
+      { path: 'attendance', label: 'Attendance', icon: 'clipboardCheck', when: (u) => u.role !== 'support', module: 'attendance', startsOff: true },
     ],
   },
   {
@@ -445,7 +446,7 @@ export default function ClinicLayout() {
 
   const clinic = info.clinic;
   // CareDayDesk support sees the setup and staff pages only.
-  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!user?.support || ['setup', 'staff'].includes(i.path)) && canSee(user, i) && !(i.records && meta.data?.clinicalRecords === false) && !(i.module && meta.data?.modules?.[i.module] === false)) })).filter((s) => s.items.length);
+  const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!user?.support || ['setup', 'staff'].includes(i.path)) && canSee(user, i) && !(i.records && meta.data?.clinicalRecords === false) && !(i.module && (meta.data?.modules?.[i.module] ?? !i.startsOff) === false)) })).filter((s) => s.items.length);
   return (
     <div className={`shell clinic-shell${open ? ' nav-open' : ''}`}>
       <aside className="sidebar clinic-sidebar" id="sidebar" aria-label="Main menu">

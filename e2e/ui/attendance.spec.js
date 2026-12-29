@@ -44,7 +44,7 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
 
   await test.step('the nurse checks in, out and in again', async () => {
     await nurse.reload();
-    expect(await menu(nurse)).toContain('Attendance');
+    await expect.poll(() => menu(nurse)).toContain('Attendance');
     await expect(card(nurse)).toContainText('QA nurse');
     await card(nurse).getByRole('button', { name: /^Check in/ }).click();
     await expect(card(nurse)).toContainText('Working since');
