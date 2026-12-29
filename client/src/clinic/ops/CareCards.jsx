@@ -1,12 +1,13 @@
 // What the visit and the patient record show of the lab, the pharmacy and referrals, and the forms to order tests, to
 // write the rows of a prescription and to change one after signing.
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { CardTitle, FieldError } from '../visit/visitKit.jsx';
-import { Flag, LabStatus, RxStatus, plural, useAct, useMoney, useWhen } from './opsKit.jsx';
+import { onNotesChanged } from '../notesSignal.js';
+import { Flag, LabStatus, RxStatus, plural, useAct, useFileUrl, useMoney, useWhen } from './opsKit.jsx';
 import MedicineSearch from './MedicineSearch.jsx';
 import { ReferForm, ReferralList } from './Referrals.jsx';
 
@@ -52,11 +53,44 @@ export function OrderTests({ patient, appointmentId, onClose, onDone }) {
   );
 }
 
-/** The patient's lab orders. In a visit (`appointmentId`) a new order belongs to that visit. Loads on its own, so ordering doesn't touch the note being written. */
-export function LabCard({ patient, appointmentId = null, canOrder }) {
+/** What the lab released, without leaving the page: open until it is reviewed, one click away after. */
+function LabResults({ o, mayReview }) {
   const { to } = useClinic();
+  const url = useFileUrl();
+  return (
+    <details className="op-lab-out" open={!o.reviewedAt}>
+      <summary>Results</summary>
+      {o.results.map((t) => (
+        <div key={t.id}>
+          {o.results.length > 1 && <b className="small">{t.name}</b>}
+          {t.components.length > 0 && (
+            <dl>
+              {t.components.map((c) => (
+                <div key={c.key}>
+                  <dt>{c.name}{c.range && <span className="muted small block">Normal: {c.range}</span>}</dt>
+                  <dd><Flag flag={c.flag} label={c.flagLabel} /><span><b>{c.value}</b> {c.unit}</span></dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {t.comment && <p className="op-comment">{t.comment}</p>}
+        </div>
+      ))}
+      {o.reports.map((d) => <a key={d.id} className="block" href={url(`/lab/orders/${o.id}/reports/${d.id}`)} target="_blank" rel="noopener">{d.title}</a>)}
+      {mayReview && !o.reviewedAt && <Link className="btn sm" to={to(`lab/orders/${o.id}`)}>Review</Link>}
+    </details>
+  );
+}
+
+/**
+ * The patient's lab orders, with the results once the lab releases them. In a visit (`appointmentId`) a new order belongs
+ * to that visit. Loads on its own, also when the lab releases something, so it doesn't touch the note being written.
+ */
+export function LabCard({ patient, appointmentId = null, canOrder }) {
+  const { to, user } = useClinic();
   const when = useWhen();
-  const { data, error, reload } = useClinicData(`/lab/orders?patient=${patient.id}`);
+  const { data, error, reload } = useClinicData(`/lab/orders?patient=${patient.id}&results=1`);
+  useEffect(() => onNotesChanged(() => reload({ background: true })), [reload]);
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState(null);
   const orders = data?.orders ?? [];
@@ -73,6 +107,7 @@ export function LabCard({ patient, appointmentId = null, canOrder }) {
             <li key={o.id}>
               <span><Link to={to(`lab/orders/${o.id}`)}><b>{o.tests.join(', ')}</b></Link><span className="muted small block">{o.number} · {when(o.orderedAt)}</span></span>
               <span className="op-badges">{o.flags && <Flag flag={o.flags.flag} label={o.flags.label} />}<LabStatus o={o} /></span>
+              {o.results && <LabResults o={o} mayReview={user.permissions?.['clinical.write'] === true} />}
             </li>
           ))}
         </ul>

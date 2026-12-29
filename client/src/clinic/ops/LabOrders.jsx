@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
+import { onNotesChanged } from '../notesSignal.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Empty, ListTable, Person, SearchBox, Seg, Toolbar } from '../pageKit.jsx';
 import { Flag, LabStatus, PageHead, useFilter, useWhen } from './opsKit.jsx';
@@ -38,6 +39,7 @@ export default function LabOrders() {
   const [tab, setTab] = useFilter('tab', tabs[0][0]);
   const { text, setText, q } = useSearch();
   const { data, error, reload } = useClinicData(`/lab/orders?tab=${tab}&q=${encodeURIComponent(q)}`);
+  useEffect(() => onNotesChanged(() => reload({ background: true })), [reload]);
   return (
     <div className="page desk-page pk-page">
       <PageHead title="Lab orders" sub={lab ? 'Accept, collect, enter and release, urgent ones first.' : 'Tests ordered for your patients. Results show here once the lab releases them.'} />

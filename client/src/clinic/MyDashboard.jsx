@@ -9,6 +9,7 @@ import { BarList, ChartCard, ColumnChart, SrTable } from '../components/charts.j
 import { useClinic, useClinicData } from './session.jsx';
 import { granted, useClinicMeta } from './ClinicLayout.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
+import { onNotesChanged } from './notesSignal.js';
 import { BookingsChart, SERIES, rangeLabel } from './HomeCharts.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -53,6 +54,7 @@ function Practitioner({ data }) {
         { key: 'tosee', icon: 'clock', tone: 'warn', label: 'Still to see', value: c.toSee, hint: c.waiting ? `${c.waiting} waiting now` : 'no one waiting', path: 'my-visits' },
         { key: 'done', icon: 'check', tone: 'success', label: 'Done today', value: c.done, hint: c.inTreatment ? `${c.inTreatment} in treatment` : 'visits finished today', path: 'my-visits' },
         { key: 'plans', icon: 'clipboard', tone: 'violet', label: 'Open plans', value: c.plans, hint: c.plansWaiting ? `${c.plansWaiting} waiting for the patient` : 'none waiting for the patient', path: 'treatment-plans', perm: 'clinical.write' },
+        ...(c.labToReview ? [{ key: 'lab', icon: 'activity', tone: 'danger', label: 'Lab results to review', value: c.labToReview, hint: 'released by the lab', path: 'lab/orders?tab=review', perm: 'clinical.write' }] : []),
       ]} />
       <div className="hc-grid">
         <ChartCard
@@ -163,7 +165,8 @@ export default function MyDashboard({ emergency = null }) {
   // Today's figures move with the queue: refresh every minute.
   useEffect(() => {
     const t = setInterval(() => reload({ background: true }), 60_000);
-    return () => clearInterval(t);
+    const stop = onNotesChanged(() => reload({ background: true }));
+    return () => { clearInterval(t); stop(); };
   }, [reload]);
   if (error) return <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <div className="hc-grid hc-loading" aria-busy="true">{[0, 1].map((i) => <div key={i} className="card hc-card hc-skeleton" />)}</div>;

@@ -146,8 +146,27 @@ test('a lab test from the consultation to the patient portal', async ({ page, br
     await shot(lab, 'lab-results.png');
     await lab.getByRole('button', { name: 'Send to be checked' }).click();
     await expect(lab.getByText('Low', { exact: true })).toBeVisible();
+    // The practitioner still has the visit open, with a note being written. The result comes by itself; the note stays.
+    const card = page.getByRole('region', { name: 'Lab tests' });
+    await expect(card).toContainText('LAB-0001');
+    await expect(card).not.toContainText('9.5');
+    const writing = page.locator('form textarea').first();
+    await writing.fill('Tired for two weeks, still writing');
     await lab.getByRole('button', { name: 'Release results' }).click();
     await expect(lab.getByRole('status')).toContainText('Released.');
+    await expect(card.getByText('9.5')).toBeVisible();
+    await expect(card.getByText('Low', { exact: true })).toBeVisible();
+    await expect(card.getByText('Normal: 12 – 15')).toBeVisible();
+    await expect(writing).toHaveValue('Tired for two weeks, still writing');
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, 'visit-result.png');
+    await fitsAt(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(url(`patients/${patient.id}?tab=care`));
+    await expect(card.getByText('9.5')).toBeVisible();
+    await shot(page, 'record-result.png');
+    await card.getByRole('link', { name: 'Review' }).click();
+    await expect(page.getByRole('heading', { name: 'Your review' })).toBeVisible();
     await fitsAt(lab);
   });
 

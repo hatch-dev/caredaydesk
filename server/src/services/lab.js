@@ -10,7 +10,7 @@
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
-import { can, deny, isUuid, likeOf, missing, nextNo, perm, requireModule, textOf } from '../lib/records.js';
+import { can, deny, isUuid, likeOf, missing, moduleOn, nextNo, perm, requireModule, textOf } from '../lib/records.js';
 import { readDocument } from '../lib/documentStore.js';
 import { ownIds } from './ownScope.js';
 import { addCharge, checkPrice, dropCharges, taxOptions } from './charges.js';
@@ -201,8 +201,8 @@ const TABS = {
   released: ['released'], review: ['released'], closed: ['rejected', 'cancelled'], all: Object.keys(LAB_STATUS),
 };
 
-/** GET /lab/orders?tab=&q=&patient=. */
-export async function listOrders(clinic, user, q = {}) {
+/** GET /lab/orders?tab=&q=&patient=. With `patient` and `results=1`, the newest released orders carry their results and report files. */
+export async function listOrders(clinic, user, q = {}, ip = null) {
   requireModule(clinic, 'lab');
   const scope = await orderScope(user);
   const patient = isUuid(q.patient) ? q.patient : null;
@@ -232,6 +232,8 @@ export async function listOrders(clinic, user, q = {}) {
   ]);
   const ids = list.rows.map((o) => o.id);
   const items = ids.length ? (await query('SELECT order_id, name, results FROM lab_order_items WHERE order_id = ANY($1) ORDER BY sort', [ids])).rows : [];
+  const shown = patient && q.results === '1' ? list.rows.filter((o) => o.status === 'released' && seesResults(user, o)).slice(0, RESULTS_SHOWN) : [];
+  const results = await resultsOf({ clinic, user, ip }, shown);
   const by = Object.fromEntries(counts.rows.map((r) => [r.status, r.n]));
   const countOf = (k) => TABS[k].reduce((s, x) => s + (by[x] ?? 0), 0);
   return {
@@ -239,7 +241,7 @@ export async function listOrders(clinic, user, q = {}) {
     counts: { ...Object.fromEntries(Object.keys(TABS).map((k) => [k, countOf(k)])), review: counts.rows.reduce((s, r) => s + r.review, 0) },
     orders: list.rows.map((o) => {
       const mine = items.filter((i) => i.order_id === o.id);
-      return { ...headJson(o), tests: mine.map((i) => i.name), flags: seesResults(user, o) ? worstOf(mine) : null };
+      return { ...headJson(o), tests: mine.map((i) => i.name), flags: seesResults(user, o) ? worstOf(mine) : null, ...results[o.id] };
     }),
   };
 }
@@ -250,6 +252,35 @@ const worstOf = (items) => {
   const f = ['critical', 'high', 'low', 'abnormal'].find((k) => flags.includes(k));
   return f ? { flag: f, label: f === 'critical' ? 'Critical' : 'Out of range' } : null;
 };
+/**
+ * What released orders say, for the patient's record and the visit: { [order id]: { results, reports } }. The first time
+ * someone is shown a result (or its correction) is logged, not each refresh of the page.
+ */
+const RESULTS_SHOWN = 10;
+async function resultsOf(ctx, orders) {
+  if (!orders.length) return {};
+  const ids = orders.map((o) => o.id);
+  const [items, docs, seen] = await Promise.all([
+    query('SELECT * FROM lab_order_items WHERE order_id = ANY($1) ORDER BY sort', [ids]),
+    query('SELECT id, title, lab_order_id FROM patient_documents WHERE lab_order_id = ANY($1) AND removed_at IS NULL ORDER BY created_at', [ids]),
+    query(
+      `SELECT DISTINCT o.id FROM lab_orders o JOIN audit_log l ON l.target_type = 'patient' AND l.target_id = o.patient_id::text AND l.action = 'lab.viewed' AND l.actor_id = $2
+         AND l.meta->>'order' = o.id::text AND l.created_at >= greatest(o.released_at, o.amended_at) WHERE o.id = ANY($1)`,
+      [ids, ctx.user.id],
+    ),
+  ]);
+  for (const o of orders) if (!seen.rows.some((r) => r.id === o.id)) await log(undefined, ctx, 'lab.viewed', o);
+  return Object.fromEntries(orders.map((o) => [o.id, {
+    results: items.rows.filter((i) => i.order_id === o.id).map((i) => ({
+      id: i.id, name: i.name, comment: i.comment ?? '',
+      components: i.components.filter((c) => i.results?.[c.key]?.value).map((c) => {
+        const r = i.results[c.key];
+        return { key: c.key, name: c.name, unit: c.unit, range: rangeOf(c), value: r.value, flag: r.flag ?? null, flagLabel: FLAGS[r.flag] ?? null };
+      }),
+    })),
+    reports: docs.rows.filter((d) => d.lab_order_id === o.id).map((d) => ({ id: d.id, title: d.title })),
+  }]));
+}
 const headJson = (o) => ({
   id: o.id, number: o.number, status: o.status, statusLabel: LAB_STATUS[o.status], priority: o.priority, patient: { id: o.patient_id, name: o.patient, patientNo: o.patient_no, dateOfBirth: o.dob, gender: o.gender ?? '' },
   practitioner: o.practitioner, orderedBy: o.ordered_by_name, orderedAt: o.created_at, releasedAt: o.released_at, reviewedAt: o.reviewed_at, amendedAt: o.amended_at, shared: !!o.shared_at,
@@ -589,6 +620,12 @@ export async function removeReport(ctx, id, documentId) {
 }
 
 // ---------------------------------------------------------------- dashboard and the patient portal
+/** Released results of a practitioner's patients they haven't reviewed yet, for their Dashboard. */
+export async function countToReview(clinic, user) {
+  if (!moduleOn(clinic, 'lab') || !can(user, 'clinical.view') || !can(user, 'clinical.write')) return 0;
+  return (await query(`SELECT count(*)::int AS n FROM lab_orders WHERE clinic_id = $1 AND practitioner_id = $2 AND status = 'released' AND reviewed_at IS NULL`, [clinic.id, user.id])).rows[0].n;
+}
+
 /** The lab's own Dashboard: what waits at each step, and orders released per day over 14 days. */
 export async function labCounts(clinic, user) {
   const tz = clinic.timezone || 'UTC';

@@ -191,9 +191,25 @@ test('lab: ordered, to check, released to the practitioner; critical is urgent; 
   await post('lab', `/lab/orders/${o.id}/results`, { items: [{ id: d.items[0].id, values: { [d.items[0].components[0].key]: '6.1' } }], submit: true });
   // The only one who can release is the one who entered them: nobody is told of their own action.
   expect(await news()).toEqual({});
+  // On the patient's record the values show once they are released, not before.
+  const list = `/lab/orders?patient=${patient}&results=1`;
+  const shown = async (role) => (await get(role, list)).orders.find((x) => x.id === o.id);
+  const looks = async () => (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'lab.viewed' AND actor_id = $1 AND meta->>'order' = $2`, [ids.doctor, o.id])).n;
+  expect((await shown('doctor')).results).toBeUndefined();
+  expect((await shown('lab')).results).toBeUndefined();
+  expect((await get('doctor', '/home/mine')).counts.labToReview).toBe(0);
   await post('lab', `/lab/orders/${o.id}/check`, { action: 'release' });
+  expect(await looks()).toBe(0);
+  expect((await shown('doctor')).results).toEqual([expect.objectContaining({ name: 'Haemoglobin', components: [expect.objectContaining({ name: 'Hb', value: '6.1', unit: 'g/dL', flag: 'critical', flagLabel: 'Critical' })] })]);
+  await shown('doctor');
+  expect(await looks()).toBe(1); // the first look, not each refresh
+  expect((await get('doctor', `/lab/orders?patient=${patient}`)).orders.find((x) => x.id === o.id).results).toBeUndefined();
+  for (const role of ['reception', 'pharmacy']) expect((await call(role, 'GET', list)).status).toBe(403);
+  expect((await get('doctor', '/home/mine')).counts.labToReview).toBe(1);
   expect(await news()).toEqual({ doctor: ['Critical result: Priya Nair'] });
   expect(await last('doctor')).toMatchObject({ category: 'lab', priority: 'urgent', path: `lab/orders/${o.id}` });
+  await post('doctor', `/lab/orders/${o.id}/review`, { note: '' });
+  expect((await get('doctor', '/home/mine')).counts.labToReview).toBe(0);
   await post('doctor', `/lab/orders/${o.id}/share`, { shared: true });
   const [n] = await patientNews();
   expect(n).toMatchObject({ title: 'Your test results are ready', path: `/my/records/lab/${o.id}` });

@@ -10,7 +10,7 @@ import { addDays, zonedInstant } from '../lib/zonedTime.js';
 import { ownIds } from './ownScope.js';
 import { clinicToday } from './staff.js';
 import { moduleOn } from '../lib/records.js';
-import { labCounts } from './lab.js';
+import { countToReview, labCounts } from './lab.js';
 import { pharmacyCounts } from './pharmacy.js';
 
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
@@ -81,7 +81,7 @@ export async function myDashboard(clinic, user) {
 
   if (kind === 'practitioner') {
     const mine = [user.id];
-    const [plans, top] = await Promise.all([
+    const [plans, top, toReview] = await Promise.all([
       query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE tp.status = 'proposed')::int AS waiting FROM treatment_plans tp
               WHERE tp.clinic_id = $1 AND tp.status IN ('draft', 'proposed', 'accepted', 'in_progress')
                 AND (tp.created_by = ANY($2) OR EXISTS (SELECT 1 FROM treatment_plan_items x WHERE x.plan_id = tp.id AND x.practitioner_id = ANY($2))
@@ -92,7 +92,9 @@ export async function myDashboard(clinic, user) {
               WHERE ${live} AND a.starts_at >= $3 AND a.starts_at < $4 AND a.status <> 'cancelled'
               GROUP BY s.id, s.name ORDER BY n DESC, lower(s.name) LIMIT 5`,
       [clinic.id, mine, monthStart, dayEnd]),
+      countToReview(clinic, user),
     ]);
+    out.counts.labToReview = toReview;
     out.counts.plans = plans.rows[0].n;
     out.counts.plansWaiting = plans.rows[0].waiting;
     out.visits = { days, total: days.reduce((s, d) => s + d.total, 0), completed: days.reduce((s, d) => s + d.completed, 0) };
