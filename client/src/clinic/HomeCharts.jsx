@@ -11,9 +11,9 @@ import { formatMoney } from './desk/deskKit.jsx';
 
 // Categorical slots 1–3 of the validated chart palette, in fixed order: one per booking source.
 export const SERIES = [
-  { key: 'online', color: '#257de0' },
+  { key: 'online', color: '#0e9f97' },
   { key: 'desk', color: '#f47230' },
-  { key: 'walk_in', color: '#00b894' },
+  { key: 'walk_in', color: '#2a5f9e' },
 ];
 
 const dayNum = (iso) => String(Number(iso.slice(8, 10)));

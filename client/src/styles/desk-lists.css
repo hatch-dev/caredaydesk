@@ -12,7 +12,7 @@
 .dl-side { min-width: 0; scroll-margin-top: calc(var(--topbar-h, 60px) + 12px); }
 /* The calendar panel's initials, in the calendar's own colours. */
 .cal-colours { --c-arrived-bg: #fff4e0; --c-arrived-ink: #7a4a00; --c-in_treatment-bg: #f1ecff; --c-in_treatment-ink: #6941c6;
-  --c-completed-bg: #e3f6f3; --c-completed-ink: #0f766e; --c-no_show-bg: #eceef1; --c-no_show-ink: #4c525c; }
+  --c-completed-bg: #e7f6ec; --c-completed-ink: #14532d; --c-no_show-bg: #eceef1; --c-no_show-ink: #4c525c; }
 
 @media (max-width: 700px) {
   .dl-page .head-actions { width: 100%; }

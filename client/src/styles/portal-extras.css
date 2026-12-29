@@ -11,11 +11,11 @@
 .pm-messages li { max-width: 82%; justify-self: start; }
 .pm-messages li.mine { justify-self: end; text-align: right; }
 .pm-messages li p { margin: 0 0 3px; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: var(--surface-muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pm-messages li.mine p { border-radius: 14px 14px 4px 14px; background: #e1f5f2; }
+.pm-messages li.mine p { border-radius: 14px 14px 4px 14px; background: #e1f5f4; }
 .pm-messages small { color: var(--text-muted); }
 .pm-messages .pm-end { height: 1px; }
 .pm-send { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-.vd-token { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 12px; background: #e1f5f2; }
+.vd-token { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 12px; background: #e1f5f4; }
 .vd-token > b { font-size: 30px; line-height: 1.1; color: var(--pt-teal); font-variant-numeric: tabular-nums; }
 .vd-token span { display: grid; }
 .vd-day { display: grid; gap: 8px; }

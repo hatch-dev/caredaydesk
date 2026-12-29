@@ -1,20 +1,20 @@
 /* The waiting-room screen (pages/QueueScreen.jsx): read from across a room, so everything scales with the screen. */
-.qs { min-height: 100vh; display: flex; flex-direction: column; gap: 2.5vmin; padding: 3vmin; background: #0f1b3d; color: #fff; }
+.qs { min-height: 100vh; display: flex; flex-direction: column; gap: 2.5vmin; padding: 3vmin; background: #091e37; color: #fff; }
 .qs-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .qs-head h1 { display: flex; align-items: center; gap: 1.6vmin; margin: 0; font-size: clamp(20px, 4vmin, 48px); color: #fff; }
 .qs-head h1 img { height: 6vmin; min-height: 32px; width: auto; border-radius: 8px; background: #fff; }
 .qs-head time { font-size: clamp(22px, 5vmin, 60px); font-weight: 700; font-variant-numeric: tabular-nums; }
 .qs-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 2.5vmin; align-content: start; }
-.qs-card { padding: 3vmin; border-radius: 20px; background: #fff; color: #0f1b3d; }
+.qs-card { padding: 3vmin; border-radius: 20px; background: #fff; color: #091e37; }
 .qs-card h2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0 0 2vmin; font-size: clamp(18px, 3vmin, 36px); }
-.qs-card h2 span { color: #0f766e; }
+.qs-card h2 span { color: #0f7570; }
 .qs-label { margin: 0; font-size: clamp(14px, 2vmin, 24px); color: #4b587c; }
-.qs-now { display: flex; flex-wrap: wrap; gap: 2vmin; margin: 0 0 2vmin; font-size: clamp(56px, 15vmin, 180px); line-height: 1.1; color: #0f766e; font-variant-numeric: tabular-nums; }
+.qs-now { display: flex; flex-wrap: wrap; gap: 2vmin; margin: 0 0 2vmin; font-size: clamp(56px, 15vmin, 180px); line-height: 1.1; color: #0f7570; font-variant-numeric: tabular-nums; }
 .qs-now b.called { animation: qs-called 1s ease-in-out 6; }
 .qs-next { display: flex; flex-wrap: wrap; align-items: center; gap: 1.6vmin; margin: 6px 0 0; }
 .qs-next b { min-width: 2.2em; padding: 0.15em 0.4em; border-radius: 12px; background: #eef2fb; text-align: center; font-size: clamp(22px, 4.4vmin, 56px); font-variant-numeric: tabular-nums; }
 .qs-next span { font-size: clamp(14px, 2.2vmin, 26px); color: #4b587c; }
 .qs-empty { margin: auto; font-size: clamp(20px, 4vmin, 44px); text-align: center; }
-.qs-foot { font-size: clamp(13px, 1.9vmin, 22px); color: #c9d3ee; }
+.qs-foot { font-size: clamp(13px, 1.9vmin, 22px); color: #9edfdb; }
 @keyframes qs-called { 50% { color: #d97706; transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .qs-now b.called { animation: none; color: #b45309; } }

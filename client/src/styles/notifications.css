@@ -30,7 +30,7 @@
 /* The portal's bell and list */
 .pt-bell { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; color: #fff; }
 .pt-bell:hover { background: rgba(255, 255, 255, 0.12); }
-.pt-bell:focus-visible { outline: 2px solid #8eaaff; outline-offset: 2px; }
+.pt-bell:focus-visible { outline: 2px solid #40bfb8; outline-offset: 2px; }
 .pt-bell-count { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .pt-head-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pt-notes { list-style: none; margin: 0; padding: 0; }

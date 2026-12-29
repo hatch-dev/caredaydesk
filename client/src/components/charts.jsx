@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 
 // The first slot of the validated chart palette, for one-series charts; grid and axis inks.
-export const ONE = '#257de0';
+export const ONE = '#0e9f97';
 export const GRID = '#e7e7e7';
 export const AXIS = '#c2c2c2';
 

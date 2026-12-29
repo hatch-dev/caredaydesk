@@ -18,7 +18,7 @@
 .rp-sub { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
 .rp-sub button { height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-muted); font: inherit; font-size: 13.5px; cursor: pointer; }
 .rp-sub button:hover { color: var(--text); border-color: var(--border-strong); }
-.rp-sub button.on { border-color: var(--primary); background: #e9f0ff; color: var(--primary); font-weight: 600; }
+.rp-sub button.on { border-color: var(--primary); background: #e3f3f2; color: var(--primary); font-weight: 600; }
 .rp-sub button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .rp-note { margin: 0 0 14px; }
 .rp-sec .pk-tiles { margin: 0 0 18px; }

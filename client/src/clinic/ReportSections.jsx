@@ -26,7 +26,7 @@ function Table({ head, className = 'rp-two', children, foot }) {
 const Num = ({ children, strong, label }) => <td className="num nowrap" data-label={label}>{strong ? <b>{children}</b> : children}</td>;
 
 // One hue from light to dark: the more bookings, the darker. The last two carry white text.
-const SHADES = ['#e3eefb', '#b9d5f5', '#7fb2ec', '#2f74c4', '#1c5499'];
+const SHADES = ['#ddf1f0', '#9ddedb', '#11c2ba', '#0b807b', '#085e5a'];
 const shadeOf = (n, max) => Math.min(SHADES.length - 1, Math.floor(((n - 1) / Math.max(1, max)) * SHADES.length));
 
 /** Hours down, weekdays across: seven columns fit a phone. */
