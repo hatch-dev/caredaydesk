@@ -6015,3 +6015,22 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
   .modal-backdrop > .modal, .edit-dialog { max-width: none; }
 }
 @keyframes ui-sheet { from { transform: translateY(100%); } }
+
+/* ---------------------------------------------------------------- staff tasks */
+.tk-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; padding: 12px 16px; }
+.tk-box h2 { margin: 0; font-size: 16px; }
+.tk-box-links { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.tk-box-links .badge { text-decoration: none; padding: 6px 12px; }
+.tk-box-links .badge:hover { text-decoration: underline; }
+.tk-title { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tk-title:hover { text-decoration: underline; }
+.tk-person { width: auto; max-width: 220px; }
+.tk-checks { display: grid; gap: 10px; }
+.tk-picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.tk-found { list-style: none; margin: 6px 0 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; }
+.tk-found li { padding: 2px 4px; }
+.tk-found button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; font: inherit; text-align: left; cursor: pointer; }
+.tk-found button:hover, .tk-found button:focus-visible { background: var(--surface-muted); }
+.tk-h3 { margin: 16px 0 8px; font-size: 15px; }
+.tk-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tk-history li { padding-left: 12px; border-left: 2px solid var(--border); overflow-wrap: anywhere; }

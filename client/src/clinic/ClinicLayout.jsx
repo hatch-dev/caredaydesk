@@ -26,7 +26,10 @@ import { notesChanged } from './notesSignal.js';
 export const NAV = [
   {
     section: null,
-    items: [{ path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true }],
+    items: [
+      { path: 'dashboard', label: 'Dashboard', icon: 'grid', end: true, dashboard: true },
+      { path: 'tasks', label: 'Tasks', icon: 'listChecks', when: (u) => u.role !== 'support' },
+    ],
   },
   {
     section: 'Setup',

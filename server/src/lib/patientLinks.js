@@ -17,7 +17,7 @@ export const MOVED = [
   ['patient_charges', 'patient_id', null],
   ['patient_form_responses', 'patient_id', ['form', 'forms']],
   ['patient_recalls', 'patient_id', ['follow-up', 'follow-ups']],
-  // Tasks were removed from the app; the rows given before are kept.
+  // Moved without a word: a task's own page shows whose it is.
   ['clinic_tasks', 'patient_id', null],
   ['clinic_task_schedules', 'patient_id', null],
   ['urgent_requests', 'patient_id', null],

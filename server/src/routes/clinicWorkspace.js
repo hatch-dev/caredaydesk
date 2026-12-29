@@ -39,6 +39,7 @@ import clinicalRoutes from './clinicClinical.js';
 import auditRoutes from './clinicAudit.js';
 import notificationRoutes from './clinicNotifications.js';
 import portalRoutes from './clinicPortals.js';
+import taskRoutes from './clinicTasks.js';
 import { moduleOn, MODULES } from '../lib/records.js';
 import { saveModules } from '../services/modules.js';
 import { approvalsWaiting } from '../services/expenses.js';
@@ -139,6 +140,7 @@ router.use(clinicalRoutes);
 router.use(auditRoutes);
 router.use(notificationRoutes);
 router.use(portalRoutes);
+router.use(taskRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);

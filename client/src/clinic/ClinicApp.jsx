@@ -67,6 +67,7 @@ import Expenses from './ops/Expenses.jsx';
 import Approvals from './ops/Approvals.jsx';
 import Finance from './ops/Finance.jsx';
 import Referrals from './ops/Referrals.jsx';
+import Tasks from './Tasks.jsx';
 
 function RedirectTo({ path }) {
   const { to } = useClinic();
@@ -213,6 +214,7 @@ function ClinicRoutes() {
         <Route path="approvals" element={<Approvals />} />
         <Route path="finance" element={<Finance />} />
         <Route path="referrals" element={<Referrals />} />
+        <Route path="tasks" element={<Tasks />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

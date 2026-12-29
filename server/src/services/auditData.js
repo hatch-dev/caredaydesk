@@ -24,13 +24,13 @@ const requireAudit = (user) => {
 // ---------------------------------------------------------------- what each action means
 export const AREAS = {
   sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing', stock: 'Medicines and stock',
-  messages: 'Messages', settings: 'Settings', permissions: 'Staff and permissions',
+  messages: 'Messages', tasks: 'Staff tasks', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.form_viewed', 'clinical'], ['patient.', 'patients'],
   ['lab.', 'clinical'], ['prescription.', 'clinical'], ['referral.', 'clinical'], ['medicine.', 'stock'], ['stock.', 'stock'], ['supplier.', 'stock'], ['purchase_order.', 'stock'], ['expense.', 'billing'],
   ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['urgent.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
-  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'permissions'], ['task_', 'permissions'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
+  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['task_', 'tasks'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
 const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] ?? 'settings';
@@ -64,7 +64,8 @@ const LABELS = {
   'appointment.patient_said': 'Patient said they’re here or late', 'appointment.rated': 'Visit rated by the patient',
   'message.resent': 'Message sent again', 'invoice.reminded': 'Payment reminder sent', 'invoice.exported': 'Invoices downloaded', 'day.summary_sent': 'End-of-day summary emailed',
   'leave.requested': 'Leave requested', 'leave.approved': 'Leave approved', 'leave.approved_by_lead': 'Leave approved by the practitioner', 'leave.rejected': 'Leave turned down', 'leave.cancelled': 'Leave cancelled',
-  // Tasks, teams and departments were removed from the app; what was done with them stays readable.
+  'task.seen': 'Task seen', 'task.to_check': 'Task done, to be checked', 'task.accepted': 'Task checked and accepted', 'task.sent_back': 'Task sent back',
+  // Teams, departments, schedules and templates were removed from the app; what was done with them stays readable.
   'task.created': 'Task given', 'task.updated': 'Task changed', 'task.done': 'Task done', 'task.reopened': 'Task reopened', 'task.cancelled': 'Task cancelled',
   'task.assigned': 'Task given', 'task.reassigned': 'Task passed to someone else', 'task.started': 'Task started', 'task.not_done': 'Task couldn’t be done',
   'task.deadline': 'Task deadline near', 'task.overdue': 'Task overdue', 'task.reminder': 'Task reminder sent', 'task.generated': 'Repeating task created',

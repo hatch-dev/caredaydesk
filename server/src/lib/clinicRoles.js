@@ -64,6 +64,15 @@ export const PERMISSIONS = [
     ],
   },
   {
+    group: 'Staff tasks',
+    items: [
+      {
+        key: 'tasks.give', label: 'Give tasks to staff', hint: 'Everyone sees and does the tasks given to them. “Anyone” also sees every task in the clinic', kind: 'scope',
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'own', label: 'Those who assist them' }, { value: 'all', label: 'Anyone' }],
+      },
+    ],
+  },
+  {
     group: 'Billing',
     items: [
       {
@@ -106,7 +115,7 @@ export const SYSTEM_ROLES = [
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
-      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true,
+      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all',
     },
   },
   {
@@ -115,7 +124,7 @@ export const SYSTEM_ROLES = [
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'own', 'calendar.view': 'own', 'appointments.manage': 'own',
       'appointments.urgent': true,
       'clinical.view': 'all', 'clinical.write': true, 'clinical.vitals': true, 'clinical.restricted': 'author', 'records.share': 'own',
-      'billing.invoices': 'full', 'billing.discount': 10, 'reports.view': 'own',
+      'billing.invoices': 'full', 'billing.discount': 10, 'reports.view': 'own', 'tasks.give': 'own',
     },
   },
   {
