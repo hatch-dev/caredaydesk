@@ -1,6 +1,6 @@
 // The sections of Reports that load when their tab is opened (server: reportSections.js): tax, discounts,
-// cancellations, new and returning patients, busiest hours, waiting time and booked hours. Each is one table, with
-// its totals above it, and exports to CSV like the other tabs.
+// cancellations, new and returning patients, busiest hours, waiting time, booked hours and staff attendance. Each is one
+// table, with its totals above it, and exports to CSV like the other tabs.
 import { ColumnChart, SrTable } from '../components/charts.jsx';
 import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
 import '../styles/billing-reports.css';
@@ -56,8 +56,32 @@ function HoursTable({ d }) {
   );
 }
 
-/** key: { label, icon, tone, note, empty, isEmpty?, csv(d) → [head, rows], body(d, money) } */
+/** Every finished day of the attendance report, one line each: [head, rows]. */
+export const attendanceDays = (rows) => [
+  ['Day', 'Name', 'Role', 'Expected', 'Check-ins', 'Hours worked', 'Status', 'Minutes late', 'Minutes left early'],
+  rows.map((d) => [d.date, d.name, d.role, d.expected.map((s) => `${s.from}–${s.to}`).join(', '), d.times, inHours(d.workedMinutes), d.statusLabel, d.late || '', d.early || '']),
+];
+
+/** key: { label, icon, tone, note, empty, isEmpty?, action?, datesOnly?, csv(d) → [head, rows], body(d, money) } */
 export const SECTIONS = {
+  attendance: {
+    label: 'Attendance', icon: 'clipboardCheck', tone: 'teal', empty: 'No finished days of attendance in this range.', datesOnly: true,
+    note: 'Finished days only, so today isn’t in it. Present includes late days and those without a check-out, whose hours aren’t counted until they are corrected.',
+    csv: (d) => [
+      ['Name', 'Role', 'Days expected', 'Present', 'Late', 'Left early', 'Absent', 'On leave', 'No check-out', 'Hours worked', 'Hours expected'],
+      d.rows.map((r) => [r.name, r.role, r.expectedDays, r.present, r.late, r.left_early, r.absent, r.leave, r.no_check_out, inHours(r.workedMinutes), inHours(r.expectedMinutes)]),
+    ],
+    body: (d) => (
+      <Table className="rp-two rp-at" head={[['Name'], ['Days expected', 1], ['Present', 1], ['Late', 1], ['Left early', 1], ['Absent', 1], ['On leave', 1], ['No check-out', 1], ['Worked', 1], ['Expected', 1]]}>
+        {d.rows.map((r) => (
+          <tr key={r.id}>
+            <td><b>{r.name}</b><span className="muted small block">{r.role}</span></td>
+            <Num>{r.expectedDays}</Num><Num>{r.present}</Num><Num>{r.late}</Num><Num>{r.left_early}</Num><Num>{r.absent}</Num><Num>{r.leave}</Num><Num>{r.no_check_out}</Num><Num strong>{duration(r.workedMinutes)}</Num><Num>{duration(r.expectedMinutes)}</Num>
+          </tr>
+        ))}
+      </Table>
+    ),
+  },
   tax: {
     label: 'Tax', icon: 'receipt', tone: 'violet', empty: 'No invoices were issued in this range.',
     note: 'Tax on the invoices issued in the range, by rate. Credit notes are taken off. Paid so far: the tax in what patients have already paid on them.',
@@ -183,12 +207,12 @@ function thin(rows) {
   return rows.map((r, i) => (i % every ? { ...r, short: '' } : r));
 }
 
-export default function ReportSection({ name, data, money }) {
+export default function ReportSection({ name, data, money, children }) {
   const s = SECTIONS[name];
   const empty = s.isEmpty ? s.isEmpty(data) : !data.rows.length;
   return (
     <section className="card rp-sec" aria-labelledby="sec-title">
-      <CardHead id="sec-title" icon={s.icon} tone={s.tone} title={s.label} />
+      <CardHead id="sec-title" icon={s.icon} tone={s.tone} title={s.label}>{!empty && children}</CardHead>
       <p className="muted small rp-note">{s.note}</p>
       {empty ? <Empty icon={s.icon}>{s.empty}</Empty> : s.body(data, money)}
     </section>

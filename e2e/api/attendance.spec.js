@@ -1,11 +1,12 @@
 // Staff attendance: every role checks in and out, what each day comes to, closing days, who sees and corrects whom,
-// working hours and leave for every role, and turning it on and off.
+// working hours and leave for every role, turning it on and off, correction requests, the morning's alerts and the report.
+import { execFileSync } from 'node:child_process';
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState, sha256 } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
 import { clinicWithOwner, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
-import { E2E } from '../support/env.js';
+import { E2E, SERVER_DIR, SERVER_ENV } from '../support/env.js';
 
 freshApiServerPerFile();
 test.describe.configure({ mode: 'serial' });
@@ -254,4 +255,153 @@ test('suspended: nobody can check in and nobody is absent; off and on again: no 
   await q('UPDATE clinics SET attendance_closed_to = $2 WHERE id = $1', [c.clinicId, day(-3)]);
   ok(await call('owner', 'PUT', '/attendance/settings', { on: true }));
   expect((await get('owner', `/attendance/records?from=${day(-3)}`)).rows).toEqual([]);
+});
+
+// ---------------------------------------------------------------- stage 2: requests, alerts, the report
+const ask = (role, n, entries, reason = 'Forgot to press it') => call(role, 'POST', '/attendance/requests', { day: day(n), entries, reason });
+const decide = (role, id, body) => call(role, 'POST', `/attendance/requests/${id}/decide`, body);
+const waiting = async (role) => (await get(role, '/attendance/requests')).rows;
+const told = (who, kind) => q('SELECT title, body, path FROM clinic_notifications WHERE user_id = $1 AND kind = $2 ORDER BY created_at DESC, id', [ids[who], kind]).then((r) => r.rows ?? r);
+const quiet = () => q(`DELETE FROM clinic_notifications WHERE clinic_id = $1 AND kind LIKE 'attendance.%'`, [c.clinicId]);
+
+test('asking for a correction: checked, accepted or declined by whoever may correct, and told', async () => {
+  await startedAgo(6);
+  await quiet();
+  await came('nurse', -2, [[at(-2, '09:30'), null]], { missed: true });
+  await came('manager', -2, [[at(-2, '09:00'), at(-2, '17:00')]]);
+  // Checked as a correction is.
+  expect((await ask('nurse', -2, [])).status).toBe(422);
+  expect((await ask('nurse', -2, [{ in: '09:00', out: '' }])).json.error.fields).toEqual({ 'entries.0': 'Enter the check-out time' });
+  expect((await ask('nurse', -2, [{ in: '09:00', out: '18:00' }], '')).json.error.fields.reason).toBeTruthy();
+  expect((await ask('nurse', -20, [{ in: '09:00', out: '18:00' }])).status).toBe(409);
+  expect((await ask('nurse', 1, [{ in: '09:00', out: '18:00' }])).status).toBe(404);
+  expect((await ask('owner', -2, [{ in: '09:00', out: '18:00' }])).status).toBe(409);
+  const mine = ok(await ask('nurse', -2, [{ in: '09:30', out: '18:05' }]));
+  expect(mine).toMatchObject({ canAsk: false, status: 'no_check_out', request: { status: 'waiting', times: '09:30–18:05', reason: 'Forgot to press it' } });
+  expect((await ask('nurse', -2, [{ in: '09:30', out: '18:10' }])).status).toBe(409);
+  expect((await get('nurse', '/attendance/people/me')).days.find((d) => d.date === day(-2)).asked).toBe(true);
+  // Who hears of it and may decide.
+  expect(await told('owner', 'attendance.request')).toHaveLength(1);
+  expect(await told('manager', 'attendance.request')).toHaveLength(1);
+  expect(await told('reception', 'attendance.request')).toHaveLength(0);
+  expect((await call('reception', 'GET', '/attendance/requests')).status).toBe(403);
+  const [r] = await waiting('manager');
+  expect(r).toMatchObject({ recorded: '09:30–no check-out', asked: '09:30–18:05', person: { name: 'QA nurse' } });
+  for (const role of ['nurse', 'reception']) expect((await decide(role, r.id, { accept: true })).status).toBe(403);
+  expect((await decide('other', r.id, { accept: true })).status).toBeGreaterThanOrEqual(400);
+  // Two at once: one of them decides it.
+  const both = await Promise.all([decide('manager', r.id, { accept: true }), decide('owner', r.id, { accept: true })]);
+  expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+  expect(await dayOf('nurse', 'nurse', -2)).toMatchObject({ status: 'present', request: null, history: [{ from: '09:30–no check-out', to: '09:30–18:05', reason: 'Forgot to press it' }] });
+  expect((await told('nurse', 'attendance.corrected'))[0]).toMatchObject({ body: 'Now 09:30–18:05', path: `attendance?day=${day(-2)}` });
+  // A manager's own goes to the owner only, who declines it with a reason.
+  await quiet();
+  ok(await ask('manager', -2, [{ in: '08:00', out: '17:00' }]));
+  expect(await told('manager', 'attendance.request')).toHaveLength(0);
+  expect(await waiting('manager')).toHaveLength(0);
+  const [m] = await waiting('owner');
+  expect((await decide('manager', m.id, { accept: true })).status).toBe(403);
+  expect((await decide('owner', m.id, { accept: false })).json.error.fields.answer).toBeTruthy();
+  ok(await decide('owner', m.id, { accept: false, answer: 'You came at nine' }));
+  expect(await dayOf('manager', 'manager', -2)).toMatchObject({ workedMinutes: 480, canAsk: true, request: { status: 'declined', answer: 'You came at nine' } });
+  expect((await told('manager', 'attendance.declined'))[0].body).toBe('You came at nine');
+  // Taken back, by whoever asked only.
+  const again = ok(await ask('manager', -2, [{ in: '08:30', out: '17:00' }]));
+  expect((await call('nurse', 'POST', `/attendance/requests/${again.request.id}/withdraw`)).status).toBe(409);
+  ok(await call('manager', 'POST', `/attendance/requests/${again.request.id}/withdraw`));
+  expect((await decide('owner', again.request.id, { accept: true })).status).toBe(409);
+  // Corrected directly: the request is settled with it.
+  ok(await ask('lab', -2, [{ in: '09:00', out: '18:00' }]));
+  ok(await fix('owner', 'lab', -2, { entries: [{ in: '09:10', out: '18:00' }] }));
+  expect(await waiting('owner')).toHaveLength(0);
+});
+
+test('asked while still working: what happened since is kept', async () => {
+  await startedAgo(6);
+  // The day the request is about is over by the time it is accepted.
+  await came('nurse', -1, [[at(-1, '09:40'), at(-1, '13:00')], [at(-1, '14:00'), at(-1, '18:20')]]);
+  const put = async (who, entries, askedAt) => (await one(
+    `INSERT INTO attendance_requests (clinic_id, clinic_user_id, day, entries, reason, created_at) VALUES ($1, $2, $3, $4, 'Forgot to check in', $5) RETURNING id`, [c.clinicId, ids[who], day(-1), JSON.stringify(entries), askedAt])).id;
+  ok(await decide('owner', await put('nurse', [{ in: '09:00', out: '' }], at(-1, '10:00')), { accept: true }));
+  expect((await dayOf('owner', 'nurse', -1)).entries.map((e) => [e.in, e.out])).toEqual([['09:00', '13:00'], ['14:00', '18:20']]);
+  // Never checked out afterwards: the check-in is corrected, the check-out stays missing.
+  await came('lab', -1, [[at(-1, '09:40'), null]], { missed: true });
+  ok(await decide('owner', await put('lab', [{ in: '09:00', out: '' }], at(-1, '10:00')), { accept: true }));
+  expect(await dayOf('owner', 'lab', -1)).toMatchObject({ status: 'no_check_out', entries: [{ in: '09:00', missed: true }] });
+  // The day no longer fits: nothing is changed, and the request still waits.
+  await came('pharmacy', -1, [[at(-1, '08:00'), at(-1, '12:00')], [at(-1, '13:00'), at(-1, '17:00')]]);
+  const id = await put('pharmacy', [{ in: '08:00', out: '14:00' }], at(-1, '12:30'));
+  expect((await decide('owner', id, { accept: true })).status).toBe(409);
+  expect((await dayOf('owner', 'pharmacy', -1)).entries).toHaveLength(2);
+  expect(await waiting('owner')).toHaveLength(1);
+  // While checked in today, no check-out is needed.
+  await press('finance', 'in');
+  const now = new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+  if (now > '00:10') expect((await ask('finance', 0, [{ in: '00:01', out: '' }])).json.request).toMatchObject({ times: '00:01–still working' });
+});
+
+test('the morning after: reminders and one message for those who correct, each sent once', async () => {
+  await startedAgo(3);
+  await quiet();
+  await came('nurse', -1, [[at(-1, '05:00'), null]], { missed: true });
+  await came('lab', -1, [[at(-1, '09:00'), at(-1, '18:00')]]);
+  await came('reception', -1, [[at(-1, '22:00'), null]]);
+  await get('owner', '/attendance/today'); // closes yesterday
+  const run = (time) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { sendAttendanceAlerts } = await import('./src/services/attendanceAlerts.js'); const { pool, query } = await import('./src/db.js');
+    const c = (await query("SELECT * FROM clinics WHERE id = '${c.clinicId}'")).rows[0];
+    await sendAttendanceAlerts(c, new Date('${day(0)}T${time}:00+05:30')); await pool.end();`], { cwd: SERVER_DIR, env: SERVER_ENV });
+  run('07:59');
+  expect(await told('nurse', 'attendance.no_check_out')).toHaveLength(0);
+  run('08:00');
+  expect((await told('nurse', 'attendance.no_check_out'))[0].path).toBe(`attendance?day=${day(-1)}`);
+  // Someone is still on a night shift: the message waits for them.
+  expect(await told('owner', 'attendance.yesterday')).toHaveLength(0);
+  await q('UPDATE attendance_entries SET out_at = $2 WHERE clinic_user_id = $1 AND out_at IS NULL', [ids.reception, at(-1, '23:30')]);
+  run('08:10');
+  run('08:20');
+  for (const who of ['owner', 'manager']) {
+    const list = await told(who, 'attendance.yesterday');
+    expect(list).toHaveLength(1);
+    expect(list[0].body).toContain('No check-out: QA nurse');
+    expect(list[0].body).toMatch(/^Absent: .*QA custom/);
+    expect(list[0].body).not.toMatch(/QA lab|QA reception/);
+  }
+  expect(await told('nurse', 'attendance.no_check_out')).toHaveLength(1);
+  expect(await told('lab', 'attendance.yesterday')).toHaveLength(0);
+});
+
+test('the report adds up to the records, needs its own permission, and is logged when it is exported', async () => {
+  await startedAgo(5);
+  await came('nurse', -4, [[at(-4, '09:30'), at(-4, '18:00')]]);
+  await came('nurse', -3, [[at(-3, '09:00'), at(-3, '17:00')]]);
+  await came('nurse', -2, [[at(-2, '09:00'), null]], { missed: true });
+  const range = `from=${day(-4)}&to=${day(0)}`;
+  const report = await get('owner', `/reports/sections/attendance?${range}`);
+  const row = report.rows.find((r) => r.id === ids.nurse);
+  expect(row).toMatchObject({ role: 'Nurse / assistant', expectedDays: 4, present: 3, late: 1, left_early: 1, no_check_out: 1, absent: 1, leave: 0, workedMinutes: 510 + 480, expectedMinutes: 4 * 540 });
+  expect(report.until).toBe(day(-1));
+  // Each expected day is one they came or were absent on (nobody here came on a day off).
+  for (const r of report.rows) expect(r.present + r.absent, r.name).toBe(r.expectedDays);
+  // The same as the daily records and their file.
+  for (const s of ['late', 'absent', 'no_check_out', 'left_early']) expect((await get('owner', `/attendance/records?${range}&status=${s}&person=${ids.nurse}`)).total, s).toBe(row[s]);
+  const file = await get('owner', `/attendance/export?${range}&what=days`);
+  const days = file.rows.filter((r) => r.name === 'QA nurse');
+  expect(days.map((d) => [d.date, d.times, d.status])).toEqual([
+    [day(-4), '09:30–18:00', 'present'], [day(-3), '09:00–17:00', 'present'], [day(-2), '09:00–no check-out', 'no_check_out'], [day(-1), '', 'absent']]);
+  expect(days.reduce((n, d) => n + d.workedMinutes, 0)).toBe(row.workedMinutes);
+  expect(file.rows).toHaveLength(report.rows.reduce((n, r) => n + r.present + r.absent + r.leave, 0));
+  const log = await one(`SELECT meta FROM audit_log WHERE clinic_id = $1 AND action = 'attendance.exported' ORDER BY id DESC LIMIT 1`, [c.clinicId]);
+  expect(log.meta).toMatchObject({ what: 'Day by day', from: day(-4), to: day(-1) });
+  // Finance sees every report but this one; so does nobody without the permission.
+  expect((await call('finance', 'GET', `/reports/sections/tax?${range}`)).status).toBe(200);
+  for (const role of ['finance', 'reception', 'doctor']) {
+    expect((await call(role, 'GET', `/reports/sections/attendance?${range}`)).status, role).toBe(403);
+    expect((await call(role, 'GET', `/attendance/export?${range}&what=days`)).status, role).toBe(403);
+  }
+  // Only today: nothing has finished.
+  expect((await get('owner', `/reports/sections/attendance?from=${day(0)}&to=${day(0)}`)).rows).toEqual([]);
+  // The category appears where attendance is kept, and not elsewhere.
+  expect((await get('nurse', '/notifications/settings')).categories.map((x) => x.key)).toContain('attendance');
+  expect(ok(await call('other', 'GET', '/notifications/settings', null, OTHER.slug)).categories.map((x) => x.key)).not.toContain('attendance');
 });

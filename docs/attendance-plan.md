@@ -1,6 +1,6 @@
 # Staff attendance: implementation plan
 
-Status: approved on 29 December 2026 with all recommended answers. Stage 1 is built on the branch `feat/attendance` and is not on `main` or UAT.
+Status: approved on 29 December 2026 with all recommended answers. Stage 1 is on `main` and UAT. Stage 2 is built on the branch `feat/attendance-reports` and is not on `main` or UAT.
 
 ## 1. What it does
 

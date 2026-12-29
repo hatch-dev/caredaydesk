@@ -1,5 +1,7 @@
 // Staff attendance in the browser: turned on in Clinic setup, a nurse checks in and out on the Dashboard, the owner sees
-// who is in, corrects a day, and sets someone's hours; phone, tablet and computer sizes.
+// who is in, corrects a day, and sets someone's hours; the nurse asks for a correction and the owner accepts it; the
+// report with its files; the question when signing out. Phone, tablet and computer sizes.
+import fs from 'node:fs';
 import { test, expect } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signInPage } from '../support/flows.js';
@@ -25,6 +27,7 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
   await signInAs(page, C.slug, { email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
   const { nurse } = await staffPages(browser, page, { slug: C.slug, clinicId: c.clinicId }, ['nurse']);
   const card = (p) => p.locator('.at-card');
+  const day = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
   await test.step('nothing about attendance until it is turned on', async () => {
     await nurse.goto(url('dashboard'));
@@ -55,7 +58,7 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
     await expect(nurse.locator('.pk-table tbody tr')).toHaveCount(1);
     await nurse.locator('.pk-table tbody .tk-title').click();
     await expect(nurse.getByRole('dialog')).toContainText('Still working');
-    await expect(nurse.getByRole('button', { name: 'Correct' })).toHaveCount(0);
+    await expect(nurse.getByRole('button', { name: 'Correct', exact: true })).toHaveCount(0);
     await nurse.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
     await fitsAt(nurse);
   });
@@ -63,7 +66,6 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
   await test.step('the owner sees who is in, and corrects a missing check-out', async () => {
     const { id } = await one(`SELECT id FROM clinic_users WHERE clinic_id = $1 AND role = 'nurse'`, [c.clinicId]);
     await q(`UPDATE clinic_users SET activated_at = now() - interval '9 days' WHERE id = $1`, [id]);
-    const day = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const d = await one(`INSERT INTO attendance_days (clinic_id, clinic_user_id, day, kind, expected, closed_at) VALUES ($1, $2, $3, 'work', '[{"from":"09:00","to":"18:00"}]', now()) RETURNING id`, [c.clinicId, id, day]);
     await q('INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, missed_out) VALUES ($1, $2, $3, true)', [d.id, id, new Date(`${day}T09:20:00+05:30`)]);
     await page.goto(url('attendance?tab=today'));
@@ -104,5 +106,67 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
     await expect.poll(async () => (await one('SELECT work_hours FROM clinic_users WHERE id = $1', [id])).work_hours).not.toBeNull();
     await shot(page, 'hours.png');
     await fitsAt(page);
+  });
+
+  await test.step('the nurse asks for a correction, and the owner accepts it', async () => {
+    await nurse.goto(url(`attendance?day=${day}`));
+    const dialog = nurse.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Ask for a correction' }).click();
+    await dialog.getByRole('textbox', { name: 'Check-in 1' }).fill('09:00');
+    await dialog.getByRole('button', { name: 'Send request' }).click();
+    await expect(dialog.getByText('Say what went wrong')).toBeVisible();
+    await dialog.getByLabel(/^Reason/).fill('I was with a patient first');
+    await nurse.screenshot({ path: test.info().outputPath('ask.png') });
+    await dialog.getByRole('button', { name: 'Send request' }).click();
+    await expect(nurse.getByText(/^Your request for .* is sent\.$/)).toBeVisible();
+    await expect(nurse.locator('.pk-table tbody tr').filter({ hasText: 'Correction asked for' })).toHaveCount(1);
+    await expect(nurse).toHaveURL(url('attendance'));
+    await page.goto(url('attendance'));
+    await page.getByRole('button', { name: 'Requests 1' }).click();
+    const row = page.locator('.pk-table tbody tr');
+    await expect(row).toContainText('09:20–18:05');
+    await expect(row).toContainText('09:00–18:05');
+    await shot(page, 'requests.png');
+    await fitsAt(page);
+    await row.getByRole('button', { name: 'Decline' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Decline' }).click();
+    await expect(page.getByText('Say why it is declined')).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Back' }).click();
+    await row.getByRole('button', { name: 'Accept' }).click();
+    await expect(page.getByText(/^QA nurse’s request for .* is accepted\.$/)).toBeVisible();
+    await expect(page.getByText('No corrections to decide.')).toBeVisible();
+  });
+
+  await test.step('the report and its files', async () => {
+    await page.goto(url('reports'));
+    await page.getByRole('tab', { name: 'Team and services' }).click();
+    await page.getByRole('tab', { name: 'Attendance' }).click();
+    await page.getByLabel('Date range').selectOption('custom');
+    await page.getByLabel('From').fill(day);
+    await expect(page.getByLabel('Booking source')).toHaveCount(0);
+    const row = page.locator('.rp-at tbody tr').filter({ hasText: 'QA nurse' });
+    await expect(row).toContainText('9 h 5 min');
+    await shot(page, 'report.png');
+    await fitsAt(page);
+    const file = async (name) => {
+      const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]);
+      return fs.readFileSync(await d.path(), 'utf8').replaceAll('"', '');
+    };
+    expect(await file('Export CSV')).toContain('QA nurse,Nurse / assistant,1,1,0,0,0,0,0,9.08,9');
+    expect(await file('Day by day CSV')).toContain(`${day},QA nurse,Nurse / assistant,09:00–18:00,09:00–18:05,9.08,Present,,`);
+  });
+
+  await test.step('signing out while checked in asks about checking out', async () => {
+    await nurse.getByRole('button', { name: 'Sign out' }).click();
+    const dialog = nurse.getByRole('dialog', { name: 'Check out too?' });
+    await expect(dialog).toBeVisible();
+    await nurse.screenshot({ path: test.info().outputPath('sign-out.png') });
+    await dialog.getByRole('button', { name: 'Check out and sign out' }).click();
+    await expect(nurse.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+    const { n } = await one(`SELECT count(*)::int AS n FROM attendance_entries e JOIN clinic_users u ON u.id = e.clinic_user_id WHERE u.clinic_id = $1 AND e.out_at IS NULL`, [c.clinicId]);
+    expect(n).toBe(0);
+    // Not checked in: no question.
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   });
 });

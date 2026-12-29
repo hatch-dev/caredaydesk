@@ -6053,6 +6053,7 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .at-pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .at-grace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
 .at-grace .input { width: 80px; }
+.at-decide { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 700px) {
   .at-card .btn { flex: 1 1 100%; justify-content: center; }
   .pk-toolbar .at-date, .pk-toolbar .tk-person { flex: 1 1 140px; width: auto; max-width: none; }

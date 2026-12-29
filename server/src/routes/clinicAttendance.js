@@ -4,7 +4,8 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { HttpError, clientIp } from '../lib/http.js';
 import { requireSetupRole } from '../middleware/clinicAuth.js';
-import { checkIn, checkOut, correctDay, dayDetail, myState, personMonth, records, saveSettings, settingsJson, todayList } from '../services/attendance.js';
+import { askCorrection, decideRequest, waitingRequests, withdrawRequest } from '../services/attendanceRequests.js';
+import { checkIn, checkOut, correctDay, dayDetail, exportAttendance, myState, personMonth, records, saveSettings, settingsJson, todayList } from '../services/attendance.js';
 
 const router = Router({ mergeParams: true });
 // Read again for each request: its hours and settings may just have changed.
@@ -20,6 +21,12 @@ router.post('/attendance/check-in', async (req, res) => res.json(await checkIn(c
 router.post('/attendance/check-out', async (req, res) => res.json(await checkOut(ctx(req))));
 router.get('/attendance/today', async (req, res) => res.json(await todayList(req.now, req.clinicUser)));
 router.get('/attendance/records', async (req, res) => res.json(await records(req.now, req.clinicUser, req.query)));
+// Taking the report out of the app is written in the audit log.
+router.get('/attendance/export', async (req, res) => res.json(await exportAttendance(ctx(req), req.query)));
+router.get('/attendance/requests', async (req, res) => res.json(await waitingRequests(req.now, req.clinicUser)));
+router.post('/attendance/requests', async (req, res) => res.json(await askCorrection(ctx(req), req.body)));
+router.post('/attendance/requests/:id/decide', async (req, res) => res.json(await decideRequest(ctx(req), req.params.id, req.body)));
+router.post('/attendance/requests/:id/withdraw', async (req, res) => res.json(await withdrawRequest(ctx(req), req.params.id)));
 router.get('/attendance/settings', requireSetupRole, async (req, res) => res.json(settingsJson(req.now)));
 router.put('/attendance/settings', requireSetupRole, async (req, res) => res.json(await saveSettings(ctx(req), req.body)));
 router.get('/attendance/people/:userId', async (req, res) => res.json(await personMonth(req.now, req.clinicUser, req.params.userId === 'me' ? req.clinicUser.id : req.params.userId, req.query)));

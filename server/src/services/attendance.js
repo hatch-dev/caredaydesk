@@ -6,10 +6,11 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { PERSON_SETTINGS } from '../lib/clinicRoles.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
-import { can, deny, missing, perm } from '../lib/records.js';
+import { can, deny, missing, perm, staffWho } from '../lib/records.js';
 import { addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { clip, sessionsOn } from './availability.js';
 import { TIME } from './clinicWorkspace.js';
+import { notify } from './notifications.js';
 import { isUuid } from './overview.js';
 import { managesClinic, roleLabelOf } from './roles.js';
 import { clinicToday, deviceOf } from './staff.js';
@@ -26,9 +27,9 @@ export const attendanceOn = (clinic) => clinic.settings?.attendance?.on === true
 const graceOf = (clinic) => clinic.settings?.attendance?.graceMinutes ?? DEFAULT_GRACE;
 const tzOf = (clinic) => clinic.timezone || 'UTC';
 const seesAll = (user) => can(user, 'attendance.staff');
-const corrects = (user) => perm(user, 'attendance.staff') === 'manage';
+export const corrects = (user) => perm(user, 'attendance.staff') === 'manage';
 
-function requireOn(clinic) {
+export function requireOn(clinic) {
   if (!attendanceOn(clinic)) throw new HttpError(404, 'MODULE_OFF', 'Attendance is turned off for this clinic.');
 }
 function requireAll(user) {
@@ -135,15 +136,15 @@ const current = (clinic, cal, p, date, row) => (row?.closed_at
   ? row
   : { ...expectedOn(cal, p, date), grace: graceOf(clinic), counted: countsOn(clinic, p, date), marked: null, entries: [], ...(row ? { id: row.id, marked: row.marked, entries: row.entries } : {}), day: date });
 
-async function person(clinic, id, db = { query }) {
+export async function person(clinic, id, db = { query }) {
   const p = isUuid(id) && (await db.query(`${PEOPLE} WHERE u.id = $1 AND u.clinic_id = $2`, [id, clinic.id])).rows[0];
   if (!p) throw missing('person');
   return p;
 }
-const dayRow = async (db, userId, date) => (await db.query(`${DAYS} WHERE d.clinic_user_id = $1 AND d.day = $2::date`, [userId, date])).rows[0];
+export const dayRow = async (db, userId, date) => (await db.query(`${DAYS} WHERE d.clinic_user_id = $1 AND d.day = $2::date`, [userId, date])).rows[0];
 
 /** The person's row for a day, made when it isn't there yet. */
-async function ensureDay(t, clinic, p, date) {
+export async function ensureDay(t, clinic, p, date) {
   const found = await dayRow(t, p.id, date);
   if (found) return found;
   const e = expectedOn(await loadCalendar(clinic, date, date, t), p, date);
@@ -231,7 +232,7 @@ function mayCheck({ clinic, user }) {
   requireOn(clinic);
 }
 /** One at a time per person, so two presses record one check-in. */
-const lockPerson = (t, id) => t.query('SELECT 1 FROM clinic_users WHERE id = $1 FOR NO KEY UPDATE', [id]);
+export const lockPerson = (t, id) => t.query('SELECT 1 FROM clinic_users WHERE id = $1 FOR NO KEY UPDATE', [id]);
 
 export async function checkIn(ctx) {
   mayCheck(ctx);
@@ -291,7 +292,12 @@ export async function personMonth(clinic, user, id, q = {}) {
   const cal = await loadCalendar(clinic, today, today);
   if (today >= from && today <= to && !rows.some((r) => r.day === today) && p.status === 'active') rows.unshift({ ...current(clinic, cal, p, today, null) });
   const days = rows.map((r) => { const d = r.day === today ? current(clinic, cal, p, today, r.id ? r : null) : r; return readDay(clinic, d, d.entries); });
-  return { month, today, person: { id: p.id, name: p.name, role: roleOf(p), me: p.id === user.id }, totals: totalsOf(days, today), days };
+  const waiting = new Set((await query(
+    `SELECT to_char(day, 'YYYY-MM-DD') AS day FROM attendance_requests WHERE clinic_user_id = $1 AND status = 'waiting' AND day BETWEEN $2::date AND $3::date`, [p.id, from, to])).rows.map((r) => r.day));
+  return {
+    month, today, person: { id: p.id, name: p.name, role: roleOf(p), me: p.id === user.id }, totals: totalsOf(days, today),
+    days: days.map((d) => ({ ...d, asked: waiting.has(d.date) })),
+  };
 }
 
 // ---------------------------------------------------------------- everyone's
@@ -358,9 +364,59 @@ export async function records(clinic, user, q = {}) {
   };
 }
 
+/** The days between two dates, with their person: [{ person, judged, ...readDay }], by day and then name. */
+async function daysBetween(clinic, from, to) {
+  const { rows } = await query(
+    `SELECT x.*, p.name, p.role, p.role_name FROM (${DAYS} WHERE d.clinic_id = $1 AND d.day BETWEEN $2::date AND $3::date) x JOIN (${PEOPLE} WHERE u.clinic_id = $1) p ON p.id = x.clinic_user_id
+      ORDER BY x.day, lower(p.name), p.id`,
+    [clinic.id, from, to],
+  );
+  return rows.map((r) => {
+    const d = readDay(clinic, r, r.entries);
+    return { person: { id: r.clinic_user_id, name: r.name, role: roleOf(r) }, entries: r.entries, ...d };
+  });
+}
+/** The finished days of one day, for the morning's alerts. */
+export const finishedDay = (clinic, day) => daysBetween(clinic, day, day);
+
+/** Today isn't over, so neither the report nor its file has it. */
+const finishedUntil = (clinic, to) => { const last = addDays(clinicToday(clinic), -1); return to < last ? to : last; };
+
+/** Reports, Attendance: one row per person for the range. */
+export async function attendanceReport(clinic, user, { from, to }) {
+  requireOn(clinic);
+  requireAll(user);
+  await closeDays(clinic);
+  const until = finishedUntil(clinic, to);
+  const by = new Map();
+  for (const d of from <= until ? await daysBetween(clinic, from, until) : []) by.set(d.person.id, [...(by.get(d.person.id) ?? []), d]);
+  const rows = [...by.values()].map((days) => ({ ...days[0].person, expectedDays: days.filter((d) => d.expected.length > 0).length, ...totalsOf(days, addDays(until, 1)) })).sort((a, b) => a.name.localeCompare(b.name));
+  const keys = ['expectedDays', ...STATUSES, 'workedMinutes', 'expectedMinutes'];
+  return { until, rows, totals: Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + r[k], 0)])) };
+}
+
+const EXPORTS = { summary: 'Summary', days: 'Day by day', pdf: 'PDF' };
+/** The report was taken out of the app: kept in the audit log. `days`: with every finished day of the range. */
+export async function exportAttendance({ clinic, user, ip }, q = {}) {
+  requireOn(clinic);
+  requireAll(user);
+  if (!Object.hasOwn(EXPORTS, q.what ?? '')) throw validationError({ what: 'Choose what to export' });
+  const { from, to } = rangeOf(clinic, q);
+  await closeDays(clinic);
+  const until = finishedUntil(clinic, to);
+  const tz = tzOf(clinic);
+  const rows = q.what === 'days' && from <= until ? (await daysBetween(clinic, from, until)).map(({ person: p, entries, ...d }) => ({ ...d, name: p.name, role: p.role, times: entries.length ? wordsOf(entries, null, tz) : '' })) : [];
+  await audit({
+    actorType: 'clinic_user', actorId: user.id, action: 'attendance.exported', clinicId: clinic.id, targetType: 'clinic', targetId: clinic.id, ip, meta: { what: EXPORTS[q.what], from, to: until < from ? to : until },
+  });
+  return { rows };
+}
+
 // ---------------------------------------------------------------- one day, and correcting it
 /** Nobody corrects their own times but the owner, and only the owner those of people who manage the clinic. */
-const mayCorrect = (user, p) => corrects(user) && (user.role === 'owner' || (p.id !== user.id && !manages(p)));
+export const mayCorrect = (user, p) => corrects(user) && (user.role === 'owner' || (p.id !== user.id && !manages(p)));
+/** The people who may correct this person's attendance. */
+export const correctorsOf = (clinic, p, db) => staffWho(clinic.id, (s, u) => s['attendance.staff'] === 'manage' && (u.role === 'owner' || (u.id !== p.id && !manages(p))), db);
 
 export async function dayDetail(clinic, user, id, date) {
   requireOn(clinic);
@@ -380,8 +436,15 @@ export async function dayDetail(clinic, user, id, date) {
       WHERE l.clinic_id = $1 AND l.action = 'attendance.corrected' AND l.target_id = $2 AND l.meta->>'day' = $3 ORDER BY l.id DESC`,
     [clinic.id, p.id, date],
   );
+  const asked = (await query(
+    `SELECT r.id, r.entries, r.reason, r.status, r.answer, coalesce(u.display_name, u.name) AS who FROM attendance_requests r LEFT JOIN clinic_users u ON u.id = r.decided_by
+      WHERE r.clinic_user_id = $1 AND r.day = $2::date ORDER BY r.created_at DESC LIMIT 1`, [p.id, date])).rows[0];
+  const me = p.id === user.id;
   return {
-    person: { id: p.id, name: p.name, role: roleOf(p), me: p.id === user.id }, ...readDay(clinic, d, d.entries),
+    // Accepted, it shows in the corrections.
+    request: ['waiting', 'declined'].includes(asked?.status) ? { id: asked.id, status: asked.status, times: askedWords(asked.entries), reason: asked.reason, answer: asked.answer, who: asked.who } : null,
+    canAsk: me && !mayCorrect(user, p) && asked?.status !== 'waiting' && !recordProblem(clinic, p, date, row),
+    person: { id: p.id, name: p.name, role: roleOf(p), me }, ...readDay(clinic, d, d.entries),
     recorded: !!row, marked: d.marked === 'leave', onLeave: d.kind === 'leave',
     entries: d.entries.map((e) => ({
       id: e.id, in: time(e.in), out: time(e.out), missed: e.missed, nextDay: !!e.out && localParts(e.out, tz).date > date,
@@ -393,31 +456,114 @@ export async function dayDetail(clinic, user, id, date) {
   };
 }
 
+export const entriesSchema = z.array(z.object({ in: z.string().trim().default(''), out: z.string().trim().nullish().transform((v) => v ?? '') })).max(10, 'Up to 10 check-ins a day');
 const correction = z.object({
-  entries: z.array(z.object({ in: z.string().trim().default(''), out: z.string().trim().nullish().transform((v) => v ?? '') })).max(10, 'Up to 10 check-ins a day').default([]),
+  entries: entriesSchema.default([]),
   leave: z.boolean().default(false),
   reason: z.string({ error: 'Say why it is corrected' }).trim().min(3, 'Say why it is corrected').max(300, 'Use at most 300 characters'),
 });
 
 /** The day's times in words, for the history: "09:04–13:00, 14:00–no check-out". */
-const wordsOf = (list, marked, tz) => (list.length
+export const wordsOf = (list, marked, tz) => (list.length
   ? list.map((e) => `${localParts(e.in, tz).time}–${e.out ? localParts(e.out, tz).time : e.missed ? 'no check-out' : 'still working'}`).join(', ')
   : marked === 'leave' ? 'On leave' : 'No check-in');
+/** The same for the times someone asked for. */
+export const askedWords = (entries) => entries.map((e) => `${e.in}–${e.out || 'still working'}`).join(', ');
+/** "Mon, 28 Dec" */
+export const dayName = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Why nothing can be recorded for that day, or null. */
+export function recordProblem(clinic, p, date, existing) {
+  if (!existing && date < (clinic.settings?.attendance?.since ?? clinicToday(clinic))) return new HttpError(409, 'BEFORE_START', 'Attendance wasn’t recorded yet on that day.');
+  if (localParts(p.joined_at, tzOf(clinic)).date > date) return new HttpError(409, 'BEFORE_JOINING', 'They hadn’t joined the clinic yet on that day.');
+  return null;
+}
 
 /**
- * Sets a day's check-ins and check-outs, or marks a missed day as leave, with a reason. A check-out earlier than its
+ * Checks the times a day should have (`entries`, by the clinic's clock) against the day as it is (`d`, null when nothing is
+ * recorded) and the days around it: { before, next, fields }, with the problems in `fields`. A check-out earlier than its
  * check-in is after midnight. Times left as they were keep their exact moment, device and address.
  */
+export async function planDay(t, clinic, p, date, d, entries) {
+  const tz = tzOf(clinic);
+  const today = clinicToday(clinic);
+  const now = Date.now();
+  const fields = {};
+  const before = (d?.entries ?? []).map((e) => ({ ...e, in: new Date(e.in).getTime(), out: e.out ? new Date(e.out).getTime() : null }));
+  const next = entries.map((e, i) => {
+    if (!TIME.test(e.in)) { fields[`entries.${i}`] = 'Enter the check-in time'; return null; }
+    if (e.out && !TIME.test(e.out)) { fields[`entries.${i}`] = 'Enter the check-out time'; return null; }
+    const same = before.find((b) => localParts(b.in, tz).time === e.in);
+    const start = same?.in ?? zonedInstant(date, e.in, tz).getTime();
+    let end = null;
+    if (e.out) {
+      const late = mins(e.out) < mins(e.in);
+      end = same?.out && localParts(same.out, tz).time === e.out ? same.out : zonedInstant(late ? addDays(date, 1) : date, e.out, tz).getTime();
+      // Both in the same minute: the check-in's seconds must not put it after its check-out.
+      if (end < start) end = start;
+      if (end - start > FORGOTTEN_HOURS * 3_600_000) { fields[`entries.${i}`] = late ? 'The check-out is before the check-in' : `More than ${FORGOTTEN_HOURS} hours: check the times`; return null; }
+    }
+    if (start > now || (end && end > now)) { fields[`entries.${i}`] = 'That time hasn’t come yet'; return null; }
+    // Only a check-out that was already missing may stay so.
+    const missed = !end && (!!same?.missed || e.missed === true);
+    if (!end && !missed && date < today && !(same && !same.out)) { fields[`entries.${i}`] = 'Enter the check-out time'; return null; }
+    return { start, end, missed, keep: same ?? null, i };
+  });
+  if (Object.keys(fields).length) return { before, next, fields };
+  next.sort((a, b) => a.start - b.start);
+  // The days around it too: a night shift may run into the next morning.
+  const around = (await t.query(
+    `SELECT e.in_at, coalesce(e.out_at, CASE WHEN e.missed_out THEN e.in_at ELSE now() END) AS until FROM attendance_entries e JOIN attendance_days x ON x.id = e.day_id
+      WHERE e.clinic_user_id = $1 AND x.day BETWEEN $2::date - 1 AND $2::date + 1 AND x.day <> $2::date`, [p.id, date])).rows
+    .map((r) => ({ start: new Date(r.in_at).getTime(), end: new Date(r.until).getTime() }));
+  const stop = (e) => e.end ?? (e.missed ? e.start : now);
+  next.forEach((e, i) => {
+    const prev = next[i - 1];
+    if (prev && (e.start < stop(prev) || e.start === prev.start)) fields[`entries.${e.i}`] = 'It overlaps the check-in before it';
+    else if (!e.end && !e.missed && i < next.length - 1) fields[`entries.${e.i}`] = 'Enter the check-out time';
+    else if (around.some((a) => e.start < a.end && a.start < stop(e))) fields[`entries.${e.i}`] = 'It overlaps a check-in on the day before or after';
+  });
+  if (next.some((e) => !e.end && !e.missed)
+    && (await t.query('SELECT 1 FROM attendance_entries WHERE clinic_user_id = $1 AND day_id IS DISTINCT FROM $2 AND out_at IS NULL AND NOT missed_out', [p.id, d?.id ?? null])).rowCount) {
+    fields[`entries.${next.at(-1).i}`] = 'They are still checked in from another day';
+  }
+  return { before, next, fields };
+}
+/** What a plan changes, in words: { from, to }. */
+export const changeOf = (clinic, d, plan, marked = null) => ({
+  from: wordsOf(plan.before, d?.marked ?? null, tzOf(clinic)), to: wordsOf(plan.next.map((e) => ({ in: e.start, out: e.end, missed: e.missed })), marked, tzOf(clinic)),
+});
+
+/** Saves a checked plan, with the reason in the audit log, and tells the person. `asked`: it is what they asked for. */
+export async function savePlan(t, { clinic, user, ip }, p, date, d, plan, { marked = null, reason, asked = false }) {
+  const { from, to } = changeOf(clinic, d, plan, marked);
+  await t.query('DELETE FROM attendance_entries WHERE day_id = $1', [d.id]);
+  for (const e of plan.next) {
+    const k = e.keep;
+    const sameOut = k && k.out === e.end;
+    await t.query(
+      `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, out_at, missed_out, in_ip, in_device, out_ip, out_device) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [d.id, p.id, new Date(e.start), e.end ? new Date(e.end) : null, e.missed, k?.inIp ?? null, k?.inDevice ?? null, sameOut ? k.outIp : null, sameOut ? k.outDevice : null],
+    );
+  }
+  // A finished day that had no row yet is closed with it, so its hours are kept too.
+  await t.query('UPDATE attendance_days SET marked = $2, closed_at = CASE WHEN day < $3::date THEN coalesce(closed_at, now()) ELSE closed_at END WHERE id = $1', [d.id, marked, clinicToday(clinic)]);
+  await audit({ actorType: 'clinic_user', actorId: user.id, action: 'attendance.corrected', clinicId: clinic.id, targetType: 'clinic_user', targetId: p.id, meta: { name: p.name, day: date, from, to, reason, ...(asked ? { asked } : {}) }, ip }, t);
+  await notify(t, clinic.id, [p.id], {
+    kind: 'attendance.corrected', path: `attendance?day=${date}`,
+    title: asked ? `Accepted: your correction for ${dayName(date)}` : `Your attendance of ${dayName(date)} was corrected`, body: asked ? `Now ${to}` : `${from} → ${to} · ${reason}`,
+  }, user.id);
+}
+
+/** Sets a day's check-ins and check-outs, or marks a missed day as leave, with a reason. */
 export async function correctDay(ctx, id, date, body) {
-  const { clinic, user, ip } = ctx;
+  const { clinic, user } = ctx;
   requireOn(clinic);
   if (!corrects(user)) throw deny('correcting attendance');
   const today = clinicToday(clinic);
   if (!isDay(date) || date > today) throw missing('day');
   await closeDays(clinic);
   const v = parse(correction, body);
-  const tz = tzOf(clinic);
-  const now = Date.now();
   await tx(async (t) => {
     await lockPerson(t, isUuid(id) ? id : null);
     const p = await person(clinic, id, t);
@@ -425,68 +571,19 @@ export async function correctDay(ctx, id, date, body) {
       throw new HttpError(403, 'OWNER_ONLY', p.id === user.id ? 'You can’t correct your own attendance. Ask the owner.' : 'Only the owner can correct the attendance of someone who manages the clinic.');
     }
     const existing = await dayRow(t, p.id, date);
-    if (!existing && date < (clinic.settings.attendance.since ?? today)) throw new HttpError(409, 'BEFORE_START', 'Attendance wasn’t recorded yet on that day.');
-    if (localParts(p.joined_at, tz).date > date) throw new HttpError(409, 'BEFORE_JOINING', 'They hadn’t joined the clinic yet on that day.');
+    const problem = recordProblem(clinic, p, date, existing);
+    if (problem) throw problem;
     const d = existing ?? await ensureDay(t, clinic, p, date);
-    const before = d.entries.map((e) => ({ ...e, in: new Date(e.in).getTime(), out: e.out ? new Date(e.out).getTime() : null }));
-    const fields = {};
-    if (v.leave && v.entries.length) fields.leave = 'Take off the check-ins first: someone on leave has none';
-    else if (v.leave && date === today) fields.leave = 'Enter today’s leave on their working hours page';
-    const next = v.entries.map((e, i) => {
-      if (!TIME.test(e.in)) { fields[`entries.${i}`] = 'Enter the check-in time'; return null; }
-      if (e.out && !TIME.test(e.out)) { fields[`entries.${i}`] = 'Enter the check-out time'; return null; }
-      const same = before.find((b) => localParts(b.in, tz).time === e.in);
-      const start = same?.in ?? zonedInstant(date, e.in, tz).getTime();
-      let end = null;
-      if (e.out) {
-        const late = mins(e.out) < mins(e.in);
-        end = same?.out && localParts(same.out, tz).time === e.out ? same.out : zonedInstant(late ? addDays(date, 1) : date, e.out, tz).getTime();
-        // Both in the same minute: the check-in's seconds must not put it after its check-out.
-        if (end < start) end = start;
-        if (end - start > FORGOTTEN_HOURS * 3_600_000) { fields[`entries.${i}`] = late ? 'The check-out is before the check-in' : `More than ${FORGOTTEN_HOURS} hours: check the times`; return null; }
-      }
-      if (start > now || (end && end > now)) { fields[`entries.${i}`] = 'That time hasn’t come yet'; return null; }
-      // Only a check-out that was already missing may stay so.
-      const missed = !end && !!same?.missed;
-      if (!end && !missed && date < today && !(same && !same.out)) { fields[`entries.${i}`] = 'Enter the check-out time'; return null; }
-      return { start, end, missed, keep: same ?? null, i };
-    });
-    if (!Object.keys(fields).length) {
-      next.sort((a, b) => a.start - b.start);
-      // The days around it too: a night shift may run into the next morning.
-      const around = (await t.query(
-        `SELECT e.in_at, coalesce(e.out_at, CASE WHEN e.missed_out THEN e.in_at ELSE now() END) AS until FROM attendance_entries e JOIN attendance_days x ON x.id = e.day_id
-          WHERE e.clinic_user_id = $1 AND x.day BETWEEN $2::date - 1 AND $2::date + 1 AND x.day <> $2::date`, [p.id, date])).rows
-        .map((r) => ({ start: new Date(r.in_at).getTime(), end: new Date(r.until).getTime() }));
-      const stop = (e) => e.end ?? (e.missed ? e.start : now);
-      next.forEach((e, i) => {
-        const prev = next[i - 1];
-        if (prev && (e.start < stop(prev) || e.start === prev.start)) fields[`entries.${e.i}`] = 'It overlaps the check-in before it';
-        else if (!e.end && !e.missed && i < next.length - 1) fields[`entries.${e.i}`] = 'Enter the check-out time';
-        else if (around.some((a) => e.start < a.end && a.start < stop(e))) fields[`entries.${e.i}`] = 'It overlaps a check-in on the day before or after';
-      });
-      if (next.some((e) => !e.end && !e.missed) && !fields._
-        && (await t.query('SELECT 1 FROM attendance_entries WHERE clinic_user_id = $1 AND day_id <> $2 AND out_at IS NULL AND NOT missed_out', [p.id, d.id])).rowCount) {
-        fields[`entries.${next.at(-1).i}`] = 'They are still checked in from another day';
-      }
-    }
-    if (Object.keys(fields).length) throw validationError(fields);
+    const plan = await planDay(t, clinic, p, date, d, v.entries);
+    if (v.leave && v.entries.length) plan.fields.leave = 'Take off the check-ins first: someone on leave has none';
+    else if (v.leave && date === today) plan.fields.leave = 'Enter today’s leave on their working hours page';
+    if (Object.keys(plan.fields).length) throw validationError(plan.fields);
     const marked = v.leave ? 'leave' : null;
-    const from = wordsOf(before, d.marked, tz);
-    const to = wordsOf(next.map((e) => ({ in: e.start, out: e.end, missed: e.missed })), marked, tz);
-    if (from === to) throw validationError({ _: 'Nothing was changed.' }, 'Nothing was changed.');
-    await t.query('DELETE FROM attendance_entries WHERE day_id = $1', [d.id]);
-    for (const e of next) {
-      const k = e.keep;
-      const sameOut = k && k.out === e.end;
-      await t.query(
-        `INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, out_at, missed_out, in_ip, in_device, out_ip, out_device) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [d.id, p.id, new Date(e.start), e.end ? new Date(e.end) : null, e.missed, k?.inIp ?? null, k?.inDevice ?? null, sameOut ? k.outIp : null, sameOut ? k.outDevice : null],
-      );
-    }
-    // A finished day that had no row yet is closed with it, so its hours are kept too.
-    await t.query('UPDATE attendance_days SET marked = $2, closed_at = CASE WHEN day < $3::date THEN coalesce(closed_at, now()) ELSE closed_at END WHERE id = $1', [d.id, marked, today]);
-    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'attendance.corrected', clinicId: clinic.id, targetType: 'clinic_user', targetId: p.id, meta: { name: p.name, day: date, from, to, reason: v.reason }, ip }, t);
+    const change = changeOf(clinic, d, plan, marked);
+    if (change.from === change.to) throw validationError({ _: 'Nothing was changed.' }, 'Nothing was changed.');
+    await savePlan(t, ctx, p, date, d, plan, { marked, reason: v.reason });
+    // What they asked for that day is settled by it.
+    await t.query(`UPDATE attendance_requests SET status = 'accepted', decided_by = $3, decided_at = now() WHERE clinic_user_id = $1 AND day = $2::date AND status = 'waiting'`, [p.id, date, user.id]);
   });
   return dayDetail(clinic, user, id, date);
 }

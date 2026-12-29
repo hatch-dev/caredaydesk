@@ -1,9 +1,11 @@
 // More sections of Reports (A01), each loaded when its tab is opened, with the range and filters of reports.js: tax by
 // rate, discounts and who gave them, why bookings are cancelled, new and returning patients, busiest hours, waiting
-// time, and how much of the working hours is booked. "Own only" sees their own figures here too.
+// time, how much of the working hours is booked, and staff attendance (which also needs "Staff attendance"). "Own only"
+// sees their own figures here too.
 import { query } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { DAY_KEYS, addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
+import { attendanceReport } from './attendance.js';
 import { loadBookingData, sessionsOn, termsOf } from './availability.js';
 import { apptWhere, dayLabel, daysOf, filtersOf } from './reports.js';
 
@@ -28,6 +30,9 @@ function invoiceFrom(f) {
 }
 
 const SECTIONS = {
+  /** Staff attendance per person. The filters are about appointments, so only the dates apply. */
+  attendance: (clinic, f, user) => attendanceReport(clinic, user, f),
+
   /** Tax on the invoices issued in the range, by rate: what credit notes took back is off, and how much of it is paid so far. */
   async tax(clinic, f) {
     const from = invoiceFrom(f);
@@ -227,5 +232,5 @@ const SECTIONS = {
 export async function reportSection(clinic, user, key, q = {}) {
   const f = filtersOf(clinic, user, q); // checks the role first
   if (!Object.hasOwn(SECTIONS, key)) throw new HttpError(404, 'NOT_FOUND', 'There is no such report.');
-  return { section: key, range: { from: f.from, to: f.to }, ...(await SECTIONS[key](clinic, f)) };
+  return { section: key, range: { from: f.from, to: f.to }, ...(await SECTIONS[key](clinic, f, user)) };
 }

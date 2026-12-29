@@ -37,6 +37,9 @@ export async function notify(db, clinicId, userIds, { kind, title, body = '', pa
   return added;
 }
 
+/** Attendance is listed only where the clinic keeps it. */
+const listed = (clinic, c) => c.key !== 'attendance' || clinic.settings?.attendance?.on === true;
+
 const PER_PAGE = 30;
 const FIELDS = 'id, kind, category, priority, title, body, path, read_at, created_at';
 const json = (r) => ({ id: r.id, kind: r.kind, category: r.category, priority: r.priority, title: r.title, body: r.body, path: r.path, read: !!r.read_at, at: r.created_at });
@@ -58,7 +61,7 @@ export async function notificationPage(clinic, user, q = {}) {
   const n = (await query(`SELECT count(*)::int AS all, count(*) FILTER (WHERE read_at IS NULL)::int AS unread FROM clinic_notifications WHERE ${MINE} AND ($4::text IS NULL OR category = $4)`, [...params, category])).rows[0];
   return {
     page, more: rows.length > PER_PAGE, counts: n, items: rows.slice(0, PER_PAGE).map(json),
-    categories: CATEGORIES.filter((c) => params[2].includes(c.key)).map(({ key, label }) => ({ key, label })),
+    categories: CATEGORIES.filter((c) => params[2].includes(c.key) && listed(clinic, c)).map(({ key, label }) => ({ key, label })),
   };
 }
 
@@ -94,7 +97,7 @@ export async function notificationSettings(clinic, user) {
   )).rows[0];
   const may = categoriesFor(user.permissions);
   return {
-    categories: p ? CATEGORIES.filter((c) => may.includes(c.key)).map(({ key, label, hint }) => ({ key, label, hint, level: levelOf(p.role, p.notify_prefs, key) })) : [],
+    categories: p ? CATEGORIES.filter((c) => may.includes(c.key) && listed(clinic, c)).map(({ key, label, hint }) => ({ key, label, hint, level: levelOf(p.role, p.notify_prefs, key) })) : [],
     popups: p?.notify_prefs?.popups !== false,
   };
 }

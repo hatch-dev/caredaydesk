@@ -11,14 +11,14 @@ import { addDays, formatMoney, longDate } from './desk/deskKit.jsx';
 import Icon from '../components/Icon.jsx';
 import { csvCell } from '../format.js';
 import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
-import ReportSection, { SECTIONS } from './ReportSections.jsx';
+import ReportSection, { SECTIONS, attendanceDays } from './ReportSections.jsx';
 
 const more = (key) => [key, SECTIONS[key].label];
 const GROUPS = [
   ['Overview', [['overview', 'Overview']]],
   ['Appointments', [['appointments', 'All appointments'], ['no-shows', 'No-shows'], more('cancellations'), more('patients'), more('hours'), more('waiting')]],
   ['Money', [['collections', 'Daily collections'], ['receivables', 'Receivables'], more('tax'), more('discounts')]],
-  ['Team and services', [['practitioners', 'Practitioner revenue'], more('booked'), ['services', 'Service mix']]],
+  ['Team and services', [['practitioners', 'Practitioner revenue'], more('booked'), ['services', 'Service mix'], more('attendance')]],
 ];
 const TABS = GROUPS.flatMap(([, tabs]) => tabs);
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank', 'Bank'], ['online', 'Online']];
@@ -177,8 +177,9 @@ function ApptTable({ rows, empty }) {
 }
 
 export default function Reports() {
-  const { to } = useClinic();
+  const { to, user, api } = useClinic();
   const meta = useClinicMeta();
+  const [exportError, setExportError] = useState(null);
   const [tab, setTab] = useState('overview');
   const [preset, setPreset] = useState('this_month');
   const [custom, setCustom] = useState(null);
@@ -197,19 +198,32 @@ export default function Reports() {
   if (!data) return <Loading />;
 
   const o = data.overview;
+  // Everyone's attendance needs its own permission: seeing all reports isn't enough.
+  const attendance = meta.modules?.attendance && ['view', 'manage'].includes(user.permissions?.['attendance.staff']);
+  const groups = attendance ? GROUPS : GROUPS.map(([l, tabs]) => [l, tabs.filter(([k]) => k !== 'attendance')]);
+  const datesOnly = !!extra?.datesOnly;
   const label = TABS.find(([k]) => k === tab)[1];
-  const group = GROUPS.find(([, tabs]) => tabs.some(([k]) => k === tab));
+  const group = groups.find(([, tabs]) => tabs.some(([k]) => k === tab));
   const named = (list, id, key = 'id') => list.find((x) => x[key] === id)?.name ?? list.find((x) => x[key] === id)?.label;
   const filterLine = [
     `${longDate(data.range.from)} to ${longDate(data.range.to)}`,
-    data.filters.practitioner && named(data.options.practitioners, data.filters.practitioner),
-    data.filters.service && named(data.options.services, data.filters.service),
-    data.filters.source && named(data.options.sources, data.filters.source, 'key'),
+    !datesOnly && data.filters.practitioner && named(data.options.practitioners, data.filters.practitioner),
+    !datesOnly && data.filters.service && named(data.options.services, data.filters.service),
+    !datesOnly && data.filters.source && named(data.options.sources, data.filters.source, 'key'),
   ].filter(Boolean).join(' · ');
-  const exportCsv = () => {
-    const [head, rows] = extra ? extra.csv(sec) : csvOf(tab, data);
-    download(`report-${tab}-${data.range.from}-to-${data.range.to}.csv`, head, rows);
+  const save = (name, [head, rows]) => download(`report-${name}-${data.range.from}-to-${data.range.to}.csv`, head, rows);
+  /** Everyone's attendance leaves the app only once it is in the audit log. */
+  const logged = async (what, then) => {
+    setExportError(null);
+    try {
+      then(tab === 'attendance' ? await api(`/attendance/export?${new URLSearchParams({ from: data.range.from, to: data.range.to, what })}`) : null);
+    } catch (err) {
+      setExportError(err);
+    }
   };
+  const exportCsv = () => logged('summary', () => save(tab, extra ? extra.csv(sec) : csvOf(tab, data)));
+  const exportPdf = () => logged('pdf', () => window.print());
+  const exportDays = () => logged('days', (r) => save('attendance-days', attendanceDays(r.rows)));
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
   const choosePreset = (e) => {
     if (e.target.value === 'custom' && !custom) setCustom({ from: data.range.from, to: data.range.to });
@@ -225,12 +239,12 @@ export default function Reports() {
         </div>
         <div className="head-actions no-print">
           <button type="button" className="btn" disabled={!!extra && !sec} onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
-          <button type="button" className="btn" onClick={() => window.print()}><Icon name="file" size={15} /> Export PDF</button>
+          <button type="button" className="btn" disabled={!!extra && !sec} onClick={exportPdf}><Icon name="file" size={15} /> Export PDF</button>
         </div>
       </div>
 
       <div className="tabs pk-tabs rp-groups no-print" role="tablist" aria-label="Report">
-        {GROUPS.map(([l, tabs]) => (
+        {groups.map(([l, tabs]) => (
           <button key={l} type="button" role="tab" aria-selected={group[0] === l} className={group[0] === l ? 'on' : ''} onClick={() => group[0] !== l && setTab(tabs[0][0])}>{l}</button>
         ))}
       </div>
@@ -259,7 +273,7 @@ export default function Reports() {
             <div className="field"><label htmlFor="r-to">To</label><input id="r-to" type="date" className="input" value={range.to} onChange={(e) => e.target.value && setCustom((c) => clamp({ ...c, to: e.target.value }, 'to'))} /></div>
           </>
         )}
-        {!data.own && (
+        {!data.own && !datesOnly && (
           <div className="field">
             <label htmlFor="r-pract">Practitioner</label>
             <select id="r-pract" className="input" value={filters.practitioner} onChange={set('practitioner')}>
@@ -268,32 +282,33 @@ export default function Reports() {
             </select>
           </div>
         )}
-        <div className="field">
+        {!datesOnly && <div className="field">
           <label htmlFor="r-service">Service</label>
           <select id="r-service" className="input" value={filters.service} onChange={set('service')}>
             <option value="">All</option>
             {data.options.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-        </div>
-        <div className="field">
+        </div>}
+        {!datesOnly && <div className="field">
           <label htmlFor="r-source">Booking source</label>
           <select id="r-source" className="input" value={filters.source} onChange={set('source')}>
             <option value="">All (online, desk, walk-in)</option>
             {data.options.sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
-        </div>
+        </div>}
       </div>
       {tab !== 'receivables' && <div className="rp-range no-print">
         <Icon name="calendar" size={15} />
         <span><b>{shortDay(data.range.from)}{data.range.from !== data.range.to ? ` – ${longDate(data.range.to)}` : `, ${data.range.from.slice(0, 4)}`}</b>
-          {(data.filters.practitioner || data.filters.service || data.filters.source) ? ` · ${filterLine.split(' · ').slice(1).join(' · ')}` : ' · everyone, all services and sources'}</span>
+          {datesOnly ? null : (data.filters.practitioner || data.filters.service || data.filters.source) ? ` · ${filterLine.split(' · ').slice(1).join(' · ')}` : ' · everyone, all services and sources'}</span>
         {(filters.practitioner || filters.service || filters.source || preset !== 'this_month') && (
           <button type="button" className="linklike small" onClick={() => { setFilters({ practitioner: '', service: '', source: '' }); setPreset('this_month'); }}>Clear filters</button>
         )}
       </div>}
       {error && <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>}
+      {exportError && <div className="mb-16"><ErrorBox error={exportError} /></div>}
 
-      {extra && (section.error ? <ErrorBox error={section.error} onRetry={section.reload} /> : sec ? <ReportSection name={tab} data={sec} money={money} /> : <Loading />)}
+      {extra && (section.error ? <ErrorBox error={section.error} onRetry={section.reload} /> : sec ? <ReportSection name={tab} data={sec} money={money}>{tab === 'attendance' && <button type="button" className="btn sm no-print" onClick={exportDays}><Icon name="download" size={15} /> Day by day CSV</button>}</ReportSection> : <Loading />)}
 
       {tab === 'overview' && (
         <>

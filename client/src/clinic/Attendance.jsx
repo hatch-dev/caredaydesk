@@ -1,5 +1,6 @@
-// Staff attendance. Everyone sees their own month. Whoever may see everyone also gets Today (who is in) and Records
-// (every day, with filters); a day opens with each check-in and check-out, its corrections, and Correct for those who may.
+// Staff attendance. Everyone sees their own month and can ask for a day to be corrected. Whoever may see everyone also
+// gets Today (who is in) and Records (every day, with filters); those who may correct it, Requests. A day opens with each
+// check-in and check-out, its corrections, and Correct for those who may.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
@@ -9,7 +10,7 @@ import { useClinicMeta } from './ClinicLayout.jsx';
 import { Empty, ListTable, Person, Seg, Tiles, Toolbar } from './pageKit.jsx';
 import { fmtMinutes } from './WeekEditor.jsx';
 import { DayStatus, dayText, hoursText, timeIn } from './attendanceKit.jsx';
-import { Facts, PageHead, Said, plural, rangeOf, useAct, useFilter, useWhen } from './ops/opsKit.jsx';
+import { Ask, Facts, PageHead, Said, plural, rangeOf, useAct, useFilter, useWhen } from './ops/opsKit.jsx';
 
 // Cells without a value stay empty: a dash on wide screens, left out of the cards on phones (.at-table).
 const worked = (d) => (d.workedMinutes || d.lastOut ? fmtMinutes(d.workedMinutes) : null);
@@ -21,26 +22,33 @@ const monthText = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB
 let rowKey = 0;
 const blank = (e = {}) => ({ key: ++rowKey, in: e.in ?? '', out: e.out ?? '' });
 
-function Correct({ day, onBack, onDone }) {
+/** The day's times, to correct them. `ask`: their own day, sent as a request to whoever may correct it. */
+function Correct({ day, ask = false, onBack, onDone }) {
   const [rows, setRows] = useState(() => (day.entries.length ? day.entries : day.marked ? [] : [{}]).map(blank));
   const [leave, setLeave] = useState(day.marked);
   const [reason, setReason] = useState('');
   const act = useAct();
   const set = (i, k, v) => { setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r))); act.setErrors({}); };
+  const working = day.entries.some((e) => !e.out && !e.missed);
   const save = async (e) => {
     e.preventDefault();
+    if (ask) {
+      const sent = await act.run('save', '/attendance/requests', { day: day.date, entries: rows.map((x) => ({ in: x.in, out: x.out })), reason });
+      if (sent) onDone(`Your request for ${dayText(day.date)} is sent.`);
+      return;
+    }
     const r = await act.run('save', `/attendance/people/${day.person.id}/days/${day.date}`, { entries: leave ? [] : rows.map((x) => ({ in: x.in, out: x.out })), leave, reason }, { method: 'PUT' });
     if (r) onDone(`${day.person.name}’s attendance of ${dayText(day.date)} is corrected.`);
   };
   return (
-    <Modal title={`Correct ${dayText(day.date)}`} onClose={onBack} actions={(
+    <Modal title={`${ask ? 'Ask to correct' : 'Correct'} ${dayText(day.date)}`} onClose={onBack} actions={(
       <>
         <button type="button" className="btn" onClick={onBack}>Back</button>
-        <button type="submit" form="at-correct" className="btn primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save correction'}</button>
+        <button type="submit" form="at-correct" className="btn primary" disabled={!!act.busy}>{ask ? (act.busy ? 'Sending…' : 'Send request') : act.busy ? 'Saving…' : 'Save correction'}</button>
       </>
     )}>
       <form id="at-correct" onSubmit={save} noValidate>
-        <p className="muted">{day.person.name}{day.expected.length > 0 && ` · expected ${hoursText(day.expected)}`}</p>
+        <p className="muted">{ask ? 'Enter the times you really worked.' : day.person.name}{day.expected.length > 0 && ` ${ask ? 'Expected' : '· expected'} ${hoursText(day.expected)}${ask ? '.' : ''}`}{ask && working && ' Leave the check-out empty while you are still working.'}</p>
         {!leave && (
           <div className="mt-12 at-rows">
             {rows.map((r, i) => (
@@ -57,7 +65,8 @@ function Correct({ day, onBack, onDone }) {
             {rows.length < 10 && <button type="button" className="linklike week-add" onClick={() => setRows([...rows, blank()])}><Icon name="plus" size={14} /> Add a check-in</button>}
           </div>
         )}
-        {day.date < day.today && !day.onLeave && <div className="mt-12"><Checkbox checked={leave} onChange={(v) => { setLeave(v); act.setErrors({}); }} title="They were on leave" /></div>}
+        {act.errors.entries && <span className="error" role="alert">{act.errors.entries}</span>}
+        {!ask && day.date < day.today && !day.onLeave && <div className="mt-12"><Checkbox checked={leave} onChange={(v) => { setLeave(v); act.setErrors({}); }} title="They were on leave" /></div>}
         {act.errors.leave && <span className="error">{act.errors.leave}</span>}
         <Field className="mt-12" label="Reason *" htmlFor="at-reason" error={act.errors.reason}>
           <input id="at-reason" className="input" maxLength={300} placeholder="e.g. Forgot to check out" value={reason} onChange={(e) => { setReason(e.target.value.replace(/^\s+/, '')); act.clear('reason'); }} />
@@ -73,12 +82,15 @@ function DayDialog({ id, date, edit = false, onClose, onDone }) {
   const { data: day, error } = useClinicData(`/attendance/people/${id}/days/${date}`);
   const when = useWhen();
   const [editing, setEditing] = useState(edit);
+  const act = useAct();
   const close = <button type="button" className="btn" onClick={onClose}>Close</button>;
   if (error) return <Modal title="Attendance" onClose={onClose} actions={close}><ErrorBox error={error} /></Modal>;
   if (!day) return <Modal title="Attendance" onClose={onClose}><Loading /></Modal>;
-  if (editing && day.canCorrect) return <Correct day={day} onBack={() => (edit ? onClose() : setEditing(false))} onDone={onDone} />;
+  if (editing && (day.canCorrect || day.canAsk)) return <Correct day={day} ask={!day.canCorrect} onBack={() => (edit ? onClose() : setEditing(false))} onDone={onDone} />;
+  const asked = day.request;
+  const takeBack = async () => { if (await act.run('back', `/attendance/requests/${asked.id}/withdraw`)) onDone(`Your request for ${dayText(day.date)} is taken back.`); };
   return (
-    <Modal title={`${day.person.me ? 'You' : day.person.name} · ${dayText(day.date)}`} onClose={onClose} actions={<>{close}{day.canCorrect && <button type="button" className="btn primary" onClick={() => setEditing(true)}>Correct</button>}</>}>
+    <Modal title={`${day.person.me ? 'You' : day.person.name} · ${dayText(day.date)}`} onClose={onClose} actions={<>{close}{day.canCorrect && <button type="button" className="btn primary" onClick={() => setEditing(true)}>Correct</button>}{day.canAsk && <button type="button" className="btn primary" onClick={() => setEditing(true)}>Ask for a correction</button>}</>}>
       <DayStatus d={day} />
       <div className="mt-12">
         <Facts rows={[
@@ -88,8 +100,11 @@ function DayDialog({ id, date, edit = false, onClose, onDone }) {
             [day.entries.length > 1 ? `Check-out ${i + 1}` : 'Check-out', [e.out ? `${e.out}${e.nextDay ? ' the next day' : ''}` : e.missed ? 'Missing' : 'Still working', e.to]],
           ]),
           ['Worked', day.entries.length ? fmtMinutes(day.workedMinutes) : null],
+          [asked?.status === 'waiting' ? 'Asked for' : 'Declined', asked && [asked.times, asked.status === 'waiting' ? asked.reason : `${asked.who ?? 'Former staff'}: ${asked.answer}`]],
         ]} />
       </div>
+      {asked?.status === 'waiting' && day.person.me && <button type="button" className="linklike mt-12" disabled={!!act.busy} onClick={takeBack}>Take back the request</button>}
+      <ErrorBox error={act.failure} />
       {day.history.length > 0 && (
         <>
           <h3 className="tk-h3">Corrections</h3>
@@ -159,7 +174,7 @@ function Mine({ onOpen }) {
               {data.days.map((d) => (
                 <tr key={d.date}>
                   <td><button type="button" className="tk-title" onClick={() => onOpen({ id: data.person.id, date: d.date })}>{dayText(d.date)}</button></td>
-                  <td>{timeIn(timezone, d.firstIn) || null}</td><td>{outText(d, timezone)}</td><td>{worked(d)}</td><td><DayStatus d={d} /></td>
+                  <td>{timeIn(timezone, d.firstIn) || null}</td><td>{outText(d, timezone)}</td><td>{worked(d)}</td><td><DayStatus d={d} />{d.asked && <span className="muted small block">Correction asked for</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -258,30 +273,81 @@ function Records({ canCorrect, onOpen, onAdd }) {
   );
 }
 
-const LISTS = { mine: Mine, today: Today, records: Records };
+/** Corrections staff asked for that this person may decide. `data` is loaded by the page, for the count on the tab. */
+function Requests({ requests, onOpen, onDone }) {
+  const { data, error, reload } = requests;
+  const { api } = useClinic();
+  const when = useWhen();
+  const act = useAct();
+  const [declining, setDeclining] = useState(null);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const said = (r, word) => onDone(`${r.person.name}’s request for ${dayText(r.date)} is ${word}.`);
+  const accept = async (r) => { if (await act.run(r.id, `/attendance/requests/${r.id}/decide`, { accept: true })) said(r, 'accepted'); else reload({ background: true }); };
+  return (
+    <>
+      <Said act={act} />
+      <section className="card pk-list" aria-label="Requests">
+        {!data.rows.length ? <Empty icon="check">No corrections to decide.</Empty> : (
+          <ListTable className="at-table">
+            <thead><tr><th>Name</th><th>Day</th><th>Recorded</th><th>Asked for</th><th>Reason</th><th><span className="sr-only">Decide</span></th></tr></thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.person.name}</b><span className="muted small block">{when(r.at)}</span></td>
+                  <td><button type="button" className="tk-title" aria-label={`${dayText(r.date)}, ${r.person.name}`} onClick={() => onOpen({ id: r.person.id, date: r.date })}>{dayText(r.date)}</button></td>
+                  <td>{r.recorded}</td><td><b>{r.asked}</b></td><td>{r.reason}</td>
+                  <td>
+                    <span className="at-decide">
+                      <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => setDeclining(r)}>Decline</button>
+                      <button type="button" className="btn sm primary" disabled={!!act.busy} onClick={() => accept(r)}>{act.busy === r.id ? 'Saving…' : 'Accept'}</button>
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </ListTable>
+        )}
+      </section>
+      {declining && (
+        <Ask title={`Decline ${declining.person.name}’s request`} text={`${dayText(declining.date)}: ${declining.asked}`} label="Reason" field="answer" button="Decline" danger onClose={() => setDeclining(null)}
+          onSend={async (answer) => { await api(`/attendance/requests/${declining.id}/decide`, { method: 'POST', body: { accept: false, answer } }); said(declining, 'declined'); }} />
+      )}
+    </>
+  );
+}
+
+const LISTS = { mine: Mine, today: Today, records: Records, requests: Requests };
 export default function Attendance() {
   const { user } = useClinic();
   const { modules } = useClinicMeta();
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [tab] = useFilter('tab', 'mine');
-  const [open, setOpen] = useState(null);
+  // ?day=: from a notification about the person's own day.
+  const day = params.get('day');
+  const [picked, setOpen] = useState(null);
+  const open = picked ?? (day ? { id: user.id, date: day } : null);
   const [adding, setAdding] = useState(null);
   const [version, setVersion] = useState(0);
   const act = useAct();
   const level = user.permissions?.['attendance.staff'];
   const all = level === 'view' || level === 'manage';
-  const key = all && LISTS[tab] ? tab : 'mine';
+  const decides = level === 'manage';
+  const requests = useClinicData(modules?.attendance && decides ? '/attendance/requests' : null);
+  const key = all && LISTS[tab] && (tab !== 'requests' || decides) ? tab : 'mine';
   const List = LISTS[key];
   if (!modules?.attendance) return <div className="page"><PageHead title="Attendance" /><section className="card"><Empty icon="clock">Attendance is turned off for this clinic.</Empty></section></div>;
   const show = (d) => { act.setNotice(null); setAdding(null); setOpen(d); };
+  const close = () => { setOpen(null); if (day) setParams((p) => { const n = new URLSearchParams(p); n.delete('day'); return n; }, { replace: true }); };
+  const done = (m) => { close(); setVersion((v) => v + 1); requests.reload({ background: true }); act.setNotice(m); };
   return (
     <div className="page desk-page pk-page op-page">
       <PageHead title="Attendance" sub={all ? null : 'Check in and out on your Dashboard.'} />
       <Said act={act} />
-      {all && <div className="mb-16"><Seg label="Attendance" options={[['mine', 'My attendance'], ['today', 'Today'], ['records', 'Records']]} value={key} onChange={(k) => { act.setNotice(null); setParams(k === 'mine' ? {} : { tab: k }, { replace: true }); }} /></div>}
-      <List key={`${key}${version}`} canCorrect={level === 'manage'} onOpen={show} onAdd={setAdding} />
+      {all && <div className="mb-16"><Seg label="Attendance" options={[['mine', 'My attendance'], ['today', 'Today'], ['records', 'Records'], ...(decides ? [['requests', 'Requests', requests.data?.rows.length || null]] : [])]} value={key} onChange={(k) => { act.setNotice(null); setParams(k === 'mine' ? {} : { tab: k }, { replace: true }); }} /></div>}
+      <List key={`${key}${version}`} canCorrect={decides} requests={requests} onOpen={show} onAdd={setAdding} onDone={done} />
       {adding && <PickDay people={adding.people} today={adding.today} onClose={() => setAdding(null)} onPick={show} />}
-      {open && <DayDialog key={`${open.id}${open.date}`} {...open} onClose={() => setOpen(null)} onDone={(m) => { setOpen(null); setVersion((v) => v + 1); act.setNotice(m); }} />}
+      {open && <DayDialog key={`${open.id}${open.date}`} {...open} onClose={close} onDone={done} />}
     </div>
   );
 }

@@ -33,7 +33,8 @@
 .rp-heat td.none { color: #98a2b3; }
 .rp-heat td.dark { color: #fff; }
 .rp-heat td.sum { background: none; font-weight: 600; }
-@media (max-width: 760px) {
+/* On screens only: a sheet of A4 is about as narrow, and prints the full tables. */
+@media screen and (max-width: 760px) {
   .inv-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .inv-filters .field { min-width: 0; }
   .inv-sum .linklike { margin-left: 0; }
@@ -51,4 +52,11 @@
   .rp-heat th { padding: 4px 0; }
   .rp-heat th:first-child { width: 40px; }
 }
-@media print { .rp-heat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+@media print {
+  .rp-heat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Ten columns: the headings break, so all of them fit the page. */
+  .rp-at { font-size: 11.5px; }
+  .rp-at .small { font-size: 10px; }
+  .rp-at th, .rp-at td { padding: 6px 5px !important; }
+  .rp-at th { white-space: normal !important; }
+}

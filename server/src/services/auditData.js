@@ -40,7 +40,7 @@ const AREA_SQL = `(CASE ${AREA_PREFIX.map(([p, a]) => `WHEN l.action LIKE '${p}%
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 // Workspace, staff, role, sign-in and support-access entries are named in auditLabels.js (the platform admin shows them too).
 const LABELS = {
-  'attendance.corrected': 'Attendance corrected',
+  'attendance.corrected': 'Attendance corrected', 'attendance.requested': 'Attendance correction asked for', 'attendance.declined': 'Attendance correction declined', 'attendance.exported': 'Attendance report exported',
   'visit.addendum': 'Addendum to signed notes', 'invoice.line_added': 'Invoice item added', 'invoice.line_removed': 'Invoice item removed',
   'portal.profile_updated': 'Patient updated their profile',
   'portal.prefs_updated': 'Patient changed contact preferences', 'portal.family_added': 'Patient added a family member',
@@ -147,7 +147,9 @@ export function changeOf(r, cur) {
   if (a.startsWith('staff.') || a.startsWith('role.')) return list(m.changed) || m.role || (m.copiedFrom ? `Copied from ${m.copiedFrom}` : '');
   if (a === 'task.created') return [m.title, `to ${m.to}`, m.patient ? `patient ${m.patient}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
   if (a.startsWith('task.')) return [m.title, m.to ? `for ${m.to}` : null, list(m.changed), m.note ? `note: ${m.note}` : null, m.count > 1 ? `${m.count} tasks` : null].filter(Boolean).join(' · ');
-  if (a === 'attendance.corrected') return `${shortDate(m.day)}: ${m.from} → ${m.to} · reason: ${m.reason}`;
+  if (a === 'attendance.exported') return `${m.what} · ${shortDate(m.from)} to ${shortDate(m.to)}`;
+  if (a === 'attendance.declined') return `${shortDate(m.day)}: ${m.to} · reason: ${m.reason}`;
+  if (a === 'attendance.corrected' || a === 'attendance.requested') return `${shortDate(m.day)}: ${m.from} → ${m.to} · reason: ${m.reason}`;
   if (a === 'team.updated') return list(m.changed);
   if (a.startsWith('leave.')) return [m.person, m.leave, m.status === 'approved' ? 'no approval needed' : null, m.note ? `note: ${m.note}` : null, m.was ? `was ${m.was}` : null].filter(Boolean).join(' · ');
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;

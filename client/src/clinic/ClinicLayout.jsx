@@ -9,7 +9,7 @@ import { useScrollCue, useScrollTopOnOpen } from '../components/scroll.js';
 import logo from '../assets/logo.svg';
 import logoLight from '../assets/logo-light.svg';
 import { initials } from '../components/AdminLayout.jsx';
-import { ErrorBox, Loading } from '../components/ui.jsx';
+import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { patientLine, usePatientSearch } from './desk/deskKit.jsx';
 import TwoStepOn from './TwoStepOn.jsx';
@@ -366,10 +366,45 @@ function NavItem({ item, to }) {
   );
 }
 
+/** Signing out while checked in to work: asked first, because closing the app doesn't end their day. */
+function StillCheckedIn({ onClose }) {
+  const { api, signOut } = useClinic();
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const leave = async (checkOut) => {
+    setBusy(checkOut ? 'out' : 'stay');
+    setError(null);
+    try {
+      if (checkOut) await api('/attendance/check-out', { method: 'POST' });
+      await signOut();
+    } catch (err) {
+      setError(err);
+      setBusy(null);
+    }
+  };
+  return (
+    <Modal title="Check out too?" onClose={onClose} actions={(
+      <>
+        <button type="button" className="btn" disabled={!!busy} onClick={() => leave(false)}>{busy === 'stay' ? 'Signing out…' : 'Only sign out'}</button>
+        <button type="button" className="btn primary" disabled={!!busy} onClick={() => leave(true)}>{busy === 'out' ? 'Checking out…' : 'Check out and sign out'}</button>
+      </>
+    )}>
+      <p>You are still checked in to work. If you only sign out, your working time goes on.</p>
+      <ErrorBox error={error} />
+    </Modal>
+  );
+}
+
 export default function ClinicLayout() {
-  const { info, user, signOut, to } = useClinic();
+  const { info, user, api, signOut, to } = useClinic();
   const meta = useClinicData('/meta');
   const [twoStep, setTwoStep] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leave = async () => {
+    const mine = meta.data?.modules?.attendance && !user?.support ? await api('/attendance/me').catch(() => null) : null;
+    if (mine?.openSince) setLeaving(true);
+    else signOut();
+  };
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const closeRef = useRef(null);
@@ -441,12 +476,13 @@ export default function ClinicLayout() {
               <Icon name="shield" size={18} />
             </button>
           )}
-          <button type="button" className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out">
+          <button type="button" className="icon-btn" onClick={leave} aria-label="Sign out" title="Sign out">
             <Icon name="logout" size={18} />
           </button>
         </div>
       </aside>
       {twoStep && <TwoStepOn onClose={() => setTwoStep(false)} />}
+      {leaving && <StillCheckedIn onClose={() => setLeaving(false)} />}
       <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
 
       <div className="shell-main">
