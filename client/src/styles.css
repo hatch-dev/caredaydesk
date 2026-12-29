@@ -4068,8 +4068,8 @@ tr.busy td { background: var(--warn-soft); }
 .pt-top.compact .pt-hero .pt-bar li.now .pt-bar-line { background: #fff; }
 .pt-top.compact .pt-hero .pt-step-label { margin-top: 6px; }
 /* Phones: the button stays on one line, and a booking step shows only the numbered steps, centred. The title is under
-   them in the page, so the band keeps it and "Step 1 of 6" for screen readers only. Going back is the Change links in
-   the booking card (steps 2 to 5) and the phone's own back button. */
+   them in the page, so the band keeps it and "Step 1 of 6" for screen readers only. The booking card is left out too:
+   going back is the phone's own back button. */
 .pt .pt-head-link { white-space: nowrap; flex: none; }
 @media (max-width: 759.98px) {
   .pt-hero-in.has-steps { position: relative; padding-top: 16px; padding-bottom: 14px; }
@@ -4078,8 +4078,7 @@ tr.busy td { background: var(--warn-soft); }
   .pt-hero-in.has-steps .pt-back { display: none; }
   .pt-hero-in.has-steps .pt-titles-text, .pt-top .pt-hero-in.has-steps .pt-step-label { margin: 0; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .pt-top.compact .pt-hero-in.has-steps { padding-top: 12px; padding-bottom: 12px; }
-  /* Step 1 has only the clinic in its booking card, so the card starts at step 2. */
-  .pt-layout.first-step > .pt-aside { display: none; }
+  .pt-layout.on-step > .pt-aside { display: none; }
   /* Services two in a row (the practitioners of step 2 share this list and stay one in a row): the tick box and the price on top, the name and the length under them. */
   .first-step .pt-svc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .first-step .pt-svc-list > .pt-group { grid-column: 1 / -1; }

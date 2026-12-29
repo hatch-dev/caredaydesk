@@ -279,7 +279,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
       <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${isWide ? 'wide' : ''}`}>
         {banner}
         {aside || bookingStep ? (
-          <div className={`pt-layout ${step === 1 ? 'first-step' : ''}`}>
+          <div className={`pt-layout ${step ? 'on-step' : ''} ${step === 1 ? 'first-step' : ''}`}>
             <aside className="pt-aside" aria-label="Your booking">
               <h2 className="pt-aside-title"><Icon name="clipboardCheck" size={15} />Your booking<span className="pt-secure-badge"><Icon name="shieldCheck" size={14} />Secure booking</span></h2>
               {aside || (

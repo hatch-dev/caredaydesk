@@ -132,7 +132,7 @@ test('the top of a booking step on a phone: only the numbered steps, in the midd
   await expect(page.locator('.pt-top')).not.toHaveClass(/compact/);
   await expect.poll(async () => (await band(page)).gap).toBeLessThanOrEqual(1);
 
-  // Step 2: no back button in the band; the booking card is there, with Change to go back.
+  // Step 2: no back button in the band and no booking card.
   await page.getByRole('button', { name: new RegExp(`^${svc.plain.name}`) }).click();
   await page.screenshot({ path: test.info().outputPath('picked.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: /^Continue with 1 service/ }).click();
@@ -147,7 +147,7 @@ test('the top of a booking step on a phone: only the numbered steps, in the midd
     const cards = await page.locator('.pt-svc-list .pt-choice').evaluateAll((els) => els.map((el) => ({ width: el.getBoundingClientRect().width, fits: el.scrollWidth <= el.clientWidth + 1 })));
     expect(cards.length).toBeGreaterThan(1);
     for (const x of cards) expect(x).toEqual({ width: width - 32, fits: true });
-    expect(b.card.height).toBeGreaterThan(0);
+    expect(b.card.height).toBe(0);
     await page.screenshot({ path: test.info().outputPath(`band-back-${width}.png`), animations: 'disabled' });
   }
   await page.setViewportSize({ width: 393, height: 500 });
@@ -155,8 +155,28 @@ test('the top of a booking step on a phone: only the numbered steps, in the midd
   await expect(page.locator('.pt-top')).toHaveClass(/compact/);
   await page.waitForTimeout(300);
   await page.screenshot({ path: test.info().outputPath('band-back-compact.png') });
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole('link', { name: 'Change service' }).click();
+  // The phone's own back button is the way back. From the details, the time they hold is still theirs to pick.
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.getByRole('button', { name: /^Any available/ }).click();
+  await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
+  const time = await holdATime(page);
+  expect((await band(page)).card.height).toBe(0);
+  await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
+  await expect(page.getByText('Step 4 of 6 · Details')).toBeVisible();
+  await expect(page.getByRole('timer')).toBeVisible();
+  expect((await band(page)).card.height).toBe(0);
+  await page.screenshot({ path: test.info().outputPath('step-4.png'), animations: 'disabled' });
+  await page.goBack();
+  await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
+  expect(await holdATime(page)).toBe(time);
+  await page.screenshot({ path: test.info().outputPath('step-3-again.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: /^Hold .* and continue$/ }).click();
+  await expect(page.getByText('Step 4 of 6 · Details')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Step 2 of 6 · Practitioner')).toBeVisible();
+  await page.goBack();
   await expect(page.getByText('Step 1 of 6 · Service')).toBeVisible();
 });
 

@@ -398,6 +398,10 @@ export function PickTime() {
       const body = { serviceId, practitionerId: withId, date, time, replaceHoldId: holdId || undefined, holdToken: holdTokenOf(holdId) || undefined, rescheduleOf: reschedule || undefined, reason: need || undefined };
       const r = await portal(`/c/${slug}/holds`, { method: 'POST', body });
       rememberHold(r.hold.id, r.holdToken);
+      // The phone's back button returns here with the held time: it stays free for them, and a new choice replaces it.
+      const again = new URLSearchParams(params);
+      again.set('hold', r.hold.id);
+      navigate(`?${again}`, { replace: true });
       navigate(`/book/hold/${r.hold.id}`);
     } catch (e) {
       setHoldError(e);
