@@ -109,14 +109,14 @@ test('custom roles: copied from another role, used for an invite, bookable ones 
   const detail = (await owner.get(at(`/staff/roles/${key}`))).json;
   expect(detail.role).toMatchObject({ name: 'Billing desk', custom: true, people: 0, bookable: false, defaults: null, changed: [] });
   expect(detail.role.settings).toEqual((await owner.get(at('/staff/roles/reception'))).json.role.settings);
-  expect(detail.roles.map((r) => r.name)).toEqual(['Owner', 'Clinic manager', 'Practitioner', 'Reception', 'Nurse / assistant', 'Lab / diagnostics', 'Pharmacy and stock', 'Finance / accounts', 'Billing desk']);
+  expect(detail.roles.map((r) => r.name)).toEqual(['Owner', 'Clinic manager', 'Practitioner', 'Reception', 'Nurse / assistant', 'Lab / diagnostics', 'Pharmacy and stock', 'Finance / accounts', 'HR', 'Other staff', 'Billing desk']);
   const renamed = await owner.put(at(`/staff/roles/${key}`), { name: 'Billing', settings: { 'appointments.manage': 'none' } });
   expect(renamed.json.changed).toEqual(['Book, reschedule, cancel: All → Not allowed', 'Name: Billing desk → Billing']);
   expect((await owner.post(at(`/staff/roles/${key}/reset`))).error.message).toBe('Custom roles have no default to go back to.');
 
   // The invite offers it; someone invited with it gets its permissions and label.
   const form = (await owner.get(at('/staff/invite-form'))).json;
-  expect(form.roles.map((r) => r.key)).toEqual(['manager', 'practitioner', 'reception', 'nurse', 'lab', 'pharmacy', 'finance', key]);
+  expect(form.roles.map((r) => r.key)).toEqual(['manager', 'practitioner', 'reception', 'nurse', 'lab', 'pharmacy', 'finance', 'hr', 'staff', key]);
   expect(form.roles.find((r) => r.key === key)).toMatchObject({ label: 'Billing', custom: true, allowed: true, bookable: false });
   const raviId = await invite(owner, { name: 'Ravi K', email: 'qa-roles-ravi@example.test', role: key });
   const ravi = (await owner.get(at(`/staff/${raviId}`))).json.staff;

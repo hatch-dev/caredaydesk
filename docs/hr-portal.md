@@ -1,0 +1,44 @@
+# HR portal
+
+How the HR portal works, for clinic owners, managers and HR, and for whoever looks after the code.
+
+## Who can do what
+
+An employee is the same account as in Staff & roles. The HR portal adds an HR record to it: nobody is entered twice.
+
+| Part | Owner | HR | Manager | Everyone else |
+| --- | --- | --- | --- | --- |
+| Employees, leave, shifts, performance, recruitment, announcements | Yes | Yes | Yes | No |
+| Payroll and bank details | Yes | Yes | Only if the owner allows it | No |
+| My HR: own leave, shifts, payslips, reviews, announcements, details | Yes | Yes | Yes | Yes |
+
+- Two roles are new: **HR**, and **Other staff** for people without a part of the app of their own, such as housekeeping.
+- Each part is a permission in Staff & roles, Roles & permissions, so a clinic can change this or make its own role.
+- Apart from the owner, nobody approves their own leave, shift change or payroll, or changes their own salary.
+- Clinic setup, Modules turns the whole portal off. What was recorded is kept.
+
+## The parts
+
+- **Employees.** Department, designation, joining date, employment type and status, who they report to, documents with an expiry date, and onboarding steps. *Add employee* sends the usual staff invite, so every employee needs an email address.
+- **Attendance.** The existing Attendance pages. The report now also has overtime: time past the planned hours, from 30 minutes a day.
+- **Leave.** Staff ask in My HR. The approver sees who else is off, the patients booked and the days left. Leave settings hold the types, the days a year, and whether a type is paid. Days left over don't move to the next year.
+- **Shifts.** A week for everyone. A planned shift replaces the person's usual hours that day, for attendance and for patient booking. Staff can ask for another shift, a day off or a swap; the colleague agrees to a swap first.
+- **Payroll.** A salary has basic pay, allowances, deductions and an overtime rate, from a chosen month. *Start payroll* works out a month from leave and attendance. It is then approved, and marked as paid, which can also add it to Expenses.
+- **Performance.** Goals with progress, feedback, and reviews: the person's own words, the reviewer's ratings, then the person reads it.
+- **Recruitment.** Jobs, candidates with their CV, and interviews. *Hire* opens the staff invite, filled in.
+- **Announcements.** For everyone, a role or a department. A policy can ask each person to confirm they have read it. Clinic holidays show here too.
+- **HR reports.** Employees, attendance, leave and payroll, by person or by department, as CSV or PDF. Each export is in the audit log.
+
+## Good to know
+
+- Taxes and social security aren't worked out. Add them as deductions, and check the rules for your country.
+- Payroll counts absences only where Attendance is on. Otherwise only unpaid leave comes off.
+- The app doesn't send messages to candidates.
+- Bank and tax numbers are encrypted, and only payroll and the person can see them.
+
+## In the code
+
+- Database: `server/migrations/064_hr_portal.sql`
+- Server: `server/src/routes/clinicHr.js`, `server/src/routes/clinicLeave.js`, `server/src/services/hr/`, `server/src/services/leave.js`
+- Pages: `client/src/clinic/hr/`
+- Tests: `e2e/api/hr-*.spec.js`, `e2e/api/clinic-leave.spec.js`, `e2e/ui/hr.spec.js`

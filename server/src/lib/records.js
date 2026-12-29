@@ -15,10 +15,11 @@ export function textOf(v, max, field, errors, need = null) {
   else if (need && !s) errors[field] = need;
   return s;
 }
-/** A number of at least `min`, with up to two decimals; '' and null give `empty`. */
-export function numberOf(v, field, errors, { min = 0, max = 10_000_000, empty = null, msg = 'Enter a number' } = {}) {
+/** A number of at least `min`, with up to two decimals; '' and null give `empty`, or are refused with `empty: undefined`. */
+export function numberOf(v, field, errors, opts = {}) {
+  const { min = 0, max = 10_000_000, empty, msg = 'Enter a number' } = opts;
   if (v === '' || v == null) {
-    if (empty === undefined) errors[field] = msg;
+    if ('empty' in opts && empty === undefined) errors[field] = msg;
     return empty ?? null;
   }
   const n = Number(v);
@@ -47,9 +48,10 @@ export const MODULES = [
   { key: 'lab', label: 'Lab and diagnostics', desc: 'Order tests, collect samples, enter and release results.' },
   { key: 'pharmacy', label: 'Pharmacy and stock', desc: 'Dispense prescriptions, keep stock by batch, order from suppliers.' },
   { key: 'expenses', label: 'Expenses and finance', desc: 'Record and approve expenses, and see them against collections.' },
+  { key: 'hr', label: 'HR portal', desc: 'Employee records, leave, shifts, payroll, reviews, hiring and announcements.' },
 ];
 /** Lab and pharmacy follow the visit, so they need clinical records to be on too. */
-export const moduleOn = (clinic, key) => clinic.settings?.modules?.[key] !== false && (key === 'expenses' || clinic.settings?.clinicalRecords !== false);
+export const moduleOn = (clinic, key) => clinic.settings?.modules?.[key] !== false && (key === 'expenses' || key === 'hr' || clinic.settings?.clinicalRecords !== false);
 export function requireModule(clinic, key) {
   if (!moduleOn(clinic, key)) throw new HttpError(404, 'MODULE_OFF', `${MODULES.find((m) => m.key === key).label} is turned off for this clinic.`);
 }

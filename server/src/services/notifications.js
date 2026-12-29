@@ -6,6 +6,7 @@ import { query } from '../db.js';
 import { PERSON_SETTINGS, personSettings } from '../lib/clinicRoles.js';
 import { CATEGORIES, LEVELS, categoriesFor, isCategory, kindOf, levelOf, wants } from '../lib/notificationKinds.js';
 import { parse, validationError } from '../lib/http.js';
+import { moduleOn } from '../lib/records.js';
 
 /**
  * Adds one notification per person who may see its category and wants it. The person who caused it is left out: nobody
@@ -37,8 +38,8 @@ export async function notify(db, clinicId, userIds, { kind, title, body = '', pa
   return added;
 }
 
-/** Attendance is listed only where the clinic keeps it. */
-const listed = (clinic, c) => c.key !== 'attendance' || clinic.settings?.attendance?.on === true;
+/** Attendance and HR are listed only where the clinic uses them. */
+const listed = (clinic, c) => (c.key === 'hr' ? moduleOn(clinic, 'hr') : c.key !== 'attendance' || clinic.settings?.attendance?.on === true);
 
 const PER_PAGE = 30;
 const FIELDS = 'id, kind, category, priority, title, body, path, read_at, created_at';

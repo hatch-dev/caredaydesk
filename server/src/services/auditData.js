@@ -24,13 +24,13 @@ const requireAudit = (user) => {
 // ---------------------------------------------------------------- what each action means
 export const AREAS = {
   sign_in: 'Sign-ins', clinical: 'Clinical records', patients: 'Patients', appointments: 'Appointments', billing: 'Billing', stock: 'Medicines and stock',
-  messages: 'Messages', tasks: 'Staff tasks', attendance: 'Attendance', settings: 'Settings', permissions: 'Staff and permissions',
+  messages: 'Messages', tasks: 'Staff tasks', attendance: 'Attendance', hr: 'HR', settings: 'Settings', permissions: 'Staff and permissions',
 };
 const AREA_PREFIX = [
   ['clinic_auth.', 'sign_in'], ['visit.', 'clinical'], ['document.', 'clinical'], ['plan.', 'clinical'], ['patient.form_captured', 'clinical'], ['patient.form_viewed', 'clinical'], ['patient.', 'patients'],
   ['lab.', 'clinical'], ['prescription.', 'clinical'], ['referral.', 'clinical'], ['medicine.', 'stock'], ['stock.', 'stock'], ['supplier.', 'stock'], ['purchase_order.', 'stock'], ['expense.', 'billing'],
   ['waitlist.', 'patients'], ['portal.', 'patients'], ['appointment.', 'appointments'], ['urgent.', 'appointments'], ['invoice.', 'billing'], ['payment', 'billing'], ['credit_note.', 'billing'],
-  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['attendance.', 'attendance'], ['task_', 'tasks'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'permissions'], ['role.', 'permissions'],
+  ['day.', 'billing'], ['receipt.', 'billing'], ['message.', 'messages'], ['task.', 'tasks'], ['attendance.', 'attendance'], ['hr.', 'hr'], ['task_', 'tasks'], ['team.', 'permissions'], ['department.', 'permissions'], ['staff.', 'permissions'], ['leave.', 'hr'], ['role.', 'permissions'],
   ['clinic.invite', 'permissions'], ['data_request.', 'settings'], ['audit.', 'settings'], ['clinic.', 'settings'],
 ];
 const areaOf = (action) => AREA_PREFIX.find(([p]) => action.startsWith(p))?.[1] ?? 'settings';
@@ -40,6 +40,13 @@ const AREA_SQL = `(CASE ${AREA_PREFIX.map(([p, a]) => `WHEN l.action LIKE '${p}%
 const STATUS = { confirmed: 'Scheduled', arrived: 'Arrived', in_treatment: 'In treatment', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 // Workspace, staff, role, sign-in and support-access entries are named in auditLabels.js (the platform admin shows them too).
 const LABELS = {
+  'hr.employee_updated': 'Employee record changed', 'hr.bank_updated': 'Bank details changed', 'hr.department_saved': 'Department saved', 'hr.department_deleted': 'Department deleted', 'hr.document_added': 'Staff document added',
+  'hr.document_opened': 'Staff document opened', 'hr.document_deleted': 'Staff document deleted', 'hr.settings_saved': 'HR settings changed', 'hr.onboarding_started': 'Onboarding started', 'hr.onboarding_done': 'Onboarding finished',
+  'hr.shifts_planned': 'Shifts planned', 'hr.shift_saved': 'Shift saved', 'hr.shift_removed': 'Shift removed', 'hr.shift_asked': 'Shift change asked for', 'hr.shift_approved': 'Shift change approved', 'hr.shift_declined': 'Shift change declined',
+  'hr.salary_set': 'Salary set', 'hr.payroll_started': 'Payroll started', 'hr.payslip_changed': 'Payslip changed', 'hr.payroll_submitted': 'Payroll submitted', 'hr.payroll_approved': 'Payroll approved', 'hr.payroll_sent_back': 'Payroll sent back',
+  'hr.payroll_paid': 'Payroll paid', 'hr.payroll_deleted': 'Payroll draft deleted', 'hr.goal_saved': 'Goal saved', 'hr.feedback_given': 'Feedback given', 'hr.review_started': 'Review started', 'hr.review_shared': 'Review shared', 'hr.review_removed': 'Review removed',
+  'hr.job_saved': 'Job opening saved', 'hr.candidate_added': 'Candidate added', 'hr.candidate_moved': 'Candidate moved', 'hr.candidate_removed': 'Candidate removed', 'hr.candidate_hired': 'Candidate hired', 'hr.interview_planned': 'Interview planned',
+  'hr.notice_posted': 'Announcement posted', 'hr.notice_removed': 'Announcement removed', 'hr.exported': 'HR report exported',
   'attendance.corrected': 'Attendance corrected', 'attendance.requested': 'Attendance correction asked for', 'attendance.declined': 'Attendance correction declined', 'attendance.exported': 'Attendance report exported',
   'visit.addendum': 'Addendum to signed notes', 'invoice.line_added': 'Invoice item added', 'invoice.line_removed': 'Invoice item removed',
   'portal.profile_updated': 'Patient updated their profile',
@@ -151,6 +158,11 @@ export function changeOf(r, cur) {
   if (a === 'attendance.declined') return `${shortDate(m.day)}: ${m.to} · reason: ${m.reason}`;
   if (a === 'attendance.corrected' || a === 'attendance.requested') return `${shortDate(m.day)}: ${m.from} → ${m.to} · reason: ${m.reason}`;
   if (a === 'team.updated') return list(m.changed);
+  if (a === 'hr.exported') return `${m.what} · ${shortDate(m.from)} to ${shortDate(m.to)}`;
+  if (a.startsWith('hr.')) {
+    const more = [m.changed && list(m.changed), m.days && list(m.days), m.name, m.title, m.what, m.month, m.job, m.goal, m.period, m.stage, m.times, m.from && `from ${m.from}`, m.day && shortDate(m.day), m.wants, m.when, m.reviewer && `reviewer: ${m.reviewer}`, m.interviewer && `with ${m.interviewer}`, m.reason && `reason: ${m.reason}`, m.answer, m.note && `note: ${m.note}`];
+    return [m.person, ...more].filter(Boolean).join(' · ');
+  }
   if (a.startsWith('leave.')) return [m.person, m.leave, m.status === 'approved' ? 'no approval needed' : null, m.note ? `note: ${m.note}` : null, m.was ? `was ${m.was}` : null].filter(Boolean).join(' · ');
   if (a === 'message.resent') return `${m.message} by ${m.channel === 'sms' ? 'SMS' : m.channel}`;
   if (a === 'patient.updated') return list(m.changed);

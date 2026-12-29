@@ -96,13 +96,16 @@ test('a practitioner keeps their own hours and leave; Staff & roles and other pe
   expect(saved.json.changed).toHaveLength(7);
   expect((await owner.get(at(`/staff/${nehaId}`))).json.staff.practitioner).toMatchObject({ hoursSet: true, workDays: 'Mon–Fri' });
 
-  // Their own leave and changed hours: they add, change and remove them. A request from when the app had leave requests,
-  // never decided, neither shows nor stands in the way.
+  // Their own changed hours: they add, change and remove them. Their leave is a request in My HR (hr-time.spec.js); where the
+  // clinic has the HR portal off they add it here, and a request never decided neither shows nor stands in the way.
+  expect((await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday })).json.error.code).toBe('APPLY_FOR_LEAVE');
+  expect((await owner.put(at('/modules'), { hr: false })).status).toBe(200);
   await q(`INSERT INTO clinic_staff_leave (clinic_id, clinic_user_id, start_date, end_date, kind, status, levels) VALUES ($1, $2, $3, $3, 'leave', 'pending', 1)`, [c.clinicId, nehaId, monday]);
   const off = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday });
   expect(off.status, JSON.stringify(off.json)).toBe(201);
   expect(off.json.leave).toEqual([{ id: off.json.id, startDate: monday, endDate: monday, kind: 'leave', sessions: [], note: '' }]);
   expect((await neha.req('DELETE', at(`/staff/${nehaId}/leave/${off.json.id}`))).json.leave).toEqual([]);
+  expect((await owner.put(at('/modules'), { hr: true })).status).toBe(200);
   const short = [{ from: '09:00', to: '11:00' }];
   const added = await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'hours', startDate: monday, endDate: monday, sessions: short, note: 'Conference' });
   expect(added.status, JSON.stringify(added.json)).toBe(201);

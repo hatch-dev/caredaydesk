@@ -31,6 +31,8 @@ export const kindOf = (user) => {
   if (!granted(p['calendar.view'])) {
     if (p['lab.orders'] === 'full' || p['lab.verify'] === true) return 'lab';
     if (p['pharmacy.dispense'] === true || p['pharmacy.stock'] === true) return 'pharmacy';
+    // HR and other staff: neither patients nor bills. (HR sees the HR portal's own figures.)
+    if (!granted(p['billing.invoices']) && user.role !== 'nurse') return 'none';
   }
   return user.role === 'nurse' ? 'nurse' : 'desk';
 };
@@ -41,6 +43,7 @@ export async function myDashboard(clinic, user) {
   const today = clinicToday(clinic);
   if (kind === 'lab') return { kind, today, lab: moduleOn(clinic, 'lab') ? await labCounts(clinic, user) : null };
   if (kind === 'pharmacy') return { kind, today, pharmacy: moduleOn(clinic, 'pharmacy') ? await pharmacyCounts(clinic) : null };
+  if (kind === 'none') return { kind, today };
   const from = addDays(today, -13);
   const month = `${today.slice(0, 8)}01`;
   const dayStart = zonedInstant(today, '00:00', tz);

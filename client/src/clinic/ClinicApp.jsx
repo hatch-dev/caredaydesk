@@ -6,7 +6,7 @@ import { ErrorBox, Loading, MessagePage } from '../components/ui.jsx';
 import { ClinicProvider, useClinic } from './session.jsx';
 import { ClinicSignIn, ClinicTwoStepSetup, ClinicVerify } from './ClinicSignIn.jsx';
 import { ClinicForgotPassword, ClinicResetPassword } from './ClinicPassword.jsx';
-import ClinicLayout from './ClinicLayout.jsx';
+import ClinicLayout, { useClinicMeta } from './ClinicLayout.jsx';
 import ClinicHome, { ClinicLanding, Dashboard } from './ClinicHome.jsx';
 import SetupProfile from './SetupProfile.jsx';
 import SetupRooms from './SetupRooms.jsx';
@@ -69,6 +69,16 @@ import Finance from './ops/Finance.jsx';
 import Referrals from './ops/Referrals.jsx';
 import Tasks from './Tasks.jsx';
 import Attendance from './Attendance.jsx';
+import MyHr from './hr/MyHr.jsx';
+import HrOverview from './hr/HrOverview.jsx';
+import HrPeople, { HrPerson } from './hr/People.jsx';
+import HrLeave from './hr/Leave.jsx';
+import HrShifts from './hr/Shifts.jsx';
+import HrPayroll, { HrPayRun, Payslip } from './hr/Payroll.jsx';
+import HrPerformance from './hr/Performance.jsx';
+import HrRecruitment from './hr/Recruitment.jsx';
+import HrNotices from './hr/Notices.jsx';
+import HrReports from './hr/HrReports.jsx';
 
 function RedirectTo({ path }) {
   const { to } = useClinic();
@@ -85,10 +95,15 @@ function RequireClinicUser({ children }) {
   return children;
 }
 
-/** Staff & roles is for roles with "Clinic setup, staff and roles"; others get a plain explanation. */
-function RequireStaffRole({ children }) {
+/**
+ * Staff & roles is for roles with "Clinic setup, staff and roles"; others get a plain explanation. `hr`: also for whoever
+ * looks after employees ("people") or plans their hours ("shifts") in the HR portal.
+ */
+function RequireStaffRole({ hr = null, children }) {
   const { user, to } = useClinic();
+  const { modules } = useClinicMeta();
   if (user.canManageStaff) return children;
+  if (modules?.hr && (hr === 'shifts' ? user.permissions?.['hr.shifts'] === true : hr && user.permissions?.['hr.people'] === 'manage')) return hr === 'list' ? <Navigate to={to('hr/people')} replace /> : children;
   return (
     <MessagePage icon="lock" title="Staff & roles" action={<Link to={to()} className="btn">Go to your start page</Link>}>
       Your role doesn’t include Staff &amp; roles. Ask the owner or a manager.
@@ -163,18 +178,18 @@ function ClinicRoutes() {
         </Route>
         {/* Practitioner working hours moved to each person in Staff & roles (A03.5a). */}
         <Route path="setup/schedules" element={<RedirectTo path="staff" />} />
-        <Route path="staff" element={<RequireStaffRole><StaffList /></RequireStaffRole>} />
+        <Route path="staff" element={<RequireStaffRole hr="list"><StaffList /></RequireStaffRole>} />
         <Route path="staff/roles" element={<RequireStaffRole><RolesList /></RequireStaffRole>} />
         <Route path="staff/roles/new" element={<RequireStaffRole><CreateRole /></RequireStaffRole>} />
         <Route path="staff/roles/:key" element={<RequireStaffRole><RoleEditor /></RequireStaffRole>} />
-        <Route path="staff/invite" element={<RequireStaffRole><StaffInvite /></RequireStaffRole>} />
+        <Route path="staff/invite" element={<RequireStaffRole hr="people"><StaffInvite /></RequireStaffRole>} />
         <Route path="staff/transfer-ownership" element={<RequireStaffRole><StaffTransfer /></RequireStaffRole>} />
-        <Route path="staff/:id" element={<RequireStaffRole><StaffDetail /></RequireStaffRole>} />
+        <Route path="staff/:id" element={<RequireStaffRole hr="people"><StaffDetail /></RequireStaffRole>} />
         <Route path="staff/:id/role" element={<RequireStaffRole><StaffChangeRole /></RequireStaffRole>} />
-        <Route path="staff/:id/invite-sent" element={<RequireStaffRole><StaffInviteSent /></RequireStaffRole>} />
-        <Route path="staff/:id/deactivate" element={<RequireStaffRole><StaffDeactivate /></RequireStaffRole>} />
+        <Route path="staff/:id/invite-sent" element={<RequireStaffRole hr="people"><StaffInviteSent /></RequireStaffRole>} />
+        <Route path="staff/:id/deactivate" element={<RequireStaffRole hr="people"><StaffDeactivate /></RequireStaffRole>} />
         <Route path="staff/:id/profile" element={<RequireStaffRole><StaffEdit /></RequireStaffRole>} />
-        <Route path="staff/:id/hours" element={<RequireStaffRole><StaffHours /></RequireStaffRole>} />
+        <Route path="staff/:id/hours" element={<RequireStaffRole hr="shifts"><StaffHours /></RequireStaffRole>} />
         <Route path="my-hours" element={<StaffHours own />} />
         <Route path="patients" element={<PatientsList />} />
         <Route path="patients/new" element={<PatientRegister />} />
@@ -217,6 +232,19 @@ function ClinicRoutes() {
         <Route path="referrals" element={<Referrals />} />
         <Route path="tasks" element={<Tasks />} />
         <Route path="attendance" element={<Attendance />} />
+        <Route path="my-hr" element={<MyHr />} />
+        <Route path="hr" element={<HrOverview />} />
+        <Route path="hr/people" element={<HrPeople />} />
+        <Route path="hr/people/:id" element={<HrPerson />} />
+        <Route path="hr/leave" element={<HrLeave />} />
+        <Route path="hr/shifts" element={<HrShifts />} />
+        <Route path="hr/payroll" element={<HrPayroll />} />
+        <Route path="hr/payroll/:id" element={<HrPayRun />} />
+        <Route path="hr/payslips/:id" element={<Payslip />} />
+        <Route path="hr/performance" element={<HrPerformance />} />
+        <Route path="hr/recruitment" element={<HrRecruitment />} />
+        <Route path="hr/announcements" element={<HrNotices />} />
+        <Route path="hr/reports" element={<HrReports />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

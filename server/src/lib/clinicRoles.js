@@ -10,7 +10,7 @@
 
 export const ROLE_LABELS = {
   owner: 'Owner', manager: 'Clinic manager', admin: 'Clinic admin', reception: 'Reception', practitioner: 'Practitioner', nurse: 'Nurse / assistant',
-  lab: 'Lab / diagnostics', pharmacy: 'Pharmacy and stock', finance: 'Finance / accounts',
+  lab: 'Lab / diagnostics', pharmacy: 'Pharmacy and stock', finance: 'Finance / accounts', hr: 'HR', staff: 'Other staff',
 };
 
 const SCOPE = (own = 'Own patients') => [
@@ -89,6 +89,21 @@ export const PERMISSIONS = [
     ],
   },
   {
+    group: 'HR',
+    items: [
+      {
+        key: 'hr.people', label: 'Employee records', hint: 'Details, documents, onboarding, and inviting staff. Bank details are for payroll only', kind: 'level', sensitive: true,
+        options: [{ value: 'none', label: 'Not allowed' }, { value: 'view', label: 'View' }, { value: 'manage', label: 'View and change' }],
+      },
+      { key: 'hr.leave', label: 'Approve leave', hint: 'Everyone’s requests and balances, and the types of leave. Never their own, except the owner', kind: 'bool' },
+      { key: 'hr.shifts', label: 'Plan shifts', hint: 'Working hours, the weekly schedule and shift changes', kind: 'bool' },
+      { key: 'hr.payroll', label: 'Payroll', hint: 'Salaries, bank details and payslips. Payroll is approved by someone other than who prepared it, except the owner', kind: 'bool', sensitive: true },
+      { key: 'hr.reviews', label: 'Everyone’s performance', hint: 'Reviews, goals and feedback. A reviewer always sees the reviews given to them', kind: 'bool', sensitive: true },
+      { key: 'hr.hiring', label: 'Recruitment', hint: 'Job openings, candidates and interviews', kind: 'bool', sensitive: true },
+      { key: 'hr.notices', label: 'Post announcements', hint: 'Notices, policies and holidays for the staff', kind: 'bool' },
+    ],
+  },
+  {
     group: 'Admin',
     items: [
       { key: 'reports.view', label: 'Reports and exports', hint: 'Numbers and downloads', kind: 'scope', options: SCOPE('Own only'), sensitive: true },
@@ -120,6 +135,7 @@ export const SYSTEM_ROLES = [
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
       'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all', 'attendance.staff': 'manage',
+      'hr.people': 'manage', 'hr.leave': true, 'hr.shifts': true, 'hr.reviews': true, 'hr.hiring': true, 'hr.notices': true,
     },
   },
   {
@@ -153,6 +169,16 @@ export const SYSTEM_ROLES = [
   {
     key: 'finance', name: 'Finance / accounts', description: 'Invoices, payments, refunds, expenses and reports. No clinical records', require2fa: true, bookable: false,
     settings: { ...NONE, 'billing.invoices': 'full', 'billing.refunds': true, 'reports.view': 'all', 'finance.expenses': 'all' },
+  },
+  {
+    key: 'hr', name: 'HR', description: 'Employees, attendance, leave, shifts, payroll, reviews and hiring. No patient records', require2fa: true, bookable: false,
+    settings: {
+      ...NONE, 'tasks.give': 'all', 'attendance.staff': 'manage', 'hr.people': 'manage', 'hr.leave': true, 'hr.shifts': true, 'hr.payroll': true, 'hr.reviews': true, 'hr.hiring': true, 'hr.notices': true,
+    },
+  },
+  {
+    key: 'staff', name: 'Other staff', description: 'Drivers, cleaners, security and others: their own tasks, attendance and HR pages only', require2fa: false, bookable: false,
+    settings: { ...NONE },
   },
 ];
 export const SYSTEM_ROLE = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, r]));

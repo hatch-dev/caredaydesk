@@ -7,7 +7,8 @@ import { Link } from 'react-router';
 import { ErrorBox, Stat } from '../components/ui.jsx';
 import { BarList, ChartCard, ColumnChart, SrTable } from '../components/charts.jsx';
 import { useClinic, useClinicData } from './session.jsx';
-import { granted, useClinicMeta } from './ClinicLayout.jsx';
+import { HR_KEYS, granted, useClinicMeta } from './ClinicLayout.jsx';
+import { HrFigures } from './hr/HrOverview.jsx';
 import { formatMoney } from './desk/deskKit.jsx';
 import { onNotesChanged } from './notesSignal.js';
 import { BookingsChart, SERIES, rangeLabel } from './HomeCharts.jsx';
@@ -161,6 +162,7 @@ function Pharmacy({ c }) {
 
 export default function MyDashboard({ emergency = null }) {
   const meta = useClinicMeta();
+  const { user } = useClinic();
   const { data, error, reload } = useClinicData('/home/mine');
   // Today's figures move with the queue: refresh every minute.
   useEffect(() => {
@@ -177,6 +179,7 @@ export default function MyDashboard({ emergency = null }) {
       {data.kind === 'nurse' && <Nurse data={data} />}
       {data.kind === 'lab' && <Lab c={data.lab} />}
       {data.kind === 'pharmacy' && <Pharmacy c={data.pharmacy} />}
+      {data.kind === 'none' && meta.modules?.hr && HR_KEYS.some((k) => granted(user.permissions?.[k])) && <HrFigures />}
       {data.kind === 'desk' && <Desk data={data} money={money} emergency={emergency} />}
     </section>
   );

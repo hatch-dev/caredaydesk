@@ -238,6 +238,20 @@ export const clinicReplied = (t, clinic, patientId) => safely(t, (db) => notifyP
   kind: 'message.reply', category: 'messages', title: `${clinic.display_name} answered your question`, path: `/my/messages?clinic=${clinic.slug}`,
 }));
 
+// ---------------------------------------------------------------- leave
+const MY_LEAVE = 'my-hr?tab=leave';
+export const leaveAsked = (t, clinic, people, { name, leave, path, actorId }) => safely(t, async (db) => {
+  await notify(db, clinic.id, people.map((p) => p.id), { kind: 'leave', title: `${name} asked for leave`, body: leave, path }, actorId);
+});
+export const leaveDecided = (t, clinic, userId, { approved, entered = false, body, actorId }) => safely(t, async (db) => {
+  await notify(db, clinic.id, [userId], { kind: 'leave', title: entered ? 'Leave was entered for you' : approved ? 'Your leave is approved' : 'Your leave request was turned down', body, path: MY_LEAVE }, actorId);
+});
+/** Cancelled: by the person, their approvers hear of it; by someone else, the person. */
+export const leaveCancelled = (t, clinic, { userId, name, people, leave, path, actorId }) => safely(t, async (db) => {
+  if (actorId === userId) await notify(db, clinic.id, people.map((p) => p.id), { kind: 'leave.cancelled', title: `${name} cancelled their leave`, body: leave, path }, actorId);
+  else await notify(db, clinic.id, [userId], { kind: 'leave', title: 'Your leave was cancelled', body: leave, path: MY_LEAVE }, actorId);
+});
+
 // ---------------------------------------------------------------- staff and running the clinic
 /** One or two stars: those who run the clinic. Without the patient's name; the page shows it to those who may see it. */
 export const lowRating = (t, clinicId, { rating }) => safely(t, async (db) => {

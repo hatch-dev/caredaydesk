@@ -1,4 +1,4 @@
-// The signed-in clinic app: a sidebar grouped in the order the work happens (setup, front desk, clinical, billing, review) that shows only what the
+// The signed-in clinic app: a sidebar grouped in the order the work happens (setup, front desk, clinical, billing, HR, review) that shows only what the
 // person's role may use, a top bar (patient search, alerts) and the page.
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -31,6 +31,7 @@ export const NAV = [
       { path: 'tasks', label: 'Tasks', icon: 'listChecks', when: (u) => u.role !== 'support' },
       // Off until the clinic turns it on, so it isn't shown before that is known.
       { path: 'attendance', label: 'Attendance', icon: 'clipboardCheck', when: (u) => u.role !== 'support', module: 'attendance', startsOff: true },
+      { path: 'my-hr', label: 'My HR', icon: 'user', when: (u) => u.role !== 'support', module: 'hr' },
     ],
   },
   {
@@ -91,6 +92,21 @@ export const NAV = [
     ],
   },
   {
+    section: 'HR',
+    // The people who work here: each page by its own permission.
+    items: [
+      { path: 'hr', label: 'HR overview', icon: 'layers', end: true, when: (u) => HR_KEYS.some((k) => granted(u.permissions?.[k])), module: 'hr' },
+      { path: 'hr/people', label: 'Employees', icon: 'users', perm: 'hr.people', module: 'hr' },
+      { path: 'hr/leave', label: 'Leave', icon: 'sunrise', perm: 'hr.leave', module: 'hr' },
+      { path: 'hr/shifts', label: 'Shifts', icon: 'clock', perm: 'hr.shifts', module: 'hr' },
+      { path: 'hr/payroll', label: 'Payroll', icon: 'cash', perm: 'hr.payroll', module: 'hr' },
+      { path: 'hr/performance', label: 'Performance', icon: 'activity', perm: 'hr.reviews', module: 'hr' },
+      { path: 'hr/recruitment', label: 'Recruitment', icon: 'badge', perm: 'hr.hiring', module: 'hr' },
+      { path: 'hr/announcements', label: 'Announcements', icon: 'bell', perm: 'hr.notices', module: 'hr' },
+      { path: 'hr/reports', label: 'HR reports', icon: 'chart', when: (u) => HR_KEYS.some((k) => granted(u.permissions?.[k])), module: 'hr' },
+    ],
+  },
+  {
     section: 'Review',
     items: [
       { path: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
@@ -101,6 +117,8 @@ export const NAV = [
   },
 ];
 
+/** The parts of the HR portal, each its own permission. */
+export const HR_KEYS = ['hr.people', 'hr.leave', 'hr.shifts', 'hr.payroll', 'hr.reviews', 'hr.hiring', 'hr.notices'];
 /** My visits: practitioners, and the nurses and assistants who work with them. */
 function seesVisits(u) { return u.isPractitioner || (granted(u.permissions?.['clinical.vitals']) && u.role !== 'owner'); }
 /** Lab orders: the lab, whoever collects samples, and those who may read clinical records. */

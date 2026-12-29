@@ -1,9 +1,10 @@
-// Once a day per clinic, from 08:00 its time: days whose collections were never closed, and stock that expires. Each is
+// Once a day per clinic, from 08:00 its time: days whose collections were never closed, stock that expires, and HR's dates. Each is
 // told once (see `once` in notifications.js), so a restart or a second server process repeats nothing.
 import { config } from '../config.js';
 import { query } from '../db.js';
 import { localParts } from '../lib/zonedTime.js';
 import { dailyCheck } from './notifyEvents.js';
+import { hrDaily } from './hr/overview.js';
 import { EXPIRY_SOON_DAYS } from './stock.js';
 import { unclosedDays } from './unclosedDays.js';
 
@@ -13,6 +14,7 @@ const done = new Map(); // clinic id → the day it was checked
 export async function checkClinic(clinic) {
   const today = localParts(new Date(), clinic.timezone || 'UTC').date;
   await dailyCheck(clinic, { unclosed: await unclosedDays(clinic, today), soonDays: EXPIRY_SOON_DAYS });
+  await hrDaily(clinic);
 }
 
 let running = false;

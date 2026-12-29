@@ -68,15 +68,15 @@ export const SECTIONS = {
     label: 'Attendance', icon: 'clipboardCheck', tone: 'teal', empty: 'No finished days of attendance in this range.', datesOnly: true,
     note: 'Finished days only, so today isn’t in it. Present includes late days and those without a check-out, whose hours aren’t counted until they are corrected.',
     csv: (d) => [
-      ['Name', 'Role', 'Days expected', 'Present', 'Late', 'Left early', 'Absent', 'On leave', 'No check-out', 'Hours worked', 'Hours expected'],
-      d.rows.map((r) => [r.name, r.role, r.workingDays, r.present, r.late, r.left_early, r.absent, r.leave, r.no_check_out, inHours(r.workedMinutes), inHours(r.expectedMinutes)]),
+      ['Name', 'Role', 'Days expected', 'Present', 'Late', 'Left early', 'Absent', 'On leave', 'No check-out', 'Hours worked', 'Hours expected', 'Overtime hours'],
+      d.rows.map((r) => [r.name, r.role, r.workingDays, r.present, r.late, r.left_early, r.absent, r.leave, r.no_check_out, inHours(r.workedMinutes), inHours(r.expectedMinutes), inHours(r.overtimeMinutes)]),
     ],
     body: (d) => (
-      <Table className="rp-two rp-at" head={[['Name'], ['Days expected', 1], ['Present', 1], ['Late', 1], ['Left early', 1], ['Absent', 1], ['On leave', 1], ['No check-out', 1], ['Worked', 1], ['Expected', 1]]}>
+      <Table className="rp-two rp-at" head={[['Name'], ['Days expected', 1], ['Present', 1], ['Late', 1], ['Left early', 1], ['Absent', 1], ['On leave', 1], ['No check-out', 1], ['Worked', 1], ['Expected', 1], ['Overtime', 1]]}>
         {d.rows.map((r) => (
           <tr key={r.id}>
             <td><b>{r.name}</b><span className="muted small block">{r.role}</span></td>
-            <Num>{r.workingDays}</Num><Num>{r.present}</Num><Num>{r.late}</Num><Num>{r.left_early}</Num><Num>{r.absent}</Num><Num>{r.leave}</Num><Num>{r.no_check_out}</Num><Num strong>{duration(r.workedMinutes)}</Num><Num>{duration(r.expectedMinutes)}</Num>
+            <Num>{r.workingDays}</Num><Num>{r.present}</Num><Num>{r.late}</Num><Num>{r.left_early}</Num><Num>{r.absent}</Num><Num>{r.leave}</Num><Num>{r.no_check_out}</Num><Num strong>{duration(r.workedMinutes)}</Num><Num>{duration(r.expectedMinutes)}</Num><Num>{r.overtimeMinutes ? duration(r.overtimeMinutes) : 0}</Num>
           </tr>
         ))}
       </Table>

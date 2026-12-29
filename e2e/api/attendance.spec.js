@@ -84,8 +84,11 @@ test('off until the clinic turns it on, which only those who manage the setup ma
   expect((await get('nurse', '/meta')).modules.attendance).toBe(false);
   expect((await call('nurse', 'POST', '/attendance/check-in')).status).toBe(404);
   expect((await call('owner', 'GET', '/attendance/today')).status).toBe(404);
-  // Without attendance, hours stay a practitioner's matter.
+  // Without attendance and the HR portal, hours stay a practitioner's matter; either one gives everybody theirs.
+  expect((await call('owner', 'GET', `/staff/${ids.nurse}/hours`)).status).toBe(200);
+  ok(await call('owner', 'PUT', '/modules', { hr: false }));
   expect((await call('owner', 'GET', `/staff/${ids.nurse}/hours`)).status).toBe(409);
+  ok(await call('owner', 'PUT', '/modules', { hr: true }));
   expect((await call('reception', 'PUT', '/attendance/settings', { on: true })).status).toBe(403);
   expect((await call('manager', 'PUT', '/attendance/settings', { graceMinutes: 500 })).json.error.fields).toEqual({ graceMinutes: 'Use 0 to 120 minutes' });
   expect(ok(await call('manager', 'PUT', '/attendance/settings', { on: true }))).toMatchObject({ on: true, graceMinutes: 10, since: day() });

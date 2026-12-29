@@ -8,6 +8,7 @@ const any = (...keys) => (s) => keys.some((k) => granted(s[k]));
 export const CATEGORIES = [
   { key: 'tasks', label: 'Tasks', hint: 'Given to you, reminders, overdue, to check', may: () => true },
   { key: 'attendance', label: 'Attendance', hint: 'Missed check-outs and corrections', may: () => true },
+  { key: 'hr', label: 'HR', hint: 'Leave, shifts, payslips, reviews and announcements', may: () => true },
   { key: 'appointments', label: 'Appointments', hint: 'Bookings, moves, cancellations, waiting list, urgent requests', may: any('appointments.manage', 'calendar.view') },
   { key: 'arrivals', label: 'Arrivals', hint: 'Checked in, on the way, ready for the practitioner', may: any('calendar.view') },
   { key: 'messages', label: 'Patient messages', hint: 'Questions and documents patients send', may: any('messages.reply', 'clinical.view') },
@@ -41,6 +42,9 @@ const KINDS = {
   'task.reminder': ['tasks', 'normal'], 'task.late': ['tasks', 'high'], 'task.still_late': ['tasks', 'high'], 'task.missed': ['tasks', 'high'], 'task.moved': ['tasks', 'normal'],
   'attendance.request': ['attendance', 'high'], 'attendance.corrected': ['attendance', 'normal'], 'attendance.declined': ['attendance', 'high'],
   'attendance.no_check_out': ['attendance', 'high'], 'attendance.yesterday': ['attendance', 'normal'],
+  leave: ['hr', 'high'], 'leave.cancelled': ['hr', 'normal'], 'shift.changed': ['hr', 'high'], 'shift.request': ['hr', 'high'], 'shift.decided': ['hr', 'high'],
+  'payroll.to_approve': ['hr', 'high'], 'payroll.sent_back': ['hr', 'high'], payslip: ['hr', 'normal'], review: ['hr', 'high'], goal: ['hr', 'normal'], 'staff.feedback': ['hr', 'normal'],
+  interview: ['hr', 'high'], notice: ['hr', 'normal'], 'notice.confirm': ['hr', 'high'], onboarding: ['hr', 'normal'], 'hr.expiring': ['hr', 'high'], 'hr.probation': ['hr', 'normal'],
   'feedback.low': ['operations', 'high'], 'staff.joined': ['operations', 'normal'], 'support.requested': ['operations', 'high'],
 };
 export const kindOf = (kind) => {

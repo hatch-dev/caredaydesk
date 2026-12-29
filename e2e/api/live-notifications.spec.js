@@ -295,8 +295,8 @@ test('the daily check tells of expiring stock and days never closed, once', asyn
 
 test('preferences: important only, urgent only; a role change hides what it no longer covers', async () => {
   const s = await get('reception', '/notifications/settings');
-  expect(s.categories.map((x) => x.key)).toEqual(['tasks', 'appointments', 'arrivals', 'messages', 'billing', 'approvals']);
-  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['tasks', 'lab', 'approvals']);
+  expect(s.categories.map((x) => x.key)).toEqual(['tasks', 'hr', 'appointments', 'arrivals', 'messages', 'billing', 'approvals']);
+  expect((await get('lab', '/notifications/settings')).categories.map((x) => x.key)).toEqual(['tasks', 'hr', 'lab', 'approvals']);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { lab: 'all' } })).status).toBe(422);
   expect((await call('reception', 'PUT', '/notifications/settings', { categories: { billing: 'loud' } })).status).toBe(422);
 

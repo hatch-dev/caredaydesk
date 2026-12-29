@@ -242,7 +242,7 @@ export default function StaffDetail() {
           <section className="card staff-card" aria-labelledby="access-title">
             <div className="staff-card-head">
               <h2 id="access-title">What they can do</h2>
-              <Link to={to(`staff/roles/${s.roleKey}`)} className="small">See the role’s permissions</Link>
+              {user.canManageStaff && <Link to={to(`staff/roles/${s.roleKey}`)} className="small">See the role’s permissions</Link>}
             </div>
             <p className="staff-card-sub">From the {s.roleLabel} role.</p>
             <div className="access-groups">

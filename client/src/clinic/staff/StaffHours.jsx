@@ -110,9 +110,10 @@ function SlotsPreview({ practitionerId, week, leave, holidays = [], services, to
   );
 }
 
-function LeaveDialog({ practitionerId, bookable, entry, today, onClose, onSaved }) {
+/** `hoursOnly`: on their own page someone changes hours here; their leave is a request in My HR. */
+function LeaveDialog({ practitionerId, bookable, entry, today, hoursOnly = false, onClose, onSaved }) {
   const { api } = useClinic();
-  const [kind, setKind] = useState(entry?.kind ?? 'leave');
+  const [kind, setKind] = useState(entry?.kind ?? (hoursOnly ? 'hours' : 'leave'));
   const [startDate, setStart] = useState(entry?.startDate ?? today);
   const [endDate, setEnd] = useState(entry?.endDate ?? today);
   const [sessions, setSessions] = useState(entry?.sessions?.length ? entry.sessions : [{ from: '09:00', to: '13:00' }]);
@@ -140,9 +141,9 @@ function LeaveDialog({ practitionerId, bookable, entry, today, onClose, onSaved 
   };
 
   return (
-    <Modal title={entry ? 'Change leave or hours' : 'Add leave or change a date'} onClose={onClose}>
+    <Modal title={hoursOnly ? 'Change hours on a date' : entry ? 'Change leave or hours' : 'Add leave or change a date'} onClose={onClose}>
       <form onSubmit={save} noValidate className="grid">
-        <fieldset className="leave-kinds">
+        {!hoursOnly && <fieldset className="leave-kinds">
           <legend className="sr-only">Type</legend>
           <label className={`role-choice${kind === 'leave' ? ' on' : ''}`}>
             <input type="radio" name="kind" checked={kind === 'leave'} onChange={() => setKind('leave')} />
@@ -152,7 +153,7 @@ function LeaveDialog({ practitionerId, bookable, entry, today, onClose, onSaved 
             <input type="radio" name="kind" checked={kind === 'hours'} onChange={() => setKind('hours')} />
             <span className="role-choice-text"><b>Changed hours</b><span>Only these hours on these dates.</span></span>
           </label>
-        </fieldset>
+        </fieldset>}
         <div className="form-grid">
           <Field label="From *" htmlFor="leave-from" error={errors.startDate}>
             <input id="leave-from" type="date" className="input" value={startDate} min={entry ? undefined : today} onChange={(e) => { setStart(e.target.value); if (endDate < e.target.value) setEnd(e.target.value); }} />
@@ -203,9 +204,11 @@ function LeaveDialog({ practitionerId, bookable, entry, today, onClose, onSaved 
 }
 
 function Hours({ data, onLeave, onOutside }) {
-  const { api } = useClinic();
+  const { api, user, to } = useClinic();
   const meta = useClinicMeta();
   const p = data.practitioner;
+  // Where the clinic uses the HR portal, their own leave is asked for in My HR.
+  const asks = p.id === user.id && !!meta.modules?.hr && user.role !== 'owner';
   // Not saved yet: start from the clinic's opening hours.
   const clinicWeek = () => copyWeek(withoutRooms(data.hours));
   const initial = useMemo(() => copyWeek(p.schedule ?? withoutRooms(data.hours)), [p.schedule, data.hours]);
@@ -273,7 +276,10 @@ function Hours({ data, onLeave, onOutside }) {
           <section className="card staff-card" aria-labelledby="leave-title">
             <div className="staff-card-head">
               <h2 id="leave-title">Leave and date changes</h2>
-              <button type="button" className="btn sm" onClick={() => setDialog({})}><Icon name="plus" size={14} /> Add leave or change a date</button>
+              <div className="head-actions">
+                {asks && <Link className="btn sm primary" to={to('my-hr?tab=leave')}>Ask for leave</Link>}
+                <button type="button" className="btn sm" onClick={() => setDialog({})}><Icon name="plus" size={14} /> {asks ? 'Change hours on a date' : 'Add leave or change a date'}</button>
+              </div>
             </div>
             {data.leave.length ? (
               <ListTable className="compact leave-table">
@@ -285,7 +291,8 @@ function Hours({ data, onLeave, onOutside }) {
                       <td>{l.kind === 'leave' ? 'Leave' : 'Changed hours'}</td>
                       <td className="muted">{l.kind === 'leave' ? (p.bookable ? 'Not bookable' : 'Not expected') : `${l.sessions.map(span).join(', ')} only`}</td>
                       <td className="staff-action act">
-                        <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>
+                        {asks && l.kind === 'leave' ? <Link className="btn sm" to={to('my-hr?tab=leave')}>Open in My HR</Link>
+                          : <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>}
                       </td>
                     </tr>
                   ))}
@@ -309,6 +316,7 @@ function Hours({ data, onLeave, onOutside }) {
           bookable={p.bookable}
           entry={dialog.id ? dialog : null}
           today={data.today}
+          hoursOnly={asks}
           onClose={() => setDialog(null)}
           onSaved={(r) => { setDialog(null); onLeave(r.leave, r.outside); }}
         />

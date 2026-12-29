@@ -8,6 +8,7 @@ import { query } from '../db.js';
 import { saveSchedule } from '../services/clinicWorkspace.js';
 import { handleUpcoming, outsideHoursFor, upcomingFor } from '../services/affected.js';
 import { upload } from './drafts.js';
+import { forInvite, hired } from '../services/hr/hiring.js';
 import { loadBookingData, timesOn } from '../services/availability.js';
 import {
   addLeave, cancelInvite, changeRole, checkDetails, deactivate, deleteLeave, hoursPage, inviteForm, inviteLink, handOverTask, inviteStaff, listStaff, reactivate,
@@ -18,12 +19,22 @@ import {
 const router = Router({ mergeParams: true });
 // A practitioner keeps their own working hours and leave (A03.5a) without Staff & roles; everything else needs it.
 const OWN_SCHEDULE = /^\/([0-9a-f-]{36})\/(hours|leave|slots)(\/|$)/i;
+// HR invites staff and looks after their access; whoever plans shifts looks after working hours and leave. Neither
+// touches roles, passwords or booking profiles. (Each service still leaves those who manage the clinic to the owner.)
+const HR_STAFF = /^\/(invite-form|check|)$|^\/[0-9a-f-]{36}(\/(upcoming|tasks|deactivate|reactivate|invite|invite-link|photo|attendance)(\/|$)|$)/i;
+const hrMay = (req) => {
+  const p = req.clinicUser?.permissions ?? {};
+  if (req.clinic.settings?.modules?.hr === false) return false;
+  return (p['hr.people'] === 'manage' && HR_STAFF.test(req.path.replace(/\/$/, '') || '/')) || (p['hr.shifts'] === true && OWN_SCHEDULE.test(req.path));
+};
+const notSuspended = (req) => {
+  if (req.method !== 'GET' && req.clinic.status === 'suspended') throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended. Contact CareDayDesk support.');
+};
 router.use((req, res, next) => {
+  if (!req.clinicUser?.canManageStaff && hrMay(req)) { notSuspended(req); return next(); }
   const own = OWN_SCHEDULE.exec(req.path);
   if (!own || !req.clinicUser?.isPractitioner || own[1].toLowerCase() !== req.clinicUser.id) return requireStaffRole(req, res, next);
-  if (req.method !== 'GET' && req.clinic.status === 'suspended') {
-    throw new HttpError(403, 'SUSPENDED', 'This workspace is suspended. Contact CareDayDesk support.');
-  }
+  notSuspended(req);
   next();
 });
 const uuidParam = (_req, _res, next, id) => {
@@ -75,8 +86,13 @@ router.post('/check', async (req, res) => {
   await checkDetails(await fresh(req), req.body, req.clinicUser);
   res.json({ ok: true });
 });
+// `candidate`: hired from the HR portal's recruitment; what is known about them follows onto their record.
 router.post('/', async (req, res) => {
-  res.status(201).json(await inviteStaff(await ctx(req), req.body));
+  const c = await ctx(req);
+  const from = req.body?.candidate ? (await forInvite(c, req.body.candidate)).candidate.id : null;
+  const made = await inviteStaff(c, req.body);
+  if (from) await hired(c, from, made.staff.id);
+  res.status(201).json(made);
 });
 
 // ---------------------------------------------------------------- transfer ownership (A03.11), owner only

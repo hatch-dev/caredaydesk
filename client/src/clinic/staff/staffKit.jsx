@@ -31,8 +31,10 @@ export function StatusBadge({ s }) {
   return <Badge tone="warn">Invited</Badge>;
 }
 
-export function Crumbs({ items }) {
-  const { to } = useClinic();
+export function Crumbs({ items: given }) {
+  const { to, user } = useClinic();
+  // HR reaches these pages from its own list of employees.
+  const items = user.canManageStaff ? given : given.map((x) => (x[1] === 'staff' ? ['Employees', 'hr/people'] : x));
   return (
     <nav className="breadcrumbs" aria-label="Breadcrumb">
       {items.map(([label, path], i) => (

@@ -41,6 +41,10 @@ import notificationRoutes from './clinicNotifications.js';
 import portalRoutes from './clinicPortals.js';
 import taskRoutes from './clinicTasks.js';
 import attendanceRoutes from './clinicAttendance.js';
+import leaveRoutes from './clinicLeave.js';
+import hrRoutes from './clinicHr.js';
+import { waitingForMe } from '../services/leave.js';
+import { hrWaiting } from '../services/hr/overview.js';
 import { moduleOn, MODULES } from '../lib/records.js';
 import { saveModules } from '../services/modules.js';
 import { attendanceOn } from '../services/attendance.js';
@@ -127,6 +131,9 @@ router.get('/alerts', async (req, res) => {
   }
   const spend = await approvalsWaiting(c, u);
   if (spend) alerts.push({ key: 'spend:approve', title: `${spend} expense${spend === 1 ? '' : 's'} or purchase order${spend === 1 ? '' : 's'} to approve`, detail: 'Check the bill or the order, then approve or turn it down.', path: 'approvals' });
+  const leave = await waitingForMe(c, u);
+  if (leave) alerts.push({ key: 'leave:approve', title: `${leave} leave ${leave === 1 ? 'request' : 'requests'} to approve`, detail: 'See who else is off and the patients booked, then approve or turn it down.', path: u.permissions['hr.leave'] === true ? 'hr/leave' : 'my-hr?tab=leave' });
+  alerts.push(...(await hrWaiting(c, u)));
   res.json({ alerts });
 });
 
@@ -144,6 +151,8 @@ router.use(notificationRoutes);
 router.use(portalRoutes);
 router.use(taskRoutes);
 router.use(attendanceRoutes);
+router.use(leaveRoutes);
+router.use(hrRoutes);
 
 router.get('/home', async (req, res) => {
   const c = await fresh(req);

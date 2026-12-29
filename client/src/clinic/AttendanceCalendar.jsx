@@ -54,13 +54,13 @@ const byDate = (p) => new Map(p.days.map((d) => [d.date, d]));
 const inHours = (minutes) => Math.round((minutes / 60) * 100) / 100;
 /** The file: every record shown, then each person's totals. */
 function csvText(r) {
-  const totals = (t) => [t.workingDays, t.present, t.half_day, t.absent, t.late, t.left_early, t.leave, t.no_check_out, inHours(t.workedMinutes), inHours(t.expectedMinutes)];
+  const totals = (t) => [t.workingDays, t.present, t.half_day, t.absent, t.late, t.left_early, t.leave, t.no_check_out, inHours(t.workedMinutes), inHours(t.expectedMinutes), inHours(t.overtimeMinutes)];
   return [
     ['Day', 'Name', 'Role', 'Expected', 'Check-ins', 'Hours worked', 'Status', 'Half day', 'Minutes late', 'Minutes left early', 'Not on clinic internet'],
     ...r.rows.map((d) => [d.date, d.name, d.role, hoursText(d.expected), d.times, inHours(d.workedMinutes), d.statusLabel, d.half ? 'Yes' : '', d.late || '', d.early || '', d.away ? 'Yes' : '']),
     [],
     [`Totals ${r.from} to ${r.to} (finished days, every status)`],
-    ['Name', 'Role', 'Working days', 'Present', 'Half days', 'Absent', 'Late', 'Left early', 'On leave', 'No check-out', 'Hours worked', 'Hours expected'],
+    ['Name', 'Role', 'Working days', 'Present', 'Half days', 'Absent', 'Late', 'Left early', 'On leave', 'No check-out', 'Hours worked', 'Hours expected', 'Overtime hours'],
     ...r.people.map((p) => [p.name, p.role, ...totals(p)]),
     ['Total', '', ...totals(r.totals)],
   ].map((l) => l.map(csvCell).join(',')).join('\r\n');

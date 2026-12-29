@@ -9,7 +9,7 @@ import { HttpError, parse, validationError } from '../lib/http.js';
 import { networkOf } from '../lib/network.js';
 import { can, deny, missing, perm, staffWho } from '../lib/records.js';
 import { addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
-import { clip, sessionsOn } from './availability.js';
+import { changesBy, clip, plannedDays, sessionsOn } from './availability.js';
 import { TIME } from './clinicWorkspace.js';
 import { notify } from './notifications.js';
 import { isUuid } from './overview.js';
@@ -58,13 +58,11 @@ const manages = (p) => p.role === 'owner' || managesClinic({ key: p.role === 'ad
 /** Leave and holidays between two days, to work out who is expected when. */
 export async function loadCalendar(clinic, from, to, db = { query }) {
   const leave = (await db.query(
-    `SELECT clinic_user_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions
+    `SELECT clinic_user_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions, leave_type
        FROM clinic_staff_leave WHERE clinic_id = $1 AND status = 'approved' AND end_date >= $2::date AND start_date <= $3::date`, [clinic.id, from, to])).rows;
   const holidays = (await db.query(
     `SELECT to_char(day, 'YYYY-MM-DD') AS day, name, open_from, open_to FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, from, to])).rows;
-  const leaveBy = new Map();
-  for (const l of leave) leaveBy.set(l.clinic_user_id, [...(leaveBy.get(l.clinic_user_id) ?? []), l]);
-  return { clinic, leaveBy, holidays: new Map(holidays.map((h) => [h.day, h])) };
+  return { clinic, leaveBy: changesBy(leave, await plannedDays(clinic, from, to, db)), holidays: new Map(holidays.map((h) => [h.day, h])) };
 }
 
 /** The days the clinic was closed for a holiday: [{ day, name }]. */
@@ -72,7 +70,7 @@ export const daysOff = async (clinic, from, to) => (await query(
   `SELECT to_char(day, 'YYYY-MM-DD') AS day, name FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date AND open_from IS NULL ORDER BY day`, [clinic.id, from, to])).rows;
 
 /** What a day is for someone: { kind, expected }. Practitioners work their bookable hours, everyone else their own or the clinic's. */
-function expectedOn(cal, p, date) {
+export function expectedOn(cal, p, date) {
   const { clinic } = cal;
   const away = (cal.leaveBy.get(p.id) ?? []).find((l) => l.start_date <= date && l.end_date >= date);
   if (away?.kind === 'leave') return { kind: 'leave', expected: [] };
@@ -84,6 +82,17 @@ function expectedOn(cal, p, date) {
   if (sessions.length) return { kind: 'work', expected: sessions };
   return { kind: holiday && !holiday.open_from ? 'holiday' : 'off', expected: [] };
 }
+
+/** The same without their leave: the hours they would have worked, and the leave itself. */
+export function plannedOn(cal, p, date) {
+  const own = cal.leaveBy.get(p.id) ?? [];
+  const leave = own.find((l) => l.kind === 'leave' && l.start_date <= date && l.end_date >= date) ?? null;
+  return { ...expectedOn(leave ? { ...cal, leaveBy: new Map([[p.id, own.filter((l) => l.kind !== 'leave')]]) } : cal, p, date), leave };
+}
+/** Minutes of a session. One that doesn't end after it starts is a night shift, ending the next morning. */
+export const spanOf = (s) => { const n = mins(s.to) - mins(s.from); return n > 0 ? n : n + 1440; };
+/** Work past the expected hours counts as overtime from this many minutes a day. */
+export const OVERTIME_FROM = 30;
 
 // ---------------------------------------------------------------- what a day comes to
 const LABEL = {
@@ -105,10 +114,11 @@ export function readDay(clinic, d, entries, now = Date.now()) {
   const open = list.find((e) => !e.out && !e.missed) ?? null;
   const missed = list.some((e) => e.missed);
   const worked = list.reduce((n, e) => n + (e.out ? minutesOf(e.in, e.out) : 0), 0);
-  const expectedMinutes = kind === 'work' ? d.expected.reduce((n, s) => n + mins(s.to) - mins(s.from), 0) : 0;
+  const expectedMinutes = kind === 'work' ? d.expected.reduce((n, s) => n + spanOf(s), 0) : 0;
   const judged = kind === 'work' && d.counted && d.expected.length > 0;
   const start = judged ? at(d.expected[0].from) : 0;
-  const end = judged ? at(d.expected.at(-1).to) : 0;
+  const last = d.expected.at(-1);
+  const end = judged ? zonedInstant(mins(last.to) > mins(last.from) ? d.day : addDays(d.day, 1), last.to, tz).getTime() : 0;
   let late = 0;
   let early = 0;
   let half = false;
@@ -124,8 +134,10 @@ export function readDay(clinic, d, entries, now = Date.now()) {
   } else if (kind !== 'work') status = kind;
   else if (!d.counted) status = 'not_counted';
   else status = d.day < today ? 'absent' : 'not_in';
+  // Finished days only; on a day off or a holiday all of it. Not for people whose attendance isn't counted.
+  const extra = d.counted && list.length && !open && !missed && (kind !== 'work' || now >= end) ? worked - expectedMinutes : 0;
   return {
-    date: d.day, kind, status, statusLabel: LABEL[status], late, early, half, expected: kind === 'work' ? d.expected : [], expectedMinutes, workedMinutes: worked,
+    date: d.day, kind, status, statusLabel: LABEL[status], late, early, half, overtime: extra >= OVERTIME_FROM ? extra : 0, expected: kind === 'work' ? d.expected : [], expectedMinutes, workedMinutes: worked,
     firstIn: list[0] ? new Date(list[0].in).toISOString() : null,
     lastOut: list.length && !open && !missed ? new Date(list.at(-1).out).toISOString() : null,
     openSince: open ? new Date(open.in).toISOString() : null,
@@ -290,6 +302,7 @@ export function totalsOf(rows, today) {
   return {
     workingDays: done.filter((r) => r.expected.length > 0).length, ...Object.fromEntries(STATUSES.map((s) => [s, count(s)])),
     workedMinutes: done.reduce((n, r) => n + r.workedMinutes, 0), expectedMinutes: done.reduce((n, r) => n + r.expectedMinutes, 0),
+    overtimeMinutes: done.reduce((n, r) => n + r.overtime, 0),
   };
 }
 
@@ -358,7 +371,7 @@ export async function records(clinic, user, q = {}) {
 }
 
 /** The days between two dates, with their person: [{ person, judged, ...readDay }], by day and then name. */
-async function daysBetween(clinic, from, to) {
+export async function daysBetween(clinic, from, to) {
   const { rows } = await query(
     `SELECT x.*, p.name, p.role, p.role_name FROM (${DAYS} WHERE d.clinic_id = $1 AND d.day BETWEEN $2::date AND $3::date) x JOIN (${PEOPLE} WHERE u.clinic_id = $1) p ON p.id = x.clinic_user_id
       ORDER BY x.day, lower(p.name), p.id`,
@@ -384,7 +397,7 @@ export async function attendanceReport(clinic, user, { from, to }) {
   const by = new Map();
   for (const d of from <= until ? await daysBetween(clinic, from, until) : []) by.set(d.person.id, [...(by.get(d.person.id) ?? []), d]);
   const rows = [...by.values()].map((days) => ({ ...days[0].person, ...totalsOf(days, addDays(until, 1)) })).sort((a, b) => a.name.localeCompare(b.name));
-  const keys = ['workingDays', ...STATUSES, 'workedMinutes', 'expectedMinutes'];
+  const keys = ['workingDays', ...STATUSES, 'workedMinutes', 'expectedMinutes', 'overtimeMinutes'];
   return { until, rows, totals: Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + r[k], 0)])) };
 }
 

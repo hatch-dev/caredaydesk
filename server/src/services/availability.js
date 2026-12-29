@@ -88,7 +88,7 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
   const end = zonedInstant(addDays(to, 1), '00:00', tz);
   // In parallel on the pool; one after another on a transaction's client (a client runs one query at a time).
   const all = db === pool ? (qs) => Promise.all(qs.map((f) => f())) : async (qs) => { const out = []; for (const f of qs) out.push(await f()); return out; };
-  const [practitioners, leave, holidays, rooms, appointments] = await all([
+  const [practitioners, leave, holidays, rooms, appointments, planned] = await all([
     () => db.query(`${practitionerSelect(desk)} ORDER BY lower(coalesce(display_name, name))`, [clinic.id]),
     () => db.query(
       `SELECT clinic_user_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions
@@ -103,9 +103,9 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
           AND starts_at < $3 AND busy_until > $2`,
       [clinic.id, start, end, BUSY_STATUSES],
     ),
+    () => plannedDays(clinic, from, to, db),
   ]);
-  const leaveBy = new Map();
-  for (const l of leave.rows) leaveBy.set(l.clinic_user_id, [...(leaveBy.get(l.clinic_user_id) ?? []), l]);
+  const leaveBy = changesBy(leave.rows, planned);
   return {
     clinic,
     tz,
@@ -117,6 +117,20 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
     rooms: new Map(rooms.rows.map((r) => [r.id, r])),
     appointments: appointments.rows.map((a) => ({ ...a, start: new Date(a.starts_at).getTime(), until: new Date(a.busy_until).getTime() })),
   };
+}
+
+/** Days planned on the shift schedule (HR), as changed hours for one day each: [] is a day off. */
+export async function plannedDays(clinic, from, to, db = pool) {
+  if (clinic.settings?.modules?.hr === false) return [];
+  return (await db.query(
+    `SELECT clinic_user_id, to_char(day, 'YYYY-MM-DD') AS start_date, to_char(day, 'YYYY-MM-DD') AS end_date, 'hours' AS kind, sessions
+       FROM hr_rota WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, from, to])).rows;
+}
+/** Each person's changes to their weekly hours. The first that covers a day counts: leave, then a planned shift, then changed hours. */
+export function changesBy(leave, planned) {
+  const by = new Map();
+  for (const l of [...leave.filter((x) => x.kind === 'leave'), ...planned, ...leave.filter((x) => x.kind !== 'leave')]) by.set(l.clinic_user_id, [...(by.get(l.clinic_user_id) ?? []), l]);
+  return by;
 }
 
 /** Sessions cut to a holiday's shorter hours; none when the clinic is closed. */

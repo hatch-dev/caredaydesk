@@ -1,7 +1,7 @@
 // Invite staff, in up to two steps: who they are and their role, then (practitioners) what patients see and what
 // they can be booked for, or (nurses and assistants) which practitioners they assist.
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import PhoneInput, { fullNumber } from '../../components/PhoneInput.jsx';
 import { ErrorBox, Field, Loading, useForm } from '../../components/ui.jsx';
@@ -42,7 +42,7 @@ function seatNote(role, seats) {
 }
 
 export default function StaffInvite() {
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const meta = useClinicMeta();
   const navigate = useNavigate();
   const { data: form, error: loadError, reload } = useClinicData('/staff/invite-form');
@@ -53,6 +53,12 @@ export default function StaffInvite() {
   const [assists, setAssists] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Hired in the HR portal's recruitment (?candidate=): what is known about them is filled in, and goes onto their record.
+  const [params] = useSearchParams();
+  const candidate = params.get('candidate');
+  const hired = useClinicData(candidate ? `/hr/candidates/${candidate}/invite` : null);
+  const found = hired.data?.candidate;
+  useEffect(() => { for (const k of ['name', 'email', 'role']) if (found?.[k]) set(k, found[k]); if (found?.mobile) set('mobile', found.mobile); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   // The practitioner's photo: kept here and uploaded once the invite has created them.
   const [photo, setPhoto] = useState(null);
   const [photoError, setPhotoError] = useState(null);
@@ -67,7 +73,8 @@ export default function StaffInvite() {
   };
 
   if (loadError) return <div className="page"><ErrorBox error={loadError} onRetry={reload} /></div>;
-  if (!form) return <Loading />;
+  if (hired.error) return <div className="page"><ErrorBox error={hired.error} /></div>;
+  if (!form || (candidate && !found)) return <Loading />;
 
   const country = meta.worldCountries.find((c) => c.code === mobileCountry);
   const details = () => ({ name: values.name, email: values.email, mobile: fullNumber(values.mobile, country), mobileCountry, role: values.role });
@@ -103,7 +110,7 @@ export default function StaffInvite() {
     setBusy(true);
     setError(null);
     try {
-      const body = { ...details() };
+      const body = { ...details(), candidate: candidate ?? undefined };
       if (asPractitioner) body.practitioner = profileBody(profile.values);
       if (asAssistant) body.assists = assists;
       const r = await api('/staff', { method: 'POST', body });
@@ -175,13 +182,13 @@ export default function StaffInvite() {
                 );
               })}
               {errors.role && <p className="error-text" id="role-error" role="alert">{errors.role}</p>}
-              <p className="muted small">The owner can’t be invited. <Link to={to('staff/roles')}>What each role can do</Link></p>
+              <p className="muted small">The owner can’t be invited. {user.canManageStaff && <Link to={to('staff/roles')}>What each role can do</Link>}</p>
             </fieldset>
           </section>
           {generalError && <div className="alert error" role="alert">{generalError}</div>}
           <div className="card staff-bar">
             <p>{!values.role ? 'Choose a role to continue.' : hasStep2 ? `Next: ${second.toLowerCase()}.` : 'Nothing else to fill in for this role.'}</p>
-            <Link to={to('staff')} className="btn">Cancel</Link>
+            <Link to={to(user.canManageStaff ? 'staff' : 'hr/people')} className="btn">Cancel</Link>
             <button type="submit" className="btn primary" disabled={busy}>
               {hasStep2 || !values.role ? <>{busy ? 'Checking…' : 'Next'} <Icon name="arrow" size={15} /></> : busy ? 'Sending…' : 'Send invite'}
             </button>

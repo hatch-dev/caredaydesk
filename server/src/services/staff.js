@@ -23,6 +23,7 @@ import { assertNoUpcoming } from './affected.js';
 import { assertNoTasks, handOver, openTasksOf } from './taskHandover.js';
 import { attendanceOn, countedOf, endOpen } from './attendance.js';
 import { OFFERED } from '../lib/offered.js';
+import { can, moduleOn } from '../lib/records.js';
 
 const SPECIALTY = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s]));
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -331,7 +332,7 @@ function workDays(schedule) {
 }
 
 const leaveJson = (l) => ({ id: l.id, startDate: l.start_date, endDate: l.end_date, kind: l.kind, sessions: l.sessions, note: l.note ?? '' });
-// Only approved leave counts. The other statuses are from the leave requests the app used to have: they stay saved, unseen.
+// Only approved leave counts here; requests still waiting are in leave.js.
 const LEAVE_SELECT = `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions, note
                         FROM clinic_staff_leave`;
 const LIVE = `status = 'approved'`;
@@ -357,6 +358,8 @@ export async function staffDetail(clinic, id, viewer) {
   const perms = personSettings({ ...u, practitioner_settings: (await query("SELECT settings FROM clinic_roles WHERE clinic_id = $1 AND key = 'practitioner'", [clinic.id])).rows[0]?.settings });
   // People whose role manages the clinic are changed by the owner only.
   const ownerOnly = managesClinic(roleRowOf(u)) && viewer.role !== 'owner';
+  // HR sees and invites staff; roles, passwords and booking profiles stay with those who manage the clinic.
+  const manages = viewer.canManageStaff;
   return {
     staff: {
       ...staffJson(u),
@@ -391,7 +394,7 @@ export async function staffDetail(clinic, id, viewer) {
         : null,
       assists: u.role === 'nurse' ? assists.map((a) => ({ id: a.id, name: a.name, status: a.status })) : null,
       // Attendance (when the clinic keeps it): the hours they are expected, and whether they can be late or absent.
-      attendance: attendanceOn(clinic)
+      attendance: attendanceOn(clinic) || moduleOn(clinic, 'hr')
         ? {
             counted: countedOf(u), workDays: workDays((u.is_practitioner ? u.weekly_schedule : u.work_hours) ?? clinic.opening_hours),
             hoursSet: !!(u.is_practitioner ? u.weekly_schedule : u.work_hours), leave: await upcomingLeave(clinic, u.id),
@@ -400,16 +403,16 @@ export async function staffDetail(clinic, id, viewer) {
     },
     // What the viewer may do to this person (the page shows only these buttons).
     can: {
-      changeRole: !isOwner && !isSelf && !ownerOnly && u.status !== 'disabled',
+      changeRole: manages && !isOwner && !isSelf && !ownerOnly && u.status !== 'disabled',
       deactivate: !isOwner && !isSelf && !ownerOnly && u.status !== 'disabled',
       reactivate: u.status === 'disabled' && !ownerOnly,
       auditLog: granted(viewer.permissions?.['audit.view']),
       resendInvite: u.status === 'invited' && !ownerOnly,
       cancelInvite: u.status === 'invited' && !isOwner && !ownerOnly,
-      passwordReset: u.status === 'active' && !isSelf && !ownerOnly,
-      signOut: u.status === 'active' && !isSelf && !ownerOnly && sessions.length > 0,
-      editProfile: u.is_practitioner && u.status !== 'disabled' && (isSelf || !ownerOnly),
-      editAssists: u.role === 'nurse' && u.status !== 'disabled',
+      passwordReset: manages && u.status === 'active' && !isSelf && !ownerOnly,
+      signOut: manages && u.status === 'active' && !isSelf && !ownerOnly && sessions.length > 0,
+      editProfile: manages && u.is_practitioner && u.status !== 'disabled' && (isSelf || !ownerOnly),
+      editAssists: manages && u.role === 'nurse' && u.status !== 'disabled',
       attendanceCounted: u.status !== 'disabled' && (viewer.role === 'owner' || (!isSelf && !ownerOnly && !isOwner)),
     },
     ownerOnly,
@@ -833,8 +836,15 @@ async function checkLeave(clinic, practitioner, body, exceptId = null) {
 /** Practitioners have hours and leave for their bookings; everyone else only where the clinic keeps attendance. */
 async function loadWorker(clinic, id) {
   const u = await loadStaff(clinic.id, id);
-  if (!u.is_practitioner && !attendanceOn(clinic)) throw new HttpError(409, 'NOT_PRACTITIONER', 'Working hours and leave are for practitioners, unless the clinic keeps attendance.');
+  if (!u.is_practitioner && !attendanceOn(clinic) && !moduleOn(clinic, 'hr')) throw new HttpError(409, 'NOT_PRACTITIONER', 'Working hours and leave are for practitioners, unless the clinic keeps attendance or uses the HR portal.');
   return u;
+}
+
+/** Where the clinic uses the HR portal, everyone but the owner asks for their own leave there: nobody approves their own. Changed hours stay theirs to set. */
+function ownLeaveProblem({ clinic, user }, p, ...kinds) {
+  if (user.id === p.id && kinds.includes('leave') && moduleOn(clinic, 'hr') && user.role !== 'owner') {
+    throw new HttpError(403, 'APPLY_FOR_LEAVE', 'Ask for leave in My HR: it goes to whoever approves it.');
+  }
 }
 
 const leaveSummary = (v) => `${fmtRange(v.startDate, v.endDate)}: ${v.kind === 'leave' ? 'leave' : v.sessions.map((s) => `${s.from}–${s.to}`).join(', ')}`;
@@ -842,6 +852,7 @@ const leaveSummary = (v) => `${fmtRange(v.startDate, v.endDate)}: ${v.kind === '
 export async function addLeave(ctx, id, body) {
   const { clinic, user } = ctx;
   const p = await loadWorker(clinic, id);
+  ownLeaveProblem(ctx, p, body?.kind);
   const v = await checkLeave(clinic, p, body);
   const row = await tx(async (t) => {
     const r = (
@@ -862,6 +873,7 @@ export async function updateLeave(ctx, id, leaveId, body) {
   const p = await loadWorker(clinic, id);
   const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE}`, [leaveId, p.id])).rows[0];
   if (!existing) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
+  ownLeaveProblem(ctx, p, body?.kind, existing.kind);
   const v = await checkLeave(clinic, p, body, leaveId);
   await tx(async (t) => {
     await t.query('UPDATE clinic_staff_leave SET start_date = $2, end_date = $3, kind = $4, sessions = $5, note = $6 WHERE id = $1', [
@@ -875,6 +887,8 @@ export async function updateLeave(ctx, id, leaveId, body) {
 export async function deleteLeave(ctx, id, leaveId) {
   const { clinic } = ctx;
   const p = await loadWorker(clinic, id);
+  const existing = (await query(`${LEAVE_SELECT} WHERE id = $1 AND clinic_user_id = $2`, [leaveId, p.id])).rows[0];
+  if (existing) ownLeaveProblem(ctx, p, existing.kind);
   await tx(async (t) => {
     const r = (await t.query(`DELETE FROM clinic_staff_leave WHERE id = $1 AND clinic_user_id = $2 AND ${LIVE} RETURNING to_char(start_date, 'YYYY-MM-DD') AS s, to_char(end_date, 'YYYY-MM-DD') AS e, kind`, [leaveId, p.id])).rows[0];
     if (!r) throw new HttpError(404, 'NOT_FOUND', 'That leave was already removed.');
