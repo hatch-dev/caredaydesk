@@ -229,7 +229,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
     return () => { document.documentElement.style.scrollPaddingTop = ''; };
   }, [topH]);
   return (
-    <div className="pt" style={{ '--pt-top': `${topH}px` }}>
+    <div className={`pt ${step ? 'in-steps' : ''}`} style={{ '--pt-top': `${topH}px` }}>
       <div className="pt-top-space" style={{ height: fullH }} aria-hidden="true" />
       {/* Reaching the back button with the keyboard brings the full band back. */}
       <div className={`pt-top ${compact ? 'compact' : ''}`} ref={topRef} onFocusCapture={() => setCompact(false)}>

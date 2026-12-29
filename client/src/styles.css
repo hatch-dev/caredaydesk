@@ -4079,6 +4079,9 @@ tr.busy td { background: var(--warn-soft); }
   .pt-hero-in.has-steps .pt-titles-text, .pt-top .pt-hero-in.has-steps .pt-step-label { margin: 0; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .pt-top.compact .pt-hero-in.has-steps { padding-top: 12px; padding-bottom: 12px; }
   .pt-layout.on-step > .pt-aside { display: none; }
+  /* The descriptions on every booking step are small: the line under the heading, and the lines inside the cards. */
+  .pt.in-steps .pt-intro > p:not(.pt-eyebrow) { margin-top: 6px; font-size: 13px; line-height: 1.5; }
+  .pt.in-steps :is(.small, .pt-meta, .pt-choice .muted, .pt-done-text .muted, .pt-emergency-text span, .pt-skip-text span) { font-size: 12.5px; line-height: 1.45; }
   /* Services two in a row (the practitioners of step 2 share this list and stay one in a row): the tick box and the price on top, the name and the length under them. */
   .first-step .pt-svc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .first-step .pt-svc-list > .pt-group { grid-column: 1 / -1; }

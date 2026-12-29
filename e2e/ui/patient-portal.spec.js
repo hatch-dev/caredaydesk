@@ -166,6 +166,12 @@ test('the top of a booking step on a phone: only the numbered steps, in the midd
   await expect(page.getByRole('timer')).toBeVisible();
   expect((await band(page)).card.height).toBe(0);
   await page.screenshot({ path: test.info().outputPath('step-4.png'), animations: 'disabled' });
+  // The descriptions are small on a phone and as before on a computer.
+  const sizes = () => page.evaluate(() => ['.pt-intro > p:not(.pt-eyebrow)', '.pt-content .small'].map((s) => getComputedStyle(document.querySelector(s)).fontSize));
+  expect(await sizes()).toEqual(['13px', '12.5px']);
+  await page.setViewportSize({ width: 1280, height: 852 });
+  expect(await sizes()).toEqual(['15px', '13.5px']);
+  await page.setViewportSize({ width: 393, height: 852 });
   await page.goBack();
   await expect(page.getByText('Step 3 of 6 · Time')).toBeVisible();
   expect(await holdATime(page)).toBe(time);
