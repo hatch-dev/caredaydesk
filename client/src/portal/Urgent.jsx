@@ -41,7 +41,10 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
     e.preventDefault();
     const bad = { ...(v.problem ? {} : { problem: 'Choose what the problem is' }), ...(v.pain == null ? { pain: 'Choose how bad the pain is' } : {}) };
     setErrors(bad);
-    if (Object.keys(bad).length) return;
+    if (Object.keys(bad).length) {
+      document.getElementById(bad.problem ? 'u-problem' : 'u-pain')?.scrollIntoView({ block: 'center' });
+      return;
+    }
     go(v.flags.length ? 'danger' : 'options');
   };
   // What the clinic reads with the booking.
@@ -91,7 +94,7 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
   if (step === 'options') {
     return (
       <>
-        <StepHead eyebrow="Emergency booking" title={data.times.length ? 'Choose a time today' : 'No emergency time is left today'} text={data.times.length ? 'Pick an emergency time, or ask the clinic to call you.' : 'Ask the clinic to call you, or look at the next days.'} />
+        <StepHead eyebrow="Emergency booking" title={data.times.length ? 'Choose a time today' : 'No emergency time left today'} text={data.times.length ? 'Pick an emergency time, or ask the clinic to call you.' : 'Ask the clinic to call you, or look at the next days.'} />
         <section className="pt-card pt-emer">
           <SafetyLine number={data.emergencyNumber} />
           {data.times.length > 0 && (
@@ -128,9 +131,9 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
           <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="calendarCheck" size={18} /></span><dt>Emergency times</dt><dd>{emergency.times}</dd></div>
           {emergency.price != null && <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="card" size={18} /></span><dt>Fee</dt><dd>{money(emergency.price, clinic.currency)}</dd></div>}
         </dl>
-        <fieldset className="field plain-fieldset">
-          <legend className="field-legend">Problem</legend>
-          <div className="chips">
+        <fieldset id="u-problem" className="field plain-fieldset">
+          <legend className="field-legend">Problem <span className="req" aria-hidden="true">*</span></legend>
+          <div className="chips pt-problems">
             {data.problems.map((p) => <label key={p} className={`chip ${v.problem === p ? 'on' : ''}`}><input type="radio" name="problem" checked={v.problem === p} onChange={() => set('problem', p)} />{p}</label>)}
           </div>
           <FieldErr msg={errors.problem} />
@@ -139,18 +142,19 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
           <label htmlFor="u-desc">Describe it <span className="opt">Optional</span></label>
           <textarea id="u-desc" className="input" rows={3} maxLength={500} placeholder="e.g. severe toothache since last night, swollen cheek" value={v.description} onChange={(e) => set('description', e.target.value)} />
         </div>
-        <fieldset className="field plain-fieldset">
-          <legend className="field-legend">Pain now{v.pain != null && <span className="muted"> · {v.pain}/10, {PAIN_WORD(v.pain).toLowerCase()}</span>}</legend>
+        <fieldset id="u-pain" className="field plain-fieldset">
+          <legend className="field-legend">Pain now <span className="req" aria-hidden="true">*</span>{v.pain != null && <span className="muted"> · {v.pain}/10, {PAIN_WORD(v.pain).toLowerCase()}</span>}</legend>
           <div className="pt-pain" role="radiogroup" aria-label="Pain from 0 (none) to 10 (worst)">
             {Array.from({ length: 11 }, (_, n) => (
               <button key={n} type="button" role="radio" aria-checked={v.pain === n} aria-label={`${n}, ${PAIN_WORD(n)}`} className={`${n >= 7 ? 'high' : n >= 4 ? 'mid' : ''}${v.pain === n ? ' on' : ''}`} onClick={() => set('pain', n)}>{n}</button>
             ))}
           </div>
+          <p className="pt-pain-ends" aria-hidden="true"><span>No pain</span><span>Worst possible</span></p>
           <FieldErr msg={errors.pain} />
         </fieldset>
         <fieldset className="field plain-fieldset">
-          <legend className="field-legend">Is any of this happening?</legend>
-          <div className="pt-checks">
+          <legend className="field-legend">Is any of this happening? <span className="muted">Tick all that apply</span></legend>
+          <div className="pt-checks pt-flags">
             {data.flags.map((f) => (
               <label key={f.key} className="pt-check">
                 <input type="checkbox" checked={v.flags.includes(f.key)} onChange={(e) => set('flags', e.target.checked ? [...v.flags, f.key] : v.flags.filter((x) => x !== f.key))} />

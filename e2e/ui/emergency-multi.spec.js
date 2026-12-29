@@ -37,6 +37,7 @@ test.afterAll(async () => {
 });
 
 test('emergency booking, several services in one visit, and "Others"', async ({ page, browser }) => {
+  test.setTimeout(120_000); // three bookings in one test
   await test.step('the owner turns them on', async () => {
     expect((await page.request.post(`/api/clinic/${C.slug}/auth/login`, { headers: HEADERS, data: { email: C.ownerEmail, password: OWNER_PASSWORD } })).ok()).toBe(true);
     expect((await page.request.post(`/api/clinic/${C.slug}/auth/mfa`, { headers: HEADERS, data: { code: await freshClinicCode(c.secret, c.ownerId) } })).ok()).toBe(true);
@@ -59,8 +60,34 @@ test('emergency booking, several services in one visit, and "Others"', async ({ 
     await expect(phone.getByRole('heading', { name: 'Choose your appointment type' })).toBeVisible();
     await expect(phone.getByRole('button', { name: /Emergency booking/ })).toContainText('Every day 13:00–14:00');
     await shot(phone, 'p02-kind.png');
+    // The heading keeps to one line on every phone.
+    const oneLine = async (name) => {
+      for (const width of [320, 360, 390, 430]) {
+        await phone.setViewportSize({ width, height: 844 });
+        const lines = await phone.getByRole('heading', { name, level: 2 }).evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
+        expect(lines, `"${name}" at ${width}px`).toBe(1);
+      }
+      await phone.setViewportSize({ width: 390, height: 844 });
+    };
+    await oneLine('Choose your appointment type');
     await phone.getByRole('button', { name: /Emergency booking/ }).click();
     await expect(phone.locator('.pt-emer-facts')).toContainText('Fee₹800');
+    // Continue without an answer names what is missing, and brings it into view.
+    await phone.getByRole('button', { name: 'Continue' }).click();
+    await expect(phone.getByText('Choose what the problem is')).toBeInViewport();
+    await expect(phone.getByText('Choose how bad the pain is')).toBeVisible();
+    // Everything fits its box, and every pain number can be tapped.
+    for (const width of [320, 360, 390, 700, 1280]) {
+      await phone.setViewportSize({ width, height: 844 });
+      const form = await phone.evaluate(() => ({
+        page: document.documentElement.scrollWidth <= window.innerWidth,
+        fits: [...document.querySelectorAll('.pt-emer, .pt-problems .chip, .pt-emer-facts > div, .pt-check')].every((e) => e.scrollWidth <= e.clientWidth + 1),
+        pain: Math.min(...[...document.querySelectorAll('.pt-pain button')].map((e) => e.getBoundingClientRect().width)),
+      }));
+      expect(form.page && form.fits, `the form at ${width}px`).toBe(true);
+      expect(form.pain, `pain numbers at ${width}px`).toBeGreaterThanOrEqual(24);
+    }
+    await phone.setViewportSize({ width: 390, height: 844 });
     // What is wrong; a danger sign shows the number to call first.
     await expect(phone.getByRole('link', { name: 'Call 112 now' })).toBeVisible();
     await phone.getByText('Bleeding', { exact: true }).click();

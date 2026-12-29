@@ -4080,6 +4080,7 @@ tr.busy td { background: var(--warn-soft); }
   .pt-top.compact .pt-hero-in.has-steps { padding-top: 12px; padding-bottom: 12px; }
   .pt-layout.on-step > .pt-aside { display: none; }
   /* The descriptions on every booking step are small: the line under the heading, and the lines inside the cards. */
+  .pt.in-steps .pt-intro h2 { font-size: clamp(17px, 5.4vw, 22px); }
   .pt.in-steps .pt-intro > p:not(.pt-eyebrow) { margin-top: 6px; font-size: 13px; line-height: 1.5; }
   .pt.in-steps :is(.small, .pt-meta, .pt-choice .muted, .pt-done-text .muted, .pt-emergency-text span, .pt-skip-text span) { font-size: 12.5px; line-height: 1.45; }
   /* Services two in a row (the practitioners of step 2 share this list and stay one in a row): the tick box and the price on top, the name and the length under them. */
@@ -4693,7 +4694,7 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt .pt-signin.page { max-width: 460px; padding: 30px 28px 26px; }
 .pt .pt-signin.page::before { background: linear-gradient(90deg, #19a19b, #0f7a75); }
 .pt .pt-signin-badge { background: linear-gradient(160deg, #19a19b, #0c6b67); box-shadow: 0 0 0 8px rgba(15, 122, 117, 0.1), 0 14px 26px -12px rgba(12, 107, 103, 0.75); }
-.pt .pt-signin .hint { margin: 6px 0 0; font-size: 12.5px; color: var(--text-muted); }
+.pt .pt-signin .hint { margin: 0; font-size: 12.5px; color: var(--text-muted); }
 .pt .pt-signin-go { height: 50px; font-size: 15.5px; }
 .pt .pt-signin .btn.primary:disabled { background: #e8eef0; border-color: #e8eef0; color: #7b8794; }
 .pt-signin-new { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--pt-ink); font-size: 13px; line-height: 1.45; text-align: left; }
@@ -5823,7 +5824,44 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .pt-pain button.mid.on { background: #b45309; border-color: #b45309; }
 .pt-pain button.high.on { background: #be123c; border-color: #be123c; }
 .pt-pain button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-@media (max-width: 559px) { .pt-pain { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* The emergency form: even buttons for the problem, one pain scale from 0 to 10, the danger signs as rows to tap. */
+.pt .pt-content .pt-emer-warn a { color: #be123c; }
+.pt-emer .plain-fieldset { padding: 0; margin: 0; min-width: 0; }
+.pt-emer .field-legend { padding: 0; margin-bottom: 8px; font-size: 14.5px; color: var(--pt-ink); }
+.pt-emer .field-legend .muted { font-weight: 500; font-size: 13px; }
+.pt-emer textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height: 1.5; }
+.pt-problems { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pt-problems .chip { position: relative; justify-content: center; min-height: 46px; margin: 0; padding: 8px 10px; border-radius: 12px; text-align: center; font-weight: 500; line-height: 1.25; }
+.pt-problems .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pt-problems .chip.on { border-color: var(--pt-teal); background: var(--primary-soft); color: var(--pt-teal); font-weight: 600; box-shadow: 0 0 0 1px var(--pt-teal); }
+.pt-problems .chip:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pt-pain button.mid { background: #fff8ee; }
+.pt-pain button.high { background: #fff3f5; }
+.pt-pain-ends { display: flex; justify-content: space-between; margin: 0; font-size: 12.5px; color: var(--text-muted); }
+.pt-flags { gap: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.pt-flags .pt-check { align-items: center; gap: 12px; min-height: 46px; padding: 10px 14px; font-size: 14px; line-height: 1.4; }
+.pt-flags .pt-check + .pt-check { border-top: 1px solid var(--border); }
+.pt-flags .pt-check input { width: 19px; height: 19px; margin: 0; accent-color: #e11d48; }
+.pt-flags .pt-check:has(input:checked) { background: #fff1f2; color: #9f1239; font-weight: 500; }
+@media (max-width: 559px) {
+  .pt-card.pt-emer { padding: 16px; gap: 20px; }
+  .pt-emer-facts { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--pt-page); }
+  .pt-emer-facts > div { display: block; padding: 10px 14px; border: 0; border-radius: 0; background: none; }
+  .pt-emer-facts > div:only-child { grid-column: 1 / -1; }
+  .pt-emer-facts > div + div { border-left: 1px solid var(--border); }
+  .pt-emer-fact-ic { display: none; }
+  .pt-emer-facts dd { font-size: 14px; }
+  .pt-problems { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A phone's scale is one joined bar; the very narrow ones keep two rows, so every number stays easy to tap. */
+@media (min-width: 350px) and (max-width: 559px) {
+  .pt-pain { gap: 0; }
+  .pt-pain button { height: 46px; margin-left: -1px; border-radius: 0; font-size: 14px; }
+  .pt-pain button:first-child { margin-left: 0; border-radius: 12px 0 0 12px; }
+  .pt-pain button:last-child { border-radius: 0 12px 12px 0; }
+  .pt-pain button:is(.on, :focus-visible) { position: relative; z-index: 1; }
+}
+@media (max-width: 349.98px) { .pt-pain { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .pt-danger { border-color: #fecdd3; }
 .pt-danger-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; color: #9f1239; font-weight: 500; }
 .pt-danger-list li { display: flex; gap: 10px; align-items: flex-start; }
