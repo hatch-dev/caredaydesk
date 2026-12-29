@@ -3602,10 +3602,10 @@ button[aria-busy='true']::after, .btn.busy::after {
 .brand-logo.on-light { display: none; }
 .mobile-bar .brand-logo.on-dark { display: none; }
 .mobile-bar .brand-logo.on-light { display: block; height: 24px; }
-.clinic-app-logo { display: block; height: 19px; width: auto; max-width: 100%; margin: 1px 0 3px; }
+.clinic-app-logo { display: block; align-self: flex-start; height: 21px; width: auto; max-width: 100%; margin: 1px 0 3px; }
 .clinic-app-logo.on-light { display: none; }
 .mobile-bar .clinic-app-logo.on-dark { display: none; }
-.mobile-bar .clinic-app-logo.on-light { display: block; height: 17px; }
+.mobile-bar .clinic-app-logo.on-light { display: block; height: 19px; }
 .pt-logo img { display: block; height: 28px; width: auto; }
 .auth-aside-logo { position: absolute; z-index: 2; top: 36px; left: 44px; height: 34px; width: auto; }
 .auth-phone-logo { display: none; height: 30px; width: auto; margin: 0 auto 20px; }
