@@ -1,6 +1,6 @@
 # Staff attendance: implementation plan
 
-Status: approved on 29 December 2026 with all recommended answers. Stages 1 and 2 are on `main` and UAT. Stage 3 is built on the branch `feat/attendance-location` and is not on `main` or UAT.
+Status: approved on 29 December 2026 with all recommended answers. All three stages are on `main` and UAT. The calendar (section 8) was asked for afterwards; it is built on the branch `feat/attendance-calendar` and is not on `main` or UAT.
 
 ## 1. What it does
 
@@ -210,6 +210,15 @@ Each stage is shown to you locally before the next one starts. Nothing goes to U
 Stage 3 only marks check-ins and never blocks them. Many clinics' internet addresses change from time to time, and staff may be on mobile data, so a mark is a prompt to ask, not proof.
 
 How stage 3 works: whoever manages the clinic setup presses Save this connection at the clinic (up to five connections). A check-in from any other connection shows "Not on clinic internet" in Today, Records and the day itself, and the person sees it on their own days too. Changing the saved connections never changes earlier check-ins.
+
+### Calendar (added after the three stages)
+
+- **Views:** day, week, month and year, back to the first recorded day. Everyone's is a grid with a row per person; choosing a person shows their own calendar. Staff see their own under My attendance, in place of the list.
+- **Filters:** staff member, role, status, month and year. There is no team filter, because teams aren't part of the app.
+- **Totals:** working days, present, half days, absent, late and leave, for the whole period up to yesterday. Half days and late days are also in present. The status filter changes the days shown, not the totals.
+- **Half day:** a finished working day with less than 75% of its expected hours worked.
+- **CSV:** the days shown, then each person's totals. Each export goes to the audit log.
+- **History:** a day's record and the hours expected that day are kept for good, and stay when someone leaves.
 
 ## 9. Testing
 

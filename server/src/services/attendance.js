@@ -19,10 +19,12 @@ import { clinicToday, deviceOf } from './staff.js';
 /** An open check-in older than this was forgotten: it is marked, and no check-out time is made up. */
 export const FORGOTTEN_HOURS = 16;
 export const DEFAULT_GRACE = 10;
+/** A finished day with less than this part of its expected hours worked is a half day. */
+export const HALF_DAY = 0.75;
 const PAGE = 200;
 const MAX_RANGE = 366;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const isDay = (s) => DAY.test(s ?? '') && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && addDays(s, 0) === s;
+export const isDay = (s) => DAY.test(s ?? '') && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && addDays(s, 0) === s;
 
 export const attendanceOn = (clinic) => clinic.settings?.attendance?.on === true;
 const graceOf = (clinic) => clinic.settings?.attendance?.graceMinutes ?? DEFAULT_GRACE;
@@ -36,17 +38,17 @@ export const corrects = (user) => perm(user, 'attendance.staff') === 'manage';
 export function requireOn(clinic) {
   if (!attendanceOn(clinic)) throw new HttpError(404, 'MODULE_OFF', 'Attendance is turned off for this clinic.');
 }
-function requireAll(user) {
+export function requireAll(user) {
   if (!seesAll(user)) throw deny('everyone’s attendance');
 }
 
 // ---------------------------------------------------------------- people and the hours expected of them
-const PEOPLE = `
+export const PEOPLE = `
   SELECT u.id, u.clinic_id, coalesce(u.display_name, u.name) AS name, u.role, u.status, u.is_practitioner, u.weekly_schedule, u.work_hours, u.attendance_counted,
          coalesce(u.activated_at, u.created_at) AS joined_at, u.deactivated_at, r.name AS role_name, ${PERSON_SETTINGS}
     FROM clinic_users u LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END`;
 
-const roleOf = (p) => roleLabelOf(p.role, p.role_name ? { name: p.role_name } : null);
+export const roleOf = (p) => roleLabelOf(p.role, p.role_name ? { name: p.role_name } : null);
 /** The owner isn't late or absent unless they choose to be. */
 export const countedOf = (p) => p.attendance_counted ?? p.role !== 'owner';
 /** Nor is anyone on the day attendance is turned on: they may have been at work for hours. */
@@ -54,7 +56,7 @@ const countsOn = (clinic, p, date) => countedOf(p) && date > (clinic.settings?.a
 const manages = (p) => p.role === 'owner' || managesClinic({ key: p.role === 'admin' ? 'manager' : p.role, settings: p.role_settings ?? {} });
 
 /** Leave and holidays between two days, to work out who is expected when. */
-async function loadCalendar(clinic, from, to, db = { query }) {
+export async function loadCalendar(clinic, from, to, db = { query }) {
   const leave = (await db.query(
     `SELECT clinic_user_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, kind, sessions
        FROM clinic_staff_leave WHERE clinic_id = $1 AND status = 'approved' AND end_date >= $2::date AND start_date <= $3::date`, [clinic.id, from, to])).rows;
@@ -64,6 +66,10 @@ async function loadCalendar(clinic, from, to, db = { query }) {
   for (const l of leave) leaveBy.set(l.clinic_user_id, [...(leaveBy.get(l.clinic_user_id) ?? []), l]);
   return { clinic, leaveBy, holidays: new Map(holidays.map((h) => [h.day, h])) };
 }
+
+/** The days the clinic was closed for a holiday: [{ day, name }]. */
+export const daysOff = async (clinic, from, to) => (await query(
+  `SELECT to_char(day, 'YYYY-MM-DD') AS day, name FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date AND open_from IS NULL ORDER BY day`, [clinic.id, from, to])).rows;
 
 /** What a day is for someone: { kind, expected }. Practitioners work their bookable hours, everyone else their own or the clinic's. */
 function expectedOn(cal, p, date) {
@@ -83,7 +89,7 @@ function expectedOn(cal, p, date) {
 const LABEL = {
   working: 'Working', present: 'Present', no_check_out: 'No check-out', not_in: 'Not in yet', absent: 'Absent', leave: 'On leave', holiday: 'Holiday', off: 'Day off', not_counted: 'Not in',
 };
-export const STATUSES = ['present', 'late', 'left_early', 'no_check_out', 'absent', 'leave'];
+export const STATUSES = ['present', 'half_day', 'late', 'left_early', 'no_check_out', 'absent', 'leave'];
 const minutesOf = (from, to) => Math.floor(to / 60_000) - Math.floor(from / 60_000);
 
 /**
@@ -105,6 +111,7 @@ export function readDay(clinic, d, entries, now = Date.now()) {
   const end = judged ? at(d.expected.at(-1).to) : 0;
   let late = 0;
   let early = 0;
+  let half = false;
   let status;
   if (list.length) {
     const lateBy = judged ? minutesOf(start, list[0].in) : 0;
@@ -112,12 +119,13 @@ export function readDay(clinic, d, entries, now = Date.now()) {
     // Out for lunch isn't leaving early: only said once their hours are over.
     const earlyBy = judged && !open && !missed && now >= end ? minutesOf(list.at(-1).out, end) : 0;
     if (earlyBy > d.grace) early = earlyBy;
+    half = judged && !open && !missed && now >= end && worked < expectedMinutes * HALF_DAY;
     status = open ? 'working' : missed ? 'no_check_out' : 'present';
   } else if (kind !== 'work') status = kind;
   else if (!d.counted) status = 'not_counted';
   else status = d.day < today ? 'absent' : 'not_in';
   return {
-    date: d.day, kind, status, statusLabel: LABEL[status], late, early, expected: kind === 'work' ? d.expected : [], expectedMinutes, workedMinutes: worked,
+    date: d.day, kind, status, statusLabel: LABEL[status], late, early, half, expected: kind === 'work' ? d.expected : [], expectedMinutes, workedMinutes: worked,
     firstIn: list[0] ? new Date(list[0].in).toISOString() : null,
     lastOut: list.length && !open && !missed ? new Date(list.at(-1).out).toISOString() : null,
     openSince: open ? new Date(open.in).toISOString() : null,
@@ -128,17 +136,17 @@ export function readDay(clinic, d, entries, now = Date.now()) {
     away: list.some((e) => e.away === true),
   };
 }
-const has = (r, status) => (status === 'away' ? r.away : status === 'late' ? r.late > 0 : status === 'left_early' ? r.early > 0 : status === 'present' ? !!r.firstIn : r.status === status);
+export const has = (r, status) => (status === 'away' ? r.away : status === 'half_day' ? r.half : status === 'late' ? r.late > 0 : status === 'left_early' ? r.early > 0 : status === 'present' ? !!r.firstIn : r.status === status);
 
 // ---------------------------------------------------------------- reading saved days
-const DAYS = `
+export const DAYS = `
   SELECT d.id, d.clinic_user_id, to_char(d.day, 'YYYY-MM-DD') AS day, d.kind, d.expected, d.grace_minutes AS grace, d.counted, d.marked, d.closed_at,
          coalesce((SELECT json_agg(json_build_object('id', e.id, 'in', e.in_at, 'out', e.out_at, 'missed', e.missed_out, 'away', e.in_away, 'inIp', e.in_ip, 'inDevice', e.in_device,
                                                      'outIp', e.out_ip, 'outDevice', e.out_device) ORDER BY e.in_at) FROM attendance_entries e WHERE e.day_id = d.id), '[]') AS entries
     FROM attendance_days d`;
 
 /** The day as it stands: a day still running follows today's hours and leave, not those at the check-in. */
-const current = (clinic, cal, p, date, row) => (row?.closed_at
+export const current = (clinic, cal, p, date, row) => (row?.closed_at
   ? row
   : { ...expectedOn(cal, p, date), grace: graceOf(clinic), counted: countsOn(clinic, p, date), marked: null, entries: [], ...(row ? { id: row.id, marked: row.marked, entries: row.entries } : {}), day: date });
 
@@ -276,35 +284,12 @@ export const endOpen = (t, userId, { ip = null, device = null } = {}) => t.query
 );
 
 /** Totals of finished days (today isn't over, so it isn't in them). */
-function totalsOf(rows, today) {
+export function totalsOf(rows, today) {
   const done = rows.filter((r) => r.date < today);
   const count = (s) => done.filter((r) => has(r, s)).length;
   return {
-    ...Object.fromEntries(STATUSES.map((s) => [s, count(s)])),
+    workingDays: done.filter((r) => r.expected.length > 0).length, ...Object.fromEntries(STATUSES.map((s) => [s, count(s)])),
     workedMinutes: done.reduce((n, r) => n + r.workedMinutes, 0), expectedMinutes: done.reduce((n, r) => n + r.expectedMinutes, 0),
-  };
-}
-
-/** One person's month: their own, or anyone's for those who may see everyone. */
-export async function personMonth(clinic, user, id, q = {}) {
-  requireOn(clinic);
-  if (user.role === 'support') throw deny('attendance');
-  if (id !== user.id) requireAll(user);
-  await closeDays(clinic);
-  const p = await person(clinic, id);
-  const today = clinicToday(clinic);
-  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month ?? '') && q.month <= today.slice(0, 7) ? q.month : today.slice(0, 7);
-  const from = `${month}-01`;
-  const to = addDays(`${addDays(from, 31).slice(0, 7)}-01`, -1);
-  const rows = (await query(`${DAYS} WHERE d.clinic_user_id = $1 AND d.day BETWEEN $2::date AND $3::date ORDER BY d.day DESC`, [p.id, from, to])).rows;
-  const cal = await loadCalendar(clinic, today, today);
-  if (today >= from && today <= to && !rows.some((r) => r.day === today) && p.status === 'active') rows.unshift({ ...current(clinic, cal, p, today, null) });
-  const days = rows.map((r) => { const d = r.day === today ? current(clinic, cal, p, today, r.id ? r : null) : r; return readDay(clinic, d, d.entries); });
-  const waiting = new Set((await query(
-    `SELECT to_char(day, 'YYYY-MM-DD') AS day FROM attendance_requests WHERE clinic_user_id = $1 AND status = 'waiting' AND day BETWEEN $2::date AND $3::date`, [p.id, from, to])).rows.map((r) => r.day));
-  return {
-    month, today, person: { id: p.id, name: p.name, role: roleOf(p), me: p.id === user.id }, totals: totalsOf(days, today),
-    days: days.map((d) => ({ ...d, asked: waiting.has(d.date) })),
   };
 }
 
@@ -368,7 +353,7 @@ export async function records(clinic, user, q = {}) {
   const roles = [...new Map(people.map((p) => [p.role, roleOf(p)]))].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
   return {
     from, to, today, page, total: list.length, pages: Math.max(1, Math.ceil(list.length / PAGE)), rows: list.slice((page - 1) * PAGE, page * PAGE),
-    people: people.map((p) => ({ id: p.id, name: p.name })), roles, statuses: [['present', 'Present'], ['late', 'Late'], ['left_early', 'Left early'], ['no_check_out', 'No check-out'], ['absent', 'Absent'], ['leave', 'On leave'], ...(networksOf(clinic).length || q.status === 'away' ? [['away', 'Not on clinic internet']] : [])],
+    people: people.map((p) => ({ id: p.id, name: p.name })), roles, statuses: [['present', 'Present'], ['half_day', 'Half day'], ['late', 'Late'], ['left_early', 'Left early'], ['no_check_out', 'No check-out'], ['absent', 'Absent'], ['leave', 'On leave'], ...(networksOf(clinic).length || q.status === 'away' ? [['away', 'Not on clinic internet']] : [])],
   };
 }
 
@@ -398,8 +383,8 @@ export async function attendanceReport(clinic, user, { from, to }) {
   const until = finishedUntil(clinic, to);
   const by = new Map();
   for (const d of from <= until ? await daysBetween(clinic, from, until) : []) by.set(d.person.id, [...(by.get(d.person.id) ?? []), d]);
-  const rows = [...by.values()].map((days) => ({ ...days[0].person, expectedDays: days.filter((d) => d.expected.length > 0).length, ...totalsOf(days, addDays(until, 1)) })).sort((a, b) => a.name.localeCompare(b.name));
-  const keys = ['expectedDays', ...STATUSES, 'workedMinutes', 'expectedMinutes'];
+  const rows = [...by.values()].map((days) => ({ ...days[0].person, ...totalsOf(days, addDays(until, 1)) })).sort((a, b) => a.name.localeCompare(b.name));
+  const keys = ['workingDays', ...STATUSES, 'workedMinutes', 'expectedMinutes'];
   return { until, rows, totals: Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + r[k], 0)])) };
 }
 

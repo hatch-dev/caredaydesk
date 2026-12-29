@@ -124,7 +124,7 @@ function AttendanceCard({ s, can, act, action }) {
         />
       </div>
       {!s.isPractitioner && s.status !== 'disabled' && <Link to={to(`staff/${s.id}/hours`)} className="btn sm mt-12">Working hours and leave</Link>}
-      {(level === 'view' || level === 'manage') && s.status !== 'invited' && <p className="staff-side-link"><Link to={to(`attendance?tab=records&person=${s.id}`)}>View their attendance</Link></p>}
+      {(level === 'view' || level === 'manage') && s.status !== 'invited' && <p className="staff-side-link"><Link to={to(`attendance?tab=calendar&person=${s.id}`)}>View their attendance</Link></p>}
     </section>
   );
 }

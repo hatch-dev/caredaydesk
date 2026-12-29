@@ -1,5 +1,5 @@
-// Staff attendance. Everyone sees their own month and can ask for a day to be corrected. Whoever may see everyone also
-// gets Today (who is in) and Records (every day, with filters); those who may correct it, Requests. A day opens with each
+// Staff attendance. Everyone sees their own calendar and can ask for a day to be corrected. Whoever may see everyone also
+// gets Today (who is in), Calendar (everyone's) and Records (a list, with filters); those who may correct it, Requests. A day opens with each
 // check-in and check-out, its corrections, and Correct for those who may.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -7,6 +7,7 @@ import Icon from '../components/Icon.jsx';
 import { Checkbox, ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
+import AttendanceCalendar from './AttendanceCalendar.jsx';
 import { Empty, ListTable, Person, Seg, Tiles, Toolbar } from './pageKit.jsx';
 import { fmtMinutes } from './WeekEditor.jsx';
 import { DayStatus, dayText, hoursText, timeIn } from './attendanceKit.jsx';
@@ -15,8 +16,6 @@ import { Ask, Facts, PageHead, Said, plural, rangeOf, useAct, useFilter, useWhen
 // Cells without a value stay empty: a dash on wide screens, left out of the cards on phones (.at-table).
 const worked = (d) => (d.workedMinutes || d.lastOut ? fmtMinutes(d.workedMinutes) : null);
 const outText = (d, tz) => timeIn(tz, d.lastOut) || null;
-const nextMonth = (m, n) => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm - 1 + n, 1)).toISOString().slice(0, 7); };
-const monthText = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // ---------------------------------------------------------------- one day
 let rowKey = 0;
@@ -141,49 +140,8 @@ function PickDay({ people, today, onClose, onPick }) {
   );
 }
 
-// ---------------------------------------------------------------- the three lists
-function Mine({ onOpen }) {
-  const { timezone } = useClinicMeta();
-  const [month, setMonth] = useFilter('month', '');
-  const { data, error, reload } = useClinicData(`/attendance/people/me?month=${month}`);
-  if (error) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data) return <Loading />;
-  const t = data.totals;
-  const now = data.today.slice(0, 7);
-  const go = (n) => { const m = nextMonth(data.month, n); setMonth(m === now ? '' : m); };
-  return (
-    <>
-      <Toolbar>
-        <div className="pk-days">
-          <button type="button" className="btn pk-step prev" aria-label="Previous month" onClick={() => go(-1)}><Icon name="chevron" size={16} /></button>
-          <b className="pk-day">{monthText(data.month)}</b>
-          <button type="button" className="btn pk-step" aria-label="Next month" disabled={data.month >= now} onClick={() => go(1)}><Icon name="chevron" size={16} /></button>
-        </div>
-      </Toolbar>
-      <Tiles items={[
-        { label: 'Days worked', value: t.present, sub: [t.leave > 0 && plural(t.leave, 'day') + ' on leave', t.no_check_out > 0 && plural(t.no_check_out, 'missing check-out')].filter(Boolean).join(' · ') || null, icon: 'check', tone: 'teal' },
-        { label: 'Hours worked', value: fmtMinutes(t.workedMinutes), sub: `of ${fmtMinutes(t.expectedMinutes)} expected, up to yesterday`, icon: 'clock' },
-        { label: 'Late', value: t.late, sub: t.left_early > 0 ? `left early ${plural(t.left_early, 'time')}` : null, icon: 'alert', tone: 'amber' },
-        { label: 'Absent', value: t.absent, icon: 'calendar', tone: 'red' },
-      ]} />
-      <section className="card pk-list" aria-label="My attendance">
-        {!data.days.length ? <Empty icon="clock">Nothing recorded in {monthText(data.month)}.</Empty> : (
-          <ListTable className="at-table">
-            <thead><tr><th>Day</th><th>In</th><th>Out</th><th>Worked</th><th>Status</th></tr></thead>
-            <tbody>
-              {data.days.map((d) => (
-                <tr key={d.date}>
-                  <td><button type="button" className="tk-title" onClick={() => onOpen({ id: data.person.id, date: d.date })}>{dayText(d.date)}</button></td>
-                  <td>{timeIn(timezone, d.firstIn) || null}</td><td>{outText(d, timezone)}</td><td>{worked(d)}</td><td><DayStatus d={d} />{d.asked && <span className="muted small block">Correction asked for</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </ListTable>
-        )}
-      </section>
-    </>
-  );
-}
+// ---------------------------------------------------------------- the lists
+const Mine = (props) => <AttendanceCalendar mine {...props} />;
 
 function Today({ onOpen }) {
   const { timezone } = useClinicMeta();
@@ -317,7 +275,7 @@ function Requests({ requests, onOpen, onDone }) {
   );
 }
 
-const LISTS = { mine: Mine, today: Today, records: Records, requests: Requests };
+const LISTS = { mine: Mine, today: Today, calendar: AttendanceCalendar, records: Records, requests: Requests };
 export default function Attendance() {
   const { user } = useClinic();
   const { modules } = useClinicMeta();
@@ -344,7 +302,7 @@ export default function Attendance() {
     <div className="page desk-page pk-page op-page">
       <PageHead title="Attendance" sub={all ? null : 'Check in and out on your Dashboard.'} />
       <Said act={act} />
-      {all && <div className="mb-16"><Seg label="Attendance" options={[['mine', 'My attendance'], ['today', 'Today'], ['records', 'Records'], ...(decides ? [['requests', 'Requests', requests.data?.rows.length || null]] : [])]} value={key} onChange={(k) => { act.setNotice(null); setParams(k === 'mine' ? {} : { tab: k }, { replace: true }); }} /></div>}
+      {all && <div className="mb-16"><Seg label="Attendance" options={[['mine', 'My attendance'], ['today', 'Today'], ['calendar', 'Calendar'], ['records', 'Records'], ...(decides ? [['requests', 'Requests', requests.data?.rows.length || null]] : [])]} value={key} onChange={(k) => { act.setNotice(null); setParams(k === 'mine' ? {} : { tab: k }, { replace: true }); }} /></div>}
       <List key={`${key}${version}`} canCorrect={decides} requests={requests} onOpen={show} onAdd={setAdding} onDone={done} />
       {adding && <PickDay people={adding.people} today={adding.today} onClose={() => setAdding(null)} onPick={show} />}
       {open && <DayDialog key={`${open.id}${open.date}`} {...open} onClose={close} onDone={done} />}

@@ -56,8 +56,8 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
     await expect(card(nurse)).toContainText('Working since');
     await nurse.goto(url('attendance'));
     await expect(nurse.getByRole('group', { name: 'Attendance' })).toHaveCount(0);
-    await expect(nurse.locator('.pk-table tbody tr')).toHaveCount(1);
-    await nurse.locator('.pk-table tbody .tk-title').click();
+    await shot(nurse, 'mine.png');
+    await nurse.locator('.ac-cal .ac-cell.working').click();
     await expect(nurse.getByRole('dialog')).toContainText('Still working');
     await expect(nurse.getByRole('button', { name: 'Correct', exact: true })).toHaveCount(0);
     await nurse.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
@@ -120,7 +120,10 @@ test('turned on, checked in and out, seen and corrected', async ({ page, browser
     await nurse.screenshot({ path: test.info().outputPath('ask.png') });
     await dialog.getByRole('button', { name: 'Send request' }).click();
     await expect(nurse.getByText(/^Your request for .* is sent\.$/)).toBeVisible();
-    await expect(nurse.locator('.pk-table tbody tr').filter({ hasText: 'Correction asked for' })).toHaveCount(1);
+    await nurse.getByRole('button', { name: 'Day', exact: true }).click();
+    await nurse.goto(url(`attendance?date=${day}`));
+    await expect(nurse.getByRole('button', { name: /correction asked for/ })).toHaveCount(1);
+    await nurse.goto(url('attendance'));
     await expect(nurse).toHaveURL(url('attendance'));
     await page.goto(url('attendance'));
     await page.getByRole('button', { name: 'Requests 1' }).click();

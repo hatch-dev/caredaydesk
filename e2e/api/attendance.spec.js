@@ -115,9 +115,10 @@ test('every role, a custom one too, checks in and out; pressing twice records it
 
 test('who sees and corrects everyone', async () => {
   for (const r of ['doctor', 'reception', 'nurse', 'lab', 'pharmacy', 'finance', 'custom']) {
-    for (const path of ['/attendance/today', '/attendance/records', `/attendance/people/${ids.owner}`, `/attendance/people/${ids.owner}/days/${day()}`]) expect((await call(r, 'GET', path)).status, `${r} ${path}`).toBe(403);
+    for (const path of ['/attendance/today', '/attendance/records', '/attendance/calendar', '/attendance/calendar/export', `/attendance/people/${ids.owner}/days/${day()}`]) expect((await call(r, 'GET', path)).status, `${r} ${path}`).toBe(403);
     expect((await fix(r, r, 0, { entries: [] })).status, r).toBe(403);
-    expect((await get(r, '/attendance/people/me')).person.me, r).toBe(true);
+    // Their own calendar, whoever they ask for.
+    expect((await get(r, `/attendance/calendar?mine=1&person=${ids.owner}`)).people.map((p) => p.person.id), r).toEqual([ids[r]]);
     // Their own day, without the address and device.
     expect((await dayOf(r, r, 0)).entries[0], r).not.toHaveProperty('from');
   }
@@ -133,7 +134,8 @@ test('who sees and corrects everyone', async () => {
   expect((await dayOf('manager', 'nurse', 0)).canCorrect).toBe(true);
   expect((await dayOf('owner', 'owner', 0)).canCorrect).toBe(true);
   // Another clinic's people don't exist here.
-  expect((await call('owner', 'GET', `/attendance/people/${ids.other}`)).status).toBe(404);
+  expect((await call('owner', 'GET', `/attendance/people/${ids.other}/days/${day()}`)).status).toBe(404);
+  expect((await get('owner', `/attendance/calendar?person=${ids.other}`)).people).toEqual([]);
   expect((await call('other', 'GET', '/attendance/today')).status).toBe(401);
 });
 
@@ -280,7 +282,7 @@ test('asking for a correction: checked, accepted or declined by whoever may corr
   const mine = ok(await ask('nurse', -2, [{ in: '09:30', out: '18:05' }]));
   expect(mine).toMatchObject({ canAsk: false, status: 'no_check_out', request: { status: 'waiting', times: '09:30–18:05', reason: 'Forgot to press it' } });
   expect((await ask('nurse', -2, [{ in: '09:30', out: '18:10' }])).status).toBe(409);
-  expect((await get('nurse', '/attendance/people/me')).days.find((d) => d.date === day(-2)).asked).toBe(true);
+  expect((await get('nurse', `/attendance/calendar?mine=1&view=day&date=${day(-2)}`)).people[0].days.find((d) => d.date === day(-2)).asked).toBe(true);
   // Who hears of it and may decide.
   expect(await told('owner', 'attendance.request')).toHaveLength(1);
   expect(await told('manager', 'attendance.request')).toHaveLength(1);
@@ -381,10 +383,10 @@ test('the report adds up to the records, needs its own permission, and is logged
   const range = `from=${day(-4)}&to=${day(0)}`;
   const report = await get('owner', `/reports/sections/attendance?${range}`);
   const row = report.rows.find((r) => r.id === ids.nurse);
-  expect(row).toMatchObject({ role: 'Nurse / assistant', expectedDays: 4, present: 3, late: 1, left_early: 1, no_check_out: 1, absent: 1, leave: 0, workedMinutes: 510 + 480, expectedMinutes: 4 * 540 });
+  expect(row).toMatchObject({ role: 'Nurse / assistant', workingDays: 4, present: 3, late: 1, left_early: 1, no_check_out: 1, absent: 1, leave: 0, workedMinutes: 510 + 480, expectedMinutes: 4 * 540 });
   expect(report.until).toBe(day(-1));
   // Each expected day is one they came or were absent on (nobody here came on a day off).
-  for (const r of report.rows) expect(r.present + r.absent, r.name).toBe(r.expectedDays);
+  for (const r of report.rows) expect(r.present + r.absent, r.name).toBe(r.workingDays);
   // The same as the daily records and their file.
   for (const s of ['late', 'absent', 'no_check_out', 'left_early']) expect((await get('owner', `/attendance/records?${range}&status=${s}&person=${ids.nurse}`)).total, s).toBe(row[s]);
   const file = await get('owner', `/attendance/export?${range}&what=days`);
@@ -461,4 +463,70 @@ test('a check-in from another connection than the clinic’s is marked, never bl
   expect(ok(await set('owner', { graceMinutes: 12 })).networks).toHaveLength(5);
   const rows = await q(`SELECT meta->'changed'->>0 AS t FROM audit_log WHERE clinic_id = $1 AND meta->>'section' = 'Attendance'`, [c.clinicId]);
   expect(rows.map((r) => r.t)).toEqual(expect.arrayContaining([`Clinic internet ${CLINIC} added`, `Clinic internet ${CLINIC} removed`]));
+});
+
+test('the calendar: any day, week, month or year, with filters, totals and a file', async () => {
+  const Y = Number(day().slice(0, 4)) - 1;
+  await q('DELETE FROM attendance_days WHERE clinic_id = $1', [c.clinicId]);
+  await q(`UPDATE clinics SET settings = jsonb_set(settings, '{attendance}', $2::jsonb), attendance_closed_to = $3 WHERE id = $1`, [c.clinicId, JSON.stringify({ on: true, graceMinutes: 10, since: `${Y}-01-01` }), day(-1)]);
+  /** A finished day last year: "09:00-13:00", or 'absent' or 'leave'. */
+  const past = async (who, date, what) => {
+    const kind = what === 'leave' ? 'leave' : 'work';
+    const d = await one(`INSERT INTO attendance_days (clinic_id, clinic_user_id, day, kind, expected, closed_at) VALUES ($1, $2, $3, $4, $5, now()) RETURNING id`,
+      [c.clinicId, ids[who], `${Y}-${date}`, kind, JSON.stringify(kind === 'work' ? [{ from: '09:00', to: '18:00' }] : [])]);
+    if (!/^\d/.test(what)) return;
+    const [i, o] = what.split('-').map((t) => new Date(`${Y}-${date}T${t}:00+05:30`));
+    await q('INSERT INTO attendance_entries (day_id, clinic_user_id, in_at, out_at) VALUES ($1, $2, $3, $4)', [d.id, ids[who], i, o]);
+  };
+  await past('nurse', '02-03', '09:00-18:00');
+  await past('nurse', '03-10', '09:00-18:00');
+  await past('nurse', '03-11', '09:20-18:00');
+  await past('nurse', '03-12', '09:00-13:00');
+  await past('nurse', '03-13', 'absent');
+  await past('nurse', '03-14', 'leave');
+  await past('lab', '03-11', '09:00-15:45'); // exactly three quarters: not a half day
+  await q('INSERT INTO clinic_holidays (clinic_id, day, name) VALUES ($1, $2, $3)', [c.clinicId, `${Y}-03-20`, 'QA festival']);
+  const cal = (query, role = 'owner') => get(role, `/attendance/calendar?${query}`);
+  const NURSE = { workingDays: 4, present: 3, half_day: 1, late: 1, left_early: 1, absent: 1, leave: 1, no_check_out: 0, workedMinutes: 540 + 520 + 240, expectedMinutes: 2160 };
+
+  // One person's month, and the same as they see it themselves.
+  const month = await cal(`date=${Y}-03-11&person=${ids.nurse}`);
+  expect(month).toMatchObject({ view: 'month', from: `${Y}-03-01`, to: `${Y}-03-31`, first: `${Y}-02-03`, single: true, totals: NURSE, holidays: [{ day: `${Y}-03-20`, name: 'QA festival' }] });
+  expect(month.people[0].days.map((d) => [d.date.slice(5), d.status, d.half, d.late])).toEqual([['03-10', 'present', false, 0], ['03-11', 'present', false, 20], ['03-12', 'present', true, 0], ['03-13', 'absent', false, 0], ['03-14', 'leave', false, 0]]);
+  const own = await cal(`mine=1&date=${Y}-03-11`, 'nurse');
+  expect(own.people).toEqual(month.people);
+  expect(own.options).toBeUndefined();
+
+  // Everyone's: those who work here and those with records then, by role, by status.
+  const all = await cal(`date=${Y}-03-01`);
+  expect(all.totals).toMatchObject({ workingDays: 5, present: 4, half_day: 1, absent: 1, leave: 1 });
+  expect(all.people.map((p) => p.person.id)).not.toContain(ids.pharmacy); // left, with nothing that month
+  expect((await cal(`date=${Y}-03-01&role=lab`)).people.map((p) => p.person.id)).toEqual([ids.lab]);
+  const late = await cal(`date=${Y}-03-01&status=late`);
+  expect(late.people.map((p) => [p.person.id, p.days.map((d) => d.date), p.totals.present])).toEqual([[ids.nurse, [`${Y}-03-11`], 3]]);
+  expect((await cal(`date=${Y}-03-01&status=half_day`)).people[0].days.map((d) => d.date)).toEqual([`${Y}-03-12`]);
+
+  // A week starts on Monday; a day; a year in months, and one person's in days.
+  const week = await cal(`view=week&date=${Y}-03-12`);
+  expect(new Date(week.from).getUTCDay()).toBe(1);
+  expect(week.from <= `${Y}-03-12` && week.to >= `${Y}-03-12`).toBe(true);
+  expect((await cal(`view=day&date=${Y}-03-11&status=present`)).people.map((p) => p.person.id).sort()).toEqual([ids.nurse, ids.lab].sort());
+  const year = await cal(`view=year&date=${Y}-07-01`);
+  const months = year.people.find((p) => p.person.id === ids.nurse).months;
+  expect(months).toHaveLength(12);
+  expect(months.slice(0, 4).map((m) => [m.month, m.present, m.absent])).toEqual([[`${Y}-01`, 0, 0], [`${Y}-02`, 1, 0], [`${Y}-03`, 3, 1], [`${Y}-04`, 0, 0]]);
+  expect((await cal(`view=year&date=${Y}-07-01&person=${ids.nurse}`)).people[0].days).toHaveLength(6);
+
+  // Today is there as it stands, for everyone who works here, and isn't in the totals. Nothing is ahead of it.
+  const now = await cal('view=day');
+  expect(now.people).toHaveLength(EVERYONE.length - 1);
+  expect(now.totals.workingDays).toBe(0);
+  expect((await cal(`view=day&date=${day(5)}`)).date).toBe(day());
+
+  // The file: the records shown, everyone's totals, and a line in the audit log. Your own is yours to take.
+  const file = await get('owner', `/attendance/calendar/export?date=${Y}-03-01&status=late`);
+  expect(file).toMatchObject({ from: `${Y}-03-01`, to: `${Y}-03-31`, rows: [{ name: 'QA nurse', times: '09:20–18:00', late: 20 }], people: [{ name: 'QA nurse', ...NURSE }], totals: NURSE });
+  expect((await get('nurse', `/attendance/calendar/export?mine=1&date=${Y}-03-01`)).rows).toHaveLength(5);
+  const log = await q(`SELECT meta->>'what' AS what, meta->>'from' AS "from" FROM audit_log WHERE clinic_id = $1 AND action = 'attendance.exported' ORDER BY id DESC LIMIT 2`, [c.clinicId]);
+  expect(log).toEqual([{ what: 'Own calendar', from: `${Y}-03-01` }, { what: 'Calendar', from: `${Y}-03-01` }]);
 });
