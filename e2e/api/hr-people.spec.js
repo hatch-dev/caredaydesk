@@ -13,7 +13,7 @@ test.afterAll(async () => { await c?.done(); await stopScanner(); });
 
 const record = (over = {}) => ({ job: '', departmentId: '', employeeNo: 'EMP-1', joinedOn: '', type: 'full_time', employmentStatus: 'confirmed', ...over });
 
-test('each role reaches its own part of HR; everyone reaches My HR; off, there is none', async () => {
+test('each role reaches its own part of HR; everyone reaches HR; off, there is none', async () => {
   const pages = { '/hr/people': ['owner', 'hr', 'manager'], '/leave/history': ['owner', 'hr', 'manager'], '/hr/schedule': ['owner', 'hr', 'manager'], '/hr/payroll': ['owner', 'hr'], '/hr/performance': ['owner', 'hr', 'manager'], '/hr/jobs': ['owner', 'hr', 'manager'], '/hr': ['owner', 'hr', 'manager'] };
   for (const [path, may] of Object.entries(pages)) for (const who of ['owner', 'hr', 'manager', 'nurse', 'finance', 'staff']) expect(await c.status(who, 'GET', path), `${who} ${path}`).toBe(may.includes(who) ? 200 : 403);
   for (const who of Object.keys(c.ids)) for (const path of ['/my-hr', '/my-hr/details', '/my-hr/shifts', '/my-hr/payslips', '/my-hr/performance', '/my-hr/interviews', '/hr/notices', '/leave']) expect(await c.status(who, 'GET', path), `${who} ${path}`).toBe(200);

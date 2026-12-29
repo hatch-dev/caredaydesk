@@ -22,12 +22,12 @@ test.afterAll(async () => { await c?.done(); await stopScanner(); });
 test('each role’s menu; an employee’s record, documents and onboarding', async ({ browser }) => {
   test.setTimeout(120_000);
   const [hr, manager, nurse, staff] = await Promise.all(['hr', 'manager', 'nurse', 'staff'].map((who) => c.page(browser, who)));
-  await test.step('HR has the whole portal, a manager all but payroll, everyone My HR', async () => {
-    expect(await menu(hr)).toEqual(['Dashboard', 'Tasks', 'My HR', ...HR]);
+  await test.step('HR has the whole portal, a manager all but payroll, everyone their own HR page', async () => {
+    expect(await menu(hr)).toEqual(['Dashboard', 'Tasks', 'HR', ...HR]);
     expect((await menu(manager)).filter((x) => HR.includes(x))).toEqual(HR.filter((x) => x !== 'Payroll'));
     expect((await menu(nurse)).filter((x) => HR.includes(x))).toEqual([]);
-    expect(await menu(nurse)).toContain('My HR');
-    expect(await menu(staff)).toEqual(['Dashboard', 'Tasks', 'My HR']);
+    expect(await menu(nurse)).toContain('HR');
+    expect(await menu(staff)).toEqual(['Dashboard', 'Tasks', 'HR']);
     await expect(hr.getByText('Employees', { exact: true }).last()).toBeVisible();
     await nurse.open('hr/people');
     await expect(nurse.getByText('Your role doesn’t include this part of HR.')).toBeVisible();
@@ -85,7 +85,7 @@ test('leave asked for and approved; the week planned; a change asked for', async
   const [hr, nurse] = await Promise.all([c.page(browser, 'hr', 'hr/leave'), c.page(browser, 'nurse', 'my-hr')]);
   const from = day(10);
   await test.step('the nurse applies', async () => {
-    await nurse.getByRole('button', { name: 'Apply for leave' }).click();
+    await nurse.getByRole('button', { name: 'Apply for leave', exact: true }).click();
     const d = modal(nurse, 'Apply for leave');
     await d.getByRole('button', { name: 'Send request' }).click();
     await expect(d.locator('.error').first()).toBeVisible();
@@ -106,6 +106,7 @@ test('leave asked for and approved; the week planned; a change asked for', async
     await modal(hr, 'Approve leave').getByRole('button', { name: 'Approve' }).click();
     await said(hr, 'Approved');
     await expect(hr.locator('.hr-ask')).toHaveCount(0);
+    await hr.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'List' }).click();
     await hr.getByLabel('Year').selectOption(from.slice(0, 4));
     await expect(hr.getByRole('region', { name: 'Leave', exact: true }).locator('tbody tr')).toContainText(['QA nurse']);
     await shot(hr, 'leave.png');
@@ -125,7 +126,7 @@ test('leave asked for and approved; the week planned; a change asked for', async
     await expect(modal(hr, 'Shifts').getByText('09:00–13:00')).toBeVisible();
     await modal(hr, 'Shifts').getByRole('button', { name: 'Close' }).last().click();
     const cell = hr.getByLabel(/^QA reception, /);
-    await cell.first().selectOption({ label: 'Early' });
+    await cell.first().selectOption({ label: 'Early, 09:00–13:00' });
     await cell.nth(1).selectOption({ label: 'Day off' });
     await hr.getByRole('button', { name: 'Save 2 changes' }).click();
     await said(hr, '1 person told.');
@@ -136,9 +137,9 @@ test('leave asked for and approved; the week planned; a change asked for', async
   });
   await test.step('reception sees the shift and asks for another day off; HR declines it', async () => {
     const reception = await c.page(browser, 'reception', `my-hr?tab=shifts&week=${monday}`);
-    await expect(reception.locator('.hr-myweek li').first()).toContainText('09:00–13:00');
-    await expect(reception.locator('.hr-myweek li').nth(1)).toContainText('Off');
-    await reception.getByRole('button', { name: 'Ask for a change' }).click();
+    await expect(reception.locator('.ac-cal .ac-cell').first()).toContainText('09:00–13:00');
+    await expect(reception.locator('.ac-cal .ac-cell').nth(1)).toContainText('Day off');
+    await reception.getByRole('button', { name: 'Ask for a change', exact: true }).click();
     const d = modal(reception, 'Ask for a change');
     await d.getByLabel('Day', { exact: true }).fill(new Date(Date.parse(monday) + 2 * 864e5).toISOString().slice(0, 10));
     await d.getByLabel('I want').selectOption({ label: 'The day off' });
@@ -152,6 +153,82 @@ test('leave asked for and approved; the week planned; a change asked for', async
     await expect(hr.locator('.hr-ask')).toHaveCount(0);
     await reception.reload();
     await expect(reception.locator('tbody tr').first()).toContainText('We are full that day');
+  });
+});
+
+test('the calendars: a date chosen, a day, week or month, filters, and a day pressed', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [hr, nurse] = await Promise.all([c.page(browser, 'hr', 'hr/leave'), c.page(browser, 'nurse', 'my-hr')]);
+  const from = day(10);
+  const cell = (iso) => hr.getByLabel(new RegExp(`^QA lab, \\w+,? ${said(iso, { day: 'numeric', month: 'short' })}$`));
+  const views = (p) => p.getByRole('group', { name: 'View' });
+  const said = (iso, opts) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+  await test.step('the date picker opens the month of the day chosen; Today goes back', async () => {
+    await hr.getByRole('button', { name: said(day(), { month: 'long', year: 'numeric' }) }).click();
+    await hr.locator('.dp-title').last().click();
+    await hr.locator('.dp-years button', { hasText: String(Number(day().slice(0, 4)) + 1) }).click();
+    await hr.locator('.dp-days button', { hasText: /^15$/ }).click();
+    const next = `${Number(day().slice(0, 4)) + 1}${day().slice(4, 7)}-15`;
+    await expect(hr.locator('.pk-day')).toHaveText(said(next, { month: 'long', year: 'numeric' }));
+    await expect(hr).toHaveURL(new RegExp(`date=${next}`));
+    await hr.getByRole('button', { name: 'Today' }).click();
+    await expect(hr.locator('.pk-day')).toHaveText(said(day(), { month: 'long', year: 'numeric' }));
+  });
+  const team = hr.getByRole('region', { name: 'Leave by person' });
+  await test.step('leave by person: a bar to open, a free day to add leave from, one person, one day', async () => {
+    await hr.open(`hr/leave?view=week&date=${from}`);
+    await team.getByRole('button', { name: /^QA nurse: Sick leave/ }).first().click();
+    await expect(modal(hr, 'QA nurse’s leave')).toContainText('2 working days');
+    await modal(hr, 'QA nurse’s leave').getByRole('button', { name: 'Close' }).last().click();
+    await team.getByRole('button', { name: /^Add leave for QA lab from/ }).last().click();
+    const d = modal(hr, 'Add leave for someone');
+    await expect(d.getByLabel('Who')).toHaveValue(c.ids.lab);
+    await expect(d.getByLabel('First day')).not.toHaveValue('');
+    await d.getByRole('button', { name: 'Cancel' }).click();
+    await hr.getByLabel('Department').selectOption('Nursing');
+    await expect(team.getByRole('button', { name: 'QA lab' })).toHaveCount(0);
+    await expect(team.getByRole('button', { name: 'QA nurse', exact: true })).toBeVisible();
+    await hr.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(team.getByRole('button', { name: 'QA lab', exact: true })).toBeVisible();
+    await fitsAt(hr);
+    await team.getByRole('button', { name: `Open ${said(from, { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '')}` }).click();
+    await expect(hr.getByRole('row', { name: /QA nurse/ })).toContainText('Sick leave');
+    await hr.getByLabel('Status', { exact: true }).selectOption('pending');
+    await expect(hr.getByText('Nobody is off on this day.')).toBeVisible();
+    await shot(hr, 'leave-calendar.png');
+  });
+  await test.step('shifts by month and day; changes are kept while moving, until saved', async () => {
+    await hr.open(`hr/shifts?view=month&date=${from}`);
+    await expect(hr.locator('.ac-grid.by-month')).toBeVisible();
+    await fitsAt(hr);
+    await views(hr).getByRole('button', { name: 'Day' }).click();
+    await expect(hr.locator('.hr-day')).toBeVisible();
+    await cell(from).selectOption({ label: 'Early, 09:00–13:00' });
+    await expect(hr.locator('.hr-day-row', { hasText: 'QA lab' }).locator('.hr-day-bar')).toContainText('Early');
+    await hr.getByRole('button', { name: 'Next day' }).click();
+    await cell(day(11)).selectOption({ label: 'Day off' });
+    await expect(hr.getByRole('button', { name: 'Save 2 changes' })).toBeVisible();
+    await fitsAt(hr);
+    await hr.getByRole('button', { name: 'Undo' }).click();
+    await hr.getByRole('button', { name: 'Previous day' }).click();
+    await expect(hr.locator('.hr-day-row', { hasText: 'QA lab' }).locator('.hr-day-bar')).toHaveText('09:00–18:00');
+  });
+  await test.step('my own: leave on its days; a free day asks for leave, and a shift for a change', async () => {
+    await nurse.open(`my-hr?view=week&date=${from}`);
+    await expect(nurse.getByRole('button', { name: /Sick leave/ }).first()).toContainText('Approved');
+    await nurse.getByRole('button', { name: /^Apply for leave from/ }).last().click();
+    await expect(modal(nurse, 'Apply for leave').getByLabel('First day')).not.toHaveValue('');
+    await modal(nurse, 'Apply for leave').getByRole('button', { name: 'Cancel' }).click();
+    await fitsAt(nurse);
+    await nurse.getByRole('group', { name: 'HR' }).getByRole('button', { name: 'Shifts' }).click();
+    await nurse.open(`my-hr?tab=shifts&date=${day(20)}`);
+    await nurse.getByRole('button', { name: /Ask for a change$/ }).nth(1).click();
+    await expect(modal(nurse, 'Ask for a change').getByLabel('Day', { exact: true })).not.toHaveValue('');
+    await modal(nurse, 'Ask for a change').getByRole('button', { name: 'Cancel' }).click();
+    await views(nurse).getByRole('button', { name: 'Month' }).click();
+    await expect(nurse.locator('.ac-cal.by-month')).toBeVisible();
+    await shot(nurse, 'my-shifts.png');
+    await fitsAt(nurse);
   });
 });
 

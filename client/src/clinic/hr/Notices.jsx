@@ -1,4 +1,4 @@
-// Announcements: everyone reads what is for them (My HR) and confirms a policy; whoever posts also adds them, sees who has
+// Announcements: everyone reads what is for them and confirms a policy; whoever posts also adds them, sees who has
 // read each, and removes them (HR portal).
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
@@ -7,9 +7,10 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { CardHead, Empty } from '../pageKit.jsx';
 import { dayText } from '../attendanceKit.jsx';
 import { PageHead, Said, useAct, useFileUrl, useWhen } from '../ops/opsKit.jsx';
-import { Confirm, FormModal, HrGate, nameOptions, useFields } from './hrKit.jsx';
+import { Confirm, DayLeaf, FormModal, HrGate, nameOptions, useFields } from './hrKit.jsx';
 
 const TONE = { notice: 'info', policy: 'warn', holiday: 'ok', news: 'muted' };
+const LOOK = { notice: ['bell', 'blue'], policy: ['clipboardCheck', 'amber'], holiday: ['calendar', 'teal'], news: ['message', 'violet'] };
 
 function PostDialog({ data, onClose, onDone }) {
   const act = useAct();
@@ -66,14 +67,14 @@ function List({ manage = false, adding = false, onClose }) {
       {data.holidays.length > 0 && (
         <section className="card desk-card mb-16" aria-labelledby="hol-title">
           <CardHead id="hol-title" icon="calendar" tone="teal" title="Coming holidays" />
-          <ul className="hr-chips">{data.holidays.map((h) => <li key={h.date}><b>{dayText(h.date)}</b> {h.name}{h.from ? `, open ${h.from}–${h.to}` : ''}</li>)}</ul>
+          <ul className="hr-chips">{data.holidays.map((h) => <li key={h.date}><DayLeaf day={h.date} /><span><b>{h.name}</b><span className="muted small block">{h.from ? `Open ${h.from}–${h.to}` : dayText(h.date)}</span></span></li>)}</ul>
         </section>
       )}
       {data.notices.length === 0 ? <section className="card"><Empty icon="bell">No announcements yet.</Empty></section> : (
         <div className="hr-stack">
           {data.notices.map((n) => (
             <article key={n.id} className="card hr-notice" aria-label={n.title}>
-              <header><h2>{n.title}</h2><span className={`badge ${TONE[n.kind]}`}>{n.kindLabel}</span>{n.fresh && <span className="badge info">New</span>}</header>
+              <header><span className={`side-ic ${LOOK[n.kind]?.[1] ?? 'blue'}`} aria-hidden="true"><Icon name={LOOK[n.kind]?.[0] ?? 'bell'} size={16} /></span><h2>{n.title}</h2><span className={`badge ${TONE[n.kind]}`}>{n.kindLabel}</span>{n.fresh && <span className="badge info">New</span>}</header>
               <p className="hr-text">{n.body}</p>
               {n.file && <p><a href={url(`/hr/notices/${n.id}/file`)} target="_blank" rel="noopener">{n.file}</a></p>}
               <footer>

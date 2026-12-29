@@ -262,7 +262,7 @@ export async function startOnboarding(ctx, id) {
     await t.query('SELECT 1 FROM clinic_users WHERE id = $1 FOR NO KEY UPDATE', [p.id]);
     if ((await t.query('SELECT 1 FROM hr_onboarding WHERE clinic_user_id = $1 LIMIT 1', [p.id])).rowCount) throw new HttpError(409, 'STARTED', 'Their onboarding has already started.');
     await giveSteps(t, ctx, p);
-    if (stepsOf(ctx.clinic).some((s) => s.byEmployee)) await notify(t, ctx.clinic.id, [p.id], { kind: 'onboarding', title: 'Welcome: a few things to do first', body: 'Your onboarding steps are in My HR.', path: 'my-hr?tab=details' }, ctx.user.id);
+    if (stepsOf(ctx.clinic).some((s) => s.byEmployee)) await notify(t, ctx.clinic.id, [p.id], { kind: 'onboarding', title: 'Welcome: a few things to do first', body: 'Your onboarding steps are in HR.', path: 'my-hr?tab=details' }, ctx.user.id);
   });
   return { ok: true };
 }

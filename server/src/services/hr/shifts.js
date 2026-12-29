@@ -7,6 +7,7 @@ import { can, deny, isDay, isUuid, missing, staffWho, textOf } from '../../lib/r
 import { addDays, dayKeyOf, mins } from '../../lib/zonedTime.js';
 import { PEOPLE, dayName, expectedOn, loadCalendar, plannedOn, roleOf, spanOf } from '../attendance.js';
 import { outsideHoursFor } from '../affected.js';
+import { periodOf } from '../attendanceCalendar.js';
 import { TIME } from '../clinicWorkspace.js';
 import { notify } from '../notifications.js';
 import { clinicToday } from '../staff.js';
@@ -19,28 +20,31 @@ const timesOf = (sessions) => (sessions.length ? sessions.map((s) => `${s.from}â
 const workers = async (clinic, db = { query }) => (await db.query(`${PEOPLE} WHERE u.clinic_id = $1 AND u.status <> 'disabled' ORDER BY lower(coalesce(u.display_name, u.name))`, [clinic.id])).rows;
 const planners = (clinic, db) => staffWho(clinic.id, (s) => s['hr.shifts'] === true, db);
 
-/** GET /hr/shifts?week=: a week of everyone's working times, or only the person's own (`mine`). */
-export async function weekPlan(ctx, q = {}, mine = false) {
+/** GET /hr/schedule?view=day|week|month&date=: everyone's working times, or only the person's own (`mine`). `week`: a day of the week shown. */
+export async function planOf(ctx, q = {}, mine = false) {
   hrFor(ctx, mine ? null : 'hr.shifts', 'planning shifts');
   const { clinic, user } = ctx;
   const today = clinicToday(clinic);
-  const monday = mondayOf(isDay(q.week) ? q.week : today);
-  const sunday = addDays(monday, 6);
-  const [all, cal, planned, shifts] = await Promise.all([
-    workers(clinic), loadCalendar(clinic, monday, sunday), query(`SELECT clinic_user_id, to_char(day, 'YYYY-MM-DD') AS day, shift_id FROM hr_rota WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, monday, sunday]), shiftsOf(clinic),
+  const view = ['day', 'month'].includes(q.view) ? q.view : 'week';
+  const { from, to } = periodOf(view, [q.date, q.week].find(isDay) ?? today);
+  const [all, cal, planned, shifts, teams] = await Promise.all([
+    workers(clinic), loadCalendar(clinic, from, to), query(`SELECT clinic_user_id, to_char(day, 'YYYY-MM-DD') AS day, shift_id FROM hr_rota WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, from, to]), shiftsOf(clinic),
+    query('SELECT u.id, d.name FROM clinic_users u JOIN clinic_departments d ON d.id = u.department_id WHERE u.clinic_id = $1', [clinic.id]),
   ]);
+  const teamOf = new Map(teams.rows.map((r) => [r.id, r.name]));
   const by = new Map(planned.rows.map((r) => [`${r.clinic_user_id} ${r.day}`, r]));
-  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const days = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
   const people = all.filter((p) => !mine || p.id === user.id);
   return {
-    today, monday, days: days.map((date) => ({ date, holiday: cal.holidays.get(date)?.open_from ? null : cal.holidays.get(date)?.name ?? null })), shifts,
+    today, view, from, to, days: days.map((date) => ({ date, holiday: cal.holidays.get(date)?.open_from ? null : cal.holidays.get(date)?.name ?? null })), shifts,
     people: people.map((p) => {
       const cells = days.map((date) => {
         const e = expectedOn(cal, p, date);
         const r = by.get(`${p.id} ${date}`);
         return { date, kind: e.kind, sessions: e.expected, planned: !!r, shiftId: r?.shift_id ?? null, shift: shifts.find((s) => s.id === r?.shift_id)?.name ?? null };
       });
-      return { id: p.id, name: p.name, role: roleOf(p), days: cells, minutes: cells.reduce((n, c) => n + c.sessions.reduce((m, s) => m + spanOf(s), 0), 0) };
+      return { id: p.id, name: p.name, role: roleOf(p), department: teamOf.get(p.id) ?? null, days: cells, minutes: cells.reduce((n, c) => n + c.sessions.reduce((m, s) => m + spanOf(s), 0), 0) };
     }),
     colleagues: mine ? all.filter((p) => p.id !== user.id && p.status === 'active').map((p) => ({ id: p.id, name: p.name })) : [],
     requests: await requestsOf(ctx, mine),

@@ -110,7 +110,7 @@ function SlotsPreview({ practitionerId, week, leave, holidays = [], services, to
   );
 }
 
-/** `hoursOnly`: on their own page someone changes hours here; their leave is a request in My HR. */
+/** `hoursOnly`: on their own page someone changes hours here; their leave is a request in HR. */
 function LeaveDialog({ practitionerId, bookable, entry, today, hoursOnly = false, onClose, onSaved }) {
   const { api } = useClinic();
   const [kind, setKind] = useState(entry?.kind ?? (hoursOnly ? 'hours' : 'leave'));
@@ -207,7 +207,7 @@ function Hours({ data, onLeave, onOutside }) {
   const { api, user, to } = useClinic();
   const meta = useClinicMeta();
   const p = data.practitioner;
-  // Where the clinic uses the HR portal, their own leave is asked for in My HR.
+  // Where the clinic uses the HR portal, their own leave is asked for in HR.
   const asks = p.id === user.id && !!meta.modules?.hr && user.role !== 'owner';
   // Not saved yet: start from the clinic's opening hours.
   const clinicWeek = () => copyWeek(withoutRooms(data.hours));
@@ -291,7 +291,7 @@ function Hours({ data, onLeave, onOutside }) {
                       <td>{l.kind === 'leave' ? 'Leave' : 'Changed hours'}</td>
                       <td className="muted">{l.kind === 'leave' ? (p.bookable ? 'Not bookable' : 'Not expected') : `${l.sessions.map(span).join(', ')} only`}</td>
                       <td className="staff-action act">
-                        {asks && l.kind === 'leave' ? <Link className="btn sm" to={to('my-hr?tab=leave')}>Open in My HR</Link>
+                        {asks && l.kind === 'leave' ? <Link className="btn sm" to={to('my-hr?tab=leave')}>Open in HR</Link>
                           : <button type="button" className="btn sm" onClick={() => setDialog(l)} aria-label={`Edit ${fmtRange(l.startDate, l.endDate)}`}>Edit</button>}
                       </td>
                     </tr>

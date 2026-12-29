@@ -35,7 +35,7 @@ const id = (req) => req.params.hrId;
 on('get', '/my-hr', (c) => myOverview(c));
 on('get', '/my-hr/details', (c) => people.personDetail(c, c.user.id));
 on('put', '/my-hr/details', (c, r) => people.saveOwn(c, r.body));
-on('get', '/my-hr/shifts', (c, r) => shifts.weekPlan(c, r.query, true));
+on('get', '/my-hr/shifts', (c, r) => shifts.planOf(c, r.query, true));
 on('post', '/my-hr/shifts/requests', (c, r) => shifts.askChange(c, r.body));
 on('post', '/my-hr/shifts/requests/:hrId/answer', (c, r) => shifts.answerSwap(c, id(r), r.body));
 on('post', '/my-hr/shifts/requests/:hrId/withdraw', (c, r) => shifts.withdrawChange(c, id(r)));
@@ -61,7 +61,7 @@ on('put', '/hr/departments/:hrId', (c, r) => people.saveDepartment(c, id(r), r.b
 on('delete', '/hr/departments/:hrId', (c, r) => people.deleteDepartment(c, id(r)));
 
 // ---------------------------------------------------------------- shifts
-on('get', '/hr/schedule', (c, r) => shifts.weekPlan(c, r.query));
+on('get', '/hr/schedule', (c, r) => shifts.planOf(c, r.query));
 on('put', '/hr/schedule', (c, r) => shifts.savePlan(c, r.body));
 on('post', '/hr/shifts', (c, r) => shifts.saveShift(c, null, r.body));
 on('put', '/hr/shifts/:hrId', (c, r) => shifts.saveShift(c, id(r), r.body));

@@ -31,7 +31,7 @@ export const NAV = [
       { path: 'tasks', label: 'Tasks', icon: 'listChecks', when: (u) => u.role !== 'support' },
       // Off until the clinic turns it on, so it isn't shown before that is known.
       { path: 'attendance', label: 'Attendance', icon: 'clipboardCheck', when: (u) => u.role !== 'support', module: 'attendance', startsOff: true },
-      { path: 'my-hr', label: 'My HR', icon: 'user', when: (u) => u.role !== 'support', module: 'hr' },
+      { path: 'my-hr', label: 'HR', icon: 'user', when: (u) => u.role !== 'support', module: 'hr' },
     ],
   },
   {
@@ -92,7 +92,7 @@ export const NAV = [
     ],
   },
   {
-    section: 'HR',
+    section: 'HR management',
     // The people who work here: each page by its own permission.
     items: [
       { path: 'hr', label: 'HR overview', icon: 'layers', end: true, when: (u) => HR_KEYS.some((k) => granted(u.permissions?.[k])), module: 'hr' },

@@ -33,7 +33,7 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
     await pharmacy.goto(url(''));
     // The first page of the run: the development server may still be compiling it.
     await expect(pharmacy.getByRole('region', { name: 'Your overview' })).toContainText('To dispense', { timeout: 30_000 });
-    expect(await menu(pharmacy)).toEqual(['Dashboard', 'Tasks', 'My HR', 'Prescriptions', 'Stock', 'Purchase orders', 'Suppliers', 'Expenses']);
+    expect(await menu(pharmacy)).toEqual(['Dashboard', 'Tasks', 'HR', 'Prescriptions', 'Stock', 'Purchase orders', 'Suppliers', 'Expenses']);
     await shot(pharmacy, 'pharmacy-dashboard.png');
     await pharmacy.getByRole('link', { name: 'Stock', exact: true }).click();
     await pharmacy.getByRole('button', { name: 'Add medicine' }).click();
@@ -181,7 +181,7 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
 
   await test.step('finance records an expense', async () => {
     await finance.goto(url('expenses'));
-    expect(await menu(finance)).toEqual(['Dashboard', 'Tasks', 'My HR', 'Invoices', 'Collections', 'Refund approvals', 'Expenses', 'Reports', 'Finance summary']);
+    expect(await menu(finance)).toEqual(['Dashboard', 'Tasks', 'HR', 'Invoices', 'Collections', 'Refund approvals', 'Expenses', 'Reports', 'Finance summary']);
     await finance.getByRole('button', { name: 'Add expense' }).click();
     const form = finance.getByRole('dialog', { name: 'Add an expense' });
     await form.getByLabel('Category').selectOption('Rent');

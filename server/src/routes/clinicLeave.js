@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { HttpError, clientIp } from '../lib/http.js';
 import { isUuid } from '../services/overview.js';
-import { applyForLeave, cancelLeave, decideLeave, leaveHistory, leavePage, saveLeaveSettings } from '../services/leave.js';
+import { applyForLeave, cancelLeave, decideLeave, leaveCalendar, leaveHistory, leavePage, saveLeaveSettings } from '../services/leave.js';
 
 const router = Router({ mergeParams: true });
 const fresh = async (req) => (await query('SELECT * FROM clinics WHERE id = $1', [req.clinic.id])).rows[0];
@@ -23,6 +23,9 @@ router.param('leaveId', (_req, _res, next, id) => {
 
 router.get('/leave', async (req, res) => {
   res.json(await leavePage(await fresh(req), req.clinicUser));
+});
+router.get('/leave/calendar', async (req, res) => {
+  res.json(await leaveCalendar(await fresh(req), req.clinicUser, req.query));
 });
 router.get('/leave/history', async (req, res) => {
   res.json(await leaveHistory(await fresh(req), req.clinicUser, req.query));

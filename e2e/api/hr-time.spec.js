@@ -36,6 +36,21 @@ test('leave: asked for, checked, approved by HR, and taken off the balance; nobo
   expect((await c.ok('owner', 'POST', '/leave', { type: 'annual', startDate: a, endDate: a })).request.status).toBe('approved');
 });
 
+test('the leave calendar: everyone’s for who approves leave, the person’s own for anyone', async () => {
+  const [a, b] = [day(10), day(12)];
+  const cal = await c.get('manager', `/leave/calendar?view=day&date=${b}`);
+  expect(cal).toMatchObject({ view: 'day', from: b, to: b });
+  expect(cal.leave.map((r) => [r.person.name, r.startDate, r.endDate, r.status])).toEqual([['QA nurse', a, b, 'approved']]);
+  expect(names(cal.people)).toContain('QA lab');
+  const month = await c.get('hr', `/leave/calendar?date=${a}`);
+  expect([month.view, month.from, month.to.slice(0, 7)]).toEqual(['month', `${a.slice(0, 7)}-01`, a.slice(0, 7)]);
+  expect(month.leave.some((r) => r.status === 'rejected'), 'turned down leave isn’t on it').toBe(false);
+  expect(await c.status('lab', 'GET', '/leave/calendar')).toBe(403);
+  const own = await c.get('lab', `/leave/calendar?mine=1&view=week&date=${a}`);
+  expect([names(own.people), own.leave]).toEqual([['QA lab'], []]);
+  expect((await c.get('nurse', `/leave/calendar?mine=1&view=week&date=${a}`)).leave).toHaveLength(1);
+});
+
 test('leave entered for someone who called in sick counts at once, also for days gone by', async () => {
   expect(await c.status('nurse', 'POST', '/leave', { person: c.ids.lab, type: 'sick', startDate: day(-1), endDate: day() })).toBe(403);
   const { request } = await c.ok('hr', 'POST', '/leave', { person: c.ids.lab, type: 'sick', startDate: day(-1), endDate: day() });
@@ -44,7 +59,7 @@ test('leave entered for someone who called in sick counts at once, also for days
   expect((await c.call('hr', 'POST', '/leave', { person: c.ids.owner, type: 'sick', startDate: day(3), endDate: day(3) })).status).toBe(403);
 });
 
-test('a practitioner asks for leave in My HR, and still sets their own changed hours', async () => {
+test('a practitioner asks for leave in HR, and still sets their own changed hours', async () => {
   const at = `/staff/${c.ids.doctor}/leave`;
   const own = await c.call('doctor', 'POST', at, { kind: 'leave', startDate: day(14), endDate: day(14) });
   expect([own.status, own.json.error.code]).toEqual([403, 'APPLY_FOR_LEAVE']);
@@ -62,6 +77,10 @@ test('the weekly schedule replaces usual hours for a day, and tells the person o
   expect(await row('reception')).toMatchObject({ kind: 'work', planned: true, shift: 'Early', sessions: [{ from: '07:00', to: '13:00' }] });
   expect((await c.get('hr', `/hr/schedule?week=${d}`)).people.find((p) => p.id === c.ids.staff).days.find((x) => x.date === d).sessions).toEqual([{ from: '22:00', to: '06:00' }]);
   expect(await c.told('reception')).toEqual(['Your shifts changed on 2 days']);
+  const month = await c.get('hr', `/hr/schedule?view=month&date=${d}`);
+  expect([month.from, month.days.length]).toEqual([`${d.slice(0, 7)}-01`, new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate()]);
+  const single = await c.get('reception', `/my-hr/shifts?view=day&date=${d}`);
+  expect([single.people.length, single.people[0].days.length, single.people[0].minutes]).toEqual([1, 1, 360]);
   // Changing the shift leaves days already planned as they were.
   await c.ok('hr', 'PUT', `/hr/shifts/${early}`, { name: 'Early', from: '08:00', to: '14:00' });
   expect((await row('reception')).sessions).toEqual([{ from: '07:00', to: '13:00' }]);

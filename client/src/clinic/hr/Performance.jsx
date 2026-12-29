@@ -1,4 +1,4 @@
-// Performance: reviews, goals and feedback, for everyone (HR portal) or my own, with the reviews I write (My HR).
+// Performance: reviews, goals and feedback, for everyone (HR portal) or my own, with the reviews I write.
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { Checkbox, ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';

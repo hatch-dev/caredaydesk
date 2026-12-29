@@ -39,6 +39,10 @@ test('any day, week, month or year of attendance, for everyone and one person', 
   await page.getByLabel('Month', { exact: true }).selectOption({ label: 'May' });
   await expect(page.locator('.pk-day')).toHaveText(`May ${Y}`);
   await expect(page.getByRole('region', { name: 'Half days' })).toContainText('1');
+  // The date picker opens the month of the day chosen, and offers no day still to come.
+  await page.getByRole('button', { name: `May ${Y}` }).click();
+  await page.locator('.dp-days button:not(.other)', { hasText: /^15$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`date=${Y}-05-15`));
   await grid.getByRole('button', { name: /QA nurse: Half day, 09:00–13:00$/ }).click();
   await expect(page.getByRole('dialog')).toContainText('4 h');
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
@@ -48,7 +52,7 @@ test('any day, week, month or year of attendance, for everyone and one person', 
   expect(csv).toContain(`${Y}-05-14,QA nurse,Nurse / assistant,09:00–18:00,09:00–13:00,4,Present,Yes,,300,`);
   expect(csv).toContain('QA nurse,Nurse / assistant,1,1,1,0,0,1,0,0,4,9');
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Week' }).click();
-  await expect(grid.getByRole('button', { name: /QA nurse: Half day/ })).toBeVisible();
+  await expect(grid.locator('.by-week').getByRole('button', { name: /QA nurse: Half day/ })).toBeVisible();
   await page.getByLabel('Status', { exact: true }).selectOption('absent');
   await expect(page.getByText('No attendance matches these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();

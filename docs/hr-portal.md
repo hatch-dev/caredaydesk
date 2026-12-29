@@ -10,7 +10,7 @@ An employee is the same account as in Staff & roles. The HR portal adds an HR re
 | --- | --- | --- | --- | --- |
 | Employees, leave, shifts, performance, recruitment, announcements | Yes | Yes | Yes | No |
 | Payroll and bank details | Yes | Yes | Only if the owner allows it | No |
-| My HR: own leave, shifts, payslips, reviews, announcements, details | Yes | Yes | Yes | Yes |
+| HR: own leave, shifts, payslips, reviews, announcements, details | Yes | Yes | Yes | Yes |
 
 - Two roles are new: **HR**, and **Other staff** for people without a part of the app of their own, such as housekeeping.
 - Each part is a permission in Staff & roles, Roles & permissions, so a clinic can change this or make its own role.
@@ -21,7 +21,7 @@ An employee is the same account as in Staff & roles. The HR portal adds an HR re
 
 - **Employees.** Department, designation, joining date, employment type and status, who they report to, documents with an expiry date, and onboarding steps. *Add employee* sends the usual staff invite, so every employee needs an email address.
 - **Attendance.** The existing Attendance pages. The report now also has overtime: time past the planned hours, from 30 minutes a day.
-- **Leave.** Staff ask in My HR. The approver sees who else is off, the patients booked and the days left. Leave settings hold the types, the days a year, and whether a type is paid. Days left over don't move to the next year.
+- **Leave.** Staff ask on their HR page. The approver sees who else is off, the patients booked and the days left. Leave settings hold the types, the days a year, and whether a type is paid. Days left over don't move to the next year.
 - **Shifts.** A week for everyone. A planned shift replaces the person's usual hours that day, for attendance and for patient booking. Staff can ask for another shift, a day off or a swap; the colleague agrees to a swap first.
 - **Payroll.** A salary has basic pay, allowances, deductions and an overtime rate, from a chosen month. *Start payroll* works out a month from leave and attendance. It is then approved, and marked as paid, which can also add it to Expenses.
 - **Performance.** Goals with progress, feedback, and reviews: the person's own words, the reviewer's ratings, then the person reads it.

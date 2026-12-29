@@ -1,10 +1,10 @@
-// Payroll: salaries, one pay run a month (worked out, approved, paid) and payslips. My HR shows each person their own.
+// Payroll: salaries, one pay run a month (worked out, approved, paid) and payslips. Their own HR page shows each person theirs.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { Checkbox, ErrorBox, Field, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import { CardHead, Empty, ListTable, Seg, Tiles } from '../pageKit.jsx';
+import { CardHead, Empty, ListTable, Person, Seg, Tiles } from '../pageKit.jsx';
 import { fmtMinutes } from '../WeekEditor.jsx';
 import { Ask, Facts, PageHead, Said, plural, shortDay, useAct, useFilter, useMoney } from '../ops/opsKit.jsx';
 import { Confirm, FormModal, HrGate, useFields } from './hrKit.jsx';
@@ -131,7 +131,7 @@ function PayrollPage() {
             <tbody>
               {data.people.map((p) => (
                 <tr key={p.id}>
-                  <td><Link to={to(`hr/people/${p.id}`)}><b>{p.name}</b></Link><span className="muted small block">{p.job}</span></td>
+                  <td><Person name={p.name} to={to(`hr/people/${p.id}`)} sub={p.job} /></td>
                   <td className="num">{p.salary && money(p.salary.basic)}</td><td className="num">{p.salary && money(p.salary.gross)}</td>
                   <td className="num">{p.salary ? <b>{money(p.salary.net)}</b> : !p.next && <span className="badge warn">Not set</span>}{p.next && <span className="muted small block">{money(p.next.net)} from {monthName(p.next.month)}</span>}</td>
                   <td className="num">{p.canEdit && <button type="button" className="btn sm" onClick={() => setDialog({ person: p })} aria-label={`${p.salary ? 'Change' : 'Set'} ${p.name}’s salary`}>{p.salary ? 'Change' : 'Set'}</button>}</td>
@@ -220,7 +220,7 @@ function PayRun() {
           <tbody>
             {r.slips.map((s) => (
               <tr key={s.id}>
-                <td><Link to={to(`hr/payslips/${s.id}`)}><b>{s.name}</b></Link><span className="muted small block">{s.job}</span></td>
+                <td><Person name={s.name} to={to(`hr/payslips/${s.id}`)} sub={s.job} /></td>
                 <td>{days(s.days)}</td><td>{s.overtimeMinutes > 0 && s.overtimeTimes > 0 && fmtMinutes(s.overtimeMinutes)}</td>
                 <td className="num">{money(s.gross)}{s.extras.length > 0 && <span className="muted small block">{s.extras.map((x) => x.name).join(', ')}</span>}</td><td className="num">{money(s.less)}</td><td className="num"><b className={s.net < 0 ? 'danger-text' : ''}>{money(s.net)}</b></td>
                 <td className="num">{s.canEdit && <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'slip', slip: s })} aria-label={`Change ${s.name}’s payslip`}>Change</button>}</td>

@@ -1,12 +1,15 @@
-// Leave. In My HR: apply, follow my requests and what is left, and (for a practitioner nurses assist) approve theirs. In the
-// HR portal: decide requests with who else is off and the patients booked, everyone's leave by year, and the types.
+// Leave. On the HR page everyone has: my calendar, what is left, and (for a practitioner nurses assist) approving theirs.
+// In the HR portal: the team's calendar, requests to decide with who else is off and the patients booked, a year's leave
+// and balances, and the types.
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
-import { ErrorBox, Field, Loading } from '../../components/ui.jsx';
+import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinicData } from '../session.jsx';
 import OutsideList from '../OutsideList.jsx';
-import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
-import { PageHead, Said, plural, useAct, useFilter } from '../ops/opsKit.jsx';
+import { dayText } from '../attendanceKit.jsx';
+import { CalendarBar, ClearFilters, Legend, PeopleFilters, PeopleGrid, PickFilter, WallCalendar, addDays, calendarAt, columnClass, daysFrom, peopleShown, useAddress } from '../calendarKit.jsx';
+import { CardHead, Empty, ListTable, Person, Seg, Toolbar } from '../pageKit.jsx';
+import { Facts, PageHead, Said, plural, useAct } from '../ops/opsKit.jsx';
 import { FormModal, HrGate, nameOptions, rangeText, useFields } from './hrKit.jsx';
 
 const TONE = { pending: 'warn', approved: 'ok', rejected: 'danger', cancelled: 'muted' };
@@ -20,9 +23,9 @@ const Status = ({ r }) => (
 );
 
 /** Apply for my own leave, or (`forOthers`) enter it for someone, e.g. who called in sick. */
-function ApplyDialog({ page, forOthers = false, onClose, onDone }) {
+function ApplyDialog({ page, forOthers = false, person = '', from = '', onClose, onDone }) {
   const act = useAct();
-  const f = useFields({ person: '', type: page.types[0]?.key ?? '', startDate: '', endDate: '', note: '' }, act);
+  const f = useFields({ person, type: page.types[0]?.key ?? '', startDate: from, endDate: from, note: '' }, act);
   const { v } = f;
   // Allowances are per year: the days left shown are for the year the leave starts in.
   const year = v.startDate ? Number(v.startDate.slice(0, 4)) : page.balances[0]?.year;
@@ -64,7 +67,7 @@ function ToApprove({ page, onDecide }) {
   return (
     <section className="card desk-card mb-16" aria-labelledby="approve-title">
       <CardHead id="approve-title" icon="clipboardCheck" tone="amber" title="To approve"><span className="seg-count">{page.toApprove.length}</span></CardHead>
-      <ul className="hr-rows">
+      <ul className="hr-asks">
         {page.toApprove.map((r) => {
           const c = r.checks;
           return (
@@ -95,13 +98,145 @@ function ToApprove({ page, onDecide }) {
 export function Balances({ list }) {
   return (
     <div className="hr-balances">
-      {list.map((b) => (
-        <div key={b.key}>
-          <b>{b.name}</b>
-          <span>{b.allowance == null ? `${b.taken} taken` : `${b.left} of ${b.allowance} days left`}{b.waiting ? ` · ${b.waiting} waiting` : ''}</span>
-        </div>
-      ))}
+      {list.map((b) => {
+        const used = b.allowance ? Math.min(100, ((b.taken + b.waiting) / b.allowance) * 100) : 0;
+        return (
+          <div key={b.key}>
+            <span className="hr-bal-name">{b.name}</span>
+            {b.allowance == null ? <span className="hr-bal-n"><b>{b.taken}</b> {b.taken === 1 ? 'day' : 'days'} taken</span> : <span className="hr-bal-n"><b>{b.left}</b> of {b.allowance} days left</span>}
+            {b.allowance != null && <span className="hr-bar" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>}
+            <span className="muted small">{[b.allowance != null && `${b.taken} taken`, b.waiting > 0 && `${b.waiting} waiting`].filter(Boolean).join(' · ') || 'No limit'}</span>
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- the calendars
+const LEAVE_TONES = ['leave', 'tone-4', 'tone-2', 'tone-3', 'tone-1', 'tone-6', 'tone-5'];
+/** Each type of leave has its colour (one since removed: grey). Leave still waiting is striped. */
+const toneOf = (types, r) => {
+  const i = types.findIndex((t) => t.key === r.type?.key);
+  return `${i < 0 ? 'own' : LEAVE_TONES[i % LEAVE_TONES.length]}${r.status === 'pending' ? ' is-waiting' : ''}`;
+};
+const typeOf = (r) => r.type?.name ?? 'Leave';
+const words = (r) => `${typeOf(r)}, ${rangeText(r.startDate, r.endDate)}${r.status === 'pending' ? ', waiting' : ''}`;
+const LeaveLegend = ({ types }) => <Legend items={[...types.map((t) => [toneOf(types, { type: t }), t.name.slice(0, 1).toUpperCase(), t.name]), ['leave is-waiting', '', 'Waiting for approval'], ['holiday', 'H', 'Holiday']]} />;
+const queryOf = (address, extra = {}) => new URLSearchParams([...['view', 'date'].map((k) => [k, address.get(k)]), ...Object.entries(extra)].filter(([, v]) => v));
+
+/** Everyone's leave: a row per person, each leave a bar over its days. Pressing a free day adds leave from there. */
+function TeamCalendar({ l, address }) {
+  const { data, error, reload } = useClinicData(`/leave/calendar?${queryOf(address)}`);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const cal = calendarAt(address, data.today);
+  const status = ['approved', 'pending'].includes(address.get('status')) ? address.get('status') : '';
+  const people = peopleShown(address, data.people);
+  const leave = data.leave.filter((r) => (!status || r.status === status) && people.some((p) => p.id === r.person.id));
+  const { view, from, to, today } = data;
+  const show = (r) => l.setDialog({ kind: 'show', request: r });
+  const onDay = (d) => address.set({ view: 'day', date: d === today ? '' : d });
+  const closed = new Map(data.holidays.map((h) => [h.day, h.name]));
+  const mayAdd = new Set(l.data.people.map((p) => p.id));
+  const cells = (p) => {
+    const own = leave.filter((r) => r.person.id === p.id);
+    const out = [];
+    for (let date = from; date <= to;) {
+      const day = date;
+      const r = own.find((x) => x.startDate <= day && x.endDate >= day);
+      if (r) {
+        const end = r.endDate > to ? to : r.endDate;
+        const n = daysFrom(day, end).length;
+        out.push(
+          <td key={day} colSpan={n} className="hr-span">
+            <button type="button" className={`hr-leave ${toneOf(data.types, r)}${r.startDate < from ? ' from-before' : ''}${r.endDate > to ? ' goes-on' : ''}`} title={words(r)} aria-label={`${p.name}: ${words(r)}`} onClick={() => show(r)}>
+              {n > 3 || view === 'week' ? typeOf(r) : typeOf(r).slice(0, 1)}
+            </button>
+          </td>,
+        );
+        date = addDays(end, 1);
+      } else {
+        out.push(<td key={day} className={columnClass(day, { ...data, closed })}>{mayAdd.has(p.id) && !closed.has(day) && day >= today && <button type="button" className="hr-free" aria-label={`Add leave for ${p.name} from ${dayText(day)}`} onClick={() => l.setDialog({ kind: 'enter', person: p.id, start: day })}><Icon name="plus" size={14} /></button>}</td>);
+        date = addDays(day, 1);
+      }
+    }
+    return out;
+  };
+  const offOn = (d) => new Set(leave.filter((r) => r.startDate <= d && r.endDate >= d).map((r) => r.person.id)).size;
+  return (
+    <>
+      <CalendarBar cal={cal}>
+        <PeopleFilters address={address} people={data.people} names={['status']}>
+          <PickFilter address={address} name="status" label="Status" all="Approved and waiting" options={[['approved', 'Approved'], ['pending', 'Waiting']]} />
+        </PeopleFilters>
+      </CalendarBar>
+      <section className="card pk-list ac-card" aria-label="Leave calendar">
+        {people.length === 0 ? <Empty icon="users">Nobody matches these filters.</Empty> : view === 'day' ? (
+          leave.length === 0 ? <Empty icon="sunrise">{closed.has(from) ? `${closed.get(from)}: the clinic is closed.` : 'Nobody is off on this day.'}</Empty> : (
+            <ListTable>
+              <thead><tr><th>Name</th><th>Type</th><th>Days</th><th>Status</th></tr></thead>
+              <tbody>{leave.map((r) => (
+                <tr key={r.id}>
+                  <td><Person name={r.person.name} sub={people.find((p) => p.id === r.person.id).role} /></td>
+                  <td><button type="button" className="tk-title" onClick={() => show(r)}>{typeOf(r)}</button></td><td>{rangeText(r.startDate, r.endDate)}<span className="muted small block">{plural(r.days ?? 0, 'working day')}</span></td><td><Status r={r} /></td>
+                </tr>
+              ))}</tbody>
+            </ListTable>
+          )
+        ) : (
+          <PeopleGrid label="Leave by person" className="hr-leaves" {...data} onDay={onDay}>
+            {people.map((p) => (
+              <tr key={p.id}><th scope="row" className="ac-who"><button type="button" className="tk-title" onClick={() => address.set({ person: address.get('person') === p.id ? '' : p.id })}>{p.name}</button><span className="muted small block">{p.role}</span></th>{cells(p)}</tr>
+            ))}
+            {people.length > 1 && <tr className="hr-count"><th scope="row" className="ac-who">People off</th>{daysFrom(from, to).map((d) => <td key={d} className={columnClass(d, { ...data, closed })}>{offOn(d) || null}</td>)}</tr>}
+          </PeopleGrid>
+        )}
+        {view !== 'day' && <LeaveLegend types={data.types} />}
+      </section>
+    </>
+  );
+}
+
+/** My own leave on a wall calendar. Pressing a day still to come asks for leave from there. */
+function MyCalendar({ l }) {
+  const address = useAddress();
+  const { data, error, reload } = useClinicData(`/leave/calendar?${queryOf(address, { mine: '1' })}`);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const cal = calendarAt(address, data.today);
+  const closed = new Map(data.holidays.map((h) => [h.day, h.name]));
+  const cell = (date) => {
+    const r = data.leave.find((x) => x.startDate <= date && x.endDate >= date);
+    if (r) return { tone: toneOf(data.types, r), code: typeOf(r).slice(0, 1), text: typeOf(r), lines: [r.status === 'pending' ? 'Waiting' : 'Approved'], label: `${dayText(date)}, ${words(r)}`, onClick: () => l.setDialog({ kind: 'show', request: r }) };
+    if (closed.has(date)) return { tone: 'holiday', code: 'H', text: closed.get(date) };
+    if (data.off.includes(date)) return { tone: 'off', code: '–', text: 'Day off' };
+    return date < data.today ? null : { label: `Apply for leave from ${dayText(date)}`, onClick: () => l.setDialog({ kind: 'apply', start: date }) };
+  };
+  return (
+    <>
+      <CalendarBar cal={cal} actions={<button type="button" className="btn primary" onClick={() => l.setDialog({ kind: 'apply' })}><Icon name="plus" size={15} /> Apply for leave</button>} />
+      <section className="card pk-list ac-card" aria-label="My leave calendar">
+        <WallCalendar {...data} cell={cell} />
+        <LeaveLegend types={data.types} />
+      </section>
+    </>
+  );
+}
+
+/** One leave: when, its status, and what this person can do with it. */
+function ShowDialog({ request: r, l, onClose }) {
+  return (
+    <Modal title={r.person.me ? 'My leave' : `${r.person.name}’s leave`} onClose={onClose} actions={(
+      <>
+        <button type="button" className="btn" onClick={onClose}>Close</button>
+        {r.can.cancel && <button type="button" className="btn danger" disabled={!!l.busy} onClick={() => l.cancel(r)}>Cancel leave</button>}
+        {r.can.decide && <button type="button" className="btn" onClick={() => l.setDialog({ kind: 'decide', request: r, approve: false })}>Turn down</button>}
+        {r.can.decide && <button type="button" className="btn primary" onClick={() => l.setDialog({ kind: 'decide', request: r, approve: true })}>Approve</button>}
+      </>
+    )}>
+      <Facts rows={[['Type', typeOf(r)], ['Days', [rangeText(r.startDate, r.endDate), plural(r.days ?? 0, 'working day')]], ['Status', <Status key="s" r={r} />], ['Note', r.note]]} />
+    </Modal>
   );
 }
 
@@ -150,13 +285,14 @@ function useLeave() {
   const [version, setVersion] = useState(0);
   const act = useAct();
   const done = async (message, list = []) => { setDialog(null); setOutside(list ?? []); await reload(); setVersion((n) => n + 1); act.setNotice(message); };
-  const cancel = async (r) => { const x = await act.run(r.id, `/leave/${r.id}/cancel`); if (x) done(x.message); };
+  const cancel = async (r) => { const x = await act.run(r.id, `/leave/${r.id}/cancel`); if (x) done(x.message); else setDialog(null); };
   const parts = data && (
     <>
       <Said act={act} />
       {outside.length > 0 && <OutsideList items={outside} title="Booked while they’re away: move or hand these to a colleague" />}
       <ToApprove page={data} onDecide={(request, approve) => setDialog({ kind: 'decide', request, approve })} />
-      {['apply', 'enter'].includes(dialog?.kind) && <ApplyDialog page={data} forOthers={dialog.kind === 'enter'} onClose={() => setDialog(null)} onDone={done} />}
+      {['apply', 'enter'].includes(dialog?.kind) && <ApplyDialog page={data} forOthers={dialog.kind === 'enter'} person={dialog.person} from={dialog.start} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === 'show' && <ShowDialog request={dialog.request} l={{ setDialog, cancel, busy: act.busy }} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'decide' && <DecideDialog {...dialog} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'settings' && <SettingsDialog settings={data.settings} onClose={() => setDialog(null)} onDone={done} />}
     </>
@@ -173,26 +309,25 @@ export function MyLeave() {
   return (
     <>
       {l.parts}
-      <section className="card desk-card" aria-labelledby="mine-title">
-        <CardHead id="mine-title" icon="calendar" title="My leave"><button type="button" className="btn primary ml-auto" onClick={() => l.setDialog({ kind: 'apply' })}>Apply for leave</button></CardHead>
-        <Balances list={data.balances} />
-        {data.balancesNext && <><p className="muted small mt-12">Next year</p><Balances list={data.balancesNext} /></>}
-        {data.mine.length === 0 ? <Empty icon="calendar">No leave yet.</Empty> : (
-          <div className="mt-16">
-            <ListTable>
-              <thead><tr><th>Days</th><th>Type</th><th>Status</th><th><span className="sr-only">Cancel</span></th></tr></thead>
-              <tbody>
-                {data.mine.map((r) => (
-                  <tr key={r.id}>
-                    <td><b>{rangeText(r.startDate, r.endDate)}</b><span className="muted small block">{plural(r.days ?? 0, 'day')}</span></td>
-                    <td>{r.type?.name ?? 'Leave'}{r.note && <span className="muted small block">{r.note}</span>}</td>
-                    <td><Status r={r} /></td>
-                    <td className="act"><CancelButton r={r} l={l} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </ListTable>
-          </div>
+      <Balances list={data.balances} />
+      {data.balancesNext && <><h2 className="hr-h3 mt-16">Next year</h2><Balances list={data.balancesNext} /></>}
+      <div className="mt-16"><MyCalendar key={l.version} l={l} /></div>
+      <section className="card pk-list mt-16" aria-labelledby="mine-title">
+        <div className="ac-head"><h2 id="mine-title">My leave</h2></div>
+        {data.mine.length === 0 ? <Empty icon="sunrise">No leave yet.</Empty> : (
+          <ListTable>
+            <thead><tr><th>Days</th><th>Type</th><th>Status</th><th><span className="sr-only">Cancel</span></th></tr></thead>
+            <tbody>
+              {data.mine.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{rangeText(r.startDate, r.endDate)}</b><span className="muted small block">{plural(r.days ?? 0, 'day')}</span></td>
+                  <td>{typeOf(r)}{r.note && <span className="muted small block">{r.note}</span>}</td>
+                  <td><Status r={r} /></td>
+                  <td className="act"><CancelButton r={r} l={l} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </ListTable>
         )}
       </section>
       {data.offSoon && !data.settings && (
@@ -205,27 +340,25 @@ export function MyLeave() {
   );
 }
 
-function Everyone({ l }) {
-  const [tab, setTab] = useFilter('show', 'requests');
-  const [status, setStatus] = useFilter('status', '');
-  const [person, setPerson] = useFilter('person', '');
-  const [year, setYear] = useFilter('year', '');
-  const { data, error, reload } = useClinicData(`/leave/history?${new URLSearchParams({ year, status, person })}`);
+/** A year's leave as a list, or what everyone has left. */
+function YearList({ l, address, balances }) {
+  const { get, set } = address;
+  const { data, error, reload } = useClinicData(`/leave/history?${new URLSearchParams({ year: get('year'), status: balances ? '' : get('status'), person: get('person') })}`);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
   return (
     <>
       <Toolbar>
-        <Seg label="Show" options={[['requests', 'Leave'], ['balances', 'Balances']]} value={tab} onChange={setTab} />
-        <select className="input op-sel" aria-label="Year" value={data.year} onChange={(e) => setYear(e.target.value)}>{[1, 0, -1, -2, -3].map((n) => <option key={n}>{data.thisYear + n}</option>)}</select>
-        <select className="input op-sel" aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)}><option value="">Everyone</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-        {tab === 'requests' && <select className="input op-sel" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option>{Object.entries(LABEL).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>}
+        <select className="input op-sel" aria-label="Year" value={data.year} onChange={(e) => set({ year: e.target.value })}>{[1, 0, -1, -2, -3].map((n) => <option key={n}>{data.thisYear + n}</option>)}</select>
+        <PickFilter address={address} name="person" label="Staff member" all="Everyone" options={data.people.map((p) => [p.id, p.name])} />
+        {!balances && <PickFilter address={address} name="status" label="Status" all="Any status" options={Object.entries(LABEL)} />}
+        <ClearFilters address={address} names={balances ? ['person'] : ['person', 'status']} />
       </Toolbar>
-      <section className="card pk-list" aria-label={tab === 'requests' ? 'Leave' : 'Balances'}>
-        {tab === 'balances' ? (
-          <ListTable>
+      <section className="card pk-list" aria-label={balances ? 'Balances' : 'Leave'}>
+        {balances ? (
+          <ListTable className="hr-left">
             <thead><tr><th>Name</th>{data.balances[0]?.types.map((t) => <th key={t.key}>{t.name}</th>)}</tr></thead>
-            <tbody>{data.balances.map((p) => <tr key={p.id}><td><b>{p.name}</b></td>{p.types.map((t) => <td key={t.key}>{t.allowance == null ? `${t.taken} taken` : `${t.left} of ${t.allowance} left`}{t.waiting > 0 && <span className="muted small block">{t.waiting} waiting</span>}</td>)}</tr>)}</tbody>
+            <tbody>{data.balances.map((p) => <tr key={p.id}><td><Person name={p.name} /></td>{p.types.map((t) => <td key={t.key}>{t.allowance == null ? `${t.taken} taken` : `${t.left} of ${t.allowance} left`}{t.waiting > 0 && <span className="muted small block">{t.waiting} waiting</span>}</td>)}</tr>)}</tbody>
           </ListTable>
         ) : data.rows.length === 0 ? <Empty icon="calendar">No leave matches.</Empty> : (
           <ListTable>
@@ -233,7 +366,7 @@ function Everyone({ l }) {
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.id}>
-                  <td><b>{r.person.name}</b></td>
+                  <td><Person name={r.person.name} /></td>
                   <td><span className="nowrap">{rangeText(r.startDate, r.endDate)}</span><span className="muted small block">{plural(r.days ?? 0, 'day')}</span></td>
                   <td>{r.type?.name ?? 'Leave'}{r.note && <span className="muted small block">{r.note}</span>}</td>
                   <td><Status r={r} /></td>
@@ -253,16 +386,19 @@ export default function HrLeave() {
 }
 function LeavePage() {
   const l = useLeave();
+  const address = useAddress();
+  const shown = ['list', 'balances'].includes(address.get('show')) ? address.get('show') : 'calendar';
   if (l.error) return <div className="page"><ErrorBox error={l.error} onRetry={l.reload} /></div>;
   if (!l.data) return <Loading />;
   return (
     <div className="page desk-page pk-page">
       <PageHead title="Leave">
-        <button type="button" className="btn" onClick={() => l.setDialog({ kind: 'settings' })}>Leave settings</button>
+        <button type="button" className="btn" onClick={() => l.setDialog({ kind: 'settings' })}><Icon name="sliders" size={15} /> Leave settings</button>
         <button type="button" className="btn primary" onClick={() => l.setDialog({ kind: 'enter' })}><Icon name="plus" size={15} /> Add leave</button>
       </PageHead>
       {l.parts}
-      <Everyone key={l.version} l={l} />
+      <div className="mb-16"><Seg label="Show" options={[['calendar', 'Calendar'], ['list', 'List'], ['balances', 'Balances']]} value={shown} onChange={(k) => address.set({ show: k === 'calendar' ? '' : k, status: '' })} /></div>
+      {shown === 'calendar' ? <TeamCalendar key={l.version} l={l} address={address} /> : <YearList key={l.version} l={l} address={address} balances={shown === 'balances'} />}
     </div>
   );
 }

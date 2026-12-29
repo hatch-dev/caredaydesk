@@ -1,0 +1,73 @@
+/* What the attendance, leave and shift calendars share (clinic/calendarKit.jsx), on top of the .ac- rules in styles.css. */
+
+/* ---- the bar: view, period with its date picker, actions, and the filters under a line ---- */
+.ac-bar { gap: 12px 14px; }
+.ck-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ck-actions .btn { gap: 6px; height: 40px; }
+.ck-pick { position: relative; display: inline-flex; }
+.ck-date { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font: inherit; color: var(--text); cursor: pointer; }
+.ck-date:hover { border-color: var(--primary); background: var(--primary-soft); }
+.ck-date:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ck-date svg { flex-shrink: 0; color: var(--primary); }
+.ck-date .pk-day { min-width: 132px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.ck-pick input { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+
+/* ---- colours: shifts and types of leave. The statuses of attendance keep their own (styles.css). ---- */
+.ac-card :is(.tone-1, .tone-2, .tone-3, .tone-4, .tone-5, .tone-6, .own, .usual) { background: var(--ac-bg); color: var(--ac-ink); }
+.ac-card .tone-1 { --ac-bg: #d3eeeb; --ac-ink: #0a5b55; }
+.ac-card .tone-2 { --ac-bg: #dbe8fa; --ac-ink: #1d5192; }
+.ac-card .tone-3 { --ac-bg: #ffedc7; --ac-ink: #764a00; }
+.ac-card .tone-4 { --ac-bg: #fde0ea; --ac-ink: #96205a; }
+.ac-card .tone-5 { --ac-bg: #e6eed3; --ac-ink: #48600f; }
+.ac-card .tone-6 { --ac-bg: #eee3d8; --ac-ink: #6d472a; }
+.ac-card .own { --ac-bg: #e3e7ee; --ac-ink: #2b3a52; }
+.ac-card .usual { --ac-bg: #f4f8f8; --ac-ink: #38505a; box-shadow: inset 0 0 0 1px #d8e4e4; }
+.ac-card .is-waiting { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.72) 0 5px, transparent 5px 10px); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ac-ink) 45%, transparent); }
+.ac-card .is-past { opacity: 0.66; }
+
+/* ---- the grid ---- */
+.ck-daylink { display: block; width: 100%; padding: 3px 0; border-radius: 7px; background: none; font: inherit; color: inherit; }
+.ac-card button.ck-daylink:hover { background: var(--primary-soft); color: var(--primary); }
+.ac-card button.ck-daylink:hover b { color: var(--primary); }
+.ac-grid thead .is-today b { width: 24px; height: 24px; margin: 0 auto; border-radius: 50%; line-height: 24px; background: var(--primary); color: #fff; }
+.ac-card .ac-grid thead .is-today button.ck-daylink:hover b { color: #fff; }
+.ac-grid.by-week :is(th, td):not(.ac-who) { min-width: 104px; }
+/* With a last column the month still fits beside the menu. */
+.ac-grid.by-month:has(.ck-last) .ac-who { min-width: 146px; }
+.ac-grid.by-month .hr-plan { width: 23px; }
+.ac-grid :is(th, td):not(.ac-who).ck-last { min-width: 58px; padding: 6px 16px 6px 6px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); }
+.ac-grid tbody tr:hover > :is(td:not(.is-today, .is-off), .ac-who) { background: #fafcfc; }
+
+/* ---- the wall calendar ---- */
+.ac-cal .ac-cell { transition: box-shadow 0.12s, background 0.12s; }
+.ac-cell .ac-dot { top: 9px; right: 9px; width: 7px; height: 7px; }
+.ac-card button.ac-cell.is-empty { background: var(--surface); }
+.ac-card button.ac-cell.is-empty:hover { filter: none; background: var(--primary-soft); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.ck-add { position: absolute; right: 8px; bottom: 7px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; opacity: 0; }
+button.ac-cell:is(:hover, :focus-visible) .ck-add { opacity: 1; }
+.ac-cell.is-today .ac-num { color: var(--primary); }
+.ac-cal.by-week .ac-cell { min-height: 132px; }
+.ac-cal.by-day { grid-template-columns: minmax(0, 1fr); }
+.ac-cal.by-day .ac-cell { min-height: 116px; padding: 16px 18px; gap: 4px; font-size: 14px; }
+.ac-cal.by-day .ac-num { font-size: 15px; }
+.ac-cal.by-day .ac-num i { display: inline; }
+.ac-cal.by-day .ac-text { font-size: 18px; }
+
+@media (max-width: 700px) {
+  .ck-pick { flex: 1; min-width: 0; }
+  .ac-bar .pk-days { gap: 6px; }
+  .ac-bar .pk-step { width: 36px; }
+  .ac-bar .pk-today { padding: 0 10px; }
+  .ck-date { width: 100%; gap: 6px; padding: 0 6px; }
+  .ck-date .pk-day { flex: 0 1 auto; min-width: 0; font-size: 13.5px; white-space: nowrap; }
+  .ac-grid.by-week :is(th, td):not(.ac-who) { min-width: 92px; }
+  .ac-grid.by-week.hr-leaves :is(th, td):not(.ac-who) { min-width: 58px; }
+  .ck-actions { width: 100%; margin-left: 0; }
+  .ck-actions .btn { flex: 1; justify-content: center; }
+  .ac-bar .seg button { flex: 1; justify-content: center; }
+  .ac-cal.by-week .ac-cell { min-height: 50px; padding-right: 34px; }
+  .ac-cal.by-month .ck-add { display: none; }
+  .ac-cal.by-week .ck-add { top: 50%; bottom: auto; transform: translateY(-50%); opacity: 1; background: var(--primary-soft); color: var(--primary); }
+}
+@media (hover: none) { .ac-cal:not(.by-month) .ck-add { opacity: 1; background: var(--primary-soft); color: var(--primary); } }
+@media (prefers-reduced-motion: reduce) { .ac-cal .ac-cell { transition: none; } }

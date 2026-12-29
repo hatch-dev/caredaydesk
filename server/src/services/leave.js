@@ -16,14 +16,15 @@ import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { effectiveSettings, granted, roleKeyOf } from '../lib/clinicRoles.js';
-import { can, deny, isUuid, moduleOn, requireModule } from '../lib/records.js';
+import { can, deny, isDay, isUuid, moduleOn, requireModule } from '../lib/records.js';
 import { addDays } from '../lib/zonedTime.js';
 import { sendEmail } from '../lib/messaging.js';
 import { renderEmail } from '../lib/emailTemplate.js';
 import { clinicAppLink } from '../config.js';
 import { clinicToday } from './staff.js';
 import { outsideHoursFor } from './affected.js';
-import { expectedOn, loadCalendar, person as workerOf } from './attendance.js';
+import { daysOff, expectedOn, loadCalendar, person as workerOf, plannedOn, roleOf } from './attendance.js';
+import { periodOf } from './attendanceCalendar.js';
 import { loadRoles } from './roles.js';
 import { leaveAsked, leaveCancelled, leaveDecided } from './notifyEvents.js';
 
@@ -53,8 +54,9 @@ const validDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.par
 /** Everyone on the staff who isn't deactivated, with whether their role approves leave (hr.leave). */
 async function staffOf(clinicId, db = { query }) {
   const { rows } = await db.query(
-    `SELECT u.id, u.name, u.email, u.role, u.status, u.is_practitioner, u.assists, u.weekly_schedule, r.settings AS role_settings, r.name AS role_name
+    `SELECT u.id, u.name, u.email, u.role, u.status, u.is_practitioner, u.assists, u.weekly_schedule, r.settings AS role_settings, r.name AS role_name, d.name AS department
        FROM clinic_users u
+       LEFT JOIN clinic_departments d ON d.id = u.department_id
        LEFT JOIN clinic_roles r ON r.clinic_id = u.clinic_id AND r.key = CASE WHEN u.role = 'admin' THEN 'manager' ELSE u.role END
       WHERE u.clinic_id = $1 AND u.status <> 'disabled'`,
     [clinicId],
@@ -236,6 +238,31 @@ export async function leaveHistory(clinic, user, q = {}) {
   return { year, thisYear, rows: rows.map((r) => requestJson(r, clinic, user, r.status === 'pending' ? approversOf(r, staff) : null)), balances, people: staff.map((s) => ({ id: s.id, name: s.name })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** GET /leave/calendar?view=day|week|month&date=: approved and waiting leave, everyone's or (`mine`) the person's own with their days off. */
+export async function leaveCalendar(clinic, user, q = {}) {
+  requireModule(clinic, 'hr');
+  const mine = q.mine === '1';
+  if (!mine && !can(user, 'hr.leave')) throw deny('everyone’s leave');
+  const today = clinicToday(clinic);
+  const view = ['day', 'week'].includes(q.view) ? q.view : 'month';
+  const { from, to } = periodOf(view, isDay(q.date) ? q.date : today);
+  const { rows } = await query(
+    `${SELECT} WHERE l.clinic_id = $1 AND l.kind = 'leave' AND l.status IN ('approved', 'pending') AND l.start_date <= $3::date AND l.end_date >= $2::date AND ($4::uuid IS NULL OR l.clinic_user_id = $4) ORDER BY l.start_date`,
+    [clinic.id, from, to, mine ? user.id : null]);
+  const staff = await staffOf(clinic.id);
+  const off = [];
+  if (mine) {
+    const me = await workerOf(clinic, user.id);
+    const cal = await loadCalendar(clinic, from, to);
+    for (let d = from; d <= to; d = addDays(d, 1)) if (plannedOn(cal, me, d).kind === 'off') off.push(d);
+  }
+  return {
+    view, from, to, today, off, holidays: await daysOff(clinic, from, to), types: leaveSettings(clinic).types.map((t) => ({ key: t.key, name: t.name })),
+    people: staff.filter((s) => !mine || s.id === user.id).map((s) => ({ id: s.id, name: s.name, role: roleOf(s), department: s.department })).sort((a, b) => a.name.localeCompare(b.name)),
+    leave: rows.filter((r) => staff.some((s) => s.id === r.clinic_user_id)).map((r) => requestJson(r, clinic, user, r.status === 'pending' ? approversOf(r, staff) : null)),
+  };
+}
+
 /** For the top bar: requests waiting for this person's decision. */
 export async function waitingForMe(clinic, user) {
   if (!moduleOn(clinic, 'hr')) return 0;
@@ -273,7 +300,7 @@ const applySchema = z.object({
   note: z.string().trim().max(300, 'Use at most 300 characters').default(''),
 });
 
-/** Requests are decided on the HR pages, or on My HR by the practitioner a nurse assists. */
+/** Requests are decided on the HR pages, or on their own HR page by the practitioner a nurse assists. */
 const pageFor = (who) => (who.step === 'lead' ? 'my-hr?tab=leave' : 'hr/leave');
 /** Leave entered for days already closed: missed days in it are leave, not absences. */
 const markPast = (t, id, from, to) => t.query(

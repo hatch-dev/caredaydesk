@@ -1,51 +1,20 @@
 // The attendance calendar: a day, a week, a month or a year, with totals and a CSV file of what is shown. `mine`: the
 // person's own. Otherwise everyone in one grid, or one person's calendar once they are chosen.
-import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { csvCell } from '../format.js';
 import { useClinicMeta } from './ClinicLayout.jsx';
-import { Empty, ListTable, Person, Seg, Tiles, Toolbar } from './pageKit.jsx';
+import { Empty, ListTable, Person, Tiles } from './pageKit.jsx';
 import { fmtMinutes } from './WeekEditor.jsx';
 import { DayStatus, dayLook, dayText, hoursText, timeIn } from './attendanceKit.jsx';
+import { CalendarBar, ClearFilters, Legend, PeopleGrid, PickFilter, VIEWS as SHORT, WEEKDAYS, WallCalendar, calendarAt, columnClass, daysFrom, inMonth, leading, partsOf, say, useAddress } from './calendarKit.jsx';
 import { plural } from './ops/opsKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 
-const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
+const VIEWS = [...SHORT, ['year', 'Year']];
 const STATUSES = [['present', 'Present'], ['half_day', 'Half day'], ['late', 'Late'], ['left_early', 'Left early'], ['absent', 'Absent'], ['leave', 'On leave'], ['no_check_out', 'No check-out'], ['away', 'Not on clinic internet']];
 const LEGEND = [['present', 'P', 'Present'], ['late', 'LT', 'Late'], ['half', 'HD', 'Half day'], ['absent', 'A', 'Absent'], ['leave', 'L', 'On leave'], ['no_check_out', '!', 'No check-out']];
-
-// Days are "2026-12-29" strings, worked with in UTC so no time zone can move them.
-const utc = (date) => new Date(`${date}T00:00:00Z`);
-const iso = (d) => d.toISOString().slice(0, 10);
-const addDays = (date, n) => { const d = utc(date); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
-/** The same day of another month, or that month's last. */
-const inMonth = (y, m, day) => iso(new Date(Date.UTC(y, m, Math.min(day, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))));
-const parts = (date) => date.split('-').map(Number);
-const say = (date, opts) => utc(date).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
-const daysFrom = (from, to) => { const list = []; for (let d = from; d <= to; d = addDays(d, 1)) list.push(d); return list; };
-const isMonday = (date) => utc(date).getUTCDay() === 1;
-const isSunday = (date) => utc(date).getUTCDay() === 0;
-
-const step = (view, date, n) => {
-  if (view === 'day') return addDays(date, n);
-  if (view === 'week') return addDays(date, 7 * n);
-  const [y, m, d] = parts(date);
-  return view === 'month' ? inMonth(y, m - 1 + n, d) : inMonth(y + n, m - 1, d);
-};
-/** The first and last day shown, as the server works them out. */
-const periodOf = (view, date) => {
-  const [y, m] = parts(date);
-  if (view === 'week') { const from = addDays(date, -((utc(date).getUTCDay() + 6) % 7)); return { view, from, to: addDays(from, 6) }; }
-  if (view === 'month') return { view, from: inMonth(y, m - 1, 1), to: inMonth(y, m - 1, 31) };
-  return view === 'year' ? { view, from: `${y}-01-01`, to: `${y}-12-31` } : { view, from: date, to: date };
-};
-const periodText = ({ view, from, to }) => {
-  if (view === 'day') return say(from, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  if (view === 'week') return `${say(from, { day: 'numeric', month: 'short' })} – ${say(to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
-  return view === 'month' ? say(from, { month: 'long', year: 'numeric' }) : from.slice(0, 4);
-};
 
 const timesText = (d, tz) => (d.firstIn ? `${timeIn(tz, d.firstIn)}–${d.lastOut ? timeIn(tz, d.lastOut) : ''}` : '');
 const titleOf = (name, d, tz) => [`${dayText(d.date)}, ${name}: ${dayLook(d).text}`, timesText(d, tz), d.asked && 'correction asked for'].filter(Boolean).join(', ');
@@ -100,47 +69,31 @@ function DayView({ data, tz, onOpen }) {
 }
 
 /** Everyone's week or month: a row per person, a column per day. */
-function Grid({ data, tz, onOpen, onPick }) {
-  const days = daysFrom(data.from, data.to);
-  const off = new Map(data.holidays.map((h) => [h.day, h.name]));
+function Grid({ data, tz, onOpen, onPick, onDay }) {
+  const closed = new Map(data.holidays.map((h) => [h.day, h.name]));
   const week = data.view === 'week';
-  const col = (d) => [off.has(d) || isSunday(d) ? 'is-off' : '', d === data.today ? 'is-today' : '', !week && isMonday(d) ? 'is-monday' : ''].filter(Boolean).join(' ');
   return (
-    <div className="ac-scroll" tabIndex={0} role="region" aria-label="Attendance grid">
-      <table className={`ac-grid by-${data.view}`}>
-        <thead>
-          <tr>
-            <th scope="col" className="ac-who">Name</th>
-            {days.map((d) => (
-              <th key={d} scope="col" className={col(d)} title={off.get(d)}>
-                <span>{say(d, { weekday: week ? 'short' : 'narrow' })}</span><b>{Number(d.slice(8))}</b>{week && off.has(d) && <small>{off.get(d)}</small>}
-              </th>
-            ))}
+    <PeopleGrid label="Attendance grid" {...data} past onDay={onDay}>
+      {data.people.map((p) => {
+        const on = byDate(p);
+        return (
+          <tr key={p.person.id}>
+            <Who p={p} onPick={onPick} />
+            {daysFrom(data.from, data.to).map((date) => {
+              const d = on.get(date);
+              const open = () => onOpen({ id: p.person.id, date });
+              return (
+                <td key={date} className={columnClass(date, { ...data, closed })}>
+                  {d && (week
+                    ? <button type="button" className={`ac-day ${dayLook(d).key}`} aria-label={titleOf(p.person.name, d, tz)} onClick={open}><b>{dayLook(d).text}</b>{d.firstIn && <span>{timesText(d, tz)}</span>}{d.asked && <i className="ac-dot" />}</button>
+                    : <Mark d={d} name={p.person.name} tz={tz} onClick={open} />)}
+                </td>
+              );
+            })}
           </tr>
-        </thead>
-        <tbody>
-          {data.people.map((p) => {
-            const on = byDate(p);
-            return (
-              <tr key={p.person.id}>
-                <Who p={p} onPick={onPick} />
-                {days.map((date) => {
-                  const d = on.get(date);
-                  const open = () => onOpen({ id: p.person.id, date });
-                  return (
-                    <td key={date} className={col(date)}>
-                      {d && (week
-                        ? <button type="button" className={`ac-day ${dayLook(d).key}`} aria-label={titleOf(p.person.name, d, tz)} onClick={open}><b>{dayLook(d).text}</b>{d.firstIn && <span>{timesText(d, tz)}</span>}{d.asked && <i className="ac-dot" />}</button>
-                        : <Mark d={d} name={p.person.name} tz={tz} onClick={open} />)}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+        );
+      })}
+    </PeopleGrid>
   );
 }
 
@@ -175,31 +128,19 @@ function YearGrid({ data, onPick, onMonth }) {
   );
 }
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const leading = (date) => Array.from({ length: (utc(date).getUTCDay() + 6) % 7 }, (_, i) => <span key={`x${i}`} className="ac-blank" />);
-
 /** One person's week or month, as on a wall calendar. */
 function PersonMonth({ data, p, tz, onOpen }) {
   const on = byDate(p);
-  const off = new Map(data.holidays.map((h) => [h.day, h.name]));
   return (
-    <div className={`ac-cal by-${data.view}`}>
-      {WEEKDAYS.map((w) => <span key={w} className="ac-weekday">{w}</span>)}
-      {leading(data.from)}
-      {daysFrom(data.from, data.to).map((date) => {
-        const d = on.get(date);
-        const num = <span className="ac-num"><i>{say(date, { weekday: 'short' })} </i>{Number(date.slice(8))}</span>;
-        const cls = `ac-cell${date === data.today ? ' is-today' : ''}`;
-        if (!d) return <div key={date} className={`${cls} is-empty`}>{num}{off.has(date) && <span className="ac-note">{off.get(date)}</span>}</div>;
-        const look = dayLook(d);
-        return (
-          <button key={date} type="button" className={`${cls} ${look.key}`} aria-label={titleOf(p.person.name, d, tz)} onClick={() => onOpen({ id: p.person.id, date })}>
-            {num}<span className="ac-code" aria-hidden="true">{look.code}</span><b className="ac-text">{look.text}</b>
-            {d.firstIn && <span className="ac-times">{timesText(d, tz)}</span>}{d.workedMinutes > 0 && <span className="ac-times">{fmtMinutes(d.workedMinutes)}</span>}{d.asked && <span className="ac-note">Correction asked for</span>}
-          </button>
-        );
-      })}
-    </div>
+    <WallCalendar {...data} cell={(date) => {
+      const d = on.get(date);
+      if (!d) return null;
+      const look = dayLook(d);
+      return {
+        tone: look.key, code: look.code, text: look.text, lines: [timesText(d, tz), d.workedMinutes > 0 && fmtMinutes(d.workedMinutes)], note: d.asked && 'Correction asked for',
+        label: titleOf(p.person.name, d, tz), onClick: () => onOpen({ id: p.person.id, date }),
+      };
+    }} />
   );
 }
 
@@ -236,49 +177,28 @@ function PersonYear({ data, p, tz, onOpen, onMonth }) {
 export default function AttendanceCalendar({ mine = false, onOpen }) {
   const { api } = useClinic();
   const { timezone } = useClinicMeta();
-  const [params, setParams] = useSearchParams();
-  const get = (k) => params.get(k) ?? '';
+  const address = useAddress();
+  const { get, set } = address;
   const query = new URLSearchParams(['view', 'date', ...(mine ? [] : ['person', 'role']), 'status'].map((k) => [k, get(k)]).filter(([, v]) => v));
   if (mine) query.set('mine', '1');
   const { data, error, reload } = useClinicData(`/attendance/calendar?${query}`);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
-  // The address changes a moment after a choice: the next one builds on the choice, not on the address. A year and then a
-  // month can so be chosen quickly.
-  const latest = useRef(params);
-  useEffect(() => { latest.current = params; }, [params]);
-  const set = (changes) => {
-    const n = new URLSearchParams(latest.current);
-    for (const [k, v] of Object.entries(changes)) if (v) n.set(k, String(v)); else n.delete(k);
-    latest.current = n;
-    setParams(n, { replace: true });
-  };
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
 
   const { today, totals: t } = data;
   // The controls follow the address, not the answer still on its way.
-  const view = VIEWS.some(([k]) => k === get('view')) ? get('view') : 'month';
-  const dateIn = (p) => { const d = p.get('date') ?? ''; return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today ? d : today; };
-  const date = dateIn(params);
-  const period = periodOf(view, date);
-  const go = (to) => set({ date: to >= today ? '' : to });
-  const [year, month] = parts(date);
+  const cal = calendarAt(address, today, { views: VIEWS, past: true });
+  const { view, date, go } = cal;
+  const [year, month] = partsOf(date);
   const thisYear = Number(today.slice(0, 4));
   const years = Array.from({ length: thisYear - Math.min(Number(data.first.slice(0, 4)), year) + 1 }, (_, i) => thisYear - i);
-  const jump = ({ y, m }) => { const [y0, m0, d0] = parts(dateIn(latest.current)); go(inMonth(y ?? y0, (m ?? m0) - 1, d0)); };
-  const move = (n) => go(step(view, dateIn(latest.current), n));
+  const jump = ({ y, m }) => { const [y0, m0, d0] = partsOf(cal.latestDate()); go(inMonth(y ?? y0, (m ?? m0) - 1, d0)); };
   const monthsOf = year === thisYear ? Number(today.slice(5, 7)) : 12;
-  const now = period.from <= today && period.to >= today;
   const filtered = ['person', 'role', 'status'].some((k) => get(k) && !(mine && k !== 'status'));
   const openMonth = (person, date) => set({ ...(mine ? {} : { person }), view: 'month', date });
   const pickPerson = (person) => set({ person, role: '' });
-  const pick = (k, label, all, options) => (
-    <select className="input tk-person" aria-label={label} value={get(k)} onChange={(e) => set({ [k]: e.target.value })}>
-      <option value="">{all}</option>
-      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select>
-  );
   const save = async () => {
     setBusy(true);
     setFailure(null);
@@ -298,19 +218,10 @@ export default function AttendanceCalendar({ mine = false, onOpen }) {
 
   const single = data.single ? data.people[0] : null;
   const none = data.people.length === 0 || (get('status') && data.people.every((p) => p.days && !p.days.length));
-  const views = { tz: timezone, data, onOpen };
+  const views = { tz: timezone, data, onOpen, onDay: (d) => set({ view: 'day', date: d === today ? '' : d }) };
   return (
     <>
-      <Toolbar className="ac-bar">
-        <Seg label="View" options={VIEWS} value={view} onChange={(v) => set({ view: v === 'month' ? '' : v })} />
-        <div className="pk-days">
-          <button type="button" className="btn pk-step prev" aria-label={`Previous ${view}`} disabled={period.from <= data.first} onClick={() => move(-1)}><Icon name="chevron" size={16} /></button>
-          <b className="pk-day" aria-live="polite">{periodText(period)}</b>
-          <button type="button" className="btn pk-step" aria-label={`Next ${view}`} disabled={period.to >= today} onClick={() => move(1)}><Icon name="chevron" size={16} /></button>
-          {!now && <button type="button" className="btn pk-today" onClick={() => go(today)}>Today</button>}
-        </div>
-        <button type="button" className="btn ac-export" disabled={busy} onClick={save}><Icon name="download" size={15} /> {busy ? 'Exporting…' : 'Export CSV'}</button>
-        <div className="ac-filters">
+      <CalendarBar cal={cal} min={data.first} actions={<button type="button" className="btn" disabled={busy} onClick={save}><Icon name="download" size={15} /> {busy ? 'Exporting…' : 'Export CSV'}</button>}>
           {view !== 'year' && (
             <select className="input ac-jump" aria-label="Month" value={month} onChange={(e) => jump({ m: Number(e.target.value) })}>
               {Array.from({ length: monthsOf }, (_, i) => <option key={i} value={i + 1}>{say(inMonth(year, i, 1), { month: 'long' })}</option>)}
@@ -319,12 +230,11 @@ export default function AttendanceCalendar({ mine = false, onOpen }) {
           <select className="input ac-jump" aria-label="Year" value={year} onChange={(e) => jump({ y: Number(e.target.value) })}>
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          {data.options && pick('person', 'Staff member', 'Everyone', data.options.people.map((p) => [p.id, p.name]))}
-          {data.options && pick('role', 'Role', 'All roles', data.options.roles.map((r) => [r.key, r.label]))}
-          {pick('status', 'Status', 'Any status', STATUSES)}
-          {filtered && <button type="button" className="linklike" onClick={() => set({ person: '', role: '', status: '' })}>Clear filters</button>}
-        </div>
-      </Toolbar>
+          {data.options && <PickFilter address={address} name="person" label="Staff member" all="Everyone" options={data.options.people.map((p) => [p.id, p.name])} />}
+          {data.options && <PickFilter address={address} name="role" label="Role" all="All roles" options={data.options.roles.map((r) => [r.key, r.label])} />}
+          <PickFilter address={address} name="status" label="Status" all="Any status" options={STATUSES} />
+          <ClearFilters address={address} names={mine ? ['status'] : ['person', 'role', 'status']} />
+      </CalendarBar>
       <ErrorBox error={failure} />
       <Tiles className="six ac-tiles" items={[
         { label: 'Working days', value: t.workingDays, sub: data.single || data.people.length < 2 ? null : `for ${data.people.length} staff`, icon: 'calendar' },
@@ -341,13 +251,12 @@ export default function AttendanceCalendar({ mine = false, onOpen }) {
             : single ? (data.view === 'year' ? <PersonYear {...views} p={single} onMonth={openMonth} /> : <PersonMonth {...views} p={single} />)
               : data.view === 'year' ? <YearGrid data={data} onPick={pickPerson} onMonth={openMonth} /> : <Grid {...views} onPick={pickPerson} />}
         {!none && data.view !== 'day' && !(data.view === 'year' && !single) && (
-          <ul className="ac-legend" aria-label="What the colours mean">
-            {LEGEND.map(([k, code, label]) => <li key={k}><span className={`ac-mark ${k}`} aria-hidden="true">{code}</span>{label}</li>)}
+          <Legend items={LEGEND}>
             {data.people.some((p) => p.days.some((d) => d.asked)) && <li><i className="ac-dot" aria-hidden="true" />Correction asked for</li>}
-          </ul>
+          </Legend>
         )}
       </section>
-      <p className="muted small mt-12">{now && 'Totals count up to yesterday. '}A half day is under {data.halfDay}% of the hours expected that day.</p>
+      <p className="muted small mt-12">{cal.now && 'Totals count up to yesterday. '}A half day is under {data.halfDay}% of the hours expected that day.</p>
     </>
   );
 }

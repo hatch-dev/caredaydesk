@@ -60,7 +60,7 @@ export async function overview(ctx) {
   };
 }
 
-/** GET /my-hr: what waits for the person themselves, for the tabs of My HR. */
+/** GET /my-hr: what waits for the person themselves, for the tabs of their HR page. */
 export async function myOverview(ctx) {
   hrFor(ctx);
   const { clinic, user } = ctx;

@@ -1,5 +1,5 @@
 // Employees: the list with departments, and one person's record (details, documents, onboarding, pay). The same record is
-// My HR's "My details", where the person keeps their address and emergency contact up to date.
+// "My details" on everyone's own HR page, where the person keeps their address and emergency contact up to date.
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
@@ -269,7 +269,7 @@ function Record({ id = null }) {
         <div className="hr-stack">
           <Onboarding data={data} act={act} onDone={done} />
           <Documents data={data} setDialog={setDialog} />
-          {!own && data.balances && <section className="card desk-card" aria-labelledby="lv-title"><CardHead id="lv-title" icon="calendar" title="Leave this year"><Link className="btn sm ml-auto" to={to(`hr/leave?person=${p.id}`)}>All leave</Link></CardHead><Balances list={data.balances} /></section>}
+          {!own && data.balances && <section className="card desk-card" aria-labelledby="lv-title"><CardHead id="lv-title" icon="calendar" title="Leave this year"><Link className="btn sm ml-auto" to={to(`hr/leave?show=list&person=${p.id}`)}>All leave</Link></CardHead><Balances list={data.balances} /></section>}
           {!own && data.can.salary && <SalaryCard id={p.id} />}
         </div>
       </div>

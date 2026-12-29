@@ -121,7 +121,7 @@ test('leave requests: practitioner then manager, checks before deciding, turned 
   const patient = ok(await owner.post(at('/patients'), { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 81001' }), 201).patient;
   const booked = ok(await owner.post(at('/appointments'), { patientId: patient.id, serviceId: svc.plain.id, practitionerId: neha.id, date: d1, time: '11:00', notify: false }), 201).appointments[0];
   // Their own hours page doesn't add leave for themselves: they apply.
-  expect((await neha.client.post(at(`/staff/${neha.id}/leave`), { kind: 'leave', startDate: d1, endDate: d1 })).json.error.message).toBe('Ask for leave in My HR: it goes to whoever approves it.');
+  expect((await neha.client.post(at(`/staff/${neha.id}/leave`), { kind: 'leave', startDate: d1, endDate: d1 })).json.error.message).toBe('Ask for leave in HR: it goes to whoever approves it.');
   const sick = ok(await neha.client.post(at('/leave'), { type: 'sick', startDate: d1, endDate: d1 }), 201);
   expect(sick).toMatchObject({ message: 'Leave requested. It’s waiting for approval.', request: { levels: 1, waitingFor: expect.stringContaining('Vikram Shah') } });
   // Pending leave doesn't block bookings, and isn't on their hours page yet.

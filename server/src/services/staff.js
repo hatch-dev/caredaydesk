@@ -843,7 +843,7 @@ async function loadWorker(clinic, id) {
 /** Where the clinic uses the HR portal, everyone but the owner asks for their own leave there: nobody approves their own. Changed hours stay theirs to set. */
 function ownLeaveProblem({ clinic, user }, p, ...kinds) {
   if (user.id === p.id && kinds.includes('leave') && moduleOn(clinic, 'hr') && user.role !== 'owner') {
-    throw new HttpError(403, 'APPLY_FOR_LEAVE', 'Ask for leave in My HR: it goes to whoever approves it.');
+    throw new HttpError(403, 'APPLY_FOR_LEAVE', 'Ask for leave in HR: it goes to whoever approves it.');
   }
 }
 

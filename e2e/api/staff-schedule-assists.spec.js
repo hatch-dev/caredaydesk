@@ -96,7 +96,7 @@ test('a practitioner keeps their own hours and leave; Staff & roles and other pe
   expect(saved.json.changed).toHaveLength(7);
   expect((await owner.get(at(`/staff/${nehaId}`))).json.staff.practitioner).toMatchObject({ hoursSet: true, workDays: 'Mon–Fri' });
 
-  // Their own changed hours: they add, change and remove them. Their leave is a request in My HR (hr-time.spec.js); where the
+  // Their own changed hours: they add, change and remove them. Their leave is a request in HR (hr-time.spec.js); where the
   // clinic has the HR portal off they add it here, and a request never decided neither shows nor stands in the way.
   expect((await neha.post(at(`/staff/${nehaId}/leave`), { kind: 'leave', startDate: monday, endDate: monday })).json.error.code).toBe('APPLY_FOR_LEAVE');
   expect((await owner.put(at('/modules'), { hr: false })).status).toBe(200);

@@ -160,7 +160,7 @@ function Hiring() {
   );
 }
 
-/** My HR: the interviews this person holds. */
+/** The interviews this person holds, on their own HR page. */
 export function MyInterviews() {
   const { data, error, reload } = useClinicData('/my-hr/interviews');
   const url = useFileUrl();

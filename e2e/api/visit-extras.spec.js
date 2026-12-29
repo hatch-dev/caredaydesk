@@ -240,7 +240,7 @@ test('a practitioner keeps their own hours and leave without Staff & roles; the 
   const saved = await me.client.put(at(`/staff/${me.id}/hours`), { schedule: week });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   const day = new Date(Date.parse(`${page.today}T00:00:00Z`) + 9 * 86_400_000).toISOString().slice(0, 10);
-  // Their leave, asked for in My HR and approved.
+  // Their leave, asked for in HR and approved.
   const leave = await me.client.post(at('/leave'), { type: 'annual', startDate: day, endDate: day, note: 'Course' });
   expect(leave.status, JSON.stringify(leave.json)).toBe(201);
   expect((await doc.post(at(`/leave/${leave.json.request.id}/approve`), {})).status).toBe(200);

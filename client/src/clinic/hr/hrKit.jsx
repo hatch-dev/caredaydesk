@@ -8,6 +8,11 @@ import { dayText } from '../attendanceKit.jsx';
 import '../../styles/hr.css';
 
 export const rangeText = (a, b) => (a === b ? dayText(a) : `${dayText(a)} – ${dayText(b)}`);
+/** A day as a small calendar leaf, in front of what happens on it. */
+export const DayLeaf = ({ day }) => {
+  const at = (opts) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+  return <span className="hr-leaf"><small>{at({ month: 'short' })}</small><b>{at({ day: 'numeric' })}</b><span className="sr-only">{at({ weekday: 'long' })}</span></span>;
+};
 export const nameOptions = (list) => list.map((x) => [x.id ?? x.key, x.name ?? x.label]);
 export const STATUS_TONE = { active: 'ok', invited: 'info', disabled: 'muted' };
 
