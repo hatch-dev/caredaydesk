@@ -241,13 +241,13 @@ export default function LabOrder() {
           <section className="card rec-card" aria-labelledby="ord-title">
             <CardTitle id="ord-title" icon="clipboard" tone="blue" title="Order"><span className="op-badges">{o.priority === 'urgent' && <span className="badge error">Urgent</span>}<LabStatus o={o} /></span></CardTitle>
             <Facts rows={[
-              ['Practitioner', o.practitioner], ['Ordered', when(o.orderedAt)], ['Note', o.note], ['Accepted', o.acceptedAt && `${when(o.acceptedAt)}, ${o.acceptedBy ?? ''}`],
-              ['Results entered', o.enteredAt && `${when(o.enteredAt)}, ${o.enteredBy ?? ''}`], ['Released', o.releasedAt && `${when(o.releasedAt)}, ${o.releasedBy ?? ''}`],
-              ['Reviewed', o.reviewedAt && `${when(o.reviewedAt)}, ${o.reviewedBy ?? ''}`], ['Review note', o.reviewNote],
+              ['Practitioner', o.practitioner], ['Ordered', when(o.orderedAt)], ['Note', o.note], ['Accepted', o.acceptedAt && [when(o.acceptedAt), o.acceptedBy]],
+              ['Results entered', o.enteredAt && [when(o.enteredAt), o.enteredBy]], ['Released', o.releasedAt && [when(o.releasedAt), o.releasedBy]],
+              ['Reviewed', o.reviewedAt && [when(o.reviewedAt), o.reviewedBy]], ['Review note', o.reviewNote],
               ['Visit', o.appointmentId && can.record && meta.clinicalRecords !== false && <Link to={to(`visits/${o.appointmentId}/2`)}>Open the visit</Link>],
             ]} />
             {can.share && (
-              <button type="button" className="btn block mt-12" disabled={!!act.busy} onClick={() => act.run('share', `${base}/share`, { shared: !o.shared }, { message: o.shared ? 'The patient no longer sees it.' : 'The patient can see it in the portal.' })}>
+              <button type="button" className="btn block mt-16" disabled={!!act.busy} onClick={() => act.run('share', `${base}/share`, { shared: !o.shared }, { message: o.shared ? 'The patient no longer sees it.' : 'The patient can see it in the portal.' })}>
                 {o.shared ? 'Stop sharing with the patient' : 'Share with the patient'}
               </button>
             )}
@@ -260,7 +260,7 @@ export default function LabOrder() {
                 <ul className="rec-rows op-samples">
                   {samples.map((s) => (
                     <li key={s.id} className={s.status}>
-                      <span><b className="op-code">{s.code}</b> {s.sampleType}<span className="muted small block">{when(s.at)}, {s.by}{s.note ? ` · ${s.note}` : ''}</span>
+                      <span><span className="op-badges"><b className="op-code">{s.code}</b><span className="badge muted">{s.sampleType}</span></span><span className="muted small block">{[when(s.at), s.by, s.note].filter(Boolean).join(' · ')}</span>
                         {s.status === 'rejected' && <span className="warn-text small block">Rejected: {s.rejectReason}</span>}</span>
                       {can.rejectSample && s.status === 'collected' && <button type="button" className="btn sm ghost danger" onClick={() => setAsk({ sample: s })} aria-label={`Reject sample ${s.code}`}>Reject</button>}
                     </li>

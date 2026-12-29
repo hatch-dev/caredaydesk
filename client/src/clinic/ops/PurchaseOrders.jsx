@@ -229,8 +229,8 @@ export function PurchaseOrder() {
         <section className="card rec-card no-print" aria-labelledby="po-title">
           <CardTitle id="po-title" icon="clipboard" tone="blue" title="Order"><PoStatus o={o} /></CardTitle>
           <Facts rows={[
-            ['Supplier', o.supplier], ['Phone', o.supplierPhone], ['Email', o.supplierEmail], ['Expected', shortDay(o.expectedOn)], ['Made by', `${o.createdBy ?? ''}, ${when(o.createdAt)}`],
-            [o.status === 'rejected' ? 'Rejected by' : 'Approved by', o.decidedAt && `${o.decidedBy ?? ''}, ${when(o.decidedAt)}`], ['Note', o.note], ['Remark', o.decisionNote],
+            ['Supplier', o.supplier], ['Phone', o.supplierPhone], ['Email', o.supplierEmail], ['Expected', shortDay(o.expectedOn)], ['Made by', [o.createdBy, when(o.createdAt)]],
+            [o.status === 'rejected' ? 'Rejected by' : 'Approved by', o.decidedAt && [o.decidedBy, when(o.decidedAt)]], ['Note', o.note], ['Remark', o.decisionNote],
           ]} />
           {o.status === 'submitted' && !can.decide && <p className="muted small mt-12">Waiting for someone who approves spending.</p>}
           {can.finish && <button type="button" className="btn block mt-12" onClick={() => setAsk('finish')}>Close without the rest</button>}

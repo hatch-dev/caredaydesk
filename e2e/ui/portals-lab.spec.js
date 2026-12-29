@@ -162,6 +162,15 @@ test('a lab test from the consultation to the patient portal', async ({ page, br
     await page.getByRole('button', { name: 'Share with the patient' }).click();
     await expect(page.getByRole('status')).toContainText('The patient can see it');
     await shot(page, 'lab-order-reviewed.png');
+    // The order's details line up: every value starts at the same place, and dates stay on one line.
+    const facts = page.getByRole('region', { name: 'Order', exact: true }).locator('.op-facts');
+    for (const width of [1920, 390, 1280]) {
+      await page.setViewportSize({ width, height: 860 });
+      const lefts = await facts.locator('dd').evaluateAll((all) => all.map((d) => { const r = document.createRange(); r.selectNodeContents(d); return Math.round(r.getBoundingClientRect().left); }));
+      expect(lefts.length).toBeGreaterThan(5);
+      expect(new Set(lefts).size).toBe(1);
+      await shot(page, `lab-order-${width}.png`);
+    }
 
     await lab.reload();
     await lab.getByRole('button', { name: 'Correct', exact: true }).click();

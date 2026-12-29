@@ -139,11 +139,13 @@ export function PageHead({ title, sub, back, children }) {
   );
 }
 
-/** Labelled facts, one per line. Rows without a value are left out. */
+/** Labelled facts, one per line. A value can be [main, detail]: the detail goes under it. Rows without a value are left out. */
 export function Facts({ rows }) {
   return (
     <dl className="kv op-facts">
-      {rows.filter(([, v]) => v != null && v !== '' && v !== false).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      {rows.filter(([, v]) => v != null && v !== '' && v !== false).map(([k, v]) => (
+        <div key={k}><dt>{k}</dt><dd>{Array.isArray(v) ? <>{v[0]}{v[1] && <span className="muted small block">{v[1]}</span>}</> : v}</dd></div>
+      ))}
     </dl>
   );
 }
