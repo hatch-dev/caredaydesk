@@ -68,8 +68,10 @@ const ok = (res, status = 200) => {
   expect(res.status, JSON.stringify(res.json)).toBe(status);
   return res.json;
 };
+let nextMobile = 0; // each patient needs a number of their own
 async function register(client, body) {
-  return ok(await client.post(at('/patients'), { dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 82001', email: body.guardianId ? '' : `p${(body.mobile ?? '9845082001').replace(/\D/g, '')}@example.test`, notDuplicate: true, ...body }), 201).patient;
+  const mobile = body.mobile ?? `98450 84${String((nextMobile += 1)).padStart(3, '0')}`;
+  return ok(await client.post(at('/patients'), { dateOfBirth: '1990-04-12', gender: 'Female', mobile, email: body.guardianId ? '' : `p${mobile.replace(/\D/g, '')}@example.test`, notDuplicate: true, ...body }), 201).patient;
 }
 /** An appointment put straight in the database, at a clinic time on a day. */
 async function visit(patientId, date, time, { status = 'confirmed', practitioner = c.ownerId, source = 'desk', reason = null } = {}) {

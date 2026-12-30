@@ -1,7 +1,7 @@
 // R04 Register patient (and edit), laid out like the patient portal's "Your details" step: patient details, health
 // questions and reminders with the privacy notice, plus the family link a patient under 18 needs. Allergies and
 // medicines or conditions are saved as the patient's medical alerts. Warns about a possible duplicate before saving;
-// "Not the same, continue" saves anyway. Registering makes the patient's portal account and emails their sign-in.
+// "Not the same, continue" saves anyway. An email or mobile another patient has can't be saved. Registering makes the patient's portal account and emails their sign-in.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
@@ -160,11 +160,17 @@ function PatientForm({ form, record }) {
     await save(familyOk);
   };
   const dupError = saver.error?.code === 'POSSIBLE_DUPLICATE' ? saver.error.data.candidates : null;
-  const candidates = familyOk ? null : dupError;
+  // The email or mobile is another patient's: it can't be saved, only changed, or left to the family member it belongs to.
+  const taken = saver.error?.code === 'CONTACT_TAKEN' ? saver.error.data.candidates : null;
+  const candidates = taken ?? (familyOk ? null : dupError);
   // FD-19: the same mobile and date of birth can be family (twins, or a child on a parent's mobile).
   const addAsFamily = () => {
     const c = candidates[0];
     set('guardian', c.guardian ?? { id: c.id, name: c.name, patientNo: c.patientNo });
+    // Theirs, so not repeated here: messages go to the family member.
+    if (taken) for (const k of Object.keys(saver.error.fields)) set(k, '');
+    setErrors({});
+    saver.clear();
     setFamilyOk(true);
   };
   const prefs = values.prefs;
@@ -191,14 +197,19 @@ function PatientForm({ form, record }) {
       {candidates?.length > 0 && (
         <div className="alert warn dup-banner mb-16" role="alert">
           <Icon name="alert" size={18} />
-          <p>
+          {taken ? (
+            <p>
+              <b>Already registered.</b>{' '}
+              {taken.map((c) => `${c.name}, ${c.patientNo} has this ${c.has.join(' and ')}`).join('; ')}. Each patient needs their own.
+            </p>
+          ) : <p>
             <b>Possible duplicate.</b>{' '}
             {candidates.map((c) => `${c.name}, ${c.patientNo}`).join('; ')} {candidates.length === 1 ? 'has' : 'have'} the same date of birth and the same name or mobile.
-          </p>
+          </p>}
           <div className="dup-actions">
             <Link to={to(`patients/${candidates[0].id}`)} className="btn sm">Open existing</Link>
             {!editing && <button type="button" className="btn sm" onClick={addAsFamily} disabled={saver.busy}>Add as family</button>}
-            <button type="button" className="btn sm" onClick={() => save(true)} disabled={saver.busy}>Not the same, continue</button>
+            {!taken && <button type="button" className="btn sm" onClick={() => save(true)} disabled={saver.busy}>Not the same, continue</button>}
           </div>
         </div>
       )}

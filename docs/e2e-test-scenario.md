@@ -512,8 +512,8 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 ### TC-E02 Duplicate check and "Add as family"
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Register `P Sharma`, with the same DOB, mobile and email as Priya | "Possible duplicate. Priya Sharma, CDD-P-…", with **Open existing** |
-| 2 | Click **Not the same, continue** | "Registered P Sharma", and a note that the email already has a patient account, so no new sign-in was sent |
+| 1 | Register `P Sharma`, with the same DOB, mobile and email as Priya | "Already registered. Priya Sharma, CDD-P-… has this email and mobile.", with **Open existing** and **Add as family**. Both boxes are red and it isn't saved |
+| 2 | Give P Sharma an email and mobile of their own, change the name to `Priya Sharma`, save, then click **Not the same, continue** on "Possible duplicate" | "Registered Priya Sharma". Rename to `P Sharma` with **Edit** |
 | 3 | Register `Riya Sharma`, with the same DOB and mobile, and click **Add as family** on the warning | The warning closes and Priya is picked as family. Saving gives "Registered Riya Sharma" |
 | 4 | Open Priya's record › **Family** | Riya is listed |
 

@@ -254,6 +254,46 @@ function nameAndGender(b) {
   return fields;
 }
 
+// A patient's own contact: on the record, or on the account when they are its holder (not a family member on it).
+const OWN_MOBILE = `coalesce(p.mobile, CASE WHEN p.relation = 'self' THEN acc.mobile END)`;
+const OWN_EMAIL = `coalesce(p.email, CASE WHEN p.relation = 'self' THEN acc.email END)`;
+
+/**
+ * An email and a mobile belong to one patient of the clinic: 409 CONTACT_TAKEN, naming who has it. On an edit (`before`)
+ * only what is being changed is checked, so older records that share a number can still be saved.
+ */
+async function refuseTakenContact(db, clinic, v, { id = null, before = null } = {}) {
+  const mobile = digits(v.mobile) !== digits(before?.mobile) ? digits(v.mobile) : '';
+  const email = v.email !== String(before?.email ?? '').toLowerCase() ? v.email : '';
+  if (!mobile && !email) return;
+  const { rows } = await db.query(
+    `SELECT x.*, g.name AS guardian_name, g.patient_no AS guardian_no FROM (
+       SELECT p.id, p.name, p.patient_no, p.guardian_id, cp.created_at,
+              $2 <> '' AND regexp_replace(coalesce(${OWN_MOBILE}, ''), '\\D', '', 'g') = $2 AS same_mobile,
+              $3 <> '' AND lower(coalesce(${OWN_EMAIL}, '')) = $3 AS same_email
+         FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
+         LEFT JOIN patient_accounts acc ON acc.id = p.account_id AND acc.closed_at IS NULL
+        WHERE cp.clinic_id = $1 AND p.removed_at IS NULL AND ($4::uuid IS NULL OR p.id <> $4)
+     ) x LEFT JOIN patients g ON g.id = x.guardian_id WHERE x.same_mobile OR x.same_email ORDER BY x.created_at LIMIT 5`,
+    [clinic.id, mobile, email, id],
+  );
+  if (!rows.length) return;
+  const fields = {};
+  for (const [k, same] of [['mobile', 'same_mobile'], ['email', 'same_email']]) {
+    const r = rows.find((x) => x[same]);
+    if (r) fields[k] = `Already used by ${r.name} (${r.patient_no})`;
+  }
+  throw new HttpError(409, 'CONTACT_TAKEN', 'Another patient here already has this email or mobile.', {
+    fields,
+    candidates: rows.map((r) => ({
+      id: r.id, name: r.name, patientNo: r.patient_no, has: [r.same_email && 'email', r.same_mobile && 'mobile'].filter(Boolean),
+      guardian: r.guardian_id ? { id: r.guardian_id, name: r.guardian_name, patientNo: r.guardian_no } : null,
+    })),
+  });
+}
+/** One registration or change of contact at a time per clinic, so two people saving at once can't both use a number. */
+const lockContacts = (t, clinic) => t.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`patient-contacts:${clinic.id}`]);
+
 async function checkPatient(clinic, user, body, { id = null, needsEmail = false } = {}) {
   const first = nameAndGender(body ?? {});
   let v;
@@ -283,8 +323,17 @@ async function checkPatient(clinic, user, body, { id = null, needsEmail = false 
   if (v.guardianId) {
     if (!isUuid(v.guardianId) || v.guardianId === id) fields.guardianId = 'Choose the guardian from the clinic’s patients';
     else {
-      const g = (await query('SELECT 1 FROM clinic_patients WHERE clinic_id = $1 AND patient_id = $2', [clinic.id, v.guardianId])).rows[0];
+      const g = (await query(
+        `SELECT ${OWN_MOBILE} AS mobile, ${OWN_EMAIL} AS email FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
+           LEFT JOIN patient_accounts acc ON acc.id = p.account_id AND acc.closed_at IS NULL WHERE cp.clinic_id = $1 AND cp.patient_id = $2`,
+        [clinic.id, v.guardianId],
+      )).rows[0];
       if (!g) fields.guardianId = 'Choose the guardian from the clinic’s patients';
+      else {
+        // The guardian's own contact typed for a family member: left empty, so messages go to the guardian and it is kept once.
+        if (v.mobile && digits(v.mobile) === digits(g.mobile)) v.mobile = '';
+        if (v.email && v.email === String(g.email ?? '').toLowerCase()) v.email = '';
+      }
     }
     if (v.relation === 'self') v.relation = 'child';
   } else {
@@ -347,11 +396,14 @@ async function sendSignIn(clinic, { account, tempPassword }) {
 export async function registerPatient({ clinic, user, ip }, body) {
   requirePatientEdit(user);
   const v = await checkPatient(clinic, user, body, { needsEmail: true });
+  await refuseTakenContact({ query }, clinic, v); // before asking about a possible duplicate: "not the same" can't get past it
   if (!v.notDuplicate) {
     const dup = await duplicatesOf(clinic, v);
     if (dup.length) throw new HttpError(409, 'POSSIBLE_DUPLICATE', 'This may be a patient the clinic already has.', { candidates: dup });
   }
   const { id, made } = await tx(async (t) => {
+    await lockContacts(t, clinic);
+    await refuseTakenContact(t, clinic, v);
     const made = v.guardianId ? null : await createAccountAtDesk(t, { email: v.email, mobile: v.mobile, prefs: v.prefs, clinicId: clinic.id });
     // With an account the email is the account's, so a change the patient makes in the portal shows here too.
     const { rows: [p] } = await t.query(
@@ -389,6 +441,7 @@ export async function updatePatient({ clinic, user, ip }, id, body) {
     v.mobile = before.mobile;
     v.email = before.email;
   }
+  await refuseTakenContact({ query }, clinic, v, { id, before });
   if (!v.notDuplicate) {
     const dup = await duplicatesOf(clinic, v, id);
     if (dup.length && (before.name !== v.name || before.dateOfBirth !== v.dateOfBirth)) {
@@ -404,6 +457,8 @@ export async function updatePatient({ clinic, user, ip }, id, body) {
   let closed = false;
   if (list.length || (v.privacyAccepted && !(await privacySigned(clinic, id)))) {
     await tx(async (t) => {
+      await lockContacts(t, clinic);
+      await refuseTakenContact(t, clinic, v, { id, before });
       if (r.desk_managed && v.guardianId) {
         // Now someone's family member, who has no sign-in of their own.
         await closeAccountAtDesk(t, r.account_id, clinic.id);

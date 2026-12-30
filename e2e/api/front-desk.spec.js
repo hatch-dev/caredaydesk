@@ -105,13 +105,26 @@ test('registering a patient makes their portal account and emails the sign-in; t
   const late = await desk.put(at(`/patients/${patient.id}`), { ...who, email: 'qa-desk-other@example.test' });
   expect(late.json).toMatchObject({ signIn: null, patient: { email: right, mobile: '+91 98450 31077', deskManaged: false } });
 
-  // An email that already has an account: registered, but not put on that account.
-  const ravi = await post({ ...ADULT, name: 'Ravi Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31078', email: right });
-  expect(ravi).toMatchObject({ signIn: { status: 'exists', email: right }, patient: { hasAccount: false, email: right } });
-  expect(passwords(right)).toHaveLength(1);
-  // A family member needs no email and gets no sign-in.
-  const child = await post({ name: 'Aarav Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), gender: 'Male', guardianId: patient.id, relation: 'child' });
-  expect(child).toMatchObject({ signIn: null, patient: { hasAccount: false } });
+  // An email or mobile another patient here has is refused, on a new record and on an edit, also with "not the same".
+  const RAVI = { ...ADULT, name: 'Ravi Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31078', email: 'qa-desk-ravi@example.test', notDuplicate: true };
+  const sameEmail = await desk.post(at('/patients'), { ...RAVI, email: right.toUpperCase() });
+  expect(sameEmail.status).toBe(409);
+  expect(sameEmail.json.error).toMatchObject({ code: 'CONTACT_TAKEN', fields: { email: `Already used by Priya Sharma (${patient.patientNo})` }, candidates: [{ id: patient.id, has: ['email'] }] });
+  expect(Object.keys((await desk.post(at('/patients'), { ...RAVI, mobile: '+91 98450 31077' })).json.error.fields)).toEqual(['mobile']);
+  // Two people saving the same number at the same moment: one gets it.
+  const both = await Promise.all([1, 2].map((n) => desk.post(at('/patients'), { ...RAVI, name: `Ravi ${n}`, email: `qa-desk-ravi${n}@example.test` })));
+  expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+  const ravi = both.find((r) => r.status === 201).json.patient;
+  const taken = await desk.put(at(`/patients/${ravi.id}`), { ...RAVI, name: ravi.name, email: right });
+  expect(taken.json.error).toMatchObject({ code: 'CONTACT_TAKEN', candidates: [{ id: patient.id }] });
+  // An email with an account from another clinic: registered, but not put on that account.
+  await q(`INSERT INTO patient_accounts (email, password_hash) VALUES ('qa-desk-elsewhere@example.test', 'x') ON CONFLICT DO NOTHING`);
+  const meera = await post({ ...ADULT, name: 'Meera Rao', dateOfBirth: '1981-01-01', mobile: '98450 31079', email: 'qa-desk-elsewhere@example.test' });
+  expect(meera).toMatchObject({ signIn: { status: 'exists' }, patient: { hasAccount: false } });
+  await q(`DELETE FROM patient_accounts WHERE email = 'qa-desk-elsewhere@example.test'`);
+  // A family member needs no email and gets no sign-in; the guardian's own contact isn't kept twice.
+  const child = await post({ name: 'Aarav Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), gender: 'Male', guardianId: patient.id, relation: 'child', mobile: '98450 31077', email: right });
+  expect(child).toMatchObject({ signIn: null, patient: { hasAccount: false, mobile: '', email: '' } });
 });
 
 test('register patients: checks, guardians for minors, possible duplicates, search, edit and the record', async ({ newClient }) => {
@@ -151,17 +164,17 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   const aarav = await register(desk, { ...child, guardianId: priya.id, relation: 'child' });
   expect(aarav.guardian).toMatchObject({ id: priya.id, name: 'Priya Sharma', relation: 'child' });
 
-  // Same date of birth and same mobile (typed differently): a possible duplicate, unless the desk says it isn't.
-  const dup = await desk.post(at('/patients'), { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001' });
+  // Same name and date of birth: a possible duplicate, unless the desk says it isn't.
+  const dup = await desk.post(at('/patients'), { ...ADULT, mobile: '98450 31003', email: 'p.sharma@example.test' });
   expect(dup.status).toBe(409);
   expect(dup.json.error.code).toBe('POSSIBLE_DUPLICATE');
   expect(dup.json.error.candidates).toEqual([{ id: priya.id, name: 'Priya Sharma', patientNo: priya.patientNo, lastVisit: null, guardian: null }]);
-  const twin = await register(desk, { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '+91 98450-31001', notDuplicate: true });
+  const twin = await register(desk, { ...ADULT, firstName: 'P', lastName: 'Sharma', mobile: '98450 31003', email: 'p.sharma@example.test', notDuplicate: true });
 
   // Search by name, mobile digits or patient ID.
   const names = async (qs) => (await desk.get(at(`/patients/search?q=${encodeURIComponent(qs)}`))).json.patients.map((p) => p.name);
   expect(await names('sharma')).toEqual(expect.arrayContaining(['Priya Sharma', 'Aarav Sharma', 'P Sharma']));
-  expect(await names('31001')).toEqual(expect.arrayContaining(['Priya Sharma', 'P Sharma']));
+  expect(await names('31003')).toEqual(['P Sharma']);
   expect(await names(priya.patientNo.toLowerCase())).toEqual(['Priya Sharma']);
   expect(await names('a')).toEqual([]);
   const listed = (await desk.get(at('/patients'))).json;
@@ -178,10 +191,10 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect((await desk.get(at('/patients?show=nonsense'))).json).toMatchObject({ show: 'all', total: 3 });
 
   // Edit: what changed is listed and audited.
-  const edit = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: [{ kind: 'condition', text: 'Diabetic' }] });
+  const edit = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', email: 'p.sharma@example.test', language: 'Hindi', alerts: [{ kind: 'condition', text: 'Diabetic' }] });
   expect(edit.status, JSON.stringify(edit.json)).toBe(200);
   expect(edit.json.changed).toEqual(['Name', 'Date of birth', 'Language', 'Mobile', 'Medical alerts']);
-  const again = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', language: 'Hindi', alerts: edit.json.patient.alerts });
+  const again = await desk.put(at(`/patients/${twin.id}`), { ...ADULT, firstName: 'Pooja', lastName: 'Sharma', dateOfBirth: '1991-05-01', mobile: '98450 31002', email: 'p.sharma@example.test', language: 'Hindi', alerts: edit.json.patient.alerts });
   expect(again.json.changed).toEqual([]);
 
   // The record: family both ways, the privacy notice captured at the desk, forms still to fill.

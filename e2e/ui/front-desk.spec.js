@@ -99,17 +99,22 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByRole('status')).toContainText('No changes to save.');
   });
 
-  await test.step('a possible duplicate is flagged; "Not the same, continue" saves', async () => {
+  await test.step('an email or mobile another patient has is refused; a possible duplicate saves with "Not the same, continue"', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
     await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '98450 41001', email: 'qa-ui-desk-priya@example.test' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     const banner = page.locator('.dup-banner');
+    await expect(banner).toContainText(/Already registered\. Priya Sharma, CDD-P-\d+ has this email and mobile\./);
+    await expect(page.getByText(/^Already used by Priya Sharma/)).toHaveCount(2);
+    await expect(banner.getByRole('button', { name: 'Not the same, continue' })).toHaveCount(0);
+    await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41002', email: 'qa-ui-desk-p@example.test' });
+    await page.getByRole('button', { name: 'Save patient' }).click();
     await expect(banner).toContainText('Possible duplicate. Priya Sharma, CDD-P-');
+    await page.getByLabel(/^Full name/).fill('P Sharma');
     await expect(banner.getByRole('link', { name: 'Open existing' })).toBeVisible();
     await shot(page, 'desk-duplicate.png');
     await banner.getByRole('button', { name: 'Not the same, continue' }).click();
     await expect(page.getByRole('status')).toContainText('Registered P Sharma');
-    await expect(page.getByText('already has a patient account, so no new sign-in was sent')).toBeVisible();
   });
 
   await test.step('"Add as family" links the match as guardian and saves without the warning', async () => {
@@ -119,6 +124,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.locator('.dup-banner').getByRole('button', { name: 'Add as family' }).click();
     await expect(page.locator('.dup-banner')).toHaveCount(0);
     await expect(page.locator('.picked-patient')).toContainText('Sharma');
+    await expect(page.getByLabel(/^Mobile/)).toHaveValue('');
     await page.getByRole('button', { name: 'Save patient' }).click();
     await expect(page.getByRole('status')).toContainText('Registered Riya Sharma');
   });
