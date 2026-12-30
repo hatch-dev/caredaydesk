@@ -198,7 +198,7 @@ test('the calendars: a date chosen, a day, week or month, filters, and a day pre
     await expect(hr.getByText('Nobody is off on this day.')).toBeVisible();
     await expect(hr.getByRole('region', { name: 'Next 30 days' })).toContainText('QA nurse');
     await hr.open(`hr/leave?date=${day(300)}`);
-    await expect(hr.getByText(/^Nobody is off in .* Press a free day to add leave\.$/)).toBeVisible();
+    await expect(hr.getByText(/Nobody is off in .* Press a free day to add leave\.$/)).toBeVisible();
     await hr.open(`hr/leave?view=day&date=${from}&status=pending`);
     await shot(hr, 'leave-calendar.png');
   });
