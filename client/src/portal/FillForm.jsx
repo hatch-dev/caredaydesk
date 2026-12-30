@@ -76,14 +76,31 @@ function Fill({ data, bookingId, formId }) {
   );
   const total = f.questions.length;
   const consent = f.kind === 'consent';
+  const send = (
+    <>
+      <ErrorBox error={error} />
+      <div className="pt-cta pt-fill-cta">
+        <button type="submit" className="btn primary lg block pt-icon-btn" disabled={busy}>
+          {busy ? 'Sending…' : consent ? <><Icon name="edit" size={16} />Sign</> : <><Icon name="send" size={16} />Send answers</>}
+        </button>
+        <p className="muted small pt-center pt-fill-note"><Icon name="lock" size={13} />Only the clinic sees your {consent ? 'signature' : 'answers'} · version {f.version}</p>
+      </div>
+    </>
+  );
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <form onSubmit={submit} noValidate className="pt-stack pt-fill">
-      {consent && meta}
+    <form onSubmit={submit} noValidate className="pt-cols pt-fill">
       {consent ? (
+        <>
+        <div className="pt-stack">
+        {meta}
         <section className="pt-card pt-sign">
           <h2 className="pt-card-h"><span className="pt-ic blue"><Icon name="shield" size={16} /></span>Please read</h2>
           <div className="pt-consent" tabIndex={0}>{f.body}</div>
+        </section>
+        </div>
+        <div className="pt-stack pt-side">
+        <section className="pt-card pt-sign" aria-label="Sign">
           <label className={`pt-agree${agree ? ' on' : ''}${errors.agree ? ' invalid' : ''}`}>
             <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); clear('agree'); }} aria-invalid={!!errors.agree} />
             <span>I have read this and I agree.</span>
@@ -99,9 +116,12 @@ function Fill({ data, bookingId, formId }) {
             <span className="pt-signature-line">Signed electronically · {today}</span>
           </div>
         </section>
+        {send}
+        </div>
+        </>
       ) : (
         <>
-          <section className="pt-card pt-fill-intro">
+          <section className="pt-card pt-fill-intro pt-side">
             <div className="pt-fill-intro-top">
               <span className="pt-ic violet lg" aria-hidden="true"><Icon name="clipboard" size={22} /></span>
               <div>
@@ -115,21 +135,17 @@ function Fill({ data, bookingId, formId }) {
               <span className="pt-fill-count" aria-live="polite">{answered} of {total} answered</span>
             </div>
           </section>
+          <div className="pt-stack">
           {f.questions.map((q, i) => (
             <section key={i} className={`pt-card pt-q-card${String(answers[i]).trim() ? ' answered' : ''}${errors[`answers.${i}`] ? ' invalid' : ''}`}>
               <Question q={q} i={i} value={answers[i]} error={errors[`answers.${i}`]}
                 onChange={(val) => { setAnswers((a) => a.map((x, j) => (j === i ? val : x))); clear(`answers.${i}`); }} />
             </section>
           ))}
+          {send}
+          </div>
         </>
       )}
-      <ErrorBox error={error} />
-      <div className="pt-cta pt-fill-cta">
-        <button type="submit" className="btn primary lg block pt-icon-btn" disabled={busy}>
-          {busy ? 'Sending…' : consent ? <><Icon name="edit" size={16} />Sign</> : <><Icon name="send" size={16} />Send answers</>}
-        </button>
-        <p className="muted small pt-center pt-fill-note"><Icon name="lock" size={13} />Only the clinic sees your {consent ? 'signature' : 'answers'} · version {f.version}</p>
-      </div>
     </form>
   );
 }

@@ -66,7 +66,7 @@ export default function DeskFill() {
     }
   };
   return (
-    <div className="page narrow">
+    <div className="page">
       <div className="page-head">
         <div>
           <h1>{f.title}</h1>

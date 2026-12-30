@@ -39,7 +39,7 @@ function ClosedForBooking({ error, slug }) {
   const { data } = usePortal(error?.code === 'NOT_PUBLISHED' ? `/c/${slug}` : null);
   return (
     <PortalPage title={data?.clinic.name ?? 'Online booking'}>
-      <div className="pt-card">
+      <div className="pt-card pt-solo">
         <p>{error.message}</p>
         {data?.clinic.phone && <a className="btn primary block mt-12" href={tel(data.clinic.phone)}>Call {data.clinic.phone}</a>}
       </div>

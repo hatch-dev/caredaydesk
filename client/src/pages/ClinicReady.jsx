@@ -98,7 +98,7 @@ export default function ClinicReady() {
   const failedChannels = inviteFailed ? [] : channels.filter(([, r]) => r.status === 'failed').map(([label]) => label === 'SMS' ? 'SMS' : 'email');
 
   return (
-    <div className="page narrow ready-page">
+    <div className="page ready-page">
       <div className="breadcrumbs"><Link to="/clinics">Clinics</Link> / <span>{clinic.name}</span></div>
 
       <section className="card ready-hero">

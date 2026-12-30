@@ -64,7 +64,7 @@ export default function ClinicHome() {
   if (!data) return <Loading />;
   const { checklist, clinic } = data;
   return (
-    <div className="page narrow">
+    <div className="page">
       <Greeting user={user} clinic={clinic} />
       <SetupCard checklist={checklist} allSet={setupDone(checklist)} pct={Math.round((checklist.done / checklist.total) * 100)} user={user} to={to} />
     </div>

@@ -27,7 +27,7 @@ export function HoldPage() {
     return (
       <PortalPage title="Booking" back="/book">
         <ErrorBox error={error} onRetry={error.code === 'HOLD_NOT_FOUND' ? null : reload} />
-        <Link className="btn primary block mt-16" to="/book">Start again</Link>
+        <Link className="btn primary mt-16" to="/book">Start again</Link>
       </PortalPage>
     );
   }
@@ -541,7 +541,7 @@ function HoldEnded({ hold }) {
   const refunded = hold.payment?.status === 'refunded';
   return (
     <PortalPage title={`Your hold on ${hold.time} has ended`} subtitle={hold.service} back={timePath(hold)}>
-      <section className="pt-card pt-center">
+      <section className="pt-card pt-solo">
         <span className="pt-icon warn" aria-hidden="true"><Icon name="clock" size={22} /></span>
         <p className="mt-12">Someone else may book {dateLabel(hold.date)}, {hold.time} now. Your clinic, service and practitioner are kept.</p>
         {refunded && <p className="alert info mt-12">Your payment of {money(hold.payment.amount, hold.clinic.currency)} arrived after the hold ended, so it is being refunded in full.</p>}
@@ -570,7 +570,7 @@ export function Done() {
   // Inside the free-change window the patient can still move or cancel it here; after it, only the clinic can.
   const freeToChange = new Date(h.freeUntil) > new Date();
   return (
-    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={6} wide>
+    <PortalPage title={h.rescheduleOf ? 'Booking moved' : "You're booked"} subtitle={`Ref ${h.ref}`} step={6}>
       <div className="pt-done-grid">
         <div className="pt-done-main">
           <section className="pt-card pt-done">
@@ -675,7 +675,7 @@ export function TestGateway() {
       <ErrorBox error={error} />
       {!data && !error && <Skeleton kind="detail" />}
       {data && (
-        <section className="pt-card">
+        <section className="pt-card pt-solo">
           <p className="muted small">Paying</p>
           <p className="pt-amount">{money(data.payment.amount, data.payment.currency)}</p>
           <p>{data.payment.merchant} · {data.payment.kind === 'balance' ? 'bill payment' : 'deposit'}</p>

@@ -14,7 +14,7 @@ const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', mo
 const keyOf = (t) => `${t.slug}:${t.patientId}`;
 
 export function MyMessages() {
-  return <SignedIn title={TITLE} subtitle={SUB} tabs wide><Conversations /></SignedIn>;
+  return <SignedIn title={TITLE} subtitle={SUB} tabs><Conversations /></SignedIn>;
 }
 
 function Conversations() {
@@ -25,7 +25,7 @@ function Conversations() {
   const people = new Set(threads.map((t) => t.patientId)).size > 1;
   const open = threads.find((t) => keyOf(t) === params.get('with')) ?? threads.find((t) => t.slug === params.get('clinic')) ?? threads[0];
   return (
-    <PortalPage title={TITLE} subtitle={SUB} tabs wide>
+    <PortalPage title={TITLE} subtitle={SUB} tabs>
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="list" />}
       {data && !threads.length && (

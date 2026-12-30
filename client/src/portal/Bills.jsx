@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
-import { dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
+import { AskClinic, dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
 import PrintSheet, { Letterhead, RxTable } from '../components/PrintSheet.jsx';
 import { SignedIn } from './My.jsx';
 import SendDocument from './SendDocument.jsx';
@@ -19,7 +19,7 @@ const RECORD_PATH = { visit: 'visits', form: 'forms', lab: 'lab', letter: 'lette
 
 export function MyBills() {
   return (
-    <SignedIn title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs wide>
+    <SignedIn title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs>
       <Bills />
     </SignedIn>
   );
@@ -51,7 +51,7 @@ function Bills() {
   };
 
   return (
-    <PortalPage title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs wide>
+    <PortalPage title="Bills & records" subtitle="What you owe, your receipts, and what your clinic shares with you" tabs>
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="list" />}
       {data && (
@@ -232,7 +232,8 @@ function Plan() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="detail" />}
       {p && (
-        <div className="pt-stack">
+        <div className="pt-cols">
+          <div className="pt-stack">
           <section className="pt-card">
             <h2 className="pt-h2 mt-0">{p.title}</h2>
             <p className="muted small">{p.clinic} · for {p.patient} · version {p.version}</p>
@@ -254,6 +255,8 @@ function Plan() {
               </div>
             </section>
           ))}
+          </div>
+          <div className="pt-stack pt-side">
           <section className="pt-card">
             <div className="pt-row flat-row">
               <b>Estimated total</b>
@@ -288,6 +291,7 @@ function Plan() {
               {p.status === 'accepted' ? `Accepted by ${p.acceptedName}.` : p.status === 'declined' ? `Declined: ${p.declinedReason}` : 'This plan isn’t waiting for an answer.'}
             </p>
           )}
+          </div>
         </div>
       )}
     </PortalPage>
@@ -298,7 +302,7 @@ function Plan() {
 /** A receipt as a paper slip: the clinic, a Paid stamp, the amount, then label/value rows; Download PDF prints it. */
 function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount, when, rows, footer, back, backLabel }) {
   return (
-    <>
+    <div className="pt-cols">
       <section className="pt-card pt-receipt pt-slip" aria-labelledby="receipt-h">
         <div className="pt-slip-top">
           <div className="pt-slip-clinic">
@@ -323,12 +327,14 @@ function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount,
         </dl>
         {footer && <p className="muted small pt-slip-foot">{footer}</p>}
       </section>
-      <div className="pt-slip-actions no-print">
+      <div className="pt-side no-print">
+      <div className="pt-slip-actions">
         <button type="button" className="btn primary" onClick={() => window.print()}><Icon name="download" size={16} />Download PDF</button>
         <Link className="btn" to={back}>{backLabel}</Link>
       </div>
-      <p className="muted small pt-center no-print pt-slip-tip">Download PDF opens your browser’s print window: choose “Save as PDF” to keep a copy.</p>
-    </>
+      <p className="muted small pt-center pt-slip-tip">Download PDF opens your browser’s print window: choose “Save as PDF” to keep a copy.</p>
+      </div>
+    </div>
   );
 }
 
@@ -437,6 +443,7 @@ function FormRecord() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="detail" />}
       {f && (
+        <div className="pt-cols">
         <section className="pt-card pt-stack pt-record">
           {f.body && <p className="pt-consent">{f.body}</p>}
           {f.answers.length > 0 && (
@@ -446,11 +453,14 @@ function FormRecord() {
               ))}
             </dl>
           )}
+        </section>
+        <section className="pt-card pt-record pt-side">
           <div className="pt-record-sign">
             <span className="pt-ic teal" aria-hidden="true"><Icon name="check" size={16} /></span>
             <div><b aria-hidden="true">{f.signedName ?? f.patient}</b><small>Signed by {f.signedName ?? f.patient} on {longDate(f.date)}, {f.time} · version {f.version}</small></div>
           </div>
         </section>
+        </div>
       )}
     </PortalPage>
   );
@@ -475,6 +485,7 @@ function VisitRecord() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="detail" />}
       {v && (
+        <div className="pt-cols">
         <section className="pt-card pt-stack">
           <dl className="pt-facts">
             <div><dt>Date</dt><dd>{longDate(v.date)}, {v.time}</dd></div>
@@ -500,8 +511,9 @@ function VisitRecord() {
               )}
             </div>
           )}
-          <p className="muted small">Questions about this visit? Call {v.clinic}{v.phone ? ` on ${v.phone}` : ''}.</p>
         </section>
+        <div className="pt-side"><AskClinic title="Questions about this visit?" clinic={v.clinic} phone={v.phone} /></div>
+        </div>
       )}
     </PortalPage>
   );
@@ -525,6 +537,7 @@ function LabResult() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="detail" />}
       {r && (
+        <div className="pt-cols">
         <section className="pt-card pt-stack">
           <dl className="pt-facts">
             <div><dt>Date</dt><dd>{longDate(r.date)}</dd></div>
@@ -548,8 +561,10 @@ function LabResult() {
             </div>
           ))}
           {r.files.map((f) => <a key={f.id} className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${f.id}`} target="_blank" rel="noopener">Open {f.title}</a>)}
-          <p className="muted small">Your practitioner can tell you what these results mean for you. Call {r.clinic}{r.phone ? ` on ${r.phone}` : ''}.</p>
+          <p className="muted small">Your practitioner can tell you what these results mean for you.</p>
         </section>
+        <div className="pt-side"><AskClinic title="Questions about these results?" clinic={r.clinic} phone={r.phone} /></div>
+        </div>
       )}
     </PortalPage>
   );
@@ -574,6 +589,7 @@ function LetterRecord() {
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="detail" />}
       {l && (
+        <div className="pt-cols">
         <section className="pt-card pt-stack">
           <dl className="pt-facts">
             <div><dt>Date</dt><dd>{longDate(l.date)}</dd></div>
@@ -581,13 +597,16 @@ function LetterRecord() {
             <div><dt>From</dt><dd>{data.letterhead.practitioner}</dd></div>
           </dl>
           <p className="pt-letter">{l.body}</p>
-          <div><button type="button" className="btn primary pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={15} />Print or save as PDF</button></div>
+        </section>
+        <div className="pt-side">
+          <button type="button" className="btn primary block pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={15} />Print or save as PDF</button>
           {printing && (
             <PrintSheet onDone={() => setPrinting(false)}>
               <Letterhead head={data.letterhead} title={l.title} facts={[['Date', longDate(l.date)], ['Patient', l.patient], ['To', l.to]]}><p className="ps-body">{l.body}</p></Letterhead>
             </PrintSheet>
           )}
-        </section>
+        </div>
+        </div>
       )}
     </PortalPage>
   );

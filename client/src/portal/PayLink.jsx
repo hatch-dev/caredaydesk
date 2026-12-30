@@ -48,6 +48,7 @@ export default function PayLink() {
       <ErrorBox error={error} />
       {!l && !error && <Skeleton kind="detail" />}
       {l && (
+        <div className="pt-cols">
         <section className="pt-card" aria-live="polite">
           {title && (
             <div className="pt-emer-head">
@@ -59,11 +60,16 @@ export default function PayLink() {
           {l.amount > 0 && <p className="pt-amount">{money(l.amount, l.currency)}</p>}
           <p>{what}</p>
           {l.receiptNo && <p className="muted small mt-8">Receipt {l.receiptNo}</p>}
-          <ErrorBox error={failure} />
-          {l.canPay && <button type="button" className="btn primary lg block mt-16" disabled={busy} onClick={pay}><Icon name="lock" size={17} />{busy ? 'Opening…' : 'Pay securely'}</button>}
-          {l.status === 'open' && !l.canPay && <p className="alert info mt-16">The clinic isn’t taking payments online right now. Call them to pay.</p>}
-          {l.clinic.phone && <a className="btn block mt-12" href={`tel:${l.clinic.phone.replace(/[^+0-9]/g, '')}`}><Icon name="phone" size={17} />Call the clinic</a>}
         </section>
+        {(l.canPay || l.status === 'open' || l.clinic.phone) && (
+        <section className="pt-card pt-stack pt-side" aria-label="What to do">
+          <ErrorBox error={failure} />
+          {l.canPay && <button type="button" className="btn primary lg block" disabled={busy} onClick={pay}><Icon name="lock" size={17} />{busy ? 'Opening…' : 'Pay securely'}</button>}
+          {l.status === 'open' && !l.canPay && <p className="alert info">The clinic isn’t taking payments online right now. Call them to pay.</p>}
+          {l.clinic.phone && <a className="btn block" href={`tel:${l.clinic.phone.replace(/[^+0-9]/g, '')}`}><Icon name="phone" size={17} />Call the clinic</a>}
+        </section>
+        )}
+        </div>
       )}
     </PortalPage>
   );

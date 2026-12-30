@@ -36,7 +36,7 @@ function List() {
       <ErrorBox error={error ?? failure} onRetry={error ? reload : undefined} />
       {!data && !error && <Skeleton kind="list" />}
       {data && (
-        <div className="pt-list">
+        <div className="pt-cols">
           {data.items.length === 0 ? (
             <div className="pt-card pt-empty-card">
               <span className="pt-ic blue lg" aria-hidden="true"><Icon name="bell" size={22} /></span>
@@ -64,7 +64,7 @@ function List() {
               )}
             </section>
           )}
-          <section className="pt-card pt-note-groups" aria-label="Tell me about">
+          <section className="pt-card pt-note-groups pt-side" aria-label="Tell me about">
             <h2>Tell me about</h2>
             {groups.map((g) => <Checkbox key={g.key} checked={g.on} onChange={(v) => setGroup(g.key, v)} title={g.label} />)}
             <p className="muted small">Changes to a booking made by the clinic always show.</p>

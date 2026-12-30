@@ -14,7 +14,7 @@ export function SelfRegister() {
   if (done) {
     return (
       <PortalPage title="Thank you" subtitle={`${done} has your details. See you at your visit.`}>
-        <p className="muted">You can close this page.</p>
+        <p className="pt-card muted">You can close this page.</p>
       </PortalPage>
     );
   }
@@ -58,7 +58,8 @@ function RegisterForm({ token, data, onDone }) {
     </div>
   );
   return (
-    <form className="pt-form" onSubmit={submit} noValidate>
+    <form className="pt-cols" onSubmit={submit} noValidate>
+      <section className="pt-card pt-form" aria-label="Your details">
       <div className="pt-two">
         {field('firstName', 'First name', { auto: 'given-name', placeholder: 'e.g. Priya' })}
         {field('lastName', 'Last name', { auto: 'family-name', placeholder: 'e.g. Sharma' })}
@@ -82,6 +83,8 @@ function RegisterForm({ token, data, onDone }) {
       {field('emergencyContact', 'Emergency contact', { optional: true, placeholder: 'e.g. Arun Sharma, +91 98450 12346' })}
       {field('allergies', 'Allergies', { optional: true, tags: true })}
       {field('conditions', 'Medical conditions', { optional: true, tags: true })}
+      </section>
+      <section className="pt-card pt-form pt-side" aria-label="Send your details">
       {data.privacy && (
         <details>
           <summary>{data.privacy.title} ({data.privacy.version})</summary>
@@ -94,7 +97,8 @@ function RegisterForm({ token, data, onDone }) {
       </label>
       <FieldErr msg={errors.privacyAccepted} />
       {errors.form && <p className="alert error">{errors.form}</p>}
-      <button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send my details'}</button>
+      <button className="btn primary block" disabled={busy}>{busy ? 'Sending…' : 'Send my details'}</button>
+      </section>
     </form>
   );
 }

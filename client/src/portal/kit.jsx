@@ -182,13 +182,12 @@ export function StepBar({ steps, step }) {
  * `step` is given (labelled on wide screens) and the title with a back button, then the content. With `aside` (the booking so far), wide screens show it in a sticky column on the right;
  * phones show it above the content. `banner` (e.g. the hold countdown) goes above both.
  */
-export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner, wide }) {
+export function PortalPage({ title, subtitle, back, step, children, tabs, aside, banner }) {
   useTitle(title);
   const onMyPages = useLocation().pathname.startsWith('/my');
-  // Every booking step is wide from the first paint, and steps 1 to 5 keep the "Your booking" column while they load
+  // Every page is the same width, so its content lines up with the bar above. Booking steps 1 to 5 keep the "Your booking" column while they load
   // (a placeholder until the summary arrives), so nothing narrows and then stretches once the data is in.
   const bookingStep = step >= 1 && step <= 5;
-  const isWide = Boolean(aside || wide || (step >= 1 && step <= 6));
   // The bar and the band are fixed at the top. Once the page scrolls they shrink to the logo bar and a slim step
   // line, and grow back near the top (two thresholds, so it doesn't flicker). A spacer keeps their full height in
   // the page, so shrinking never moves the content. Their current height keeps the booking summary and jumps to a
@@ -264,7 +263,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </header>
       <div className="pt-hero">
-        <div className={`pt-hero-in ${isWide ? 'wide' : ''} ${step ? 'has-steps' : 'no-steps'}`}>
+        <div className={`pt-hero-in wide ${step ? 'has-steps' : 'no-steps'}`}>
         {step && (
           <StepBar steps={STEPS} step={step} />
         )}
@@ -283,7 +282,7 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
         </div>
       </div>
       </div>
-      <main className={`pt-main ${tabs ? 'with-tabs' : ''} ${isWide ? 'wide' : ''}`}>
+      <main className={`pt-main wide ${tabs ? 'with-tabs' : ''}`}>
         {banner}
         {aside || bookingStep ? (
           <div className={`pt-layout ${step ? 'on-step' : ''} ${step === 1 ? 'first-step' : ''}`}>
@@ -314,6 +313,17 @@ export function PortalPage({ title, subtitle, back, step, children, tabs, aside,
       </main>
       {tabs && <PortalTabs />}
     </div>
+  );
+}
+
+/** "Questions?" beside a record: the clinic's number, on a card of its own. */
+export function AskClinic({ title, clinic, phone }) {
+  return (
+    <section className="pt-card">
+      <h2 className="pt-h2 mt-0">{title}</h2>
+      <p className="muted small">{phone ? `Call ${clinic}.` : `Ask ${clinic}.`}</p>
+      {phone && <a className="btn block mt-12 pt-icon-btn" href={`tel:${phone.replace(/[^+0-9]/g, '')}`}><Icon name="phone" size={16} />{phone}</a>}
+    </section>
   );
 }
 

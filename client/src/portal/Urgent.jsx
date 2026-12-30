@@ -198,6 +198,7 @@ export function UrgentStatus() {
       <ErrorBox error={error} onRetry={reload} />
       {!r && !error && <Skeleton kind="detail" />}
       {r && (
+        <div className="pt-cols">
         <section className="pt-card pt-emer" aria-live="polite">
           <SafetyLine number={r.emergencyNumber} />
           <div className="pt-emer-head">
@@ -217,8 +218,9 @@ export function UrgentStatus() {
             <div><dt>Problem</dt><dd>{r.problem} · pain {r.pain}/10</dd></div>
             <div><dt>Asked</dt><dd>{r.askedAt}</dd></div>
           </dl>
-          {r.clinic.phone && <a className="btn primary lg block" href={tel(r.clinic.phone)}><Icon name="phone" size={18} />Call the clinic</a>}
         </section>
+        {r.clinic.phone && <div className="pt-side"><a className="btn primary lg block" href={tel(r.clinic.phone)}><Icon name="phone" size={18} />Call the clinic</a></div>}
+        </div>
       )}
     </PortalPage>
   );

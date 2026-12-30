@@ -13,13 +13,13 @@ const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.te
 const longDate = (iso) => dateLabel(String(iso).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Shows the sign-in card until the patient is signed in. */
-/** `subtitle`, `back`, `tabs` and `wide` are the page's own band, so the band doesn't change size once the account loads. */
-export function SignedIn({ title, subtitle, back, tabs, wide, children }) {
+/** `subtitle`, `back` and `tabs` are the page's own band, so the band doesn't change size once the account loads. */
+export function SignedIn({ title, subtitle, back, tabs, children }) {
   const { me, reload } = usePatient();
-  if (!me) return <PortalPage title={title} subtitle={subtitle} back={back} tabs={tabs} wide={wide}><Skeleton kind="list" /></PortalPage>;
+  if (!me) return <PortalPage title={title} subtitle={subtitle} back={back} tabs={tabs}><Skeleton kind="list" /></PortalPage>;
   if (!me.signedIn) {
     return (
-      <PortalPage title={title} back="/book" wide>
+      <PortalPage title={title} back="/book">
         <SignInPanel onSignedIn={reload} />
       </PortalPage>
     );
@@ -60,7 +60,7 @@ export function MyResetPassword() {
   const navigate = useNavigate();
   const token = params.get('token');
   return (
-    <PortalPage title="New password" subtitle="Choose the password you’ll sign in with" back="/my/sign-in" wide={!!token}>
+    <PortalPage title="New password" subtitle="Choose the password you’ll sign in with" back="/my/sign-in">
       {token ? (
         <PasswordPanel>
           <NewPasswordCard title="Choose a new password" token={token} onDone={async () => { await reload(); navigate('/my', { replace: true }); }} />
@@ -79,7 +79,7 @@ export function MySignIn() {
   const next = params.get('next')?.startsWith('/') ? params.get('next') : '/my';
   if (me?.signedIn) return <Navigate to={next} replace />;
   return (
-    <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next} wide>
+    <PortalPage title="Sign in" subtitle="See your bookings, bills and family in one place" back={next}>
       <SignInPanel onSignedIn={reload} />
     </PortalPage>
   );
@@ -121,7 +121,7 @@ function SignInPanel({ onSignedIn }) {
 // ---------------------------------------------------------------- P08 my bookings
 export function MyBookings() {
   return (
-    <SignedIn title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs wide>
+    <SignedIn title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs>
       <Bookings />
     </SignedIn>
   );
@@ -175,7 +175,7 @@ function Bookings() {
   };
 
   return (
-    <PortalPage title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs wide>
+    <PortalPage title="My bookings" subtitle="Your visits, waiting list and what to do before each one" tabs>
       <ErrorBox error={error} onRetry={reload} />
       {!data && !error && <Skeleton kind="list" />}
       {data && (
@@ -388,7 +388,7 @@ function CancelDialog({ b, reasons, onClose, onDone }) {
 // ---------------------------------------------------------------- P10 profile & family
 export function MyProfile() {
   return (
-    <SignedIn title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs wide>
+    <SignedIn title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs>
       <Profile />
     </SignedIn>
   );
@@ -454,7 +454,7 @@ function Profile() {
   const prefs = me.account.prefs;
 
   return (
-    <PortalPage title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs wide>
+    <PortalPage title="Profile & family" subtitle="Your details, the people you book for, and how the clinic contacts you" tabs>
       <div className="pt-profile-grid">
       <div className="pt-stack">
       <section className="pt-card pt-me">

@@ -146,8 +146,8 @@ function HomeBody() {
 
 export function MyHome() {
   return (
-    <SignedIn title="Home" subtitle="Your next visit and anything waiting for you" tabs wide>
-      <PortalPage title="Home" subtitle="Your next visit and anything waiting for you" tabs wide>
+    <SignedIn title="Home" subtitle="Your next visit and anything waiting for you" tabs>
+      <PortalPage title="Home" subtitle="Your next visit and anything waiting for you" tabs>
         <HomeBody />
       </PortalPage>
     </SignedIn>
