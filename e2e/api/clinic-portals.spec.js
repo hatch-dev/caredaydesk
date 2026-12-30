@@ -176,6 +176,19 @@ test('a lab order from the visit to a reviewed, corrected and shared result, and
   for (const k of ['note', 'reviewNote', 'reason']) expect(report.order).not.toHaveProperty(k);
   expect((await portal.get(P(`/records/documents/${shared.files[0].id}`))).status).toBe(200);
 
+  // The consultation as one printed report; a referral's letter carries it without the clinical notes.
+  ok(await who.owner.post(at(`/visits/${id}/notes`), { complaint: 'Tired for weeks', notes: 'For the clinic only', vitals: { bp: '118/76' }, diagnoses: ['Anaemia'] }));
+  const ref = ok(await who.owner.post(at(`/patients/${patient}/referrals`), { toName: 'Dr Rao', reason: 'Please assess', appointmentId: id }), 201);
+  const sheet = ok(await who.owner.get(at(`/visits/${id}/report`)));
+  expect(sheet).toMatchObject({ complaint: 'Tired for weeks', notes: 'For the clinic only', vitals: [{ label: 'Blood pressure', value: '118/76 mmHg' }], diagnoses: ['Anaemia'], signedOn: null, referrals: [{ number: ref.number }] });
+  expect(sheet.labs[0]).toMatchObject({ name: 'Complete blood count', released: true });
+  const { consultation } = ok(await who.owner.get(at(`/referrals/${ref.id}/letter`)));
+  expect(consultation).toMatchObject({ complaint: 'Tired for weeks', diagnoses: ['Anaemia'] });
+  expect(consultation).not.toHaveProperty('notes');
+  expect((await who.reception.get(at(`/visits/${id}/report`))).status).toBe(403);
+  await q('DELETE FROM referrals WHERE id = $1', [ref.id]);
+  await q("DELETE FROM clinic_counters WHERE clinic_id = $1 AND kind = 'referral'", [c.clinicId]);
+
   // Signing the visit puts the tests on its invoice, once.
   expect(ok(await who.owner.post(at(`/visits/${id}/sign`), { items: [] })).billed).toBe(2);
   const v = ok(await who.reception.get(at(`/visits/${id}`)));

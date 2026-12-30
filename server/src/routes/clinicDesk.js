@@ -15,7 +15,7 @@ import {
   addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, dropHold, holdTime, calendarDay, calendarMonth, calendarWeek, callPatient, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
-  addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, markReady, planStatus, revisePrescription, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
+  addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, markReady, planStatus, revisePrescription, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment, visitReport,
 } from '../services/visits.js';
 
 import { bookUrgent, handleRequest, openRequests, squeezePreview, urgentDesk } from '../services/urgent.js';
@@ -169,6 +169,9 @@ const visit = (path, fn) => router.post(`/visits/:appointmentId${path}`, async (
 });
 router.get('/visits/:appointmentId', async (req, res) => {
   res.json(await getVisit(await fresh(req), req.clinicUser, req.params.appointmentId, clientIp(req)));
+});
+router.get('/visits/:appointmentId/report', async (req, res) => {
+  res.json(await visitReport(await fresh(req), req.clinicUser, req.params.appointmentId, clientIp(req)));
 });
 visit('/check-in', checkIn);
 visit('/notes', saveNotes);

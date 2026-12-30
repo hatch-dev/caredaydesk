@@ -38,9 +38,18 @@ export const doctorWho = (label, head) => ({ label, name: head.practitioner, lin
 /**
  * A prescription or a letter: the clinic at the top with the title and `lines` (number, date) beside it, who it is about
  * and for (`who`: { label, name, lines }), the content, and who signs. `mark` stands out under the title: "Urgent".
+ * `foot` says whose it is at the end of every page, for one that can run over several.
  */
-export function Letterhead({ head, title, mark, lines = [], who = [], children }) {
+export function Letterhead({ head, title, mark, lines = [], who = [], foot, children }) {
   const contact = [head.phone, head.email].filter(Boolean).join(' · ');
+  const sign = (
+    <footer className="ps-sign">
+      <span className="ps-line" />
+      <strong>{head.practitioner}</strong>
+      {head.qualifications && <span>{head.qualifications}</span>}
+      {head.registrationNo && <span>Reg. no. {head.registrationNo}</span>}
+    </footer>
+  );
   return (
     <div className="es ps">
       <header className="es-head">
@@ -59,13 +68,7 @@ export function Letterhead({ head, title, mark, lines = [], who = [], children }
       <div className="es-who">
         {who.filter((w) => w?.name).map((w) => <div key={w.label}><small>{w.label}</small><strong>{w.name}</strong>{w.lines.filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>)}
       </div>
-      {children}
-      <footer className="ps-sign">
-        <span className="ps-line" />
-        <strong>{head.practitioner}</strong>
-        {head.qualifications && <span>{head.qualifications}</span>}
-        {head.registrationNo && <span>Reg. no. {head.registrationNo}</span>}
-      </footer>
+      {foot ? <table className="ps-wrap"><tfoot><tr><td>{foot}</td></tr></tfoot><tbody><tr><td>{children}{sign}</td></tr></tbody></table> : <>{children}{sign}</>}
     </div>
   );
 }
@@ -76,15 +79,15 @@ export function PrintAllergies({ alerts = [] }) {
   return <p className={`ps-allergy${list.length ? ' has' : ''}`}>{list.length ? <><b>Allergies:</b> {list.map((x) => x.replace(/^allerg\w*:?\s*/i, '')).join(', ')}</> : 'No allergies recorded'}</p>;
 }
 
-/** The medicines of a prescription, as a table to read at the pharmacy. `foot` is repeated on every page. */
-export function RxTable({ items, foot }) {
+/** The medicines of a prescription, as a table to read at the pharmacy. `foot` is repeated on every page; `plain`: under a heading of its own. */
+export function RxTable({ items, foot, plain = false }) {
   const some = (k) => items.some((r) => r[k]);
   // A column nobody filled in is left out.
   const cols = [['dose', 'Dose'], ['frequency', 'How often'], ['duration', 'For how long'], ['quantity', 'Quantity']].filter(([k]) => some(k));
   return (
     <>
-      <p className="ps-rx" aria-hidden="true">Rx</p>
-      <table>
+      {!plain && <p className="ps-rx" aria-hidden="true">Rx</p>}
+      <table className="ps-meds">
         <thead><tr><th>#</th><th>Medicine</th>{cols.map(([k, label]) => <th key={k}>{label}</th>)}</tr></thead>
         {foot && <tfoot><tr><td colSpan={cols.length + 2}>{foot}</td></tr></tfoot>}
         <tbody>

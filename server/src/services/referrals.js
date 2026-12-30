@@ -10,6 +10,7 @@ import { notify } from './notifications.js';
 import { letterhead } from './letters.js';
 import { loadPatient, patientCard } from './patients.js';
 import { ownIds } from './ownScope.js';
+import { visitReport } from './visits.js';
 
 const STATUS = { sent: 'Sent', accepted: 'Accepted', declined: 'Declined', completed: 'Completed', cancelled: 'Cancelled' };
 const OPEN = ['sent', 'accepted'];
@@ -53,14 +54,30 @@ export async function listReferrals(clinic, user, q = {}) {
   };
 }
 
+/**
+ * What the consultation a referral comes from found, for its letter: not the clinical notes, which stay inside the
+ * clinic, and nothing from a restricted note or one this person may not read.
+ */
+async function consultationOf(clinic, user, visitId, ip) {
+  const v = visitId && (await query('SELECT appointment_id FROM visits WHERE id = $1', [visitId])).rows[0];
+  if (!v) return null;
+  try {
+    const { complaint, history, vitals, assessment, diagnoses, labs, prescription, restricted } = await visitReport(clinic, user, v.appointment_id, ip);
+    return restricted ? null : { complaint, history, vitals, assessment, diagnoses, labs: labs.filter((x) => x.released), prescription };
+  } catch (err) {
+    if (err instanceof HttpError) return null;
+    throw err;
+  }
+}
+
 /** GET /referrals/:id/letter: what its printed letter needs besides the referral itself. */
-export async function referralLetter(clinic, user, id) {
+export async function referralLetter(clinic, user, id, ip) {
   needClinical(clinic, user);
   const r = isUuid(id) && (await query(`${SELECT} WHERE r.id = $1 AND r.clinic_id = $2`, [id, clinic.id])).rows[0];
   const scope = await scopeOf(user);
   if (!r || (scope && !scope.includes(r.from_user_id) && !scope.includes(r.to_user_id))) throw missing('referral');
   const p = await patientCard(clinic, r.patient_id);
-  return { letterhead: await letterhead(clinic, r.from_user_id), date: whenOf(clinic, r.created_at).date, patient: { name: p.name, patientNo: p.patientNo, gender: p.gender, age: p.age, dateOfBirth: p.dateOfBirth, alerts: p.alerts } };
+  return { letterhead: await letterhead(clinic, r.from_user_id), date: whenOf(clinic, r.created_at).date, patient: { name: p.name, patientNo: p.patientNo, gender: p.gender, age: p.age, dateOfBirth: p.dateOfBirth, alerts: p.alerts }, consultation: await consultationOf(clinic, user, r.visit_id, ip) };
 }
 
 /** GET /patients/:id/referral-form: colleagues to refer to. */

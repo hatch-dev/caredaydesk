@@ -63,15 +63,42 @@
   .ps-allergy { margin: 0 0 16px; padding: 8px 12px; border: 1px solid #e4e7ec; border-radius: 6px; font-size: 12px; color: #4b5565; }
   .ps-allergy.has { border-color: #b42318; font-weight: 600; color: #b42318; }
   .ps-rx { margin: 0 0 6px; font: 700 24px/1 Georgia, "Times New Roman", serif; color: var(--teal); break-after: avoid; }
-  .ps td strong { display: block; font-size: 13.5px; font-weight: 600; color: #1b2430; }
-  .ps td span { display: block; margin-top: 1px; font-size: 11.5px; color: #4b5565; }
+  .ps-meds td strong { display: block; font-size: 13.5px; font-weight: 600; color: #1b2430; }
+  .ps-meds td span { display: block; margin-top: 1px; font-size: 11.5px; color: #4b5565; }
   .ps td { overflow-wrap: anywhere; }
-  .ps tbody td:first-child { width: 1%; overflow-wrap: normal; white-space: nowrap; color: #667085; }
+  .ps-meds tbody td:first-child { width: 1%; overflow-wrap: normal; white-space: nowrap; color: #667085; }
   .ps tfoot { display: table-footer-group; }
   .print-sheet .ps tfoot td { padding: 7px 12px 0; border-bottom: 0; text-align: right; font-size: 11px; color: #667085; }
   .ps-body { margin: 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .print-sheet .ps h2 { margin: 18px 0 4px; font-size: 13px; font-weight: 600; color: var(--teal); break-after: avoid; }
+  .print-sheet .ps h2 { margin: 13px 0 2px; font-size: 13px; font-weight: 600; color: var(--teal); break-after: avoid; }
+  .ps-body + .ps-body { margin-top: 10px; }
+  .print-sheet .ps-wrap > tbody > tr { break-inside: auto; }
+  .print-sheet .ps .ps-wrap > tbody > tr > td { padding: 0; border: 0; }
+  .ps-vitals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; break-inside: avoid; }
+  .ps-vitals div { padding: 5px 10px; border: 1px solid #e4e7ec; border-radius: 6px; }
+  .ps-vitals dt { font-size: 11px; color: #667085; }
+  .ps-vitals dd { margin: 0; font-size: 13px; font-weight: 600; }
+  .ps-found { margin: 0; }
+  .ps-found div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 14px; padding: 4px 0; border-bottom: 1px solid #e4e7ec; break-inside: avoid; }
+  .ps-found dt { color: #667085; }
+  .ps-found dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ps-found dd b { display: block; font-weight: 600; }
+  .ps-labs, .ps-meds { margin-top: 6px; }
+  .print-sheet .ps .ps-labs td { padding: 5px 12px; }
+  .ps-labs .es-stage small { margin-left: 8px; font-size: 11px; font-weight: 400; color: #667085; }
+  .ps-labs td em { margin-left: 8px; font-style: normal; font-size: 11.5px; font-weight: 600; }
+  .ps-labs .lr-out b, .ps-labs .lr-out em { color: #b45309; }
+  .ps-labs .critical b, .ps-labs .critical em { color: #b42318; }
   .ps-sign { display: grid; justify-content: end; margin-top: 64px; font-size: 11.5px; color: #4b5565; break-inside: avoid; }
   .ps-sign strong { font-size: 13px; font-weight: 600; color: #1b2430; }
+  /* One that can run over several pages is set a little tighter, and its signature is never left alone on the last. */
+  .ps-wrap { font-size: 12px; }
+  .ps-wrap .ps-body { font-size: 12px; line-height: 1.5; }
+  .ps-wrap .ps-allergy { margin-bottom: 10px; padding: 5px 12px; }
+  .print-sheet .ps .ps-wrap h2 { margin-top: 10px; font-size: 12.5px; }
+  .print-sheet .ps .ps-wrap th { padding: 6px 12px; }
+  .print-sheet .ps .ps-wrap .ps-meds td { padding: 6px 12px; }
+  .ps-wrap .ps-meds td strong, .ps-wrap .ps-vitals dd { font-size: 12.5px; }
+  .ps-wrap .ps-sign { margin-top: 44px; break-before: avoid; }
   .ps-line { width: 220px; margin-bottom: 7px; border-top: 1px solid #98a2b3; }
 }

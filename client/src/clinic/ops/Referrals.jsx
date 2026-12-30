@@ -6,6 +6,7 @@ import Icon from '../../components/Icon.jsx';
 import PrintSheet, { Letterhead, PrintAllergies, doctorWho, patientWho, printDay } from '../../components/PrintSheet.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
+import { ClinicalDetails } from '../visit/ConsultationSheet.jsx';
 import { Empty, Seg, Toolbar } from '../pageKit.jsx';
 import { Ask, PageHead, Said, useAct, useFilter, useWhen } from './opsKit.jsx';
 
@@ -59,17 +60,19 @@ export function ReferForm({ patient, appointmentId, onClose, onDone }) {
   );
 }
 
-/** The letter for someone outside, on the clinic's letterhead. */
+/** The letter for someone outside, on the clinic's letterhead, with what the consultation it comes from found. */
 function Letter({ r, letter, onDone }) {
   const { letterhead: head, patient: p } = letter;
   return (
     <PrintSheet onDone={onDone}>
       <Letterhead head={head} title="Referral letter" mark={r.urgency === 'urgent' && 'Urgent'} lines={[r.number, printDay(letter.date)]}
-        who={[patientWho(p), { label: 'Referred to', name: r.to, lines: [r.specialty, r.place] }, doctorWho('Referred by', head)]}>
+        who={[patientWho(p), { label: 'Referred to', name: r.to, lines: [r.specialty, r.place] }, doctorWho('Referred by', head)]}
+        foot={[p.name, p.patientNo, r.number].filter(Boolean).join(' · ')}>
         <PrintAllergies alerts={p.alerts} />
         <p className="ps-body">Thank you for seeing {p.name}.</p>
         <h2>Reason for referral</h2>
         <p className="ps-body">{r.reason}</p>
+        {letter.consultation && <ClinicalDetails c={letter.consultation} />}
       </Letterhead>
     </PrintSheet>
   );

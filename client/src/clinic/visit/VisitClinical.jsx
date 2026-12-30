@@ -12,6 +12,7 @@ import { useClinicMeta } from '../ClinicLayout.jsx';
 import PrintSheet from '../../components/PrintSheet.jsx';
 import { LabCard, ReferralsCard, RevisePrescription } from '../ops/CareCards.jsx';
 import { RxStatus } from '../ops/opsKit.jsx';
+import ConsultationSheet from './ConsultationSheet.jsx';
 import Letters from './Letters.jsx';
 import Prescription from './Prescription.jsx';
 
@@ -20,7 +21,8 @@ const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2
 
 /**
  * Saves the draft a few seconds after the last change (V02), quietly: field problems wait for the next Save. Returns
- * a short status line, and `mark()` to call after a manual save so the same text isn't sent again.
+ * a short status line, `mark()` to call after a manual save so the same text isn't sent again, and whether there is
+ * anything not saved yet.
  */
 function useAutosave(appointmentId, path, value, enabled) {
   const { api } = useClinic();
@@ -41,7 +43,7 @@ function useAutosave(appointmentId, path, value, enabled) {
     }, AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [api, appointmentId, path, json, enabled]);
-  return { status, mark: () => { last.current = json; setStatus({ at: new Date() }); } };
+  return { status, unsaved: () => json !== last.current, mark: () => { last.current = json; setStatus({ at: new Date() }); } };
 }
 
 function AutosaveNote({ status }) {
@@ -157,6 +159,8 @@ export function Consultation({ data, done, stepTo }) {
     if (writes) api('/prescribing').then(setHelp, () => {});
   }, [api, writes]);
   const act = useVisitAction(a.id, null);
+  const [report, setReport] = useState(null); // being printed
+  const [printError, setPrintError] = useState(null);
   const locked = !!n?.signedAt || n?.hidden || !can.vitals;
   // Only the vitals changed here are sent: someone else may have recorded the others since this page opened.
   const [touched, setTouched] = useState([]);
@@ -182,6 +186,20 @@ export function Consultation({ data, done, stepTo }) {
     const r = await act.run(how, '/notes', { ...body, next: how === 'next', skipPlan: how === 'skip', sign: how === 'sign' });
     if (r) auto.mark();
     if (r) await done(how === 'save' ? 'Draft saved.' : how === 'sign' ? 'Note signed and locked. Later changes are added as addenda.' : null, how === 'next' ? 3 : how === 'skip' ? 4 : null);
+  };
+
+  /** The report is made from what is saved, so what was just typed is saved first. */
+  const print = async () => {
+    setPrintError(null);
+    if (!locked && auto.unsaved()) {
+      if (!(await act.run('print', '/notes', body))) return;
+      auto.mark();
+    }
+    try {
+      setReport(await api(`/visits/${a.id}/report`));
+    } catch (err) {
+      setPrintError(err);
+    }
   };
 
   const pick = (q) => (o) => setIn('assessment', q.key, f.assessment[q.key] === o ? '' : o);
@@ -371,6 +389,9 @@ export function Consultation({ data, done, stepTo }) {
           ))}
       </form>
       <div className="desk-col">
+        {data.visit && !n?.hidden && <button type="button" className="btn block" disabled={!!act.busy || !!report} onClick={print}><Icon name="file" size={16} /> Print consultation</button>}
+        <Failure failure={printError} />
+        {report && <ConsultationSheet report={report} onDone={() => setReport(null)} />}
         <Addenda data={data} />
         <SignedRx data={data} done={done} />
         {data.visit && meta.modules?.lab !== false && <LabCard patient={data.patient} appointmentId={a.id} canOrder={can.write} />}

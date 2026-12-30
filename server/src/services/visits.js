@@ -24,7 +24,7 @@ import { packForm, restrictedByDefault } from '../specialtyPacks.js';
 import { measurementsOf } from './measurements.js';
 import { moduleOn } from '../lib/records.js';
 import { billCharges, openCharges } from './charges.js';
-import { listOrders } from './lab.js';
+import { listOrders, visitLabs } from './lab.js';
 import { notify } from './notifications.js';
 import { invoiceIssued, patientArrived, paymentReceived, readyToBill, recordShared } from './notifyEvents.js';
 import { ROUTES, activeRx, checkRx, listPrescriptions, recordPrescription, retirePrescription } from './pharmacy.js';
@@ -358,6 +358,68 @@ export async function approveDiscount(t, { clinic, user }, pct, approval) {
   return approver;
 }
 
+/** Medical history from the record, to start a note with: the last signed history, and the medical alerts. */
+async function historyFromRecord(clinic, user, a, v, can, patient) {
+  const last = (await query(
+    `SELECT v.history, v.restricted, v.author_id FROM visits v JOIN appointments a ON a.id = v.appointment_id
+      WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.id <> $3 AND v.signed_at IS NOT NULL AND coalesce(v.history, '') <> '' ORDER BY a.starts_at DESC LIMIT 1`,
+    [clinic.id, a.patient_id, v.id],
+  )).rows[0];
+  const prior = last ? notesJson(last, can, user).history : null;
+  return [prior, patient.alerts?.length ? `Alerts: ${patient.alerts.join(', ')}` : ''].filter(Boolean).join('\n') || null;
+}
+
+const VITAL_LABELS = {
+  bp: ['Blood pressure', ' mmHg'], pulse: ['Pulse', ' bpm'], temp: ['Temperature', '°'], weight: ['Weight', ' kg'], height: ['Height', ' cm'],
+  spo2: ['Oxygen', '%'], resp: ['Breathing', ' /min'], glucose: ['Glucose', ' mg/dL'], pain: ['Pain', ' / 10'],
+};
+/**
+ * GET /visits/:id/report: the consultation as it is saved, to print. Those who can't read the note don't get it. A
+ * referral letter carries the same (referrals.js), without the clinical notes, which stay inside the clinic.
+ */
+export async function visitReport(clinic, user, id, ip) {
+  const a = await loadAppointment(clinic, id);
+  const can = await accessOf(clinic, user, a);
+  if (!can.clinicalView) throw deny('clinical notes');
+  const v = needVisit((await query('SELECT * FROM visits WHERE appointment_id = $1', [a.id])).rows[0]);
+  const n = notesJson(v, can, user, a.specialty);
+  if (n.hidden) throw new HttpError(403, 'RESTRICTED', 'This note is restricted to its author.');
+  const [patient, head, labs, rx, referrals, addenda] = await Promise.all([
+    patientCard(clinic, a.patient_id),
+    letterhead(clinic, a.practitioner_id),
+    visitLabs(v.id),
+    query(`SELECT x.status, i.medicine, i.dose, i.route, i.frequency, i.duration, i.quantity::float AS quantity, i.instructions FROM prescriptions x LEFT JOIN prescription_items i ON i.prescription_id = x.id WHERE x.visit_id = $1 ORDER BY i.sort`, [v.id]),
+    query(`SELECT number, to_name, to_place, specialty, urgency, reason FROM referrals WHERE visit_id = $1 AND status NOT IN ('cancelled', 'declined') ORDER BY created_at`, [v.id]),
+    query('SELECT d.body, d.created_at, coalesce(u.display_name, u.name) AS by_name FROM visit_addenda d LEFT JOIN clinic_users u ON u.id = d.author_id WHERE d.visit_id = $1 ORDER BY d.created_at', [v.id]),
+  ]);
+  if (!can.treating) await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.viewed_not_treating', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
+  // The allergies stand on their own at the top: the line made from them isn't repeated in the history.
+  const onlyAllergies = patient.alerts.every((x) => /^allerg/i.test(x));
+  const history = n.history || (n.signedAt ? '' : await historyFromRecord(clinic, user, a, v, can, patient)) || '';
+  const valueOf = (f) => {
+    const x = n.assessment[f.key];
+    if (Array.isArray(x)) return x.join(', ');
+    if (!x) return '';
+    if (f.type === 'date') return new Date(`${x}T00:00:00Z`).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+    if (/^\d+ to \d+$/.test(f.unit ?? '')) return `${x} (${f.unit})`; // a scale, not a unit
+    return [x, f.unit ?? (f.calc && f.calc !== 'bmi' ? 'weeks' : '')].filter(Boolean).join(' ');
+  };
+  const w = whenOf(clinic, a.starts_at);
+  return {
+    letterhead: head,
+    patient: { name: patient.name, patientNo: patient.patientNo, gender: patient.gender, age: patient.age, dateOfBirth: patient.dateOfBirth, alerts: patient.alerts },
+    ref: a.ref, date: w.date, time: w.time, service: a.service, signedOn: n.signedAt ? whenOf(clinic, n.signedAt).date : null, restricted: n.restricted,
+    complaint: n.complaint ?? '', history: history.split('\n').filter((l) => !(onlyAllergies && l.startsWith('Alerts: '))).join('\n').trim(),
+    vitals: Object.entries(VITAL_LABELS).filter(([k]) => n.vitals[k]).map(([k, [label, unit]]) => ({ label, value: `${n.vitals[k]}${unit}` })),
+    assessment: assessmentOf(a.specialty, v.assessment).fields.map((f) => ({ label: f.label, value: valueOf(f) })).filter((x) => x.value),
+    diagnoses: n.diagnoses, notes: n.notes ?? '', labs,
+    // Once signed, the prescription in force: one replaced or cancelled is never shown as what to take.
+    prescription: rx.rows.length ? rx.rows.filter((x) => x.status === 'active' && x.medicine).map(({ status, ...x }) => x) : n.prescription,
+    referrals: referrals.rows.map((r) => ({ number: r.number, to: r.to_name, place: r.to_place, specialty: r.specialty, urgent: r.urgency === 'urgent', reason: r.reason })),
+    addenda: addenda.rows.map((d) => ({ text: d.body, by: d.by_name, date: whenOf(clinic, d.created_at).date })),
+  };
+}
+
 /** Everything the visit screens show. */
 export async function getVisit(clinic, user, id, ip) {
   const a = await loadAppointment(clinic, id);
@@ -426,17 +488,7 @@ export async function getVisit(clinic, user, id, ip) {
       .rows.map((s) => ({ id: s.id, name: s.name, price: s.price == null ? 0 : Number(s.price), specialty: s.specialty }));
   }
   if (can.clinicalView) {
-    // Medical history from the record, to start the note with: the last signed history, and the medical alerts.
-    if (v && !v.signed_at && !v.notes_signed_at && !String(v.history ?? '').trim()) {
-      const last = (await query(
-        `SELECT v.history, v.restricted, v.author_id FROM visits v JOIN appointments a ON a.id = v.appointment_id
-          WHERE v.clinic_id = $1 AND v.patient_id = $2 AND v.id <> $3 AND v.signed_at IS NOT NULL AND coalesce(v.history, '') <> '' ORDER BY a.starts_at DESC LIMIT 1`,
-        [clinic.id, a.patient_id, v.id],
-      )).rows[0];
-      const prior = last ? notesJson(last, can, user).history : null;
-      const alerts = patient.alerts?.length ? `Alerts: ${patient.alerts.join(', ')}` : '';
-      out.historyFromRecord = [prior, alerts].filter(Boolean).join('\n') || null;
-    }
+    if (v && !v.signed_at && !v.notes_signed_at && !String(v.history ?? '').trim()) out.historyFromRecord = await historyFromRecord(clinic, user, a, v, can, patient);
     if (v) {
       out.attachments = await listDocuments(clinic, user, a.patient_id, { visitId: v.id });
       out.addenda = (await query(

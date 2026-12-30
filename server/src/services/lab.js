@@ -643,6 +643,20 @@ export async function labCounts(clinic, user) {
   return { ...counts, urgent: r.urgent, releasedToday: r.released_today };
 }
 
+/** The tests ordered in a visit, for its printed report: the results of those released, only the name of the others. */
+export async function visitLabs(visitId) {
+  const { rows } = await query(
+    `SELECT i.*, o.number, o.status FROM lab_order_items i JOIN lab_orders o ON o.id = i.order_id WHERE o.visit_id = $1 AND o.status NOT IN ('rejected', 'cancelled') ORDER BY o.created_at, i.sort`, [visitId],
+  );
+  return rows.map((i) => {
+    const released = i.status === 'released';
+    return {
+      id: i.id, name: i.name, number: i.number, released, comment: released ? i.comment ?? '' : '',
+      components: released ? i.components.filter((c) => i.results?.[c.key]?.value).map((c) => ({ key: c.key, name: c.name, unit: c.unit, range: rangeOf(c), value: i.results[c.key].value, flag: i.results[c.key].flag ?? null, flagLabel: FLAGS[i.results[c.key].flag] ?? null })) : [],
+    };
+  });
+}
+
 /** The report a patient prints of results shared with them: what the clinic's own copy shows, and nothing else. The caller has checked it is theirs. */
 export async function patientReport(id) {
   const o = (await query(`${ORDER_SELECT} WHERE o.id = $1 AND o.shared_at IS NOT NULL AND o.status = 'released'`, [id])).rows[0];

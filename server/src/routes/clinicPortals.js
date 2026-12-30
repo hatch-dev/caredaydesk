@@ -99,7 +99,7 @@ get('/finance/summary', (c, req) => financeSummary(c.clinic, c.user, req.query))
 
 // ---------------------------------------------------------------- referrals
 get('/referrals', (c, req) => listReferrals(c.clinic, c.user, req.query));
-get('/referrals/:referralId/letter', (c, req) => referralLetter(c.clinic, c.user, req.params.referralId));
+get('/referrals/:referralId/letter', (c, req) => referralLetter(c.clinic, c.user, req.params.referralId, c.ip));
 get('/patients/:patientId/referral-form', (c, req) => referralForm(c.clinic, c.user, req.params.patientId));
 send('post', '/patients/:patientId/referrals', (c, req) => createReferral(c, req.params.patientId, req.body), 201);
 send('post', '/referrals/:referralId/act', (c, req) => actOnReferral(c, req.params.referralId, req.body));
