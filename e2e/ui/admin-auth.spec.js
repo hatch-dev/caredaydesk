@@ -204,7 +204,7 @@ test.describe('returning admin', () => {
     const outbox = watchOutbox();
     await page.locator('#email').fill(ADMIN.email);
     await page.getByRole('button', { name: /Send reset link/ }).click();
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Reset link requested' })).toBeVisible();
     await expect.poll(() => outbox.to(ADMIN.email).length).toBe(1);
     const link = resetLinkIn(outbox.to(ADMIN.email)[0]);
 

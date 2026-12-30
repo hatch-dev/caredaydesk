@@ -26,14 +26,14 @@ export default function ForgotPassword() {
   if (sent) {
     return (
       <AuthPage>
-        <AuthHeader icon="mail" tone="success" title="Check your email">
-          If <b>{email}</b> belongs to a platform admin, we've sent a link to reset your password. It works for 1 hour.
+        <AuthHeader icon="mail" title="Reset link requested">
+          If an admin account exists for <b>{email}</b>, a reset link will arrive in a few minutes. It works for 1 hour.
         </AuthHeader>
         <Link to="/sign-in" className="btn primary auth-submit">
           <Icon name="arrowLeft" /> Back to sign-in
         </Link>
         <p className="auth-muted-note center">
-          Didn't get it? Check your spam folder or{' '}
+          Nothing arrived? Check the address you typed and your spam folder, or{' '}
           <button type="button" className="auth-link" onClick={submit} disabled={busy}>
             {busy ? 'sending…' : 'send it again'}
           </button>
