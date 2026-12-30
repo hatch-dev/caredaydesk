@@ -73,3 +73,10 @@ export async function removeClinics(slugs) {
   await q('DELETE FROM patient_accounts WHERE id IN (SELECT p.account_id FROM patients p JOIN clinics c ON c.id = p.clinic_id WHERE c.slug = ANY($1))', [slugs]);
   await q('DELETE FROM clinics WHERE slug = ANY($1)', [slugs]);
 }
+
+/** A staff mobile nobody else has, each time it is spread: two people of a clinic can’t share a number. */
+let mobiles = 0;
+export const STAFF_MOBILE = {
+  get mobile() { return `+91 98459 ${String(++mobiles).padStart(5, '0')}`; },
+  mobileCountry: 'IN',
+};

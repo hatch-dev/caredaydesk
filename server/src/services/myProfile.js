@@ -8,6 +8,7 @@ import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { strongPassword } from '../lib/passwords.js';
 import { checkOwnerMobile } from './clinicSetup.js';
+import { digits, refuseStaffMobile } from './contacts.js';
 import { deviceOf } from './staff.js';
 
 const PHONE_CHARS = /^\+[\d\s().-]+$/;
@@ -35,7 +36,11 @@ export async function saveMyMobile(ctx, body) {
   else if (!PHONE_CHARS.test(v.mobile)) fields.mobile = 'Use digits, spaces, brackets and dashes only';
   else checkOwnerMobile(v, fields);
   if (fields.mobile) throw validationError(fields);
-  const { rowCount } = await query('UPDATE clinic_users SET mobile = $3 WHERE id = $1 AND clinic_id = $2 AND mobile IS DISTINCT FROM $3', [ctx.user.id, ctx.clinic.id, v.mobile]);
+  const rowCount = await tx(async (t) => {
+    const was = (await t.query('SELECT mobile FROM clinic_users WHERE id = $1 AND clinic_id = $2', [ctx.user.id, ctx.clinic.id])).rows[0]?.mobile;
+    if (digits(was) !== digits(v.mobile)) await refuseStaffMobile(t, ctx.clinic.id, v.mobile, ctx.user.id, { own: true });
+    return (await t.query('UPDATE clinic_users SET mobile = $3 WHERE id = $1 AND clinic_id = $2 AND mobile IS DISTINCT FROM $3', [ctx.user.id, ctx.clinic.id, v.mobile])).rowCount;
+  });
   if (rowCount) await audit({ actorType: 'clinic_user', actorId: ctx.user.id, action: 'staff.own_mobile', clinicId: ctx.clinic.id, targetType: 'clinic_user', targetId: ctx.user.id, ip: ctx.ip });
   return myProfile(ctx);
 }

@@ -3,7 +3,7 @@
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
-import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { OWNER_PASSWORD, STAFF_MOBILE as MOBILE, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { timeStep, totpAt, wrongCode } from '../support/totp.js';
 import { AdminClient } from '../support/client.js';
 import { ADMIN, E2E } from '../support/env.js';
@@ -46,7 +46,6 @@ async function signInAs(client, email, password, userId, secret) {
 }
 const signInOwner = (client) => signInAs(client, C.ownerEmail, OWNER_PASSWORD, c.ownerId, c.secret);
 
-const MOBILE = { mobile: '+91 98450 12345', mobileCountry: 'IN' };
 
 /** Invites through the API and returns the new person's id. */
 async function invite(owner, body) {
@@ -104,12 +103,17 @@ test('inviting: the details are checked, the email must be free, and each role n
   expect(await taken(ADMIN.email)).toBe('This email belongs to a CareDayDesk admin. Use a different email.');
   expect((await check({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobile: '98450' })).error.fields.mobile).toBe('Include the country code, starting with +');
   expect((await check({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobile: '+91 98450 1234', mobileCountry: 'IN' })).error.fields.mobile).toMatch(/digits|valid/);
-  expect((await check({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobile: '+91 98450 12345', mobileCountry: 'IN' })).status).toBe(200);
+  // One mobile per person: the owner's is taken, however it is typed.
+  for (const mobile of ['+91 98450 12345', '+919845012345']) {
+    expect((await check({ ...{ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobileCountry: 'IN' }, mobile })).error.fields).toEqual({ mobile: 'Dr QA Owner already uses this mobile here.' });
+  }
+  expect((await owner.post(at('/staff'), { name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobile: '+91 98450 12345', mobileCountry: 'IN' })).status).toBe(422);
+  expect((await check({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', mobile: '+91 98450 12346', mobileCountry: 'IN' })).status).toBe(200);
 
   const outbox = watchOutbox();
-  const res = await owner.post(at('/staff'), { name: 'Anita R', email: 'QA-Staff-Anita@example.test', role: 'reception', mobile: '+91 98450 12345', mobileCountry: 'IN' });
+  const res = await owner.post(at('/staff'), { name: 'Anita R', email: 'QA-Staff-Anita@example.test', role: 'reception', mobile: '+91 98450 12346', mobileCountry: 'IN' });
   expect(res.status).toBe(201);
-  expect(res.json.staff).toMatchObject({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', status: 'invited', mobile: '+91 98450 12345' });
+  expect(res.json.staff).toMatchObject({ name: 'Anita R', email: 'qa-staff-anita@example.test', role: 'reception', status: 'invited', mobile: '+91 98450 12346' });
   expect(res.json.invite).toMatchObject({ status: 'logged', email: 'logged' });
   expect(res.json.invite).toMatchObject({ sms: 'logged' });
   expect(res.json.invite.link, 'people who manage staff can copy the link').toMatch(/\/invite\/[\w-]{20,}$/);

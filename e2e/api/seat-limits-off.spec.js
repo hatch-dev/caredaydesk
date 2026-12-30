@@ -3,7 +3,7 @@
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
-import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { OWNER_PASSWORD, STAFF_MOBILE as MOBILE, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E, SERVER_ENV } from '../support/env.js';
 import { q } from '../support/db.js';
@@ -13,7 +13,6 @@ freshApiServerPerFile();
 // Free plan: 4 practitioner seats and 1 staff login, which this clinic goes past.
 const C = { name: 'QA No Seat Limits', slug: 'qa-e2e-no-seats', ownerEmail: 'qa-noseats-owner@example.test' };
 const at = (path) => `/api/clinic/${C.slug}${path}`;
-const MOBILE = { mobile: '+91 98450 12345', mobileCountry: 'IN' };
 let adminSecret;
 let c;
 

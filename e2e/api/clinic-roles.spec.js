@@ -4,7 +4,7 @@
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
-import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { OWNER_PASSWORD, STAFF_MOBILE as MOBILE, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
 
@@ -12,7 +12,6 @@ freshApiServerPerFile();
 
 const C = { name: 'QA Roles Clinic', slug: 'qa-e2e-roles', ownerEmail: 'qa-roles-owner@example.test' };
 const PASSWORD = 'Roles-Desk-2026!';
-const MOBILE = { mobile: '+91 98450 12345', mobileCountry: 'IN' };
 let adminSecret;
 let c;
 

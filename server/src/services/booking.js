@@ -20,6 +20,7 @@ import { chargeMissed } from './invoices.js';
 import { onlinePaymentsOn } from './clinicPayments.js';
 import { formsDueFor } from './clinicForms.js';
 import { queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
+import { OWN_EMAIL, OWN_MOBILE, lockContacts, newContact, refusePortalContact } from './contacts.js';
 import { bookedOnline, paymentReceived, waitlistJoined } from './notifyEvents.js';
 import { checkBookingCode, emailVerified, sendBookingCode } from './bookingEmail.js';
 import { addFamily, createAccountForBooking, emailOf, parsePerson, requireNewEmail, saveSelf, sendWelcome } from './patientAccount.js';
@@ -303,12 +304,23 @@ export async function saveDetails(id, token, account, body, ctx = {}) {
     if (fresh.status === 'confirmed') return { a: fresh, clinic, already: true };
     if (!liveHold(fresh)) throw new HttpError(409, 'HOLD_EXPIRED', 'Your hold on this time ended. Pick a time again.');
     await stillOffered(t, clinic, fresh);
+    // Before the account is made, as the desk does it: the two never wait for each other.
+    await lockContacts(t, clinic.id);
     if (guest) {
       const v = parsePerson(body?.details ?? {});
       made = await createAccountForBooking(t, { email, mobile: v.mobile }, ctx);
       account = made.account;
     }
+    const patientOf = async (where, value) => (await t.query(
+      `SELECT p.id, ${OWN_MOBILE} AS mobile, ${OWN_EMAIL} AS email, EXISTS (SELECT 1 FROM clinic_patients cp WHERE cp.patient_id = p.id AND cp.clinic_id = $2) AS here
+         FROM patients p JOIN patient_accounts acc ON acc.id = p.account_id WHERE p.account_id = $1 AND p.removed_at IS NULL AND ${where}`,
+      value ? [account.id, clinic.id, value] : [account.id, clinic.id],
+    )).rows[0];
+    const was = body?.newMember ? null : forSelf ? await patientOf(`p.relation = 'self'`) : await patientOf('p.id::text = $3', String(body.patientId));
     const patientId = await patientFor(t, account, body);
+    // A mobile or email another patient of this clinic has isn't taken twice. Someone who is a patient here already is
+    // asked only about what they changed; anyone else is new to this clinic. A first booking has confirmed its email.
+    await refusePortalContact(t, [clinic.id], newContact(await patientOf('p.id = $3', patientId), was?.here ? was : null), { accountId: account.id, signedIn: !guest, phone: clinic.phone });
     // What the form says about the person booked for, a family member just added included.
     const intake = { allergies: String(person.allergies ?? '').trim().slice(0, 300), conditions: String(person.conditions ?? '').trim().slice(0, 500) };
     const reminders = { whatsapp: !!body?.reminders?.whatsapp, sms: !!body?.reminders?.sms };

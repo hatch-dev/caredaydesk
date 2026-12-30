@@ -5,7 +5,7 @@
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
-import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { OWNER_PASSWORD, STAFF_MOBILE as MOBILE, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
 import { makeBookable } from '../support/portal.js';
@@ -14,7 +14,6 @@ freshApiServerPerFile();
 
 const C = { name: 'QA Leave Clinic', slug: 'qa-e2e-leave', ownerEmail: 'qa-leave-owner@example.test' };
 const PASSWORD = 'Leave-Desk-2026!';
-const MOBILE = { mobile: '+91 98450 12345', mobileCountry: 'IN' };
 const at = (path) => `/api/clinic/${C.slug}${path}`;
 const todayIn = (tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

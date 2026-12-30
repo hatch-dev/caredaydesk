@@ -4,7 +4,7 @@
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { q, resetAuthState } from '../support/db.js';
 import { enrollAdmin, signIn } from '../support/flows.js';
-import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { OWNER_PASSWORD, STAFF_MOBILE as MOBILE, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { makeBookable } from '../support/portal.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
@@ -15,7 +15,6 @@ freshApiServerPerFile();
 const C = { name: 'QA Staff Scope', slug: 'qa-e2e-staff-scope', ownerEmail: 'qa-scope-owner@example.test' };
 const at = (path) => `/api/clinic/${C.slug}${path}`;
 const PASSWORD = 'Scope-Desk-2026!';
-const MOBILE = { mobile: '+91 98450 12345', mobileCountry: 'IN' };
 const HOURS = { mon: [{ from: '09:00', to: '13:00' }], tue: [{ from: '09:00', to: '13:00' }], wed: [{ from: '09:00', to: '13:00' }], thu: [{ from: '09:00', to: '13:00' }], fri: [{ from: '09:00', to: '13:00' }], sat: [], sun: [] };
 let adminSecret;
 let c;

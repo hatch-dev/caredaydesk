@@ -11,6 +11,7 @@ import { HttpError, validationError } from '../lib/http.js';
 import { renderEmail } from '../lib/emailTemplate.js';
 import { sendEmail } from '../lib/messaging.js';
 import { checkPhone } from '../lib/phone.js';
+import { clinicsOfPatient, newContact, refusePortalContact } from './contacts.js';
 import { PATIENT_SESSION_DAYS } from '../middleware/patientAuth.js';
 
 const MAX_FAILED = 5;
@@ -427,10 +428,15 @@ export async function saveSelf(account, body, db = { query }, ip = null) {
     if (!(await verifyPassword(String(body.currentPassword), account.password_hash))) throw validationError({ currentPassword: 'That isn’t your password' });
   }
   const values = [v.name, v.dateOfBirth || null, v.gender || null, v.address || null, v.allergies || null, v.conditions || null];
-  const existing = (await db.query(`SELECT id, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
+  const existing = (await db.query(`SELECT id, mobile, to_char(date_of_birth, 'YYYY-MM-DD') AS dob FROM patients WHERE account_id = $1 AND relation = 'self'`, [account.id])).rows[0];
   // PP-10: a minor is on their parent's or guardian's account.
   if (age(v.dateOfBirth) < 18 && existing?.dob !== v.dateOfBirth) {
     throw validationError({ dateOfBirth: 'The account holder must be 18 or over. Ask a parent or guardian to book, with you as their family member' });
+  }
+  // On the Profile page, against the other patients of each clinic they go to; a booking checks its own clinic.
+  if (existing && ip) {
+    const was = { mobile: existing.mobile ?? account.mobile, email: account.email };
+    await refusePortalContact(db, await clinicsOfPatient(existing.id, db), newContact({ mobile: v.mobile ?? was.mobile, email: body?.email !== undefined ? email : was.email }, was), { accountId: account.id, signedIn: true });
   }
   const row = existing
     ? (await db.query(
@@ -488,8 +494,9 @@ async function ownFamily(account, id) {
 }
 
 export async function updateFamily(account, id, body, ip = null) {
-  await ownFamily(account, id);
+  const was = await ownFamily(account, id);
   const v = parsePerson(body, true);
+  await refusePortalContact({ query }, await clinicsOfPatient(id), newContact({ mobile: v.mobile ?? was.mobile }, { mobile: was.mobile }), { accountId: account.id, signedIn: true });
   const guardian = await guardianOf({ query }, account, v);
   const row = (
     await query(

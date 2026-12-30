@@ -111,6 +111,27 @@ test('the desk: a no-show undone the same day, and today opened again after clos
   expect((await one('SELECT count(*)::int AS n FROM clinic_day_closes WHERE clinic_id = $1', [c.clinicId])).n).toBe(0);
 });
 
+test('a mobile another patient of the clinic has can’t be booked with, nor put on a profile; nobody is named', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  expect((await desk.post(at('/patients'), { name: 'Nisha Rao', dateOfBirth: '1991-01-01', gender: 'Female', mobile: '98450 13088', email: 'p9845013088@example.test' })).status).toBe(201);
+  const priya = await newClient();
+  await signInPatient(priya, TYPED);
+  const details = { name: 'Priya Sharma', dateOfBirth: '1990-05-14', gender: 'Female', mobile: '+919845013088' };
+  const slot = await freeTime(priya, C.slug, svc.plain.id);
+  const h = await hold(priya, C.slug, { serviceId: svc.plain.id, practitionerId: 'any', ...slot });
+  const send = (body) => priya.post(P(`/holds/${h.hold.id}/details`), { agree: true, reason: 'Check-up', ...body }, { headers: h.headers });
+  const refused = await send({ details });
+  expect(refused.status).toBe(422);
+  expect(Object.keys(refused.json.error.fields)).toEqual(['mobile']);
+  expect(refused.json.error.fields.mobile).toMatch(/^We can’t use this number\. Use another one, or call the clinic/);
+  expect(JSON.stringify(refused.json)).not.toContain('Nisha');
+  // Their own number is fine, also for a family member on the same account.
+  expect((await send({ newMember: { ...details, name: 'Aarav Sharma', dateOfBirth: '2018-03-03', gender: 'Male', relation: 'child', mobile: TYPED } })).status).toBe(200);
+  await book(priya);
+  expect((await priya.put(P('/me'), details)).error.fields.mobile).toMatch(/^We can’t use this number/);
+  expect((await priya.put(P('/me'), { ...details, mobile: TYPED })).status).toBe(200);
+});
+
 test('the registration link: a known patient’s new allergies reach the record, one alert each, without repeats', async ({ newClient }) => {
   const desk = await owner(newClient);
   const p = await desk.post(at('/patients'), { name: 'Meera Rao', dateOfBirth: '1988-08-08', gender: 'Female', mobile: '98450 13077', email: 'p9845013077@example.test', alerts: [{ kind: 'allergy', text: 'Penicillin' }] });

@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { query, tx } from '../db.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
+import { digits, refuseStaffMobile } from './contacts.js';
 import { listStates } from './geo.js';
 import { regionFor } from './region.js';
 import { checkAddress, checkOwnerMobile, checkTax, defaultModules, getPlan, schemas, stateFor } from './clinicSetup.js';
@@ -195,6 +196,7 @@ export async function updateClinicSection(clinic, section, body, admin, { ip }) 
       }
     }
     write = async (t) => {
+      if (digits(value.mobile) !== digits(before.mobile)) await refuseStaffMobile(t, c.id, value.mobile, owner.id);
       await t.query(
         `UPDATE clinic_users SET name = $2, email = $3, mobile = $4, is_practitioner = $5, practitioner_type = $6, specialty = $7,
                 display_name = COALESCE(display_name, CASE WHEN $5 THEN $2 END) WHERE id = $1`,

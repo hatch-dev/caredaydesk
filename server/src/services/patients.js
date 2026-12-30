@@ -17,6 +17,7 @@ import { patientBalance } from './billing.js';
 import { patientMessages } from './messages.js';
 import { ownIds } from './ownScope.js';
 import { measurementsOf } from './measurements.js';
+import { OWN_EMAIL, OWN_MOBILE, digits, lockContacts, newContact, patientsWithContact } from './contacts.js';
 import { closeAccountAtDesk, createAccountAtDesk, sendWelcome, signInEmailProblem, updateAccountAtDesk } from './patientAccount.js';
 
 export const RELATIONS = [
@@ -34,7 +35,6 @@ export const ALERT_KINDS = [
 export const GENDERS = ['Female', 'Male'];
 export const LANGUAGES = ['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Arabic', 'Other'];
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
-const digits = (s) => String(s ?? '').replace(/\D/g, '');
 
 // ---------------------------------------------------------------- who may see whom
 /** patients.view: 'all', 'own' (patients with an appointment with them) or 'none'. */
@@ -254,29 +254,12 @@ function nameAndGender(b) {
   return fields;
 }
 
-// A patient's own contact: on the record, or on the account when they are its holder (not a family member on it).
-const OWN_MOBILE = `coalesce(p.mobile, CASE WHEN p.relation = 'self' THEN acc.mobile END)`;
-const OWN_EMAIL = `coalesce(p.email, CASE WHEN p.relation = 'self' THEN acc.email END)`;
-
 /**
  * An email and a mobile belong to one patient of the clinic: 409 CONTACT_TAKEN, naming who has it. On an edit (`before`)
  * only what is being changed is checked, so older records that share a number can still be saved.
  */
 async function refuseTakenContact(db, clinic, v, { id = null, before = null } = {}) {
-  const mobile = digits(v.mobile) !== digits(before?.mobile) ? digits(v.mobile) : '';
-  const email = v.email !== String(before?.email ?? '').toLowerCase() ? v.email : '';
-  if (!mobile && !email) return;
-  const { rows } = await db.query(
-    `SELECT x.*, g.name AS guardian_name, g.patient_no AS guardian_no FROM (
-       SELECT p.id, p.name, p.patient_no, p.guardian_id, cp.created_at,
-              $2 <> '' AND regexp_replace(coalesce(${OWN_MOBILE}, ''), '\\D', '', 'g') = $2 AS same_mobile,
-              $3 <> '' AND lower(coalesce(${OWN_EMAIL}, '')) = $3 AS same_email
-         FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
-         LEFT JOIN patient_accounts acc ON acc.id = p.account_id AND acc.closed_at IS NULL
-        WHERE cp.clinic_id = $1 AND p.removed_at IS NULL AND ($4::uuid IS NULL OR p.id <> $4)
-     ) x LEFT JOIN patients g ON g.id = x.guardian_id WHERE x.same_mobile OR x.same_email ORDER BY x.created_at LIMIT 5`,
-    [clinic.id, mobile, email, id],
-  );
+  const rows = await patientsWithContact(db, [clinic.id], newContact(v, before), { patientId: id });
   if (!rows.length) return;
   const fields = {};
   for (const [k, same] of [['mobile', 'same_mobile'], ['email', 'same_email']]) {
@@ -291,8 +274,6 @@ async function refuseTakenContact(db, clinic, v, { id = null, before = null } = 
     })),
   });
 }
-/** One registration or change of contact at a time per clinic, so two people saving at once can't both use a number. */
-const lockContacts = (t, clinic) => t.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`patient-contacts:${clinic.id}`]);
 
 async function checkPatient(clinic, user, body, { id = null, needsEmail = false } = {}) {
   const first = nameAndGender(body ?? {});
@@ -402,7 +383,7 @@ export async function registerPatient({ clinic, user, ip }, body) {
     if (dup.length) throw new HttpError(409, 'POSSIBLE_DUPLICATE', 'This may be a patient the clinic already has.', { candidates: dup });
   }
   const { id, made } = await tx(async (t) => {
-    await lockContacts(t, clinic);
+    await lockContacts(t, clinic.id);
     await refuseTakenContact(t, clinic, v);
     const made = v.guardianId ? null : await createAccountAtDesk(t, { email: v.email, mobile: v.mobile, prefs: v.prefs, clinicId: clinic.id });
     // With an account the email is the account's, so a change the patient makes in the portal shows here too.
@@ -457,7 +438,7 @@ export async function updatePatient({ clinic, user, ip }, id, body) {
   let closed = false;
   if (list.length || (v.privacyAccepted && !(await privacySigned(clinic, id)))) {
     await tx(async (t) => {
-      await lockContacts(t, clinic);
+      await lockContacts(t, clinic.id);
       await refuseTakenContact(t, clinic, v, { id, before });
       if (r.desk_managed && v.guardianId) {
         // Now someone's family member, who has no sign-in of their own.

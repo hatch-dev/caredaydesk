@@ -15,6 +15,7 @@ import { config, uploadUrl } from '../config.js';
 import { verifyTotp } from '../lib/totp.js';
 import { loadRole, managesClinic, require2faOf, roleLabelOf, roleOptions } from './roles.js';
 import { checkOwnerMobile } from './clinicSetup.js';
+import { refuseStaffMobile, staffMobileTaken, staffWithMobile } from './contacts.js';
 import { sendOwnerInvite } from './invites.js';
 import { sendClinicPasswordReset } from './clinicPasswordReset.js';
 import { DAYS, DAY_LABEL, TIME, minutes } from './clinicWorkspace.js';
@@ -176,6 +177,8 @@ export async function checkDetails(clinic, body, viewer) {
     if (!v.mobile.trim().startsWith('+')) fields.mobile ??= 'Include the country code, starting with +';
     else if (!PHONE_CHARS.test(v.mobile.trim())) fields.mobile ??= 'Use digits, spaces, brackets and dashes only';
     else if (!fields.mobile) checkOwnerMobile(v, fields);
+    const who = fields.mobile ? null : await staffWithMobile({ query }, clinic.id, v.mobile);
+    if (who) fields.mobile = staffMobileTaken(who);
   }
   if (!fields.email && typeof v.email === 'string') {
     const problem = await emailProblem(clinic, v.email);
@@ -272,6 +275,7 @@ export async function inviteStaff(ctx, body) {
   const assists = d.role === 'nurse' ? await checkAssists(clinic, body) : [];
   const created = await tx(async (t) => {
     await checkSeat(t, clinic.id, isPractitioner);
+    await refuseStaffMobile(t, clinic.id, d.mobile);
     const row = (
       await t.query(
         `INSERT INTO clinic_users (clinic_id, name, email, mobile, role, is_practitioner, practitioner_type, specialty, display_name, qualifications,
