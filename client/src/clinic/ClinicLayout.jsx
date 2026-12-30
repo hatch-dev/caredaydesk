@@ -261,9 +261,19 @@ function TopSearch() {
 /** When a notification came: "10:05" today, else "23 Dec". */
 const noteWhen = (iso) => {
   const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const min = Math.floor((Date.now() - d) / 60_000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return `${min} min ago`;
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  return d.toDateString() === yesterday.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+/** What an update is about, at a glance: its category's icon and tint (server: lib/notificationKinds.js). */
+const NOTE_ICONS = {
+  tasks: ['listChecks', 'teal'], attendance: ['clock', 'teal'], hr: ['user', 'violet'], appointments: ['calendar', 'blue'], arrivals: ['users', 'amber'],
+  messages: ['message', 'blue'], lab: ['chart', 'violet'], pharmacy: ['file', 'teal'], stock: ['package', 'amber'], referrals: ['transfer', 'amber'],
+  billing: ['receipt', 'teal'], approvals: ['clipboard', 'violet'],
 };
 
 /**
@@ -308,45 +318,61 @@ function Alerts({ compact = false }) {
           {count > 0 && <span className="alerts-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
         </button>
       ) : (
-        <button type="button" className={`btn sm${count ? ' has-alerts' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list">
-          <Icon name="bell" size={15} /> Alerts{data ? ` · ${count}` : ''}
+        <button type="button" className="alerts-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="alerts-list" aria-label={`Alerts${data ? ` · ${count}` : ''}`}>
+          <Icon name="bell" size={18} />
+          <span>Alerts</span>
+          {count > 0 && <span className="alerts-n">{count > 99 ? '99+' : count}</span>}
         </button>
       )}
       {open && (
         <div className="topbar-pop alerts-pop" id="alerts-list">
-          <h2>Alerts</h2>
-          {alerts.length ? (
-            <ul>
-              {alerts.map((a) => (
-                <li key={a.key}>
-                  <Link to={to(a.path)} onClick={() => setOpen(false)}>
-                    <b>{a.title}</b>
-                    <span>{a.detail}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="topbar-pop-empty">Nothing needs your attention.</p>
-          )}
-          {items.length > 0 && (
-            <>
-              <div className="alerts-pop-head">
-                <h2>Updates{unread ? ` · ${unread} new` : ''}</h2>
-                {unread > 0 && <button type="button" className="linklike small" onClick={() => read({ all: true })}>Mark all read</button>}
-              </div>
-              <ul className="notes-list">
-                {items.slice(0, 12).map((n) => (
-                  <li key={n.id} className={n.read ? '' : 'unread'}>
-                    <Link to={to(n.path ?? 'notifications')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
-                      <b className="note-title">{n.title}<Priority of={n.priority} /></b>
-                      <span>{n.body ? `${n.body} · ` : ''}{noteWhen(n.at)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <div className="alerts-head">
+            <h2>Alerts</h2>
+            {unread > 0 && <button type="button" className="linklike small" onClick={() => read({ all: true })}>Mark all read</button>}
+          </div>
+          <div className="alerts-body">
+            {alerts.length > 0 && (
+              <>
+                <h3>To do</h3>
+                <ul>
+                  {alerts.map((a) => (
+                    <li key={a.key}>
+                      <Link to={to(a.path)} onClick={() => setOpen(false)}>
+                        <span className="side-ic amber" aria-hidden="true"><Icon name="alert" size={16} /></span>
+                        <span className="alerts-main"><b>{a.title}</b><span>{a.detail}</span></span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {items.length > 0 && (
+              <>
+                {alerts.length > 0 && <h3>Updates</h3>}
+                <ul>
+                  {items.slice(0, 12).map((n) => {
+                    const [icon, tone] = n.priority === 'urgent' ? ['alert', 'red'] : NOTE_ICONS[n.category] ?? ['bell', 'blue'];
+                    return (
+                      <li key={n.id} className={n.read ? '' : 'unread'}>
+                        <Link to={to(n.path ?? 'notifications')} onClick={() => { setOpen(false); if (!n.read) read({ ids: [n.id] }); }}>
+                          <span className={`side-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={16} /></span>
+                          <span className="alerts-main">
+                            <b>{n.title}</b>
+                            {n.body && <span>{n.body}</span>}
+                            <span className="alerts-when">{noteWhen(n.at)}<Priority of={n.priority} /></span>
+                          </span>
+                          {!n.read && <span className="alerts-dot"><span className="sr-only">New</span></span>}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {!alerts.length && !items.length && (
+              <div className="alerts-none"><span aria-hidden="true"><Icon name="check" size={20} /></span><p>Nothing needs your attention.</p></div>
+            )}
+          </div>
           <Link className="alerts-all" to={to('notifications')} onClick={() => setOpen(false)}>All notifications</Link>
         </div>
       )}
