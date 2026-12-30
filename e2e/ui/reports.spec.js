@@ -40,7 +40,7 @@ test('overview, chart, tabs, a filter, a custom range and CSV', async ({ page })
   };
   // Two billed walk-ins today: a 4500 root canal paid 1000 cash + 3500 UPI, and a 500 check-up left owing.
   const visit = async (firstName, mobile, service) => {
-    const p = (await post('/patients', { firstName, lastName: 'Shah', dateOfBirth: '1985-02-01', gender: 'Female', mobile }, 201)).patient;
+    const p = (await post('/patients', { firstName, lastName: 'Shah', dateOfBirth: '1985-02-01', gender: 'Female', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test` }, 201)).patient;
     const id = (await post('/appointments', { patientId: p.id, serviceId: service.id, mode: 'walk_in' }, 201)).appointments[0].id;
     await post(`/visits/${id}/check-in`, { identityConfirmed: true });
     await post(`/visits/${id}/sign`, { items: [{ serviceId: service.id, done: true }] });

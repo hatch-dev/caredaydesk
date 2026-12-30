@@ -1,13 +1,15 @@
 // Merging a duplicate patient into the record that is kept: everything that points at the duplicate moves to the kept
 // patient in one transaction, their alerts are joined, empty details are filled in, and the duplicate stays in the
 // database marked removed, pointing at the kept one (an old link leads there). It can't be undone, so it is for people
-// who edit patients and manage the clinic. A patient's portal account always stays: that record is the one kept.
+// who edit patients and manage the clinic. A patient's portal account always stays: that record is the one kept. Only an
+// account the desk made and nobody has signed in to yet gives way to another account.
 import crypto from 'node:crypto';
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { MOVED } from '../lib/patientLinks.js';
 import { loadPatient, patientJson, requirePatientEdit } from './patients.js';
+import { closeAccountAtDesk } from './patientAccount.js';
 import { clinicToday } from './staff.js';
 
 const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id ?? ''));
@@ -24,10 +26,15 @@ async function loadBoth(clinic, user, id, otherId, db) {
   return [await loadPatient(clinic, user, id, db), await loadPatient(clinic, user, otherId, db)];
 }
 
+/** 2: an account the patient uses; 1: one the desk made that nobody has signed in to yet; 0: none. */
+const accountRank = (r) => (!r.has_account ? 0 : r.desk_managed ? 1 : 2);
+/** The record that must be kept, for its account, or null when either may be. */
+const mustKeep = (a, b) => (accountRank(a) === accountRank(b) ? null : accountRank(a) > accountRank(b) ? a : b);
+
 /** Why these two can't be merged, in words, or null. */
 async function refusal(clinic, a, b, db) {
   const ids = [a.id, b.id];
-  if (a.has_account && b.has_account) return 'Both have a patient portal account, so they can’t be merged.';
+  if (accountRank(a) === 2 && accountRank(b) === 2) return 'Both have a patient portal account, so they can’t be merged.';
   const related = (await db.query(
     // Up the guardians of each: does one lead to the other?
     `WITH RECURSIVE up AS (
@@ -73,7 +80,7 @@ export async function mergePreview(clinic, user, id, otherId) {
   return {
     patients: [side(a), side(b)],
     refused: await refusal(clinic, a, b, db),
-    mustKeep: a.has_account ? a.id : b.has_account ? b.id : null,
+    mustKeep: mustKeep(a, b)?.id ?? null,
     dobDiffers: (a.dob ?? '') !== (b.dob ?? ''),
   };
 }
@@ -138,9 +145,11 @@ export async function mergePatients({ clinic, user, ip }, id, body) {
     const keep = [a, b].find((p) => p.id === body?.keepId);
     if (!keep) throw validationError({ keepId: 'Choose which record to keep' });
     const gone = keep === a ? b : a;
-    if (gone.has_account) throw validationError({ keepId: `${gone.name} (${gone.patient_no}) has a patient portal account, so that record must be the one kept` });
+    if (mustKeep(a, b) === gone) throw validationError({ keepId: `${gone.name} (${gone.patient_no}) has a patient portal account, so that record must be the one kept` });
     if ((a.dob ?? '') !== (b.dob ?? '') && body?.dobConfirmed !== true) throw validationError({ dobConfirmed: 'The dates of birth differ. Tick that they are the same person' });
 
+    // Its password stops working; the kept record's account takes over.
+    if (gone.has_account) await closeAccountAtDesk(t, gone.account_id, clinic.id);
     const said = [];
     const counts = {};
     const say = (n, words) => { if (n && words) said.push(`${n} ${words[n === 1 ? 0 : 1]}`); };

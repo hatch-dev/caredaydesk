@@ -43,7 +43,7 @@ const owner = async (newClient) => signInAs(await newClient(), C.ownerEmail, OWN
 
 test('support access: asked, allowed by the owner, view only without patients, ended at once', async ({ newClient }) => {
   const doc = await owner(newClient);
-  ok(await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61771' }), 201);
+  ok(await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61771', email: 'p9845061771@example.test' }), 201);
   const A = (path) => `/api/clinics/${c.clinicId}${path}`;
   expect((await admin.post(A('/support-access/open'))).json.error.code).toBe('NOT_ALLOWED');
   expect((await admin.post(A('/support-access'), { reason: 'x', hours: 3 })).json.error.fields).toEqual({ reason: 'Say why, in a few words (the clinic reads it)', hours: 'Choose how long' });

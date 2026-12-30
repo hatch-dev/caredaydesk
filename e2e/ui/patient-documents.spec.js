@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
   expect((await page.request.post(`/api/clinic/${C.slug}/auth/login`, { headers: HEADERS, data: { email: C.ownerEmail, password: OWNER_PASSWORD } })).ok()).toBe(true);
   expect((await page.request.post(`/api/clinic/${C.slug}/auth/mfa`, { headers: HEADERS, data: { code: await freshClinicCode(owner.secret, owner.ownerId) } })).ok()).toBe(true);
   const p = await page.request.post(`/api/clinic/${C.slug}/patients`, {
-    headers: HEADERS, data: { firstName: 'Priya', lastName: 'Sharma', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 75001' },
+    headers: HEADERS, data: { firstName: 'Priya', lastName: 'Sharma', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 75001', email: 'p9845075001@example.test' },
   });
   expect(p.ok(), await p.text()).toBe(true);
   patientId = (await p.json()).patient.id;

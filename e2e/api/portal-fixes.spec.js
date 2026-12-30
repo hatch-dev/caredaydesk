@@ -94,7 +94,7 @@ test('sign-in: changing the password signs out other devices, and a new sign-in 
 
 test('the desk: a no-show undone the same day, and today opened again after closing it by mistake', async ({ newClient }) => {
   const desk = await owner(newClient);
-  const p = await desk.post(at('/patients'), { name: 'Ravi Kumar', dateOfBirth: '1985-02-02', gender: 'Male', mobile: '98450 13055' });
+  const p = await desk.post(at('/patients'), { name: 'Ravi Kumar', dateOfBirth: '1985-02-02', gender: 'Male', mobile: '98450 13055', email: 'p9845013055@example.test' });
   const w = await desk.post(at('/appointments'), { patientId: p.json.patient.id, serviceId: svc.plain.id, mode: 'walk_in' });
   const id = w.json.appointments[0].id;
   await q(`UPDATE appointments SET status = 'no_show', arrived_at = NULL WHERE id = $1`, [id]);
@@ -113,7 +113,7 @@ test('the desk: a no-show undone the same day, and today opened again after clos
 
 test('the registration link: a known patient’s new allergies reach the record, one alert each, without repeats', async ({ newClient }) => {
   const desk = await owner(newClient);
-  const p = await desk.post(at('/patients'), { name: 'Meera Rao', dateOfBirth: '1988-08-08', gender: 'Female', mobile: '98450 13077', alerts: [{ kind: 'allergy', text: 'Penicillin' }] });
+  const p = await desk.post(at('/patients'), { name: 'Meera Rao', dateOfBirth: '1988-08-08', gender: 'Female', mobile: '98450 13077', email: 'p9845013077@example.test', alerts: [{ kind: 'allergy', text: 'Penicillin' }] });
   expect(p.status, JSON.stringify(p.json)).toBe(201);
   const link = (await desk.post(at('/self-registrations'), { to: 'meera.rao@example.test' })).json.link;
   const guest = await newClient();

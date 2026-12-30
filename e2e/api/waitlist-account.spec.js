@@ -85,7 +85,7 @@ test('someone without an account, and a family member, can wait; a freed time re
   expect(sent.body).toContain(`/book/${C.slug}/${svc.plain.id}/time?with=${c.ownerId}`);
 
   // The guest comes in by phone: once registered and booked, they are off the list; Asha stays on it.
-  const reg = await owner.post(at('/patients'), { firstName: 'Guest', lastName: 'Waiting', dateOfBirth: '1980-01-01', gender: 'Female', mobile: GUEST.mobile });
+  const reg = await owner.post(at('/patients'), { firstName: 'Guest', lastName: 'Waiting', dateOfBirth: '1980-01-01', gender: 'Female', mobile: GUEST.mobile, email: 'qa-guest-waiting@example.test' });
   expect(reg.status, JSON.stringify(reg.json)).toBe(201);
   const done = await owner.post(at('/appointments'), { patientId: reg.json.patient.id, serviceId: svc.plain.id, practitionerId: c.ownerId, ...slot, notify: false });
   expect(done.status, JSON.stringify(done.json)).toBe(201);
@@ -142,7 +142,7 @@ test('the owner adds a specialty and gets its starter services; a two-service bo
      SELECT clinic_id, 'Dr Colleague', 'Dr. Colleague', 'qa-colleague@example.test', 'practitioner', 'active', true, true, weekly_schedule, service_ids FROM clinic_users WHERE id = $1 RETURNING id`,
     [c.ownerId],
   );
-  const patientId = (await owner.post(at('/patients'), { firstName: 'Two', lastName: 'Services', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 41010' })).json.patient.id;
+  const patientId = (await owner.post(at('/patients'), { firstName: 'Two', lastName: 'Services', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 41010', email: 'p9845041010@example.test' })).json.patient.id;
   const day = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10);
   const { times } = (await owner.get(at(`/desk/times?serviceId=${a.id},${b.id}&practitionerId=${c.ownerId}&date=${day}`))).json;
   const made = await owner.post(at('/appointments'), { patientId, serviceId: `${a.id},${b.id}`, practitionerId: c.ownerId, date: day, time: times.find((t) => t.free).time, notify: false });

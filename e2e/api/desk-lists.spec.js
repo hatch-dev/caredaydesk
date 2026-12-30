@@ -69,7 +69,7 @@ const ok = (res, status = 200) => {
   return res.json;
 };
 async function register(client, body) {
-  return ok(await client.post(at('/patients'), { dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 82001', notDuplicate: true, ...body }), 201).patient;
+  return ok(await client.post(at('/patients'), { dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 82001', email: body.guardianId ? '' : `p${(body.mobile ?? '9845082001').replace(/\D/g, '')}@example.test`, notDuplicate: true, ...body }), 201).patient;
 }
 /** An appointment put straight in the database, at a clinic time on a day. */
 async function visit(patientId, date, time, { status = 'confirmed', practitioner = c.ownerId, source = 'desk', reason = null } = {}) {
@@ -256,8 +256,10 @@ test('merge two records of one patient: side by side first, then everything move
   expect(done.removed).toEqual({ id: dup.id, name: 'Priya S', patientNo: dup.patientNo });
   expect(done.moved).toContain('2 appointments, 1 invoice');
   // The kept details stay; only the empty ones are filled.
-  expect(done.patient).toMatchObject({ id: keep.id, name: 'Priya Sharma', dateOfBirth: '1990-04-12', mobile: '+91 98450 82001', email: 'priya@example.test', address: '12 Lake Road' });
-  expect(done.filled.sort()).toEqual(['Address', 'Email']);
+  expect(done.patient).toMatchObject({ id: keep.id, name: 'Priya Sharma', dateOfBirth: '1990-04-12', mobile: '+91 98450 82001', email: 'p9845082001@example.test', address: '12 Lake Road', hasAccount: true });
+  expect(done.filled).toEqual(['Address']);
+  // The duplicate's own sign-in, never used, is closed.
+  expect(await one(`SELECT 1 FROM patient_accounts WHERE email = 'priya@example.test'`)).toBeUndefined();
   expect(done.patient.alerts.map((a) => a.label)).toEqual(['Allergy: Penicillin', 'Condition: Diabetic']);
 
   const rec = ok(await desk.get(at(`/patients/${keep.id}`)));

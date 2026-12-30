@@ -38,7 +38,7 @@ test('invoices, a refund approved and paid out, and closing the day', async ({ p
     expect(r.status(), await r.text()).toBe(status);
     return r.json();
   };
-  const patient = (await post('/patients', { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 71001' }, 201)).patient;
+  const patient = (await post('/patients', { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 71001', email: 'p9845071001@example.test' }, 201)).patient;
   const id = (await post('/appointments', { patientId: patient.id, serviceId: svc.withDeposit.id, mode: 'walk_in' }, 201)).appointments[0].id;
   await q(`INSERT INTO patient_payments (clinic_id, appointment_id, kind, amount, currency, provider, provider_ref, status, receipt_no, paid_at)
            VALUES ($1, $2, 'deposit', 300, 'INR', 'test', 'pay_ui_1', 'paid', 'DEP-UI-1', now())`, [owner.clinicId, id]);

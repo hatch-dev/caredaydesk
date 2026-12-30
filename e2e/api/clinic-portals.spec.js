@@ -62,7 +62,7 @@ test.beforeAll(async () => {
     who[role] = await signInStaff(C.slug, email, 'Portal-Desk-2026', s, staff.id);
     who[`${role}Id`] = staff.id;
   }
-  patient = ok(await who.reception.post(at('/patients'), { firstName: 'Asha', lastName: 'Rao', dateOfBirth: '1988-02-03', gender: 'Female', mobile: '98450 41001' }), 201).patient.id;
+  patient = ok(await who.reception.post(at('/patients'), { firstName: 'Asha', lastName: 'Rao', dateOfBirth: '1988-02-03', gender: 'Female', mobile: '98450 41001', email: 'p9845041001@example.test' }), 201).patient.id;
 });
 test.afterAll(async () => {
   await stopScanner();

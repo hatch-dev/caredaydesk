@@ -51,7 +51,7 @@ const ok = (res, status = 200) => {
   expect(res.status, JSON.stringify(res.json)).toBe(status);
   return res.json;
 };
-const register = async (desk, name, mobile) => ok(await desk.post(at('/patients'), { name, dateOfBirth: '1988-02-11', gender: 'Female', mobile, prefs: { whatsapp: true, sms: true, email: false } }), 201).patient;
+const register = async (desk, name, mobile) => ok(await desk.post(at('/patients'), { name, dateOfBirth: '1988-02-11', gender: 'Female', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test`, prefs: { whatsapp: true, sms: true, email: false } }), 201).patient;
 
 test('an urgent request: off until turned on, the number of the country, call back, and the request’s own page', async ({ newClient }) => {
   const desk = await owner(newClient);

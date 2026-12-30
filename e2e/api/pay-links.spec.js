@@ -52,7 +52,7 @@ test('an invoice and a deposit paid from a link', async ({ newClient }) => {
     const id = url.match(/\/pay\/test\/([0-9a-f-]{36})\?link=/)[1];
     return ok(await phone.post(P(`/test-gateway/${id}`), { outcome }));
   };
-  const p = ok(await desk.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61882', prefs: { whatsapp: false, sms: true, email: false } }), 201).patient;
+  const p = ok(await desk.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61882', email: 'p9845061882@example.test', prefs: { whatsapp: false, sms: true, email: false } }), 201).patient;
 
   // ---- an invoice
   const inv = ok(await desk.post(at(`/patients/${p.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1 }] }), 201);

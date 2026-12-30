@@ -27,7 +27,7 @@ test('a lab test from the consultation to the patient portal', async ({ page, br
   await page.context().clearCookies();
   await signInAs(page, C.slug, { email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
   const { nurse, lab } = await staffPages(browser, page, { slug: C.slug, clinicId: c.clinicId }, ['nurse', 'lab']);
-  const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Asha', lastName: 'Rao', dateOfBirth: '1988-02-03', gender: 'Female', mobile: '98450 41101' } })).json()).patient;
+  const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Asha', lastName: 'Rao', dateOfBirth: '1988-02-03', gender: 'Female', mobile: '98450 41101', email: 'p9845041101@example.test' } })).json()).patient;
   const appt = (await (await page.request.post(at('/appointments'), { headers: HEADERS, data: { patientId: patient.id, serviceId: svc.plain.id, mode: 'walk_in' } })).json()).appointments[0];
 
   await test.step('the lab person lands on their own dashboard and sees only the lab', async () => {

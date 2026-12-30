@@ -4,7 +4,7 @@
 // at the desk, and what each role may do.
 import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
 import { one, q, resetAuthState } from '../support/db.js';
-import { enrollAdmin, signIn } from '../support/flows.js';
+import { enrollAdmin, signIn, watchOutbox } from '../support/flows.js';
 import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
 import { AdminClient } from '../support/client.js';
 import { E2E } from '../support/env.js';
@@ -71,6 +71,49 @@ async function register(client, body = ADULT) {
   return res.json.patient;
 }
 
+test('registering a patient makes their portal account and emails the sign-in; the desk may correct it until they sign in', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const outbox = watchOutbox();
+  const passwords = (email) => outbox.to(email).map((m) => m.match(/Your password: (\S+)/)?.[1]).filter(Boolean);
+  const post = async (body) => {
+    const res = await desk.post(at('/patients'), body);
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    return res.json;
+  };
+  const login = async (email, password) => (await newClient()).post(P('/auth/login'), { email, password });
+  const who = { ...ADULT, email: 'qa-desk-typo@example.test' };
+
+  const { patient, signIn: sent } = await post(who);
+  expect(sent).toEqual({ status: 'sent', email: who.email });
+  expect(patient).toMatchObject({ email: who.email, hasAccount: true, deskManaged: true });
+  const [first] = passwords(who.email);
+  expect(first).toBeTruthy();
+
+  // A wrong address is corrected: a new password goes to the new one, and the first stops working.
+  const right = 'qa-desk-right@example.test';
+  const fixed = await desk.put(at(`/patients/${patient.id}`), { ...who, email: right });
+  expect(fixed.json).toMatchObject({ changed: ['Email'], signIn: { status: 'sent', email: right }, patient: { email: right } });
+  expect((await login(who.email, first)).status).toBe(401);
+  // Changing something else sends nothing.
+  expect((await desk.put(at(`/patients/${patient.id}`), { ...who, email: right, mobile: '98450 31077' })).json.signIn).toBeNull();
+  expect(passwords(right)).toHaveLength(1);
+
+  // Signed in, it is the patient's own: they see their record, and the desk can't change the email any more.
+  const phone = await newClient();
+  expect((await phone.post(P('/auth/login'), { email: right, password: passwords(right)[0] })).status).toBe(200);
+  expect((await phone.get(P('/me'))).json.self).toMatchObject({ id: patient.id, name: 'Priya Sharma' });
+  const late = await desk.put(at(`/patients/${patient.id}`), { ...who, email: 'qa-desk-other@example.test' });
+  expect(late.json).toMatchObject({ signIn: null, patient: { email: right, mobile: '+91 98450 31077', deskManaged: false } });
+
+  // An email that already has an account: registered, but not put on that account.
+  const ravi = await post({ ...ADULT, name: 'Ravi Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31078', email: right });
+  expect(ravi).toMatchObject({ signIn: { status: 'exists', email: right }, patient: { hasAccount: false, email: right } });
+  expect(passwords(right)).toHaveLength(1);
+  // A family member needs no email and gets no sign-in.
+  const child = await post({ name: 'Aarav Sharma', dateOfBirth: addDays(todayIn(), -9 * 365), gender: 'Male', guardianId: patient.id, relation: 'child' });
+  expect(child).toMatchObject({ signIn: null, patient: { hasAccount: false } });
+});
+
 test('register patients: checks, guardians for minors, possible duplicates, search, edit and the record', async ({ newClient }) => {
   const desk = await owner(newClient);
 
@@ -78,14 +121,15 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
   expect(empty.status).toBe(422);
   expect(empty.json.error.fields).toMatchObject({ firstName: 'Enter the first name', lastName: 'Enter the last name', dateOfBirth: 'Enter the date of birth', gender: 'Choose the gender' });
   // The desk form sends the full name, as the portal does.
-  expect((await desk.post(at('/patients'), { name: ' ', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001' })).json.error.fields).toEqual({ name: 'Enter the full name' });
+  expect((await desk.post(at('/patients'), { name: ' ', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001', email: 'p9845031001@example.test' })).json.error.fields).toEqual({ name: 'Enter the full name' });
   expect((await desk.post(at('/patients'), { ...ADULT, gender: 'F' })).json.error.fields).toEqual({ gender: 'Choose the gender' });
   const noMobile = await desk.post(at('/patients'), { ...ADULT, mobile: '' });
   expect(noMobile.json.error.fields).toEqual({ mobile: 'Enter the mobile number' });
+  expect((await desk.post(at('/patients'), { ...ADULT, email: '' })).json.error.fields).toEqual({ email: 'Enter the email: their sign-in details are sent to it' });
   expect((await desk.post(at('/patients'), { ...ADULT, dateOfBirth: '2999-01-01' })).json.error.fields.dateOfBirth).toBe('Enter a real date of birth');
   // The form sends the number with the country code picked in front of it, checked against that country.
   expect((await desk.post(at('/patients'), { ...ADULT, mobile: '+91 12345' })).json.error.fields.mobile).toEqual(expect.any(String));
-  const abroad = await register(desk, { ...ADULT, name: 'Olivia Brown', dateOfBirth: '1988-02-03', mobile: '+44 7911 123456', email: '' });
+  const abroad = await register(desk, { ...ADULT, name: 'Olivia Brown', dateOfBirth: '1988-02-03', mobile: '+44 7911 123456', email: 'olivia@example.test' });
   expect(abroad.mobile).toBe('+44 7911 123456');
   await one('DELETE FROM patients WHERE id = $1 RETURNING id', [abroad.id]); // not part of the lists checked below
 
@@ -95,7 +139,7 @@ test('register patients: checks, guardians for minors, possible duplicates, sear
 
   const priya = await register(desk, { ...ADULT, alerts: [{ kind: 'allergy', text: 'Penicillin' }], privacyAccepted: true });
   expect(priya).toMatchObject({
-    name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/), mobile: '+91 98450 31001', email: 'priya@example.test', hasAccount: false,
+    name: 'Priya Sharma', patientNo: expect.stringMatching(/^CDD-P-\d{5}$/), mobile: '+91 98450 31001', email: 'priya@example.test', hasAccount: true, deskManaged: true,
     alerts: [{ kind: 'allergy', text: 'Penicillin', label: 'Allergy: Penicillin' }], prefs: { whatsapp: false, sms: false, email: false, marketing: false },
   });
   const audit = await one(`SELECT * FROM audit_log WHERE action = 'patient.registered' AND target_id = $1`, [priya.id]);
@@ -152,7 +196,7 @@ test('the Patients list comes in pages of 20, newest first or by search, and a p
   const desk = await owner(newClient);
   const name = (i) => `Paging Patient ${String(i).padStart(2, '0')}`;
   for (let i = 1; i <= 23; i += 1) {
-    const res = await desk.post(at('/patients'), { name: name(i), dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}` });
+    const res = await desk.post(at('/patients'), { name: name(i), dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}`, email: `paging${i}@example.test` });
     expect(res.status, JSON.stringify(res.json)).toBe(201);
   }
   const list = async (qs) => (await desk.get(at(`/patients${qs}`))).json;
@@ -340,7 +384,7 @@ test('the visit day: check in, send in, complete, no-show and cancel; Today, the
   const noChannel = await desk.post(at(`/waitlist/${w.json.id}/offer`));
   expect(noChannel.status).toBe(409);
   expect(noChannel.json.error.message).toMatch(/couldn’t be sent on any of the patient’s channels/);
-  await q(`UPDATE clinic_patients SET prefs = '{"whatsapp": false, "sms": true, "email": true}' WHERE patient_id = $1`, [priya.id]);
+  await q(`UPDATE patient_accounts SET prefs = prefs || '{"whatsapp": false, "sms": true, "email": true}' WHERE id = (SELECT account_id FROM patients WHERE id = $1)`, [priya.id]);
   const offer = await desk.post(at(`/waitlist/${w.json.id}/offer`));
   expect(offer.status, JSON.stringify(offer.json)).toBe(200);
   expect(offer.json.sent).toEqual(['SMS']);

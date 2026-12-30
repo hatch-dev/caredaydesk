@@ -116,7 +116,7 @@ test('notifications: only one’s own, page by page, unread on their own', async
 });
 
 test('search and the month: what the role allows, nothing more', async () => {
-  const patient = ok(await who.reception.post(at('/patients'), { firstName: 'Zoya', lastName: 'Khan', dateOfBirth: '1990-05-05', gender: 'Female', mobile: '98450 41201' }), 201).patient.id;
+  const patient = ok(await who.reception.post(at('/patients'), { firstName: 'Zoya', lastName: 'Khan', dateOfBirth: '1990-05-05', gender: 'Female', mobile: '98450 41201', email: 'p9845041201@example.test' }), 201).patient.id;
   const appt = ok(await who.reception.post(at('/appointments'), { patientId: patient, serviceId: svc.plain.id, mode: 'walk_in' }), 201).appointments[0].id;
   const lab = ok(await who.owner.post(at('/lab/tests'), { name: 'Glucose', category: 'lab', sampleType: 'Blood', price: '100', components: [] }), 201);
   ok(await who.owner.post(at(`/patients/${patient}/lab-orders`), { tests: [lab.test?.id ?? lab.id], priority: 'routine' }), 201);

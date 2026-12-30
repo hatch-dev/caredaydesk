@@ -1,7 +1,7 @@
 // R04 Register patient (and edit), laid out like the patient portal's "Your details" step: patient details, health
 // questions and reminders with the privacy notice, plus the family link a patient under 18 needs. Allergies and
 // medicines or conditions are saved as the patient's medical alerts. Warns about a possible duplicate before saving;
-// "Not the same, continue" saves anyway.
+// "Not the same, continue" saves anyway. Registering makes the patient's portal account and emails their sign-in.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, useForm } from '../../components/ui.jsx';
@@ -70,6 +70,15 @@ function ageFrom(dob) {
 }
 const ageText = (age) => (age === 0 ? 'Under 1 year old' : `${age} year${age === 1 ? '' : 's'} old`);
 
+/** What happened to the patient's sign-in, as { notice } (good news, added to the save message) or { warning }. */
+function signInNews(s) {
+  if (s?.status === 'sent') return { notice: ` Sign-in details sent to ${s.email}.` };
+  if (s?.status === 'closed') return { notice: ' Their unused portal sign-in was closed, as they are now linked to a family member.' };
+  if (s?.status === 'exists') return { warning: `${s.email} already has a patient account, so no new sign-in was sent. This record isn’t linked to that account.` };
+  if (s?.status === 'failed') return { warning: `The sign-in email to ${s.email} couldn’t be sent. If the address is right, the patient can press “Forgot password?” on the patient sign-in page.` };
+  return {};
+}
+
 /** Moves to the first field the save marked, so it's the next thing typed in. */
 const focusFirstError = () => {
   const el = document.querySelector('.desk-pt [aria-invalid="true"]');
@@ -134,14 +143,16 @@ function PatientForm({ form, record }) {
     );
     if (r) {
       const id = r.patient.id;
-      if (!editing && params.get('then') === 'urgent') return navigate(to(`urgent?patient=${id}${params.get('request') ? `&request=${params.get('request')}` : ''}`));
+      const { notice: signInNotice = '', warning } = signInNews(r.signIn);
+      const state = warning ? { warning } : undefined;
+      if (!editing && params.get('then') === 'urgent') return navigate(to(`urgent?patient=${id}${params.get('request') ? `&request=${params.get('request')}` : ''}`), { state });
       if (!editing && params.get('then') === 'book') {
         const q = new URLSearchParams(params.get('with') ?? '');
         q.set('patient', id);
-        return navigate(to(`appointments/new?${q}`));
+        return navigate(to(`appointments/new?${q}`), { state });
       }
       const notice = editing ? (r.changed.length ? `Saved: ${r.changed.join(', ')}.` : 'No changes to save.') : `Registered ${r.patient.name} · ${r.patient.patientNo}.`;
-      navigate(to(`patients/${id}`), { state: { notice } });
+      navigate(to(`patients/${id}`), { state: { notice: notice + signInNotice, warning } });
     }
   };
   const submit = async (e) => {
@@ -157,8 +168,11 @@ function PatientForm({ form, record }) {
     setFamilyOk(true);
   };
   const prefs = values.prefs;
-  // The account holder's own choices win over the desk's, so they are only shown here.
-  const ownPrefs = !!p?.hasAccount && p.relation === 'self';
+  // Once the patient has signed in, the account's mobile, email and reminders are theirs to change; here they only show.
+  const theirs = !!p?.hasAccount && !p.deskManaged;
+  const ownPrefs = theirs && p.relation === 'self';
+  // Their sign-in goes to the email. A family member has none, and a patient from before accounts keeps it optional.
+  const needsEmail = !values.guardian && (!editing || !!p.deskManaged);
   const setPref = (k, v) => set('prefs', { ...prefs, [k]: v });
   const invalid = (k) => ({ 'aria-invalid': !!errors[k] });
   const cancelTo = editing ? to(`patients/${p.id}`) : to('patients');
@@ -224,7 +238,7 @@ function PatientForm({ form, record }) {
               <div className="field">
                 <label htmlFor="mobile">Mobile {values.guardian ? <Opt /> : <Req />}</label>
                 {/* A portal patient's number is their account's: shown as it is, not changed here. */}
-                {p?.hasAccount
+                {theirs
                   ? <input id="mobile" className="input" type="tel" disabled value={p.mobile ?? ''} />
                   : (
                     <div className={errors.mobile ? 'invalid' : ''}>
@@ -232,14 +246,16 @@ function PatientForm({ form, record }) {
                         value={values.mobile} onChange={(v) => set('mobile', v)} invalid={!!errors.mobile} />
                     </div>
                   )}
-                {p?.hasAccount ? <span className="hint">From their portal account</span>
+                {theirs ? <span className="hint">From their portal account</span>
                   : <span className="hint">{values.guardian ? 'Leave empty to send messages to the family member' : 'For booking messages and reminders'}</span>}
                 <FieldErr msg={errors.mobile} />
               </div>
               <div className="field">
-                <label htmlFor="email">Email <Opt /></label>
-                <input className="input" type="email" inputMode="email" maxLength={120} autoComplete="off" placeholder="e.g. priya@gmail.com" disabled={p?.hasAccount} {...bind('email')} {...invalid('email')} />
-                {p?.hasAccount ? <span className="hint">From their portal account</span> : <span className="hint">For receipts and forms</span>}
+                <label htmlFor="email">Email {needsEmail ? <Req /> : <Opt />}</label>
+                <input className="input" type="email" inputMode="email" maxLength={120} autoComplete="off" placeholder="e.g. priya@gmail.com" disabled={theirs} required={needsEmail} aria-required={needsEmail} {...bind('email')} {...invalid('email')} />
+                <span className="hint">
+                  {theirs ? 'From their portal account' : !needsEmail ? 'For receipts and forms' : editing ? 'If you change it, new sign-in details go to the new address' : 'Their patient portal sign-in details are sent here'}
+                </span>
                 <FieldErr msg={errors.email} />
               </div>
             </div>

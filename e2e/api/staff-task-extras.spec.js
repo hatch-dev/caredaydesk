@@ -87,7 +87,7 @@ test.beforeAll(async () => {
     tokens[r] = `qa-extras-${ids[r]}`;
     await q(`INSERT INTO clinic_sessions (token_hash, clinic_id, clinic_user_id, stage, expires_at) VALUES ($1, $2, $3, 'active', now() + interval '2 hours')`, [sha256(tokens[r]), c.clinicId, ids[r]]);
   }
-  patient = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47102' }), 201).patient.id;
+  patient = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47102', email: 'p9845047102@example.test' }), 201).patient.id;
 });
 test.afterAll(async () => {
   await admin?.dispose();
@@ -267,7 +267,7 @@ test('a task about a patient: only those who may open the record are listed; mer
   expect((await get('reception', `/tasks/${id}`)).task.patient).toMatchObject({ name: 'Ravi Menon' });
   expect((await get('owner', '/tasks?tab=given&show=repeats')).repeats.find((r) => r.title === 'Call Ravi').patient).toMatchObject({ id: patient });
   // Registered twice: the task and its rule move to the record that is kept.
-  const twin = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47103', notDuplicate: true }), 201).patient.id;
+  const twin = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47103', email: 'p9845047103@example.test', notDuplicate: true }), 201).patient.id;
   ok(await call('owner', 'POST', `/patients/${patient}/merge`, { otherId: twin, keepId: twin }));
   expect((await get('owner', `/tasks/${id}`)).task.patient).toMatchObject({ id: twin });
   expect((await get('owner', '/tasks?tab=given&show=repeats')).repeats.find((r) => r.title === 'Call Ravi').patient).toMatchObject({ id: twin });

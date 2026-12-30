@@ -2,7 +2,7 @@
 // Call them back, then book an emergency time kept free today, squeeze them in (seeing first who is delayed and by how
 // long), or send them to an emergency department.
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
@@ -153,6 +153,7 @@ function Squeeze({ data, busy, onBook, errors }) {
 export default function UrgentVisit() {
   const { api, to } = useClinic();
   const navigate = useNavigate();
+  const warning = useLocation().state?.warning; // just registered, but the sign-in email didn't go out
   const [params, setParams] = useSearchParams();
   const qs = new URLSearchParams();
   if (params.get('request')) qs.set('request', params.get('request'));
@@ -195,6 +196,7 @@ export default function UrgentVisit() {
         <div className="head-actions"><Link className="btn" to={to('today')}>Back to Today</Link></div>
       </div>
       {!open && <div className="alert info mb-16" role="status">{r.handledBy ? `Handled by ${r.handledBy}` : 'Someone already handled this request'}{r.outcome ? `: ${r.outcome}` : '.'}</div>}
+      {warning && <div className="alert warn mb-16" role="alert">{warning}</div>}
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
       <div className={r ? 'urgent-grid' : ''}>
         <div className="urgent-main">

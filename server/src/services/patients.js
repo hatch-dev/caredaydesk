@@ -1,6 +1,7 @@
 // Front desk patient records (R04 Register, R05 Patient record, the top-bar search). A clinic sees the patients in
-// its clinic_patients: those it registered itself and those who booked with it online. A patient registered at the
-// desk has no portal account; their mobile and email are on the patient. A portal patient's contact is the account's.
+// its clinic_patients: those it registered itself and those who booked with it online. Registering a patient makes their
+// portal account and emails its password; until they first sign in, the desk may still correct its email and mobile.
+// A family member (linked to a guardian) has no account: their mobile and email are on the patient.
 // Medical alerts and reminder choices belong to the clinic (clinic_patients); what a portal patient reported about
 // allergies shows as an alert too.
 import { itemsOf } from '../lib/portalAlerts.js';
@@ -16,6 +17,7 @@ import { patientBalance } from './billing.js';
 import { patientMessages } from './messages.js';
 import { ownIds } from './ownScope.js';
 import { measurementsOf } from './measurements.js';
+import { closeAccountAtDesk, createAccountAtDesk, sendWelcome, signInEmailProblem, updateAccountAtDesk } from './patientAccount.js';
 
 export const RELATIONS = [
   { key: 'child', label: 'Child of' },
@@ -51,7 +53,7 @@ const ownOf = (user, db = { query }) => ownIds(user, db);
 const SELECT = `
   SELECT p.*, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, cp.alerts, cp.prefs, cp.created_at AS since,
          coalesce(p.mobile, acc.mobile) AS contact_mobile, coalesce(p.email, CASE WHEN p.relation = 'self' THEN acc.email END) AS contact_email,
-         acc.id IS NOT NULL AS has_account, acc.prefs AS account_prefs,
+         acc.id IS NOT NULL AS has_account, coalesce(acc.desk_clinic_id = cp.clinic_id, false) AS desk_managed, acc.prefs AS account_prefs,
          g.name AS guardian_name, g.patient_no AS guardian_no
     FROM clinic_patients cp JOIN patients p ON p.id = cp.patient_id
     LEFT JOIN patient_accounts acc ON acc.id = p.account_id AND acc.closed_at IS NULL
@@ -89,7 +91,8 @@ export function patientJson(r, today) {
     mobile: r.contact_mobile ?? '', email: r.contact_email ?? '', address: r.address ?? '', govId: r.gov_id ?? '', language: r.language ?? '',
     emergencyContact: r.emergency_contact ?? '', alerts: alertsOf(r),
     prefs: { whatsapp: !!prefs.whatsapp, sms: !!prefs.sms, email: !!prefs.email, marketing: !!r.prefs?.marketing },
-    hasAccount: !!r.has_account, relation: r.relation,
+    // deskManaged: they haven't signed in yet, so the desk may still change the account's email, mobile and reminders.
+    hasAccount: !!r.has_account, deskManaged: !!r.desk_managed, relation: r.relation,
     guardian: r.guardian_id ? { id: r.guardian_id, name: r.guardian_name, patientNo: r.guardian_no, relation: r.relation } : null,
     since: r.since,
   };
@@ -251,7 +254,7 @@ function nameAndGender(b) {
   return fields;
 }
 
-async function checkPatient(clinic, user, body, id = null) {
+async function checkPatient(clinic, user, body, { id = null, needsEmail = false } = {}) {
   const first = nameAndGender(body ?? {});
   let v;
   try {
@@ -289,6 +292,9 @@ async function checkPatient(clinic, user, body, id = null) {
     if (age != null && age < 18) fields.guardianId = 'A patient under 18 needs a guardian. Link one, or register the guardian first.';
   }
   if (!v.mobile && !v.guardianId && !id) fields.mobile = 'Enter the mobile number';
+  // Their sign-in goes to the email. A family member has none of their own.
+  const problem = needsEmail && !v.guardianId ? signInEmailProblem(v.email) : null;
+  if (problem) fields.email = problem;
   if (Object.keys(fields).length) throw validationError(fields);
   v.name = (v.name ?? `${v.firstName} ${v.lastName}`).replace(/\s+/g, ' ').trim();
   v.prefs = { whatsapp: !!v.prefs.whatsapp, sms: !!v.prefs.sms, email: !!v.prefs.email, marketing: !!v.prefs.marketing };
@@ -326,29 +332,44 @@ async function capturePrivacy(t, clinic, user, patientId) {
   );
 }
 
+/** Emails the password of an account made (or moved to another email) at the desk. Returns { status: 'sent' | 'failed', email }. */
+async function sendSignIn(clinic, { account, tempPassword }) {
+  try {
+    const { status } = await sendWelcome(account, tempPassword, clinic.display_name, { desk: true });
+    return { status: status === 'failed' ? 'failed' : 'sent', email: account.email };
+  } catch (err) {
+    console.error('welcome email failed', err);
+    return { status: 'failed', email: account.email };
+  }
+}
+
+/** POST /patients. Returns { patient, signIn }: signIn is { status: 'sent' | 'failed' | 'exists', email }, or null for a family member. */
 export async function registerPatient({ clinic, user, ip }, body) {
   requirePatientEdit(user);
-  const v = await checkPatient(clinic, user, body);
+  const v = await checkPatient(clinic, user, body, { needsEmail: true });
   if (!v.notDuplicate) {
     const dup = await duplicatesOf(clinic, v);
     if (dup.length) throw new HttpError(409, 'POSSIBLE_DUPLICATE', 'This may be a patient the clinic already has.', { candidates: dup });
   }
-  const id = await tx(async (t) => {
+  const { id, made } = await tx(async (t) => {
+    const made = v.guardianId ? null : await createAccountAtDesk(t, { email: v.email, mobile: v.mobile, prefs: v.prefs, clinicId: clinic.id });
+    // With an account the email is the account's, so a change the patient makes in the portal shows here too.
     const { rows: [p] } = await t.query(
-      `INSERT INTO patients (clinic_id, relation, name, date_of_birth, gender, address, mobile, email, gov_id, language, emergency_contact, guardian_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, patient_no`,
-      [clinic.id, v.relation, v.name, v.dateOfBirth, v.gender || null, v.address || null, v.mobile || null, v.email || null, v.govId || null,
-        v.language || null, v.emergencyContact || null, v.guardianId],
+      `INSERT INTO patients (clinic_id, relation, name, date_of_birth, gender, address, mobile, email, gov_id, language, emergency_contact, guardian_id, account_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, patient_no`,
+      [clinic.id, v.relation, v.name, v.dateOfBirth, v.gender || null, v.address || null, v.mobile || null, made ? null : v.email || null, v.govId || null,
+        v.language || null, v.emergencyContact || null, v.guardianId, made?.account.id ?? null],
     );
     await t.query(
       'INSERT INTO clinic_patients (clinic_id, patient_id, alerts, prefs, registered_by) VALUES ($1, $2, $3, $4, $5)',
       [clinic.id, p.id, JSON.stringify(v.alerts), JSON.stringify(v.prefs), user.id],
     );
     if (v.privacyAccepted) await capturePrivacy(t, clinic, user, p.id);
-    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.registered', clinicId: clinic.id, targetType: 'patient', targetId: p.id, ip, meta: { patientNo: p.patient_no } }, t);
-    return p.id;
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.registered', clinicId: clinic.id, targetType: 'patient', targetId: p.id, ip, meta: { patientNo: p.patient_no, ...(made ? { portalAccount: true } : {}) } }, t);
+    return { id: p.id, made };
   });
-  return { patient: patientJson(await loadPatient(clinic, user, id), clinicToday(clinic)) };
+  const signIn = made ? await sendSignIn(clinic, made) : v.guardianId ? null : { status: 'exists', email: v.email };
+  return { patient: patientJson(await loadPatient(clinic, user, id), clinicToday(clinic)), signIn };
 }
 
 const LABELS = {
@@ -356,13 +377,15 @@ const LABELS = {
   address: 'Address', emergencyContact: 'Emergency contact', prefs: 'Reminders', guardianId: 'Guardian', relation: 'Relationship', alerts: 'Medical alerts',
 };
 
+/** PUT /patients/:id. Returns { changed, patient, signIn }: signIn as for registerPatient, or { status: 'closed' }, or null. */
 export async function updatePatient({ clinic, user, ip }, id, body) {
   requirePatientEdit(user);
   const r = await loadPatient(clinic, user, id);
-  const v = await checkPatient(clinic, user, body, id);
+  const v = await checkPatient(clinic, user, body, { id, needsEmail: r.desk_managed });
   const before = patientJson(r, clinicToday(clinic));
-  // A portal patient's mobile and email are their account's: the patient changes those in the portal.
-  if (r.has_account) {
+  // Once they have signed in, a portal patient's mobile and email are their account's: they change those in the portal.
+  const theirs = r.has_account && !r.desk_managed;
+  if (theirs) {
     v.mobile = before.mobile;
     v.email = before.email;
   }
@@ -377,12 +400,21 @@ export async function updatePatient({ clinic, user, ip }, id, body) {
   const was = { ...before, guardianId: before.guardian?.id ?? null, alerts: ownAlerts };
   const changed = Object.keys(LABELS).filter((k) => JSON.stringify(was[k] ?? '') !== JSON.stringify(now[k] ?? '')).map((k) => LABELS[k]);
   const list = [...new Set(changed)];
+  let moved = null;
+  let closed = false;
   if (list.length || (v.privacyAccepted && !(await privacySigned(clinic, id)))) {
     await tx(async (t) => {
+      if (r.desk_managed && v.guardianId) {
+        // Now someone's family member, who has no sign-in of their own.
+        await closeAccountAtDesk(t, r.account_id, clinic.id);
+        closed = true;
+      } else if (r.desk_managed) {
+        moved = await updateAccountAtDesk(t, r.account_id, { email: v.email, mobile: v.mobile, prefs: v.prefs, clinicId: clinic.id });
+      }
       await t.query(
         `UPDATE patients SET name = $2, date_of_birth = $3, gender = $4, address = $5, mobile = $6, email = $7, gov_id = $8, language = $9,
                 emergency_contact = $10, guardian_id = $11, relation = $12, updated_at = now() WHERE id = $1`,
-        [id, v.name, v.dateOfBirth, v.gender || null, v.address || null, r.has_account ? r.mobile : v.mobile || null, r.has_account ? r.email : v.email || null,
+        [id, v.name, v.dateOfBirth, v.gender || null, v.address || null, theirs ? r.mobile : v.mobile || null, r.has_account && !closed ? r.email : v.email || null,
           v.govId || null, v.language || null, v.emergencyContact || null, v.guardianId, r.account_id && !v.guardianId ? r.relation : v.relation],
       );
       await t.query('UPDATE clinic_patients SET alerts = $3, prefs = $4, updated_at = now() WHERE clinic_id = $1 AND patient_id = $2', [
@@ -395,7 +427,8 @@ export async function updatePatient({ clinic, user, ip }, id, body) {
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'patient.updated', clinicId: clinic.id, targetType: 'patient', targetId: id, ip, meta: { changed: list } }, t);
     });
   }
-  return { changed: list, patient: patientJson(await loadPatient(clinic, user, id), clinicToday(clinic)) };
+  const signIn = moved?.tempPassword ? await sendSignIn(clinic, moved) : closed ? { status: 'closed' } : null;
+  return { changed: list, patient: patientJson(await loadPatient(clinic, user, id), clinicToday(clinic)), signIn };
 }
 
 async function privacySigned(clinic, patientId, db = { query }) {

@@ -1,5 +1,5 @@
 // Patient accounts (P05 sign-in, P10 profile & family). Patients sign in with their email and a password. A first
-// booking makes the account and emails its password, which the patient can change in Profile (must_change_password only marks that they haven't yet);
+// booking, or registering at the clinic's desk, makes the account and emails its password, which the patient can change in Profile (must_change_password only marks that they haven't yet);
 // "Forgot password?" emails a one-hour link. An account books for its holder ("self") and the family members it adds.
 import crypto from 'node:crypto';
 import { z } from 'zod';
@@ -55,6 +55,16 @@ async function startSession(db, accountId, { ip, userAgent } = {}) {
   return token;
 }
 
+/**
+ * From the first sign-in on, an account made at a clinic's desk is the patient's own, like one made by booking online:
+ * the clinic can't change its details any more, and it stays if the clinic is deleted.
+ */
+async function claimAccount(db, account) {
+  if (!account.desk_clinic_id) return;
+  await db.query('UPDATE patient_accounts SET desk_clinic_id = NULL WHERE id = $1', [account.id]);
+  await db.query('UPDATE patients SET clinic_id = NULL WHERE account_id = $1', [account.id]);
+}
+
 const portalLink = (path) => `${config.clinicAppUrl}${path}`;
 
 /** POST /auth/login { email, password }: starts a session. Returns { token }. */
@@ -80,6 +90,7 @@ export async function login(body, ctx) {
     throw wrong();
   }
   await query('UPDATE patient_accounts SET failed_logins = 0, locked_until = NULL WHERE id = $1', [account.id]);
+  await claimAccount({ query }, account);
   return { token: await startSession({ query }, account.id, ctx) };
 }
 
@@ -133,6 +144,7 @@ export async function resetPassword(body, ctx) {
       `UPDATE patient_accounts SET password_hash = $2, must_change_password = false, password_set_at = now(), failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
       [r.account_id, hash],
     );
+    await claimAccount(t, (await t.query('SELECT id, desk_clinic_id FROM patient_accounts WHERE id = $1', [r.account_id])).rows[0]);
     // Signed out everywhere else: whoever knew the old password is out.
     await t.query('DELETE FROM patient_sessions WHERE account_id = $1', [r.account_id]);
     return { token: await startSession(t, r.account_id, ctx) };
@@ -171,6 +183,19 @@ export async function requireNewEmail(email) {
   if (await accountByEmail({ query }, email)) throw accountExists(email);
 }
 
+/** A mobile is on one account only: null when another account already has it. */
+const freeMobile = async (t, mobile, accountId = null) =>
+  (mobile && !(await t.query('SELECT 1 FROM patient_accounts WHERE mobile = $1 AND id IS DISTINCT FROM $2', [mobile, accountId])).rows.length ? mobile : null);
+
+async function insertAccount(t, { email, mobile, deskClinicId = null }) {
+  const tempPassword = firstPassword();
+  const account = (await t.query(
+    `INSERT INTO patient_accounts (email, mobile, password_hash, must_change_password, password_set_at, desk_clinic_id) VALUES ($1, $2, $3, true, now(), $4) RETURNING *`,
+    [email, await freeMobile(t, mobile), await hashPassword(tempPassword), deskClinicId],
+  )).rows[0];
+  return { account, tempPassword };
+}
+
 /**
  * A first booking without signing in makes the account from its email (409 ACCOUNT_EXISTS when the email already has
  * one: the patient signs in instead). Inside the booking's transaction. Returns { account, tempPassword, token }.
@@ -178,18 +203,63 @@ export async function requireNewEmail(email) {
 export async function createAccountForBooking(t, { email: typed, mobile }, ctx) {
   const email = emailOf(typed);
   if (await accountByEmail(t, email)) throw accountExists(email);
-  const tempPassword = firstPassword();
-  // The mobile goes on the account unless an older account already has it.
-  const free = mobile && !(await t.query('SELECT 1 FROM patient_accounts WHERE mobile = $1', [mobile])).rows.length;
-  const account = (await t.query(
-    `INSERT INTO patient_accounts (email, mobile, password_hash, must_change_password, password_set_at) VALUES ($1, $2, $3, true, now()) RETURNING *`,
-    [email, free ? mobile : null, await hashPassword(tempPassword)],
-  )).rows[0];
+  const { account, tempPassword } = await insertAccount(t, { email, mobile });
   return { account, tempPassword, token: await startSession(t, account.id, ctx) };
 }
 
-/** The email a new account gets after its first booking: where to sign in, the email and the password. */
-export async function sendWelcome(account, tempPassword, clinicName) {
+// ---------------------------------------------------------------- accounts made at the clinic's desk
+const deskPrefs = (p) => JSON.stringify({ whatsapp: !!p.whatsapp, sms: !!p.sms, email: !!p.email });
+
+/** What's wrong with an email someone will sign in with, or null. */
+export function signInEmailProblem(email) {
+  if (!email) return 'Enter the email: their sign-in details are sent to it';
+  return z.string().email().max(254).safeParse(email).success ? null : 'Enter a valid email';
+}
+
+/**
+ * Registering a patient makes their account, inside the registration's transaction. Null when the email already has an
+ * account: it may be someone else's, so the new record isn't put on it. Returns { account, tempPassword }.
+ */
+export async function createAccountAtDesk(t, { email, mobile, prefs, clinicId }) {
+  if (await accountByEmail(t, email)) return null;
+  const made = await insertAccount(t, { email, mobile, deskClinicId: clinicId });
+  await t.query('UPDATE patient_accounts SET prefs = prefs || $2::jsonb WHERE id = $1', [made.account.id, deskPrefs(prefs)]);
+  return made;
+}
+
+/**
+ * The desk corrects an account nobody has signed in to yet. A new email gets a new password, and the one sent to the
+ * old address stops working. Returns { account, tempPassword }; tempPassword is null when the email is the same.
+ */
+export async function updateAccountAtDesk(t, accountId, { email, mobile, prefs, clinicId }) {
+  const account = (await t.query('SELECT * FROM patient_accounts WHERE id = $1 AND desk_clinic_id = $2 FOR UPDATE', [accountId, clinicId])).rows[0];
+  if (!account) throw new HttpError(409, 'ACCOUNT_IN_USE', 'The patient has just signed in, so their email and mobile are theirs to change now. Reload the page.');
+  const moved = email !== String(account.email ?? '').toLowerCase();
+  if (moved && await accountByEmail(t, email)) throw validationError({ email: 'Another patient account already uses this email' });
+  const tempPassword = moved ? firstPassword() : null;
+  const updated = (await t.query(
+    `UPDATE patient_accounts SET email = $2, mobile = $3, prefs = prefs || $4::jsonb, password_hash = coalesce($5, password_hash), updated_at = now() WHERE id = $1 RETURNING *`,
+    [accountId, email, await freeMobile(t, mobile, accountId), deskPrefs(prefs), moved ? await hashPassword(tempPassword) : null],
+  )).rows[0];
+  // A "Forgot password?" link sent to the old address would still open the account.
+  if (moved) await t.query('DELETE FROM patient_password_resets WHERE account_id = $1', [accountId]);
+  return { account: updated, tempPassword };
+}
+
+/** Closes an account nobody has signed in to (the patient became someone's family member, or was a duplicate). */
+export async function closeAccountAtDesk(t, accountId, clinicId) {
+  const closed = await t.query(
+    `UPDATE patient_accounts SET email = NULL, mobile = NULL, password_hash = NULL, desk_clinic_id = NULL, closed_at = now(), updated_at = now() WHERE id = $1 AND desk_clinic_id = $2`,
+    [accountId, clinicId],
+  );
+  if (!closed.rowCount) throw new HttpError(409, 'ACCOUNT_IN_USE', 'The patient has just signed in to their account. Reload the page.');
+  await t.query('DELETE FROM patient_password_resets WHERE account_id = $1', [accountId]);
+  for (const table of ['patients', 'appointments', 'waitlist_entries']) await t.query(`UPDATE ${table} SET account_id = NULL WHERE account_id = $1`, [accountId]);
+}
+
+/** The email a new account gets: where to sign in, the email and the password. `desk`: the clinic registered them. */
+export async function sendWelcome(account, tempPassword, clinicName, { desk = false } = {}) {
+  const clinic = clinicName || 'Your clinic';
   const subject = 'Your CareDayDesk account';
   return sendEmail({
     to: account.email,
@@ -200,13 +270,13 @@ export async function sendWelcome(account, tempPassword, clinicName) {
       eyebrow: clinicName || undefined,
       heading: 'Your patient account is ready',
       greeting: 'Hello,',
-      paragraphs: [`Thank you for booking${clinicName ? ` with ${clinicName}` : ''}. We’ve made you a CareDayDesk patient account, where you can see and change your bookings, pay bills, get receipts and book for your family.`],
+      paragraphs: [`${desk ? `${clinic} has registered you as a patient` : `Thank you for booking${clinicName ? ` with ${clinicName}` : ''}`}. We’ve made you a CareDayDesk patient account, where you can see and change your bookings, pay bills, get receipts and book for your family.`],
       highlight: { label: 'Your password', value: tempPassword },
       button: { label: 'Sign in', url: portalLink('/my/sign-in') },
       details: [['Sign-in email', account.email]],
       steps: { title: 'How to sign in', items: ['Open the sign-in page with the button above.', 'Enter your email and the password above.', 'To use a password of your own, open Profile and choose Change password.'] },
-      note: 'If you didn’t make this booking, reply to this email or call the clinic.',
-      footer: 'You’re getting this because you booked online with this email.',
+      note: desk ? 'If you aren’t a patient of this clinic, please don’t sign in: tell the clinic they have the wrong email.' : 'If you didn’t make this booking, reply to this email or call the clinic.',
+      footer: desk ? `You’re getting this because ${clinic} registered you with this email.` : 'You’re getting this because you booked online with this email.',
     }),
     template: 'patient_welcome',
   });

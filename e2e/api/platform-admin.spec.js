@@ -43,7 +43,7 @@ test('the audit log shows what admins did in plain words, and nothing about pati
   ok(await doc.post(`/api/clinic/${A.slug}/auth/login`, { email: A.ownerEmail, password: OWNER_PASSWORD }));
   ok(await doc.post(`/api/clinic/${A.slug}/auth/mfa`, { code: await freshClinicCode(a.secret, a.ownerId) }));
   const [firstName, lastName] = PATIENT.split(' ');
-  ok(await doc.post(`/api/clinic/${A.slug}/patients`, { firstName, lastName, dateOfBirth: '1985-02-01', gender: 'Female', mobile: '98450 61791' }), 201);
+  ok(await doc.post(`/api/clinic/${A.slug}/patients`, { firstName, lastName, dateOfBirth: '1985-02-01', gender: 'Female', mobile: '98450 61791', email: 'p9845061791@example.test' }), 201);
   ok(await doc.get(`/api/clinic/${A.slug}/patients`));
 
   ok(await admin.put(`/api/clinics/${a.clinicId}/limits`, { storageGb: 9, smsPerMonth: 100, whatsappPerMonth: 100 }));

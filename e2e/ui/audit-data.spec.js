@@ -37,7 +37,7 @@ test.afterAll(async () => {
 const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
 
 test('trail, export, settings and a data request', async ({ page }) => {
-  const r = await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-03', gender: 'Female', mobile: '98450 62002' } });
+  const r = await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-03', gender: 'Female', mobile: '98450 62002', email: 'p9845062002@example.test' } });
   expect(r.status()).toBe(201);
   const acc = await one(`INSERT INTO patient_accounts (mobile, close_requested_at) VALUES ($1, now() - interval '3 days') RETURNING id`, [PORTAL_MOBILE]);
   const pp = await one(`INSERT INTO patients (account_id, name) VALUES ($1, 'Kiran Das') RETURNING id`, [acc.id]);

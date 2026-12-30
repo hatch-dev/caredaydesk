@@ -503,16 +503,17 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 |---|---|---|
 | 1 | Click **Patients** | "No patients yet." |
 | 2 | Click **Register patient**, then **Save patient** with nothing filled in | The form looks like the portal's "Your details" step (Patient details, Health questions, Reminders). "Enter the full name", "Choose the gender" and the other required fields are marked |
-| 3 | Fill in Priya Sharma (full name), her DOB and mobile, choose Female, and type `Penicillin` in **Allergies** | The red marks go as each field is filled |
-| 4 | Tick the privacy notice "accepted by the patient" and click **Save patient** | "Registered Priya Sharma · CDD-P-xxxxx." The record opens with the allergy in the header and the consent marked signed |
+| 3 | Fill in Priya Sharma (full name), her DOB, mobile and an email you can open, choose Female, and type `Penicillin` in **Allergies** | The red marks go as each field is filled |
+| 4 | Tick the privacy notice "accepted by the patient" and click **Save patient** | "Registered Priya Sharma · CDD-P-xxxxx. Sign-in details sent to (her email)." The record opens with the allergy in the header and the consent marked signed |
+| 5 | Open the email "Your CareDayDesk account" and sign in with its password | The patient portal opens with Priya's record. Her **Edit** page at the clinic no longer lets the desk change the mobile or email |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
 
 ### TC-E02 Duplicate check and "Add as family"
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Register `P Sharma`, with the same DOB and mobile as Priya | "Possible duplicate. Priya Sharma, CDD-P-…", with **Open existing** |
-| 2 | Click **Not the same, continue** | "Registered P Sharma" |
+| 1 | Register `P Sharma`, with the same DOB, mobile and email as Priya | "Possible duplicate. Priya Sharma, CDD-P-…", with **Open existing** |
+| 2 | Click **Not the same, continue** | "Registered P Sharma", and a note that the email already has a patient account, so no new sign-in was sent |
 | 3 | Register `Riya Sharma`, with the same DOB and mobile, and click **Add as family** on the warning | The warning closes and Priya is picked as family. Saving gives "Registered Riya Sharma" |
 | 4 | Open Priya's record › **Family** | Riya is listed |
 

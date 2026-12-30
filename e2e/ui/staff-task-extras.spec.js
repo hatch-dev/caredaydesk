@@ -29,7 +29,7 @@ test('repeating tasks, proof, and a task from a patient’s record', async ({ pa
   await page.context().clearCookies();
   await signInAs(page, C.slug, { email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
   const { nurse, reception } = await staffPages(browser, page, { slug: C.slug, clinicId: c.clinicId }, ['nurse', 'reception']);
-  const added = await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41108' } });
+  const added = await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41108', email: 'p9845041108@example.test' } });
   expect(added.ok(), await added.text()).toBe(true);
   const patientId = (await q(`SELECT id FROM patients WHERE clinic_id = $1`, [c.clinicId]))[0].id;
   const form = page.getByRole('dialog', { name: 'Give a task' });

@@ -251,7 +251,7 @@ test('a practitioner keeps their own hours and leave without Staff & roles; the 
   const before = await slots(next);
   expect(before.times.length).toBeGreaterThan(1);
   expect(before.times.every((t) => t.free)).toBe(true);
-  const p = await doc.post(at('/patients'), { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1980-01-01', gender: 'Male', mobile: '98450 32077' });
+  const p = await doc.post(at('/patients'), { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1980-01-01', gender: 'Male', mobile: '98450 32077', email: 'p9845032077@example.test' });
   const booked = await doc.post(at('/appointments'), { patientId: p.json.patient.id, serviceId: svc.plain.id, practitionerId: me.id, date: next, time: before.times[0].time });
   expect(booked.status, JSON.stringify(booked.json)).toBe(201);
   expect((await slots(next)).times[0]).toEqual({ time: before.times[0].time, free: false });

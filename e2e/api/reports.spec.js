@@ -58,7 +58,7 @@ test('figures, filters, range checks and who sees what', async ({ newClient }) =
     expect(res.status, JSON.stringify(res.json)).toBe(status);
     return res.json;
   };
-  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile }), 201)).patient;
+  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test` }), 201)).patient;
   const walkIn = async (p, service) => (await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: service.id, mode: 'walk_in' }), 201)).appointments[0].id;
   const billed = async (id, service) => {
     await ok(await desk.post(at(`/visits/${id}/check-in`), { identityConfirmed: true }));
@@ -151,7 +151,7 @@ test('the clinic home charts: bookings and revenue by day, today by status, top 
     expect(res.status, JSON.stringify(res.json)).toBe(status);
     return res.json;
   };
-  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile }), 201)).patient;
+  const patient = async (firstName, mobile) => (await ok(await desk.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test` }), 201)).patient;
   const walkIn = async (p, service) => (await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: service.id, mode: 'walk_in' }), 201)).appointments[0].id;
   const ravi = await patient('Ravi', '98450 82001');
   const asha = await patient('Asha', '98450 82002');
@@ -204,7 +204,7 @@ test('everyone gets a Dashboard for their own job: practitioner, nurse and recep
     expect(res.status, JSON.stringify(res.json)).toBe(status);
     return res.json;
   };
-  const p = (await ok(await owner1.post(at('/patients'), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-01', gender: 'Female', mobile: '98450 82101' }), 201)).patient;
+  const p = (await ok(await owner1.post(at('/patients'), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-01', gender: 'Female', mobile: '98450 82101', email: 'p9845082101@example.test' }), 201)).patient;
   const walkIn = (await ok(await owner1.post(at('/appointments'), { patientId: p.id, serviceId: svc.plain.id, mode: 'walk_in' }), 201)).appointments[0].id;
   await ok(await owner1.post(at(`/visits/${walkIn}/check-in`), { identityConfirmed: true }));
 

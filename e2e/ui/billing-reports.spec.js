@@ -37,7 +37,7 @@ const post = async (page, path, data, status = 200) => {
   expect(r.status(), await r.text()).toBe(status);
   return r.json();
 };
-const register = async (page, firstName, mobile, more = {}) => (await post(page, '/patients', { firstName, lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile, ...more }, 201)).patient;
+const register = async (page, firstName, mobile, more = {}) => (await post(page, '/patients', { firstName, lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test`, ...more }, 201)).patient;
 const noSideways = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test('invoices: filters, pages, the CSV and a reminder', async ({ page }) => {

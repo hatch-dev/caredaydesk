@@ -64,7 +64,7 @@ test.beforeAll(async () => {
   };
   for (const r of ['owner', ...Object.keys(ROLES)]) tokens[r] = await session(c.clinicId, ids[r]);
   tokens.other = await session(b.clinicId, b.ownerId);
-  patient = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47101' }), 201).patient.id;
+  patient = ok(await call('reception', 'POST', '/patients', { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 47101', email: 'p9845047101@example.test' }), 201).patient.id;
 });
 test.afterAll(async () => {
   await admin?.dispose();

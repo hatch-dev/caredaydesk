@@ -41,7 +41,7 @@ test('a notification shows on open screens as it happens, for the clinic and for
     expect(res.status(), await res.text()).toBeLessThan(300);
     return res.json();
   };
-  const { patient } = await send('/patients', { firstName: 'Meera', lastName: 'Joshi', dateOfBirth: '1985-04-04', gender: 'Female', mobile: '98450 47101' });
+  const { patient } = await send('/patients', { firstName: 'Meera', lastName: 'Joshi', dateOfBirth: '1985-04-04', gender: 'Female', mobile: '98450 47101', email: 'p9845047101@example.test' });
 
   const screen = await doctor.newPage();
   const second = await doctor.newPage();

@@ -27,7 +27,7 @@ test('search, notifications, my profile, and the calendar by month and as a list
   await page.context().clearCookies();
   await signInAs(page, C.slug, { email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
   const send = async (path, data) => (await page.request.post(at(path), { headers: HEADERS, data })).json();
-  const { patient } = await send('/patients', { firstName: 'Meera', lastName: 'Joshi', dateOfBirth: '1985-04-04', gender: 'Female', mobile: '98450 41202' });
+  const { patient } = await send('/patients', { firstName: 'Meera', lastName: 'Joshi', dateOfBirth: '1985-04-04', gender: 'Female', mobile: '98450 41202', email: 'p9845041202@example.test' });
   await send('/appointments', { patientId: patient.id, serviceId: svc.plain.id, mode: 'walk_in' });
   const lab = await send('/lab/tests', { name: 'Lipid profile', category: 'lab', sampleType: 'Blood', price: '400', components: [] });
   await send(`/patients/${patient.id}/lab-orders`, { tests: [lab.test?.id ?? lab.id], priority: 'routine' });

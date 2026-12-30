@@ -140,7 +140,7 @@ test('who a nurse assists: no one ticked means every practitioner; ticked ones l
   // One patient booked with the owner, one with Neha.
   const [svc] = await q(`SELECT id FROM clinic_services WHERE clinic_id = $1 AND specialty = 'dental' AND is_active ORDER BY created_at LIMIT 1`, [c.clinicId]);
   const book = async (firstName, mobile, practitionerId) => {
-    const p = await owner.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1990-04-12', gender: 'Female', mobile });
+    const p = await owner.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1990-04-12', gender: 'Female', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test` });
     expect(p.status, JSON.stringify(p.json)).toBe(201);
     const a = await owner.post(at('/appointments'), { patientId: p.json.patient.id, serviceId: svc.id, mode: 'walk_in' });
     expect(a.status, JSON.stringify(a.json)).toBe(201);

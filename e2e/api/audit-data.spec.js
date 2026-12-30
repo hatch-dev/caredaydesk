@@ -55,7 +55,7 @@ test('the trail, its filters and export; settings; data requests; who may see it
   };
 
   // A walk-in billed with a 10% discount.
-  const p = (await ok(await desk.post(at('/patients'), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-03', gender: 'Female', mobile: '98450 61002' }), 201)).patient;
+  const p = (await ok(await desk.post(at('/patients'), { firstName: 'Meena', lastName: 'Iyer', dateOfBirth: '1979-03-03', gender: 'Female', mobile: '98450 61002', email: 'p9845061002@example.test' }), 201)).patient;
   const id = (await ok(await desk.post(at('/appointments'), { patientId: p.id, serviceId: svc.plain.id, mode: 'walk_in' }), 201)).appointments[0].id;
   await ok(await desk.post(at(`/visits/${id}/check-in`), { identityConfirmed: true }));
   await ok(await desk.post(at(`/visits/${id}/sign`), { items: [{ serviceId: svc.plain.id, done: true }] }));

@@ -194,6 +194,7 @@ export default function PatientRecord() {
   const { data, error, reload } = useClinicData(`/patients/${id}`);
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState(location.state?.notice ?? null);
+  const [warning] = useState(location.state?.warning ?? null); // the sign-in email didn't go out
   const [merging, setMerging] = useState(false);
   const [giving, setGiving] = useState(false);
   useEffect(() => {
@@ -252,7 +253,7 @@ export default function PatientRecord() {
     ['Email', p.email ? <span className="rec-email">{p.email.split('@')[0]}@<wbr />{p.email.split('@').slice(1).join('@')}</span> : '—'],
     ['Reminders', reminders.join(', ') || 'None'],
     ['Consent', consentText],
-    ['Portal', p.hasAccount ? 'Has an account' : 'No account'],
+    ['Portal', p.deskManaged ? 'Not signed in yet' : p.hasAccount ? 'Has an account' : 'No account'],
     ...(p.guardian ? [['Guardian', p.guardian.name]] : []),
     ...(p.emergencyContact ? [['Emergency contact', p.emergencyContact]] : []),
     ...(p.address ? [['Address', p.address]] : []),
@@ -263,6 +264,7 @@ export default function PatientRecord() {
   return (
     <div className="page desk-page rec-page">
       {notice && <div className="alert success mb-16" role="status"><Icon name="check" size={16} /> {notice}</div>}
+      {warning && <div className="alert warn mb-16" role="alert">{warning}</div>}
       <section className="card record-head rec-head">
         <span className={`pt-avatar xl tone-${toneOf(p.name)}`} aria-hidden="true">{initials(p.name)}</span>
         <div className="record-who">

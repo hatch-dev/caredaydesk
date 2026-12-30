@@ -28,7 +28,7 @@ test('a task from the owner to a nurse and back', async ({ page, browser }) => {
   await page.context().clearCookies();
   await signInAs(page, C.slug, { email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
   const { nurse, reception } = await staffPages(browser, page, { slug: C.slug, clinicId: c.clinicId }, ['nurse', 'reception']);
-  expect((await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41107' } })).ok()).toBe(true);
+  expect((await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41107', email: 'p9845041107@example.test' } })).ok()).toBe(true);
 
   await test.step('a nurse has only their own tasks, and can’t give any', async () => {
     await nurse.goto(url('tasks'));

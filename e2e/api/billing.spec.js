@@ -71,7 +71,7 @@ async function billedVisit(doc, patientId, service, { deposit = 0 } = {}) {
 test('credit notes and refunds, advances, and the day’s collections', async ({ newClient }) => {
   const doc = await owner(newClient);
   const desk = await reception(newClient, doc);
-  const p = (await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61001' })).json.patient;
+  const p = (await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61001', email: 'p9845061001@example.test' })).json.patient;
 
   // A 4500 visit: 300 deposit online, then 1000 cash and 3200 UPI at the desk.
   const v1 = await billedVisit(doc, p.id, svc.withDeposit, { deposit: 300 });

@@ -38,7 +38,7 @@ test.afterAll(async () => {
 
 const service = (specialty) => one('SELECT * FROM clinic_services WHERE clinic_id = $1 AND specialty = $2 ORDER BY name LIMIT 1', [c.clinicId, specialty]);
 const patient = async (firstName, dateOfBirth = '1980-04-12') =>
-  (await owner.post(at('/patients'), { firstName, lastName: 'Pack', dateOfBirth, gender: 'Female', mobile: `98450 3${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}` })).json.patient.id;
+  (await owner.post(at('/patients'), { firstName, lastName: 'Pack', dateOfBirth, gender: 'Female', mobile: `98450 3${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`, email: `pack-${firstName.toLowerCase()}@example.test` })).json.patient.id;
 /** A visit open for notes: a walk-in, moved `days` back. */
 async function visit(patientId, specialty, days = 0) {
   const r = await owner.post(at('/appointments'), { patientId, serviceId: (await service(specialty)).id, mode: 'walk_in' });

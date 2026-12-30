@@ -43,7 +43,7 @@ async function fits(page, name) {
 }
 
 async function register(page, body) {
-  const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { dateOfBirth: '1990-04-12', gender: 'Female', notDuplicate: true, ...body } });
+  const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { dateOfBirth: '1990-04-12', gender: 'Female', notDuplicate: true, email: body.guardianId ? '' : `p${String(body.mobile).replace(/\D/g, '')}@example.test`, ...body } });
   expect(res.status(), await res.text()).toBe(201);
   return (await res.json()).patient;
 }

@@ -34,11 +34,12 @@ const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name
 const todayIn = (tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-async function fillPatient(page, { name, dob, gender = 'Female', mobile }) {
+async function fillPatient(page, { name, dob, gender = 'Female', mobile, email }) {
   await page.getByLabel(/^Full name/).fill(name);
   await page.getByLabel(/^Date of birth/).fill(dob);
   await page.getByRole('radio', { name: gender }).check();
   await page.getByLabel(/^Mobile/).fill(mobile);
+  await page.getByLabel(/^Email/).fill(email);
 }
 
 test('register, find, book, a walk-in through the queue, and the calendar', async ({ page }) => {
@@ -59,7 +60,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(page.getByLabel(/^Full name/)).toBeFocused();
     await page.getByLabel(/^Date of birth/).fill(addDays(todayIn(), -9 * 365));
     await expect(page.getByText('Under 18: link a parent or guardian')).toBeVisible();
-    await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await fillPatient(page, { name: 'Priya Sharma', dob: '1990-04-12', mobile: '98450 41001', email: 'qa-ui-desk-priya@example.test' });
     await expect(page.getByText(/^\d+ years old$/)).toBeVisible();
     // Health answers are chips: Enter adds one, a pasted list splits at its commas, × takes one away.
     const allergies = page.getByLabel(/^Allergies/);
@@ -82,7 +83,8 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByRole('button', { name: 'Save patient' })).toBeInViewport();
     await page.getByRole('button', { name: 'Save patient' }).click();
-    await expect(page.getByRole('status')).toContainText(/Registered Priya Sharma · CDD-P-\d{5}\./);
+    await expect(page.getByRole('status')).toContainText(/Registered Priya Sharma · CDD-P-\d{5}\. Sign-in details sent to qa-ui-desk-priya@example\.test\./);
+    await expect(page.locator('.kv')).toContainText('Not signed in yet');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya Sharma');
     await expect(page.locator('.record-head')).toContainText('Allergy: Penicillin');
     await expect(page.locator('.record-head')).toContainText('Condition: Thyroid');
@@ -99,7 +101,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('a possible duplicate is flagged; "Not the same, continue" saves', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await fillPatient(page, { name: 'P Sharma', dob: '1990-04-12', mobile: '98450 41001', email: 'qa-ui-desk-priya@example.test' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     const banner = page.locator('.dup-banner');
     await expect(banner).toContainText('Possible duplicate. Priya Sharma, CDD-P-');
@@ -107,11 +109,12 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await shot(page, 'desk-duplicate.png');
     await banner.getByRole('button', { name: 'Not the same, continue' }).click();
     await expect(page.getByRole('status')).toContainText('Registered P Sharma');
+    await expect(page.getByText('already has a patient account, so no new sign-in was sent')).toBeVisible();
   });
 
   await test.step('"Add as family" links the match as guardian and saves without the warning', async () => {
     await page.goto(`/clinic/${C.slug}/patients/new`);
-    await fillPatient(page, { name: 'Riya Sharma', dob: '1990-04-12', mobile: '98450 41001' });
+    await fillPatient(page, { name: 'Riya Sharma', dob: '1990-04-12', mobile: '98450 41001', email: '' });
     await page.getByRole('button', { name: 'Save patient' }).click();
     await page.locator('.dup-banner').getByRole('button', { name: 'Add as family' }).click();
     await expect(page.locator('.dup-banner')).toHaveCount(0);
@@ -158,7 +161,7 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
 
   await test.step('the Patients list in pages of 20: Next, the page in the address, and Back from a record returns to it', async () => {
     for (let i = 1; i <= 20; i += 1) {
-      const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { name: `Paging Patient ${String(i).padStart(2, '0')}`, dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}` } });
+      const res = await page.request.post(`/api/clinic/${C.slug}/patients`, { headers: HEADERS, data: { name: `Paging Patient ${String(i).padStart(2, '0')}`, dateOfBirth: '1985-01-15', gender: 'Female', mobile: `98450 5${String(i).padStart(4, '0')}`, email: `paging${i}@example.test` } });
       expect(res.status()).toBe(201);
     }
     await page.goto(`/clinic/${C.slug}/patients`);

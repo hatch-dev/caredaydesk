@@ -69,5 +69,7 @@ export async function freshClinicCode(secret, userId) {
 export async function removeClinics(slugs) {
   await q(`DELETE FROM login_throttle WHERE email LIKE 'clinic:%'`);
   await q(`DELETE FROM clinic_drafts WHERE data->'workspace'->>'slug' = ANY($1) OR clinic_id IN (SELECT id FROM clinics WHERE slug = ANY($1))`, [slugs]);
+  // The accounts of the patients they registered, or the same email would count as taken in the next run.
+  await q('DELETE FROM patient_accounts WHERE id IN (SELECT p.account_id FROM patients p JOIN clinics c ON c.id = p.clinic_id WHERE c.slug = ANY($1))', [slugs]);
   await q('DELETE FROM clinics WHERE slug = ANY($1)', [slugs]);
 }

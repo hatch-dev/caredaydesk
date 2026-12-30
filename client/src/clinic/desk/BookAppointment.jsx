@@ -3,7 +3,7 @@
 // Confirm. Opened from Today (?mode=walk_in), the calendar (?date, ?practitioner and ?time from a drop or a free time
 // clicked), a patient record (?patient=<id>) or a visit's follow-up step (?service, ?back).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading } from '../../components/ui.jsx';
 import { ChoiceCard, Summary, dateLabel, toneOf } from '../../portal/kit.jsx';
@@ -230,6 +230,7 @@ function PractitionerStep({ who, practitionerId, onPick, error }) {
 function BookFlow({ form, params }) {
   const { api, to, user } = useClinic();
   const navigate = useNavigate();
+  const warning = useLocation().state?.warning; // just registered, but the sign-in email didn't go out
   const original = form.original;
   const [mode, setMode] = useState(original ? 'reschedule' : params.get('mode') === 'walk_in' ? 'walk_in' : 'scheduled');
   const [patient, setPatient] = useState(form.patient);
@@ -449,6 +450,7 @@ function BookFlow({ form, params }) {
           </div>
         )}
       </div>
+      {warning && <div className="alert warn mb-16" role="alert">{warning}</div>}
       <Steps steps={steps} at={step} />
       {original?.insideCutoff && (original.mayMoveLate
         ? <div className="alert warn mb-16">Inside the free-cancellation window ({original.freeCancellationHours} hours). Moving it is up to the clinic; a paid deposit moves with it. The move is logged.</div>

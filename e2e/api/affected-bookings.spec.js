@@ -54,7 +54,7 @@ async function invite(owner, body, password) {
 
 test('a room out of service or removed lists the bookings that use it, up to the day it is back', async ({ newClient }) => {
   const owner = await signInOwner(newClient);
-  const patient = (await owner.post(at('/patients'), { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31009' })).json.patient;
+  const patient = (await owner.post(at('/patients'), { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 31009', email: 'p9845031009@example.test' })).json.patient;
   const room = (await owner.post(at('/rooms'), { name: 'Chair 9', kind: 'dental_chair' })).json.room;
   const book = async (date, time) => {
     const r = await owner.post(at('/appointments'), { patientId: patient.id, serviceId: svc.plain.id, date, time, notify: false });
@@ -82,7 +82,7 @@ test('changes list or hold back the bookings they leave out; ownership moves to 
     name: 'Neha Kulkarni', email: 'qa-affected-neha@example.test', role: 'practitioner',
     practitioner: { displayName: 'Dr. Neha Kulkarni', specialty: 'dental', qualifications: 'BDS', registrationNo: 'KA-DEN-1', languages: ['English'], serviceIds: services.map((s) => s.id), showOnline: true, choosableByName: true },
   }, 'Neha-Dental-2026');
-  const patient = (await owner.post(at('/patients'), { firstName: 'Priya', lastName: 'Sharma', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001' })).json.patient;
+  const patient = (await owner.post(at('/patients'), { firstName: 'Priya', lastName: 'Sharma', dateOfBirth: '1990-04-12', gender: 'Female', mobile: '98450 31001', email: 'p9845031001@example.test' })).json.patient;
   const day1 = addDays(todayIn(), 3);
   const day2 = addDays(todayIn(), 4);
   const book = async (date, time) => {

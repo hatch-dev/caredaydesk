@@ -52,7 +52,7 @@ async function reception(newClient, ownerClient) {
 test('an invoice from the patient record: issued at once, paid in part, then fully refunded and Cancelled', async ({ newClient }) => {
   const doc = await owner(newClient);
   const desk = await reception(newClient, doc);
-  const p = (await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61002' })).json.patient;
+  const p = (await doc.post(at('/patients'), { firstName: 'Kiran', lastName: 'Patel', dateOfBirth: '1985-02-01', gender: 'Male', mobile: '98450 61002', email: 'p9845061002@example.test' })).json.patient;
 
   const form = (await desk.get(at(`/patients/${p.id}/new-invoice`))).json;
   expect(form.patient).toMatchObject({ id: p.id, name: 'Kiran Patel' });
@@ -109,7 +109,7 @@ test('an invoice from the patient record: issued at once, paid in part, then ful
 test('a role that can only view invoices can’t raise one', async ({ newClient }) => {
   const doc = await owner(newClient);
   const desk = await reception(newClient, doc);
-  const p = (await doc.post(at('/patients'), { firstName: 'Meera', lastName: 'Rao', dateOfBirth: '1990-02-01', gender: 'Female', mobile: '98450 61003' })).json.patient;
+  const p = (await doc.post(at('/patients'), { firstName: 'Meera', lastName: 'Rao', dateOfBirth: '1990-02-01', gender: 'Female', mobile: '98450 61003', email: 'p9845061003@example.test' })).json.patient;
   await q(`UPDATE clinic_roles SET settings = settings || '{"billing.invoices": "view"}' WHERE clinic_id = $1 AND key = 'reception'`, [c.clinicId]);
   expect((await desk.get(at(`/patients/${p.id}/new-invoice`))).status).toBe(403);
   expect((await desk.post(at(`/patients/${p.id}/invoices`), { items: [{ serviceId: svc.plain.id }] })).status).toBe(403);
@@ -118,7 +118,7 @@ test('a role that can only view invoices can’t raise one', async ({ newClient 
 test('the "charge" rule bills a no-show at the full price, once; the deposit counts towards it', async ({ newClient }) => {
   const doc = await owner(newClient);
   await q(`UPDATE clinics SET settings = jsonb_set(coalesce(settings, '{}'), '{booking_rules}', coalesce(settings->'booking_rules', '{}') || '{"lateCancel": "charge", "noShowGraceMinutes": 0}') WHERE id = $1`, [c.clinicId]);
-  const p = (await doc.post(at('/patients'), { firstName: 'Asha', lastName: 'Nair', dateOfBirth: '1988-02-01', gender: 'Female', mobile: '98450 61004' })).json.patient;
+  const p = (await doc.post(at('/patients'), { firstName: 'Asha', lastName: 'Nair', dateOfBirth: '1988-02-01', gender: 'Female', mobile: '98450 61004', email: 'p9845061004@example.test' })).json.patient;
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const ahead = new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
   const r = await doc.post(at('/appointments'), { patientId: p.id, serviceId: svc.plain.id, date: ahead, time: '09:00', notify: false });
@@ -138,7 +138,7 @@ test('the "charge" rule bills a no-show at the full price, once; the deposit cou
 
 test('the patient record tabs: invoices, plans and activity for one patient; Today shows what they owe', async ({ newClient }) => {
   const doc = await owner(newClient);
-  const mk = async (firstName, mobile) => (await doc.post(at('/patients'), { firstName, lastName: 'Shah', dateOfBirth: '1980-02-01', gender: 'Male', mobile })).json.patient;
+  const mk = async (firstName, mobile) => (await doc.post(at('/patients'), { firstName, lastName: 'Shah', dateOfBirth: '1980-02-01', gender: 'Male', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test` })).json.patient;
   const a = await mk('Arjun', '98450 61005');
   const b = await mk('Bina', '98450 61006');
   const inv = (await doc.post(at(`/patients/${a.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1 }] })).json;

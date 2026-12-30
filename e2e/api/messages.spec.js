@@ -126,7 +126,7 @@ test('automatic messages: settings, wording, channels, reminders, quiet hours, t
   const ref = (await one('SELECT ref FROM appointments WHERE id = $1', [apptId])).ref;
   const [confirmation] = await logOf('booking_confirmed');
   expect(confirmation).toMatchObject({ channel: 'whatsapp', recipient: '+91 98450 31009', status: 'logged' });
-  expect(confirmation.body).toMatch(new RegExp(`^Hi Priya! ${svc.plain.name} on \\w{3} \\d+ \\w{3} at ${free.time}\\. Ref ${ref}\\. call `));
+  expect(confirmation.body).toMatch(new RegExp(`^Hi Priya! ${svc.plain.name} on \\w{3} \\d+ \\w{3} at ${free.time}\\. Ref ${ref}\\. http\\S+/my$`));
   expect(await logOf('intake_form')).toEqual([]); // off
 
   // 24 h before: once, on WhatsApp (her first channel among WhatsApp and SMS).

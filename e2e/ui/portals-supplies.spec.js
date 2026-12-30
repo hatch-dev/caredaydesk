@@ -65,7 +65,7 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
   const handOut = pharmacy.getByRole('textbox', { name: 'Hand out' });
   let visit;
   await test.step('the practitioner picks it from the list, with the quantity, and signs', async () => {
-    const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41102', alerts: [{ kind: 'allergy', text: 'Penicillin' }, { kind: 'allergy', text: 'Latex' }, { kind: 'condition', text: 'Asthma' }] } })).json()).patient;
+    const patient = (await (await page.request.post(at('/patients'), { headers: HEADERS, data: { firstName: 'Ravi', lastName: 'Menon', dateOfBirth: '1979-06-01', gender: 'Male', mobile: '98450 41102', email: 'p9845041102@example.test', alerts: [{ kind: 'allergy', text: 'Penicillin' }, { kind: 'allergy', text: 'Latex' }, { kind: 'condition', text: 'Asthma' }] } })).json()).patient;
     visit = (await (await page.request.post(at('/appointments'), { headers: HEADERS, data: { patientId: patient.id, serviceId: svc.plain.id, mode: 'walk_in' } })).json()).appointments[0].id;
     await page.request.post(at(`/visits/${visit}/check-in`), { headers: HEADERS, data: { identityConfirmed: true } });
     await page.goto(url(`visits/${visit}/2`));

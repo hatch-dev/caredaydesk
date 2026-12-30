@@ -118,7 +118,7 @@ test('leave requests: practitioner then manager, checks before deciding, turned 
   expect(await one('SELECT status, days, leave_type FROM clinic_staff_leave WHERE id = $1', [applied.request.id])).toEqual({ status: 'approved', days: 3, leave_type: 'annual' });
 
   // Neha (practitioner, a manager approves) has a patient booked on d1.
-  const patient = ok(await owner.post(at('/patients'), { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 81001' }), 201).patient;
+  const patient = ok(await owner.post(at('/patients'), { firstName: 'Ravi', lastName: 'Kumar', dateOfBirth: '1978-08-03', gender: 'Male', mobile: '98450 81001', email: 'p9845081001@example.test' }), 201).patient;
   const booked = ok(await owner.post(at('/appointments'), { patientId: patient.id, serviceId: svc.plain.id, practitionerId: neha.id, date: d1, time: '11:00', notify: false }), 201).appointments[0];
   // Their own hours page doesn't add leave for themselves: they apply.
   expect((await neha.client.post(at(`/staff/${neha.id}/leave`), { kind: 'leave', startDate: d1, endDate: d1 })).json.error.message).toBe('Ask for leave in HR: it goes to whoever approves it.');

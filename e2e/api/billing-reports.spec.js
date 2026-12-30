@@ -63,7 +63,7 @@ const practitioner = (newClient, boss) => staff(newClient, boss, {
     serviceIds: [svc.plain.id], showOnline: true, choosableByName: true,
   },
 });
-const patient = async (client, firstName, mobile, more = {}) => ok(await client.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile, ...more }), 201).patient;
+const patient = async (client, firstName, mobile, more = {}) => ok(await client.post(at('/patients'), { firstName, lastName: 'Rao', dateOfBirth: '1980-01-01', gender: 'Male', mobile, email: `p${mobile.replace(/\D/g, '')}@example.test`, ...more }), 201).patient;
 /** A booking of any day, time and state: a walk-in, then set as asked. */
 async function booking(client, p, { day, time = '10:00', minutes = 30, who = c.ownerId, service = svc.plain, ...set }) {
   const id = ok(await client.post(at('/appointments'), { patientId: p.id, serviceId: service.id, mode: 'walk_in' }), 201).appointments[0].id;
@@ -160,7 +160,7 @@ test('payment reminder: what it says, once a day, who can send it, and why it ca
   expect(ok(await remind())).toMatchObject({ sent: 'SMS' });
   const msg = await last();
   expect(msg).toMatchObject({ channel: 'sms', recipient: '+91 98450 95001', sent_by: desk.staffId });
-  expect(msg.body).toBe(`Kiran, a reminder from ${C.name}: INR 500.00 is still to pay on invoice ${inv.number}. You can pay at the clinic. Questions? Call ${phone}.`);
+  expect(msg.body).toBe(`Kiran, a reminder from ${C.name}: INR 500.00 is still to pay on invoice ${inv.number}. You can see the bill at ${E2E.webUrl}/my/bills and pay at the clinic. Questions? Call ${phone}.`);
   const view = ok(await desk.get(at(`/invoices/${inv.id}`)));
   expect(view).toMatchObject({ canRemind: true, remindedVia: 'SMS' });
   expect(view.remindedAt).toBeTruthy();
