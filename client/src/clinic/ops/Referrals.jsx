@@ -27,7 +27,7 @@ export function ReferForm({ patient, appointmentId, onClose, onDone }) {
     const { toUserId, toName, toPlace, ...rest } = f;
     if (colleague && !toUserId) { act.setErrors({ toUserId: 'Choose a colleague' }); return; }
     const r = await act.run('send', `/patients/${patient.id}/referrals`, { ...rest, ...(colleague ? { toUserId } : { toName, toPlace }), ...(appointmentId ? { appointmentId } : {}) });
-    if (r) onDone(`Referral ${r.number} is ${colleague ? 'sent' : 'saved. Print the letter from Referrals'}.`);
+    if (r) onDone(`Referral ${r.number} is ${colleague ? 'sent' : 'saved. Print its letter below'}.`);
   };
   return (
     <Modal wide title={`Refer ${patient.name}`} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!data || !!act.busy} onClick={send}>{act.busy ? 'Sending…' : 'Send referral'}</button></>}>
@@ -72,6 +72,7 @@ function Letter({ r, clinic }) {
   );
 }
 
+/** `hidePatient`: inside a patient's card (a visit, their record), where each referral is stacked to fit a narrow column. */
 export function ReferralList({ list, clinic, hidePatient = false, onChanged }) {
   const { api, to } = useClinic();
   const when = useWhen();
@@ -81,24 +82,31 @@ export function ReferralList({ list, clinic, hidePatient = false, onChanged }) {
   const post = (r, action, reply = '') => api(`/referrals/${r.id}/act`, { method: 'POST', body: { action, reply } });
   const accept = async (r) => { if (await act.run(`a:${r.id}`, `/referrals/${r.id}/act`, { action: 'accept' })) await onChanged('Accepted.'); };
   const letter = (r) => { setPrint(r); setTimeout(() => { window.print(); setPrint(null); }, 50); };
+  const outcome = (r) => r.can.complete && <button type="button" className="btn sm primary" onClick={() => setAsk({ action: 'complete', r })}>Write outcome</button>;
   return (
     <>
       {act.failure && <ErrorBox error={act.failure} />}
-      <ul className="rec-rows op-refs no-print">
+      <ul className={`rec-rows op-refs no-print${hidePatient ? ' in-card' : ''}`}>
         {list.map((r) => (
           <li key={r.id}>
             <div className="op-ref">
               <span className="op-badges">{hidePatient ? <b>{r.number}</b> : <Link to={to(`patients/${r.patient.id}`)}><b>{r.patient.name}</b></Link>}<span className={`badge ${TONE[r.status]}`}>{r.statusLabel}</span>{r.urgency === 'urgent' && <span className="badge error">Urgent</span>}</span>
-              <span className="muted small">{r.from} to {[r.to, r.place, r.specialty].filter(Boolean).join(', ')} · {when(r.at)}</span>
+              {hidePatient ? (
+                <>
+                  <span className="op-ref-to">To <b>{r.to}</b>{[r.place, r.specialty].filter(Boolean).map((x) => `, ${x}`).join('')}</span>
+                  <span className="muted small">From {r.from} · {when(r.at)}</span>
+                </>
+              ) : <span className="muted small">{r.from} to {[r.to, r.place, r.specialty].filter(Boolean).join(', ')} · {when(r.at)}</span>}
               <span className="op-comment">{r.reason}</span>
               {r.reply && <span className="op-comment small"><b>{r.status === 'completed' ? 'Outcome' : 'Reply'}:</b> {r.reply}</span>}
             </div>
             <span className="op-row-actions">
+              {hidePatient && outcome(r)}
               {!r.inside && r.status !== 'cancelled' && <button type="button" className="btn sm" onClick={() => letter(r)} aria-label={`Print the letter for ${r.number}`}><Icon name="file" size={14} /> Letter</button>}
               {r.can.cancel && <button type="button" className="btn sm" onClick={() => setAsk({ action: 'cancel', r })}>Cancel</button>}
               {r.can.decline && <button type="button" className="btn sm" onClick={() => setAsk({ action: 'decline', r })}>Decline</button>}
               {r.can.accept && <button type="button" className="btn sm primary" disabled={!!act.busy} onClick={() => accept(r)}>Accept</button>}
-              {r.can.complete && <button type="button" className="btn sm primary" onClick={() => setAsk({ action: 'complete', r })}>Write outcome</button>}
+              {!hidePatient && outcome(r)}
             </span>
           </li>
         ))}

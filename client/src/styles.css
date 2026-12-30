@@ -3836,6 +3836,8 @@ tr.busy td { background: var(--warn-soft); }
 @media (max-width: 1100px) { .rec-grid { grid-template-columns: minmax(0, 1fr); } }
 .rec-card, .rec-page .desk-card { padding: 18px 20px; }
 .rec-card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.rec-card-head:last-child { margin-bottom: 0; }
+.rec-card > .alert { margin: 0 0 14px; }
 .rec-card-title { flex: 1; min-width: 0; }
 .rec-card-title h2 { font-size: 16.5px; font-weight: 700; margin: 0; }
 .rec-card-title p { margin: 2px 0 0; }
@@ -3860,6 +3862,7 @@ tr.busy td { background: var(--warn-soft); }
 .rec-rows { list-style: none; margin: 0; padding: 0; }
 .rec-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .rec-rows li:first-child { border-top: 0; padding-top: 2px; }
+.rec-card > .rec-rows:last-child > li:last-child { padding-bottom: 0; }
 .rec-row-main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14.5px; }
 .rec-plan-meta { display: grid; gap: 6px; flex: 1 1 260px; max-width: 420px; }
 .rec-bar { display: block; height: 6px; border-radius: 6px; background: #eceef1; overflow: hidden; }
@@ -5118,6 +5121,9 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
 @media (max-width: 560px) {
   .visit-cols .rec-card-head { flex-wrap: wrap; }
   .visit-cols .rec-card-head .rec-card-actions { flex-basis: 100%; padding-left: 44px; }
+  /* Short titles: the one button stays beside them. */
+  .visit-cols :is([aria-labelledby='lab-title'], [aria-labelledby='ref-title']) .rec-card-title { flex-basis: 0; }
+  .visit-cols :is([aria-labelledby='lab-title'], [aria-labelledby='ref-title']) .rec-card-actions { flex-basis: auto; padding-left: 0; }
 }
 
 /* Visit step 5: the invoice. Items as rows on the left, the summary and the big action on the right. */
@@ -5989,6 +5995,18 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .op-shares li > i { grid-column: 1 / -1; display: block; height: 8px; border-radius: 4px; background: var(--surface-muted); overflow: hidden; }
 .op-shares li > i > i { display: block; height: 100%; border-radius: 4px; background: #0c8b85; }
 .op-ref { display: grid; gap: 4px; min-width: 0; flex: 1 1 320px; max-width: 78ch; }
+/* Inside a patient's card: number and status, who it went to, why, then the buttons in one row. */
+.op-refs.in-card li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.in-card .op-ref { max-width: none; }
+.in-card .op-badges { display: flex; }
+.in-card .op-badges .badge { flex: none; }
+.in-card .op-badges b + .badge { margin-left: auto; }
+.op-ref-to { font-size: 14.5px; overflow-wrap: anywhere; }
+.op-ref-to b { font-weight: 600; }
+.in-card .op-comment:not(.small) { margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: var(--surface-muted); font-size: 14px; }
+.in-card .op-row-actions { display: flex; justify-content: flex-start; }
+.in-card .op-row-actions:empty { display: none; }
+.in-card .op-row-actions .btn { gap: 5px; padding: 0 11px; font-size: 13.5px; }
 .op-modules { list-style: none; margin: 0; padding: 0; }
 .op-tests { max-height: 320px; overflow-y: auto; display: grid; gap: 2px; margin-top: 10px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; }
 .op-charge { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
