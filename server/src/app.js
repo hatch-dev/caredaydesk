@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
@@ -35,6 +36,8 @@ export function createApp() {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   });
+  // Text (JS, CSS, JSON) travels at about a quarter of its size. Live streams are left alone: they say no-transform.
+  site.use(compression());
   site.use(express.json({ limit: '200kb' }));
   site.use(cookieParser());
 
@@ -89,6 +92,8 @@ export function createApp() {
   // Production: serve the built React app.
   const dist = path.resolve(SERVER_ROOT, '..', 'client', 'dist');
   if (fs.existsSync(dist)) {
+    // Built files carry a hash of their content in the name: a browser that has one never needs to ask for it again.
+    site.use('/assets', express.static(path.join(dist, 'assets'), { index: false, immutable: true, maxAge: '1y' }));
     site.use(express.static(dist, { index: false }));
     site.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }

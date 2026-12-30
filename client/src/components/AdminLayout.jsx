@@ -21,6 +21,9 @@ const NAV = [
   { to: '/audit-log', label: 'Audit log', icon: 'log' },
 ];
 
+// Pages that don't use the reference data (useMeta), so they needn't wait for it.
+const WITHOUT_META = ['/plans', '/system-health', '/support-access', '/audit-log'];
+
 export const initials = (name = '') =>
   name
     .split(/\s+/)
@@ -187,7 +190,7 @@ export default function AdminLayout() {
             <ClinicSearch />
           </header>
         </div>
-        <MetaProvider>
+        <MetaProvider optional={WITHOUT_META.includes(location.pathname.replace(/\/+$/, ''))}>
           <Outlet />
         </MetaProvider>
       </div>

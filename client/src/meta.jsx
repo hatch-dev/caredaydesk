@@ -4,13 +4,17 @@ import { Loading, ErrorBox } from './components/ui.jsx';
 
 const MetaContext = createContext(null);
 
-/** Loads reference data (countries, modules, plans...) once for the signed-in admin panel. */
-export function MetaProvider({ children }) {
+/**
+ * Loads reference data (countries, modules, plans...) once for the signed-in admin panel. Pages wait for it, unless
+ * `optional`: a page that doesn't use it loads its own data straight away.
+ */
+export function MetaProvider({ optional = false, children }) {
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
     api('/meta').then(setMeta, setError);
   }, []);
+  if (!meta && optional) return <MetaContext.Provider value={null}>{children}</MetaContext.Provider>;
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!meta) return <Loading />;
   const specialty = Object.fromEntries(meta.specialties.map((s) => [s.key, s]));
