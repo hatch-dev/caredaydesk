@@ -11,6 +11,9 @@ import { withPortalAlerts } from '../lib/portalAlerts.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { addDays, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { uploadUrl } from '../config.js';
+import { specialtyInfo } from '../catalog.js';
+import { policyText } from './bookingRules.js';
+import { emergencyTimesText } from './specialBookings.js';
 import { assignPractitioner, clinicNow, combineServices, clinicalRecordsOn, depositFor, freeRoom, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
 import { initials, titleOf, whenLabel } from './portal.js';
 import { formsDueFor } from './clinicForms.js';
@@ -90,6 +93,17 @@ function deskPractitioner(data, service, id) {
 }
 const loadDesk = (clinic, from, to, db = pool) => loadBookingData(clinic, from, to, db, { desk: true });
 
+/** The time this person is holding while they finish a booking (POST /desk/hold), or null once it ended. */
+async function deskHold(clinic, user, id, db = { query }) {
+  if (!isUuid(id)) return null;
+  return (await db.query(
+    `SELECT * FROM appointments WHERE id = $1 AND clinic_id = $2 AND booked_by = $3 AND source = 'desk' AND status = 'held' AND hold_expires_at > now()`,
+    [id, clinic.id, user.id],
+  )).rows[0] ?? null;
+}
+/** What the pickers treat as free: the booking being moved, and the time this person holds. */
+const ownSkips = async (clinic, user, q) => [isUuid(q.skip) && q.skip, (await deskHold(clinic, user, q.hold))?.id].filter(Boolean);
+
 async function loadAppt(clinic, id, db = { query }) {
   const a = isUuid(id) ? (await db.query('SELECT * FROM appointments WHERE id = $1 AND clinic_id = $2', [id, clinic.id])).rows[0] : null;
   if (!a || ['held', 'released'].includes(a.status)) throw new HttpError(404, 'NOT_FOUND', 'We couldn’t find that appointment.');
@@ -110,6 +124,8 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
   const limit = await limitOf(user, scope);
   const today = clinicNow(clinic).date;
   const [services, data] = await Promise.all([deskServices(clinic), loadDesk(clinic, today, today)]);
+  data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+  const rules = rulesOf(clinic);
   let original = null;
   let patient = patientId && isUuid(patientId) ? await patientBrief(clinic, user, patientId) : null;
   if (rescheduleOf) {
@@ -121,6 +137,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     patient = await patientBrief(clinic, user, a.patient_id);
     original = {
       id: a.id, ref: a.ref, serviceId: a.service_id, serviceIds: [a.service_id, ...(a.extra_service_ids ?? [])], service: a.service_label ?? s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
+      durationMin: Math.round((new Date(a.ends_at) - new Date(a.starts_at)) / 60_000),
       note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: termsOf(clinic, a).freeCancellationHours,
       series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
     };
@@ -129,12 +146,14 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     today,
     patient,
     original,
-    services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'regular', specialty: s.specialty ?? '', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), deposit: depositFor(rulesOf(clinic), s) })),
+    services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'regular', specialty: s.specialty ? specialtyInfo(s.specialty).label : 'Other', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), deposit: depositFor(rules, s), practitioners: offering(data, s).length })),
+    emergencyTimes: emergencyTimesText(clinic),
+    timezone: clinic.timezone || 'UTC',
+    rules: { holdMinutes: rules.checkoutHoldMinutes, policy: policyText(rules) },
     payLinks: onlinePaymentsOn(clinic),
     practitioners: data.practitioners
-      .filter((p) => mayTouch(limit, p.id))
       .map((p) => ({ id: p.id, name: practitionerName(p), serviceIds: p.service_ids ?? [] })),
-    waitlist: rulesOf(clinic).waitlist,
+    waitlist: rules.waitlist,
     repeatWeeks: REPEAT_WEEKS,
     rescheduleReasons: RESCHEDULE_REASONS,
     currency: clinic.currency || 'INR',
@@ -217,7 +236,7 @@ export async function deskPractitioners(clinic, user, q) {
   const today = clinicNow(clinic).date;
   const data = await loadDesk(clinic, today, addDays(today, DESK_AHEAD - 1));
   data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
-  const skip = isUuid(q.skip) ? [q.skip] : [];
+  const skip = await ownSkips(clinic, user, q);
   const opts = { skip, notice: 0 };
   const any = nextFree(data, service, today, DESK_AHEAD, opts);
   return {
@@ -227,6 +246,7 @@ export async function deskPractitioners(clinic, user, q) {
       const name = practitionerName(p);
       return {
         id: p.id, name, initials: initials(name), photoUrl: p.photo_path ? uploadUrl(p.photo_path) : null, title: titleOf(p),
+        qualifications: p.qualifications ?? '', languages: p.languages ?? [],
         next: next ? whenLabel(clinic, next) : null, onLeaveUntil: !next ? leaveOn(data, p, today)?.end_date ?? null : null,
       };
     }),
@@ -242,7 +262,7 @@ export async function deskDays(clinic, user, q) {
   const data = await loadDesk(clinic, start, addDays(start, 13));
   data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
   const p = deskPractitioner(data, service, q.practitionerId);
-  const skip = isUuid(q.skip) ? [q.skip] : [];
+  const skip = await ownSkips(clinic, user, q);
   const days = [];
   for (let i = 0; i < 14; i++) {
     const date = addDays(start, i);
@@ -263,7 +283,7 @@ export async function deskTimes(clinic, user, q) {
   const data = await loadDesk(clinic, date, addDays(date, everyDays * (count - 1) + 14));
   data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
   const p = deskPractitioner(data, service, q.practitionerId);
-  const skip = isUuid(q.skip) ? [q.skip] : [];
+  const skip = await ownSkips(clinic, user, q);
   const today = clinicNow(clinic);
   const r = timesOn(data, service, date, { practitionerId: p?.id, skip, notice: 0 });
   const times = r.times
@@ -283,6 +303,91 @@ export async function deskTimes(clinic, user, q) {
 }
 
 // ---------------------------------------------------------------- book, walk in, reschedule
+/** The booking being moved: still scheduled, and one this person may move. */
+async function movable(clinic, user, limit, id) {
+  const a = await loadAppt(clinic, id);
+  if (a.status !== 'confirmed') throw new HttpError(409, 'NOT_MOVABLE', `This appointment is ${statusLabel(a.status).toLowerCase()}; only scheduled ones can be moved.`);
+  if (!mayTouch(limit, a.practitioner_id)) throw new HttpError(403, 'FORBIDDEN', 'You can only move your own appointments.');
+  if (insideCutoff(clinic, a) && !mayMoveLate(user)) {
+    throw new HttpError(403, 'INSIDE_CUTOFF', 'This booking is inside the cancellation cutoff. Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.');
+  }
+  return a;
+}
+function checkFuture(clinic, date, time) {
+  checkDate(date);
+  if (!TIME.test(String(time ?? ''))) throw validationError({ time: 'Choose a time' });
+  const now = clinicNow(clinic);
+  if (date < now.date || (date === now.date && mins(time) < now.minutes)) throw validationError({ time: 'Choose a time from now on' });
+}
+const releaseHold = (db, id) => db.query(`UPDATE appointments SET status = 'released', hold_expires_at = NULL, updated_at = now() WHERE id = $1 AND status = 'held'`, [id]);
+
+/**
+ * "Hold … and continue", as in the portal: keeps the time for the clinic's hold minutes while the desk fills in the
+ * details, so nobody else (online or at the desk) can take it. `replaceHoldId`: this person's earlier hold, let go.
+ */
+export async function holdTime({ clinic, user }, body) {
+  const limit = await limitOf(user, manageScope(user));
+  const q = body ?? {};
+  const original = q.rescheduleOf ? await movable(clinic, user, limit, q.rescheduleOf) : null;
+  const service = await deskService(clinic, original ? original.service_id : q.serviceId, original?.extra_service_ids ?? []);
+  checkFuture(clinic, q.date, q.time);
+  const minutes = rulesOf(clinic).checkoutHoldMinutes;
+  const { row, data } = await tx(async (t) => {
+    await lockClinic(t, clinic.id);
+    const prev = await deskHold(clinic, user, q.replaceHoldId, t);
+    if (prev) await releaseHold(t, prev.id);
+    const loaded = await loadDesk(clinic, q.date, q.date, t);
+    loaded.practitioners = loaded.practitioners.filter((p) => mayTouch(limit, p.id));
+    const p = deskPractitioner(loaded, service, q.practitionerId);
+    const entry = timesOn(loaded, service, q.date, { practitionerId: p?.id, skip: original ? [original.id] : [], notice: 0 }).times.find((x) => x.time === q.time);
+    if (!entry?.free) throw new HttpError(409, 'TAKEN', 'Someone else just took that time. Choose another.');
+    const who = p?.id ?? assignPractitioner(loaded, q.date, entry);
+    const starts = zonedInstant(q.date, q.time, loaded.tz);
+    const ends = new Date(starts.getTime() + service.duration_min * 60_000);
+    const made = (await t.query(
+      `INSERT INTO appointments (clinic_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until, resource_ids, status,
+                                 hold_expires_at, price, deposit, source, booked_by, extra_service_ids, service_label, terms, urgent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(mins => $9), $10, 0, 'desk', $11, $12, $13, $14, $15) RETURNING *`,
+      [
+        clinic.id, service.id, who, !!p, starts, ends, new Date(ends.getTime() + service.buffer_min * 60_000), entry.resources[who] ?? [], minutes,
+        service.price, user.id, service.ids?.slice(1) ?? [], service.ids ? service.name : null, JSON.stringify(termsNow(clinic)), service.kind === 'emergency',
+      ],
+    )).rows[0];
+    return { row: made, data: loaded };
+  });
+  const w = whenOf(clinic, row.starts_at);
+  return {
+    hold: {
+      id: row.id, date: w.date, time: w.time, endTime: whenOf(clinic, row.ends_at).time, when: w.label,
+      practitionerId: row.practitioner_id, practitioner: practitionerName(data.practitioners.find((p) => p.id === row.practitioner_id)), rooms: roomNames(data, row.resource_ids),
+      secondsLeft: Math.max(0, Math.floor((new Date(row.hold_expires_at) - Date.now()) / 1000)),
+    },
+  };
+}
+/** The desk left the booking, or changed its service or practitioner: the held time is free again. */
+export async function dropHold({ clinic, user }, id) {
+  manageScope(user);
+  const hold = await deskHold(clinic, user, id);
+  if (hold) await releaseHold({ query }, hold.id);
+  return { ok: true };
+}
+
+/** Allergies and conditions told at booking join the patient's medical alerts (the ones not there yet). */
+async function addAlerts(t, clinic, patient, intake) {
+  const known = new Set((patient.alerts ?? []).map((a) => a.slice(a.indexOf(':') + 1).trim().toLowerCase()));
+  const row = (await t.query('SELECT alerts FROM clinic_patients WHERE clinic_id = $1 AND patient_id = $2 FOR UPDATE', [clinic.id, patient.id])).rows[0];
+  const alerts = [...(row?.alerts ?? [])];
+  const before = alerts.length;
+  for (const [kind, list] of [['allergy', intake.allergies], ['condition', intake.conditions]]) {
+    for (const item of list.split(/[,;\n]/).map((x) => x.trim().slice(0, 80)).filter(Boolean)) {
+      if (known.has(item.toLowerCase()) || alerts.length >= 20) continue;
+      known.add(item.toLowerCase());
+      alerts.push({ id: crypto.randomBytes(4).toString('hex'), kind, text: item });
+    }
+  }
+  if (alerts.length > before) await t.query('UPDATE clinic_patients SET alerts = $3, updated_at = now() WHERE clinic_id = $1 AND patient_id = $2', [clinic.id, patient.id, JSON.stringify(alerts)]);
+}
+
 const bookSchema = z.object({
   patientId: z.string({ error: 'Choose the patient' }).refine(isUuid, 'Choose the patient'),
   serviceId: z.string({ error: 'Choose a service' }).min(1, 'Choose a service'),
@@ -290,6 +395,11 @@ const bookSchema = z.object({
   mode: z.enum(['scheduled', 'walk_in']).default('scheduled'),
   date: z.string().default(''),
   time: z.string().default(''),
+  holdId: z.string().nullable().default(null), // the time held for this booking (POST /desk/hold)
+  reason: z.string().trim().max(300, 'Use at most 300 characters').default(''),
+  // The health questions, as in the portal.
+  allergies: z.string().trim().max(300, 'Use at most 300 characters').default(''),
+  conditions: z.string().trim().max(500, 'Use at most 500 characters').default(''),
   note: z.string().trim().max(300, 'Use at most 300 characters').default(''),
   notify: z.boolean().default(true),
   repeat: z.object({ everyWeeks: z.number().int(), count: z.number().int().min(2, 'At least 2 visits').max(12, 'At most 12 visits') }).nullable().default(null),
@@ -356,31 +466,26 @@ export async function bookAppointment({ clinic, user, ip }, body) {
   const today = clinicNow(clinic);
   let original = null;
   if (v.rescheduleOf) {
-    original = await loadAppt(clinic, v.rescheduleOf);
+    original = await movable(clinic, user, limit, v.rescheduleOf);
     if (original.patient_id !== patient.id) throw new HttpError(409, 'CHANGED', 'That booking is for someone else. Reload the page.');
-    if (original.status !== 'confirmed') throw new HttpError(409, 'NOT_MOVABLE', `This appointment is ${statusLabel(original.status).toLowerCase()}; only scheduled ones can be moved.`);
-    if (!mayTouch(limit, original.practitioner_id)) throw new HttpError(403, 'FORBIDDEN', 'You can only move your own appointments.');
-    if (insideCutoff(clinic, original) && !mayMoveLate(user)) {
-      throw new HttpError(403, 'INSIDE_CUTOFF', 'This booking is inside the cancellation cutoff. Moving it needs the “Move bookings inside the cutoff” permission: ask a manager.');
-    }
     if (!RESCHEDULE_REASONS.includes(v.rescheduleReason)) throw validationError({ rescheduleReason: 'Choose a reason' });
     v.mode = 'scheduled';
     v.repeat = null;
   }
   const service = await deskService(clinic, original ? original.service_id : v.serviceId, original?.extra_service_ids ?? []);
+  if (!original && !v.reason && service.kind && service.kind !== 'regular') {
+    throw validationError({ reason: service.kind === 'emergency' ? 'Write what the emergency is' : 'Write the service they need' });
+  }
   if (v.mode === 'walk_in' || original) v.depositAmount = null;
   if (v.depositAmount != null) v.depositAmount = depositAmount(v.depositAmount, service.price);
   if (v.mode === 'walk_in') {
     v.date = today.date;
     v.repeat = null;
-  } else {
-    checkDate(v.date);
-    if (!TIME.test(v.time)) throw validationError({ time: 'Choose a time' });
-    if (v.date < today.date || (v.date === today.date && mins(v.time) < today.minutes)) throw validationError({ time: 'Choose a time from now on' });
-  }
+  } else checkFuture(clinic, v.date, v.time);
   const everyDays = v.repeat ? (REPEAT_WEEKS.includes(v.repeat.everyWeeks) ? v.repeat.everyWeeks * 7 : null) : 0;
   if (everyDays === null) throw validationError({ 'repeat.everyWeeks': 'Choose how often' });
   const count = v.repeat?.count ?? 1;
+  const intake = !original && (v.allergies || v.conditions) ? { allergies: v.allergies, conditions: v.conditions } : null;
   const account = (await query('SELECT account_id FROM patients WHERE id = $1', [patient.id])).rows[0]?.account_id ?? null;
 
   const { rows } = await tx(async (t) => {
@@ -392,6 +497,9 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       if (now.status !== 'confirmed') throw new HttpError(409, 'NOT_MOVABLE', `This appointment is ${statusLabel(now.status).toLowerCase()} now, so it can’t be moved.`);
       original = now;
     }
+    // Let go of the held time in the same step, so it is free for this booking and nobody gets in between.
+    const held = await deskHold(clinic, user, v.holdId, t);
+    if (held) await releaseHold(t, held.id);
     const data = await loadDesk(clinic, v.date, addDays(v.date, everyDays * (count - 1) + 14), t);
     data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
     const p = deskPractitioner(data, service, v.practitionerId);
@@ -407,7 +515,9 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     } else {
       const entry = timesOn(data, service, v.date, { practitionerId: p?.id, skip, notice: 0 }).times.find((x) => x.time === v.time);
       if (!entry?.free) throw new HttpError(409, 'TAKEN', 'That time isn’t free any more. Choose another.');
-      const who = p?.id ?? assignPractitioner(data, v.date, entry);
+      // "Any available" keeps the practitioner shown with the held time.
+      const kept = held && entry.who.includes(held.practitioner_id) && held.starts_at.getTime() === zonedInstant(v.date, v.time, data.tz).getTime() ? held.practitioner_id : null;
+      const who = p?.id ?? kept ?? assignPractitioner(data, v.date, entry);
       const plan = count > 1 ? planSeries(data, service, who, { date: v.date, time: v.time }, everyDays, count, skip) : [{ no: 1, date: v.date, time: v.time, resources: entry.resources[who] ?? [] }];
       visits = plan.filter((x) => !x.failed).map((x) => ({ ...x, practitionerId: who, start: zonedInstant(x.date, x.time, data.tz) }));
     }
@@ -429,10 +539,10 @@ export async function bookAppointment({ clinic, user, ip }, body) {
           x.resources, walk ? 'arrived' : 'confirmed', walk ? new Date() : null, service.price, original ? original.deposit : 0,
           walk ? 'walk_in' : original?.source ?? 'desk', original?.booked_by ?? user.id, v.note || original?.desk_note || null,
           seriesId, visits.length > 1 ? i + 1 : original?.series_no ?? null, visits.length > 1 ? visits.length : original?.series_of ?? null,
-          original?.id ?? null, original ? original.reschedules + 1 : 0, service.ids?.slice(1) ?? [], service.ids ? service.name : null, original?.reason ?? null,
+          original?.id ?? null, original ? original.reschedules + 1 : 0, service.ids?.slice(1) ?? [], service.ids ? service.name : null, original ? original.reason : v.reason || null,
           // A booking keeps the cancellation rules it was made under, also when it is moved.
           JSON.stringify(original?.terms ?? termsNow(clinic)), overlap, original?.urgent ?? service.kind === 'emergency',
-          original?.intake ? JSON.stringify(original.intake) : null,
+          original?.intake || intake ? JSON.stringify(original?.intake ?? intake) : null,
         ],
       )).rows[0]);
     }
@@ -453,6 +563,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       clinic.id, patient.id, service.id,
     ]);
     await t.query('INSERT INTO clinic_patients (clinic_id, patient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [clinic.id, patient.id]);
+    if (intake && user.permissions?.['patients.edit'] === true) await addAlerts(t, clinic, patient, intake);
     const first = whenOf(clinic, out[0].starts_at);
     await audit({
       actorType: 'clinic_user', actorId: user.id, action: original ? 'appointment.rescheduled' : v.mode === 'walk_in' ? 'appointment.walk_in' : 'appointment.booked',
@@ -479,7 +590,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
   return {
     appointments: rows.map((r) => {
       const w = whenOf(clinic, r.starts_at);
-      return { id: r.id, ref: r.ref, date: w.date, time: w.time, when: w.label, practitioner: names.get(r.practitioner_id), status: r.status, statusLabel: statusLabel(r.status) };
+      return { id: r.id, ref: r.ref, date: w.date, time: w.time, endTime: whenOf(clinic, r.ends_at).time, when: w.label, practitioner: names.get(r.practitioner_id), status: r.status, statusLabel: statusLabel(r.status) };
     }),
     skipped: count > 1 ? count - rows.length : 0,
     sent,
@@ -750,7 +861,7 @@ export function apptJson(r, clinic, data, today, mayDo = null) {
   return {
     id: r.id, ref: r.ref, date: w.date, time: w.time, endTime: end.time, when: `${w.label} to ${end.time}`,
     startMin: mins(w.time), endMin: w.date === end.date ? mins(end.time) : 24 * 60,
-    status: r.status, statusLabel: held ? 'Held online' : statusLabel(r.status),
+    status: r.status, statusLabel: held ? (r.source === 'desk' ? 'Held at the desk' : 'Held online') : statusLabel(r.status),
     patient: held ? null : { id: r.patient_id, name: r.patient, patientNo: r.patient_no, minor: age != null && age < 18, alerts: alertLabels(r), isNew: r.patient_since && new Date(r.patient_since) > new Date(now - 86_400_000) },
     service: r.service, serviceId: r.service_id, practitionerId: r.practitioner_id, practitioner: r.practitioner,
     // What the patient said it's for (an emergency or "Others" always says).

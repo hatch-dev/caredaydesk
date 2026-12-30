@@ -1,8 +1,8 @@
 // R02 Calendar: one day, a column per practitioner (their hours; leave and closed time shaded), with the appointments
 // and live checkout holds. The week view puts Monday to Sunday side by side, for everyone or one practitioner; the
 // agenda lists the same week day by day; the month view shows how full each day is. The date opens a date picker. Choosing an appointment opens it in the side panel with its actions.
-import { useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
@@ -319,7 +319,7 @@ function WeekGrid({ data, selected, onSelect, onDay }) {
                     right: 'auto',
                   };
                   if (a.status === 'held') {
-                    return <div key={a.id} className="cal-appt held" style={style} title="Held at online checkout"><span className="cal-appt-in"><b>{a.time}</b> Held online</span></div>;
+                    return <div key={a.id} className="cal-appt held" style={style} title={a.statusLabel}><span className="cal-appt-in"><b>{a.time}</b> {a.statusLabel}</span></div>;
                   }
                   const extra = showWho ? a.practitioner : a.service;
                   return (
@@ -417,6 +417,14 @@ export default function Calendar() {
   const { data, error, reload } = useClinicData(`/calendar?date=${date}&by=${byRoom ? 'room' : ''}${week ? `&view=${asked}&who=${who}` : ''}`);
   const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
+  // Back from a booking made or moved from here: what was booked.
+  const location = useLocation();
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    if (!location.state?.notice) return;
+    setNotice(location.state.notice);
+    navigate({ search: location.search }, { replace: true, state: null });
+  }, [location, navigate]);
   const picker = useRef(null);
   // FD-08: drag a scheduled booking to another time or practitioner; the reschedule panel opens with the same checks.
   const [drag, setDrag] = useState(null); // { id, offset }
@@ -462,6 +470,12 @@ export default function Calendar() {
 
   return (
     <div className="page desk-page cal-page">
+      {notice && (
+        <div className="alert success row mb-16" role="status">
+          <Icon name="check" size={16} /> <span>{notice}</span>
+          <button type="button" className="linklike" style={{ marginLeft: 'auto' }} onClick={() => setNotice(null)}>Dismiss</button>
+        </div>
+      )}
       <div className="page-head cal-page-head">
         <div>
           <h1>Calendar</h1>
@@ -547,9 +561,9 @@ export default function Calendar() {
                       const top = scale.y(a.startMin);
                       const h = Math.max(24, scale.y(a.endMin) - top - 2);
                       const tall = h >= 40;
-                      const label = a.status === 'held' ? 'Held online' : a.patient.name;
+                      const label = a.status === 'held' ? a.statusLabel : a.patient.name;
                       return a.status === 'held' ? (
-                        <div key={a.id} className="cal-appt held" style={{ top, height: h }}><span className="cal-appt-in"><b>Held online</b> · {a.holdMinutes} min checkout hold</span></div>
+                        <div key={a.id} className="cal-appt held" style={{ top, height: h }}><span className="cal-appt-in"><b>{a.statusLabel}</b> · {a.holdMinutes} min left</span></div>
                       ) : (
                         <button
                           key={a.id} type="button" className={`cal-appt st-${a.status}${tall ? '' : ' short'}${selected === a.id ? ' on' : ''}`} style={{ top, height: h }}

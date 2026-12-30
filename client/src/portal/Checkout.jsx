@@ -7,7 +7,7 @@ import OtpInput from '../components/OtpInput.jsx';
 import TagInput from '../components/TagInput.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { BASE, api } from '../api.js';
-import { clock, dateLabel, FieldErr, instantLabel, MobileField, money, portal, PortalPage, SignInCard, Skeleton, StepHead, Summary, toneOf, useCountdown, usePatient, usePortal } from './kit.jsx';
+import { clock, dateLabel, FieldErr, HoldTimer, instantLabel, MobileField, money, portal, PortalPage, SignInCard, Skeleton, StepHead, Summary, toneOf, useCountdown, usePatient, usePortal } from './kit.jsx';
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -37,17 +37,6 @@ export function HoldPage() {
   if (hold.rescheduleOf) return <ConfirmMove hold={hold} reload={reload} />;
   if (hold.payment && hold.payment.status !== 'paid') return <Deposit hold={hold} reload={reload} />;
   return <Details hold={hold} reload={reload} />;
-}
-
-/** "Slot held for 9:42" banner; reloads the hold when time runs out. */
-function HoldTimer({ hold, reload }) {
-  const left = useCountdown(hold.secondsLeft, reload);
-  return (
-    <p className={`pt-timer ${left < 60 ? 'low' : ''}`} role="timer" aria-live={left < 60 ? 'polite' : 'off'}>
-      <span className="pt-timer-ic"><Icon name="clock" size={17} /></span>
-      <span>Time held for <b>{clock(left)}</b>. Released if you don't finish.</span>
-    </p>
-  );
 }
 
 /** The booking summary with Change links. Changing clinic, service or practitioner lets the held time go. */
@@ -244,7 +233,7 @@ function Details({ hold, reload }) {
       subtitle={`${hold.when}${end}`}
       back={timePath(hold, `&hold=${hold.id}`)}
       step={4}
-      banner={<HoldTimer hold={hold} reload={reload} />}
+      banner={<HoldTimer seconds={hold.secondsLeft} onEnd={reload} />}
       aside={<HoldSummary hold={hold} />}
     >
       {me && <StepHead title="Your details" text={me.signedIn ? 'Tell us who the appointment is for. Fields marked * are needed to book.' : 'Fill in your details to book. Fields marked * are needed.'} />}
@@ -435,7 +424,7 @@ function ConfirmMove({ hold, reload }) {
       title="Confirm new time"
       subtitle={hold.service}
       back={timePath(hold, `&hold=${hold.id}&reschedule=${hold.rescheduleOf}`)}
-      banner={<HoldTimer hold={hold} reload={reload} />}
+      banner={<HoldTimer seconds={hold.secondsLeft} onEnd={reload} />}
       aside={
         <Summary
           rows={[
@@ -502,7 +491,7 @@ function Deposit({ hold, reload }) {
       subtitle={`${hold.when} to ${hold.endTime}`}
       back={timePath(hold, `&hold=${hold.id}`)}
       step={5}
-      banner={<HoldTimer hold={hold} reload={reload} />}
+      banner={<HoldTimer seconds={hold.secondsLeft} onEnd={reload} />}
       aside={<HoldSummary hold={hold} locked={status === 'pending'} />}
     >
       <StepHead title="Pay the deposit" text="This visit needs a deposit before it’s booked. Your time stays held while you pay." />

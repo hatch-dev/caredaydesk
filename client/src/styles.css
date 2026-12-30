@@ -3822,28 +3822,6 @@ tr.busy td { background: var(--warn-soft); }
 .desk-pt .input::placeholder { color: #9aa1ad; }
 .desk-pt .hint-warn { color: #92400e; font-weight: 600; }
 .desk-pt small.d-block { display: block; margin-top: 2px; font-size: 12.5px; }
-/* Book appointment (R03), in steps like the portal: the step bar, then the step beside the booking so far. */
-.desk-book { max-width: 1120px; }
-.desk-book .page-head { align-items: center; }
-.desk-book .desk-steps { margin-bottom: 18px; }
-.desk-book-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
-.desk-book-main { min-width: 0; }
-.desk-book-aside { position: sticky; top: 16px; }
-.desk-book-aside .pt-aside-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-soft); margin: 12px 0 6px; }
-.desk-book-aside .pt-summary > div { grid-template-columns: 30px minmax(0, 1fr) auto; }
-.desk-book-extra { padding: 0 0 12px; }
-.desk-step-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-.desk-step-head .pt-h2 { margin: 0; }
-.desk-step-head p { margin-top: 2px; }
-.desk-book .pt-list { display: flex; flex-direction: column; gap: 10px; }
-.desk-book .pt-list + .pt-list { margin-top: 14px; }
-.desk-book .pt-group { margin: 4px 0 0; }
-.desk-choice-link { text-decoration: none; color: inherit; }
-.desk-book .pt-search { position: relative; }
-@media (max-width: 1099px) {
-  .desk-book-grid { grid-template-columns: minmax(0, 1fr); }
-  .desk-book-aside { position: static; grid-row: 1; }
-}
 .desk-pt .plain-fieldset .error { display: block; margin-top: 5px; }
 
 /* Patient record: a header with the person's facts and alerts, tabs with counts, and every tab as a card with its
@@ -6261,3 +6239,57 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
   .at-card .btn { flex: 1 1 100%; justify-content: center; }
   .pk-toolbar .at-date, .pk-toolbar .tk-person { flex: 1 1 140px; width: auto; max-width: none; }
 }
+
+/* ---------------------------------------------------------------- Book appointment (R03)
+   The portal's booking screens (.pt) inside the clinic's frame: the navy band sits under the clinic's own header, and
+   the layout's breakpoints allow for the sidebar. */
+.desk-book { min-height: calc(100vh - var(--topbar-h)); --pt-top: var(--topbar-h); }
+.desk-book > .pt-hero {
+  background:
+    radial-gradient(ellipse 60% 90% at 88% 0%, rgba(43, 211, 203, 0.2), transparent 60%),
+    radial-gradient(ellipse 55% 120% at 0% 100%, rgba(44, 110, 187, 0.28), transparent 60%),
+    linear-gradient(115deg, #091c35 0%, #0d2d52 52%, #113a6b 100%);
+}
+.desk-book .pt-titles { align-items: center; }
+.desk-book .pt-titles-text { flex: 1; min-width: 0; }
+.desk-book .pt-list + .pt-search { margin-top: 16px; }
+.desk-book .pt-list + .pt-list, .desk-book .pt-search + .pt-list { margin-top: 14px; }
+.desk-book a.pt-choice { color: var(--text); text-decoration: none; }
+.desk-book .pt-remind { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.desk-book .desk-price { display: block; }
+.desk-book textarea.input { height: auto; min-height: 84px; padding: 12px 14px; line-height: 1.5; }
+.desk-book .pt-timer { margin-bottom: 24px; }
+.desk-book .pt-done-side > * { min-width: 0; }
+.desk-book .pt-move-change { justify-self: start; text-align: left; }
+.pt :is(.input, .select)[aria-invalid="true"] { border-color: #be123c; }
+.desk-who { display: flex; align-items: center; gap: 14px; }
+.desk-who .pt-choice-body { flex: 1; min-width: 0; }
+/* Scheduled or walk-in: a switch on the band. */
+.desk-kind { display: inline-flex; flex: none; gap: 4px; padding: 4px; border-radius: 13px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); }
+.desk-kind button { height: 38px; padding: 0 16px; border: 0; border-radius: 10px; background: none; color: #dfe5f5; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.desk-kind button:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.desk-kind button.on { background: #fff; color: var(--pt-navy); }
+.desk-kind button:focus-visible { outline: 2px solid #7ce2dc; outline-offset: 2px; }
+@media (min-width: 760px) {
+  .desk-book .pt-hero-in { padding: 32px 32px 30px; }
+  .desk-book .pt-hero .pt-steps { margin-bottom: 32px; }
+  .desk-book .pt-main { padding: 36px 32px 56px; }
+}
+@media (max-width: 759px) {
+  .desk-book .pt-hero-in.has-steps .pt-titles { margin-top: 14px; }
+  .desk-kind { width: 100%; }
+  .desk-kind button { flex: 1; }
+  .desk-who { flex-wrap: wrap; }
+  .desk-who .pt-choice-body { flex-basis: 60%; }
+  .desk-who .btn { width: 100%; }
+  .clinic-topbar-wrap:has(+ .desk-book) { padding-bottom: 12px; }
+}
+/* The sidebar takes 256px, so the booking so far goes beside the step, and cards two to a row, later than in the portal. */
+@media (min-width: 960px) and (max-width: 1199px) {
+  .desk-book .pt-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .desk-book .pt-aside { grid-column: 1; grid-row: auto; position: static; }
+}
+@media (min-width: 1200px) and (max-width: 1535px) { .desk-book .pt-layout { grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; } }
+@media (min-width: 1100px) and (max-width: 1399px) { .desk-book .pt-svc-list { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 960px) and (max-width: 1279px) { .desk-book .pt-done-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 1280px) and (max-width: 1535px) { .desk-book .pt-done-grid { grid-template-columns: minmax(0, 1fr) 320px; } }

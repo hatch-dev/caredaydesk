@@ -191,6 +191,11 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await expect(pager).toHaveCount(0);
   });
 
+  const pickService = async (s) => {
+    await page.getByRole('checkbox', { name: `Add ${s.name}` }).check();
+    await page.getByRole('button', { name: `Continue with 1 service · ${s.duration_min} min` }).click();
+  };
+
   await test.step('the top-bar search opens the record; Book from there', async () => {
     const search = page.getByRole('searchbox', { name: 'Search patients' });
     await search.fill('priya');
@@ -199,31 +204,40 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     await page.getByRole('link', { name: 'Book', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Book appointment');
     // In steps like the portal: the patient is chosen already, so it opens on Service.
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 5 · Service');
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 6 · Service');
     await expect(page.locator('.book-summary')).toContainText('Priya Sharma');
     await shot(page, 'desk-book-service.png');
-    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 3 of 5 · Practitioner');
-    await expect(page.getByRole('button', { name: 'Any available' })).toContainText('Next:');
+    // As in the portal: a click ticks the service, then Continue.
+    await pickService(svc.plain);
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 3 of 6 · Practitioner');
+    await expect(page.getByRole('button', { name: 'Any available', exact: true })).toContainText('Next:');
     await shot(page, 'desk-book-practitioner.png');
     await page.getByRole('button', { name: 'Dr. QA Owner', exact: true }).click();
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 6 · Time');
     await page.locator(`.pt-day[data-date="${day}"]`).click();
     await page.getByRole('radio', { name: '10:00', exact: true }).click();
-    await expect(page.getByText('Available: Dr. QA Owner free at 10:00.')).toBeVisible();
     await shot(page, 'desk-book.png');
-    await page.getByRole('button', { name: /^Continue with .*, 10:00$/ }).click();
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 5 of 5 · Confirm');
+    await page.getByRole('button', { name: /^Hold .*, 10:00 and continue$/ }).click();
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 5 of 6 · Details');
+    await expect(page.getByRole('timer')).toContainText('Time held for');
+    await page.getByLabel(/^Reason for visit/).fill('Cold drinks hurt');
     await page.getByLabel('Note for practitioner').fill('Sensitivity lower left');
     await expect(page.locator('.book-summary')).toContainText('10:00');
-    // Change from the summary goes back to that step, and on again.
+    // Change from the summary goes back to that step, with the held time still picked, and on again.
     await page.locator('.book-summary').getByRole('button', { name: 'Change time' }).click();
     await expect(page.getByRole('radio', { name: '10:00', exact: true })).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('button', { name: /^Continue with .*, 10:00$/ }).click();
+    await page.goBack(); // the browser's Back is a step back
+    await expect(page.getByLabel('Note for practitioner')).toHaveValue('Sensitivity lower left');
+    await page.goForward();
+    await page.getByRole('button', { name: /^Hold .*, 10:00 and continue$/ }).click();
     await expect(page.getByLabel('Note for practitioner')).toHaveValue('Sensitivity lower left');
     await shot(page, 'desk-book-confirm.png');
     await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByRole('status')).toContainText(/Booked: Priya Sharma, .* 10:00 with Dr\. QA Owner\. Ref CDD-\d+\. Confirmation sent by WhatsApp\./);
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 6 of 6 · Done');
+    await expect(page.locator('.pt-done')).toContainText(/Priya Sharma is booked for .* at 10:00.*Confirmation sent by WhatsApp\..*CDD-\d+/s);
+    await expect(page.getByRole('region', { name: 'Booking details' })).toContainText('Dr. QA Owner');
+    await shot(page, 'desk-book-done.png');
+    await page.getByRole('link', { name: 'Open patient record' }).click();
     await expect(page.getByRole('region', { name: 'Coming up' })).toContainText(svc.plain.name);
     await page.getByRole('tab', { name: 'Visits and notes' }).click();
     await expect(page.getByRole('region', { name: 'Visits and appointments' }).locator('.table')).toContainText('Scheduled');
@@ -243,15 +257,16 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
   await test.step('a walk-in joins the queue, is sent in and completed', async () => {
     await page.getByRole('link', { name: 'Today', exact: true }).click();
     await page.getByRole('link', { name: '+ Walk-in' }).click();
-    // A walk-in has no Time step: Patient, Service, Practitioner, Confirm.
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 4 · Patient');
+    // A walk-in has no Time step: Patient, Service, Practitioner, Details, Done.
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 5 · Patient');
     await page.getByLabel('Search by name, mobile or ID').fill('Sharma');
     await page.getByRole('button', { name: /^P Sharma, / }).click();
-    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
-    await page.getByRole('button', { name: 'Any available' }).click();
+    await pickService(svc.plain);
+    await page.getByRole('button', { name: 'Any available', exact: true }).click();
     await expect(page.locator('.book-summary')).toContainText('Now (walk-in)');
     await page.getByRole('button', { name: 'Add walk-in' }).click();
-    await expect(page.getByRole('status').first()).toContainText('Walk-in added: P Sharma, now with Dr. QA Owner.');
+    await expect(page.locator('.pt-done')).toContainText('P Sharma is in today’s queue');
+    await page.getByRole('link', { name: 'Go to today’s list' }).click();
     const row = page.locator('.queue-table tbody tr').filter({ hasText: 'P Sharma' });
     await expect(row).toContainText('Walk-in');
     await expect(row).toContainText('Arrived');
@@ -294,30 +309,32 @@ test('register, find, book, a walk-in through the queue, and the calendar', asyn
     const [b, c] = [await block.boundingBox(), await col.boundingBox()];
     await block.dragTo(col, { sourcePosition: { x: 10, y: 5 }, targetPosition: { x: 10, y: b.y - c.y + 5 + 60 * 1.2 } });
     await expect(page).toHaveURL(/appointments\/new\?reschedule=.*&time=11:00/);
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 3 · Time');
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 2 of 4 · Time');
     await expect(page.locator('.pt-time.on')).toHaveText('11:00');
     await page.goBack();
+    await expect(page).toHaveURL(/\/calendar/);
+    const calendarUrl = page.url();
     // A free stretch is a button: clicking it opens a new booking for that practitioner at that time.
     await page.getByRole('button', { name: /^Book Dr\. QA Owner at \d\d:\d\d$/ }).first().click();
     await expect(page).toHaveURL(/appointments\/new\?date=[\d-]+&practitioner=[0-9a-f-]+&time=\d\d:\d\d&back=calendar/);
     // No patient yet: Patient first, then Service; the practitioner from the calendar skips their step.
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 5 · Patient');
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 1 of 6 · Patient');
     await page.getByLabel('Search by name, mobile or ID').fill('Priya');
     await page.getByRole('button', { name: /^Priya Sharma, / }).click();
-    await page.getByRole('button', { name: `${svc.plain.name}, ${svc.plain.duration_min} min` }).click();
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await pickService(svc.plain);
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 6 · Time');
     await expect(page.locator('.pt-time.on')).toHaveCount(1);
     await expect(page.locator('.alert.info')).toHaveCount(0);
     // Several services in one visit: tick them, then Continue; the visit is as long as all of them.
     const extra = svc.services.find((x) => x.id !== svc.plain.id && x.id !== svc.withDeposit.id);
     await page.locator('.book-summary').getByRole('button', { name: 'Change service' }).click();
-    await page.getByRole('checkbox', { name: `Add ${svc.plain.name}` }).check();
+    await expect(page.getByRole('checkbox', { name: `Add ${svc.plain.name}` })).toBeChecked();
     await page.getByRole('checkbox', { name: `Add ${extra.name}` }).check();
     await shot(page, 'desk-book-services.png');
     await page.getByRole('button', { name: `Continue with 2 services · ${svc.plain.duration_min + extra.duration_min} min` }).click();
-    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 5 · Time');
+    await expect(page.locator('.pt-step-label')).toHaveText('Step 4 of 6 · Time');
     await expect(page.locator('.book-summary')).toContainText(`${svc.plain.name} + ${extra.name} · ${svc.plain.duration_min + extra.duration_min} min`);
-    await page.goBack();
+    await page.goto(calendarUrl);
     await block.click();
     await panel.getByRole('button', { name: 'Cancel' }).click();
     const dialog = page.getByRole('dialog');

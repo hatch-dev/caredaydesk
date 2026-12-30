@@ -317,8 +317,8 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Click **Staff & roles › Invite staff**, then **Next** with nothing filled in | "Enter their full name" and "Choose a role" |
-| 2 | Enter Rahul Verma with the **owner's** email and choose **Practitioner** | No seat count is shown under the role. On **Next**: "Dr. Asha Menon already uses this email here." |
-| 3 | Change it to Rahul's email, enter the mobile and click **Next** | Step 2: Practitioner profile. The display name is filled in |
+| 2 | Enter Rahul Verma with the **owner's** email and mobile, and choose **Practitioner** | No seat count is shown under the role. On **Next**: "Dr. Asha Menon already uses this email here.", and the same for the mobile |
+| 3 | Change both to Rahul's own and click **Next** | Step 2: Practitioner profile. The display name is filled in |
 | 4 | Set the display name `Dr. Rahul Verma` and specialty Physiotherapy. In Qualifications pick **BPT**, then type `Kinesio taping` and press Enter. Pick languages English, Hindi and Kannada | They appear as chips. Typing a specialty the clinic doesn't offer (for example "cardio") offers nothing |
 | 5 | Click **Upload photo** and choose the **PDF**, then the **JPG**. Untick one service (for example Post-operative rehab) and click **Send invite** | The PDF: "Choose a JPG, PNG or WebP photo up to 2 MB." The JPG shows, with **Change photo**. On Send: "Enter the registration number" |
 | 6 | Enter `KA-PT-2019-0412` and click **Send invite** | "Invite sent to rahul… and +91…" and "The link works once". There's a **Copy invite link** button |
@@ -535,10 +535,10 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 | # | Step | Expected result |
 |---|---|---|
 | 1 | Type `priya` in the top-bar **Search patients** box | Priya Sharma is listed. Click her to open the record |
-| 2 | Click **Book** | "Book appointment", with Priya already picked |
-| 3 | Choose a dentistry service, a date 3 days ahead and the time **10:00** | "Available: Dr. Asha Menon free at 10:00." |
-| 4 | Add the note "Sensitivity lower left" and click **Confirm booking** | "Booked: Priya Sharma, … 10:00 with Dr. Asha Menon. Ref CDD-…". **UAT:** the confirmation falls back to email, or shows that WhatsApp/SMS wasn't sent |
-| 5 | Check the record | "Coming up" lists the booking. **Visits and notes** shows it as Scheduled |
+| 2 | Click **Book** | "Book appointment" opens on step 2 of 6, Service, with Priya under "This booking". It looks like the patient portal |
+| 3 | Choose **Regular booking** if asked, tick a dentistry service and click **Continue**. Choose Dr. Asha Menon, a date 3 days ahead and **10:00**, then **Hold … and continue** | Step 5, Details, with "Time held for 9:59" counting down. The time shows as taken to everyone else |
+| 4 | Add the note "Sensitivity lower left" and click **Confirm booking** | "Priya Sharma is booked for … at 10:00", with the booking ref, Dr. Asha Menon and how the confirmation was sent. **UAT:** the confirmation falls back to email, or it says that none was sent |
+| 5 | Click **Open patient record** | "Coming up" lists the booking. **Visits and notes** shows it as Scheduled |
 | 6 | Try to book Priya again for the same time with the same practitioner | 10:00 isn't offered |
 
 > **Result:** ☐ Pass ☐ Fail ☐ Blocked · Notes:
@@ -546,7 +546,7 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 ### TC-E05 A walk-in through the queue
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Click **Today › + Walk-in**, search `Kiran` (register Kiran Patel first if needed), pick him and a service, then **Add walk-in** | "Walk-in added: Kiran Patel, now with …". His row shows Walk-in and Arrived |
+| 1 | Click **Today › + Walk-in**, search `Kiran` (register Kiran Patel first if needed), pick him, a service and a practitioner, then **Add walk-in** | "Kiran Patel is in today’s queue". Click **Go to today’s list**: his row shows Walk-in and Arrived |
 | 2 | Click **Send in** | The status is In treatment |
 | 3 | Click **Complete** | The status is Completed, and the "Completed" count goes up by 1 |
 
@@ -558,7 +558,7 @@ Seat limits are off for now: a clinic can invite as many practitioners and staff
 | 1 | Open **Calendar** | There's one column per practitioner (Dr. Asha Menon, Dr. Rahul Verma) |
 | 2 | Click **Next day** 3 times and click Priya's 10:00 block | The side panel shows the note "Sensitivity lower left", with **Reschedule** and **Cancel** |
 | 3 | Drag the block to 11:00 | The reschedule form opens with 11:00 picked |
-| 4 | Confirm without a reason | A reason is required. Choose one and confirm: the booking moves to 11:00 |
+| 4 | Click **Hold … and continue**, then **Move the booking** without a reason | A reason is required. Choose one and confirm: the booking moves to 11:00 |
 | 5 | Book Kiran for a past time today (or wait until a booking's start time has passed). Open it and click **Mark no-show** | Its status is No-show |
 | 6 | Open the moved booking and click **Cancel** with the reason "Patient asked", then **Cancel appointment** | The panel shows Cancelled and the block disappears. **Book Priya again** for 3 days ahead, because Section F doesn't need it |
 

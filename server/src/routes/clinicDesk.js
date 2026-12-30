@@ -12,7 +12,7 @@ import {
   ALERT_KINDS, GENDERS, LANGUAGES, RELATIONS, deskForm, listPatients, patientRecord, patientScope, registerPatient, searchPatients, signedPatientForm, submitDeskForm, updatePatient,
 } from '../services/patients.js';
 import {
-  addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, calendarDay, calendarMonth, calendarWeek, callPatient, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
+  addToWaitlist, appointmentDetail, askDeposit, bookAppointment, bookForm, dropHold, holdTime, calendarDay, calendarMonth, calendarWeek, callPatient, deskDays, deskPractitioners, deskTimes, offerWaitlist, removeFromWaitlist, saveDeskNote, setDeskNote, setStatus, today,
 } from '../services/desk.js';
 import {
   addAddendum, checkIn, closeVisit, dismissRecall, editInvoiceLines, getVisit, issueInvoice, markReady, planStatus, revisePrescription, saveInvoice, saveNotes, savePlan, saveProcedureDraft, sendEstimate, sendReceipt, shareSummary, signVisit, stepDone, takePayment,
@@ -96,6 +96,12 @@ router.get('/desk/practitioners', async (req, res) => {
 });
 router.get('/desk/days', async (req, res) => {
   res.json(await deskDays(await fresh(req), req.clinicUser, req.query));
+});
+router.post('/desk/hold', async (req, res) => {
+  res.status(201).json(await holdTime(ctx(req, await fresh(req)), req.body));
+});
+router.delete('/desk/hold/:holdId', async (req, res) => {
+  res.json(await dropHold(ctx(req), req.params.holdId));
 });
 router.post('/appointments', async (req, res) => {
   res.status(201).json(await bookAppointment(ctx(req, await fresh(req)), req.body));

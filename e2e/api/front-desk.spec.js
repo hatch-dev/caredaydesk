@@ -254,7 +254,7 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   const who = (await desk.get(at(`/desk/practitioners?serviceId=${s.id}`))).json;
   expect(who).toEqual({
     any: expect.any(String),
-    practitioners: [{ id: c.ownerId, name: 'Dr. QA Owner', initials: 'QO', photoUrl: null, title: expect.any(String), next: who.any, onLeaveUntil: null }],
+    practitioners: [{ id: c.ownerId, name: 'Dr. QA Owner', initials: 'QO', photoUrl: null, title: expect.any(String), qualifications: expect.any(String), languages: expect.any(Array), next: who.any, onLeaveUntil: null }],
   });
   const strip = (await desk.get(at(`/desk/days?serviceId=${s.id}&practitionerId=${c.ownerId}&from=${day}`))).json;
   expect(strip).toMatchObject({ from: day, today });
@@ -342,6 +342,49 @@ test('book at the desk: free times, a taken time, a repeat series around a holid
   expect((await desk.get(at(`/desk/book?reschedule=${two.json.appointments[0].id}`))).json.original.serviceIds).toEqual([s.id, extra.id]);
   const twice = await desk.post(at('/appointments'), { patientId: priya.id, serviceId: `${s.id},${s.id}`, date: visitDay, time: '15:00' });
   expect(twice.json.error.fields).toEqual({ serviceId: 'Choose up to 5 different services' });
+});
+
+test('a time picked at the desk is held: one person gets it, nobody else can use or drop it, and the answers are kept', async ({ newClient }) => {
+  const desk = await owner(newClient);
+  const { client: anita } = await reception(newClient, desk);
+  const priya = await register(desk);
+  const day = addDays(todayIn(), 3);
+  const s = svc.plain;
+  const pick = { serviceId: s.id, practitionerId: 'any', date: day, time: '10:00' };
+  const at10 = async (client, hold = '') => (await client.get(at(`/desk/times?serviceId=${s.id}&practitionerId=any&date=${day}${hold && `&hold=${hold}`}`))).json.times.find((t) => t.time === '10:00').free;
+
+  // Both pick 10:00 at once: one holds it, the other is told.
+  const tries = await Promise.all([desk, anita].map(async (client) => ({ client, res: await client.post(at('/desk/hold'), pick) })));
+  expect(tries.map((t) => t.res.status).sort()).toEqual([201, 409]);
+  const mine = tries.find((t) => t.res.status === 201);
+  const other = tries.find((t) => t.res.status === 409);
+  expect(other.res.json.error.code).toBe('TAKEN');
+  const { hold: held } = mine.res.json;
+  expect(held).toMatchObject({ date: day, time: '10:00', practitionerId: c.ownerId, practitioner: 'Dr. QA Owner' });
+  expect(held.secondsLeft).toBeGreaterThan(0);
+
+  // Taken for everyone else, still free for the one holding it; no one else can drop it or book over it.
+  expect(await at10(other.client)).toBe(false);
+  expect(await at10(mine.client, held.id)).toBe(true);
+  expect(await at10(other.client, held.id)).toBe(false);
+  await other.client.del(at(`/desk/hold/${held.id}`));
+  expect((await one('SELECT status FROM appointments WHERE id = $1', [held.id])).status).toBe('held');
+  expect((await other.client.post(at('/appointments'), { ...pick, patientId: priya.id, holdId: held.id, notify: false })).json.error.code).toBe('TAKEN');
+
+  // The holder books it, with why they come and the health answers; new ones join the patient's alerts.
+  const res = await mine.client.post(at('/appointments'), { ...pick, patientId: priya.id, holdId: held.id, notify: false, reason: 'Cold drinks hurt', allergies: 'Penicillin', conditions: 'Asthma' });
+  expect(res.status, JSON.stringify(res.json)).toBe(201);
+  expect((await one('SELECT reason FROM appointments WHERE id = $1', [res.json.appointments[0].id])).reason).toBe('Cold drinks hurt');
+  const { alerts } = await one('SELECT alerts FROM clinic_patients WHERE clinic_id = $1 AND patient_id = $2', [c.clinicId, priya.id]);
+  expect(alerts.map((a) => `${a.kind}: ${a.text}`)).toEqual(['allergy: Penicillin', 'condition: Asthma']);
+  expect(await q(`SELECT id FROM appointments WHERE clinic_id = $1 AND status = 'held'`, [c.clinicId])).toEqual([]);
+
+  // Another time replaces the one held; dropping it frees it.
+  const first = (await desk.post(at('/desk/hold'), { ...pick, time: '14:00' })).json.hold;
+  const next = (await desk.post(at('/desk/hold'), { ...pick, time: '15:00', replaceHoldId: first.id })).json.hold;
+  expect((await q(`SELECT id FROM appointments WHERE clinic_id = $1 AND status = 'held'`, [c.clinicId])).map((r) => r.id)).toEqual([next.id]);
+  expect((await desk.del(at(`/desk/hold/${next.id}`))).json).toEqual({ ok: true });
+  expect(await q(`SELECT id FROM appointments WHERE clinic_id = $1 AND status = 'held'`, [c.clinicId])).toEqual([]);
 });
 
 test('the visit day: check in, send in, complete, no-show and cancel; Today, the desk note, the waiting list and the calendar', async ({ newClient }) => {
