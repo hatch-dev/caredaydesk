@@ -153,7 +153,7 @@ export function ReferralsCard({ patient, appointmentId = null, canRefer }) {
       </CardTitle>
       <ErrorBox error={error} onRetry={reload} />
       {notice && <p className="alert success" role="status">{notice}</p>}
-      {list.length > 0 && <ReferralList list={list} clinic={data.clinic} hidePatient onChanged={async (m) => { setNotice(m); await reload(); }} />}
+      {list.length > 0 && <ReferralList list={list} hidePatient onChanged={async (m) => { setNotice(m); await reload(); }} />}
       {open && <ReferForm patient={patient} appointmentId={appointmentId} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setNotice(m); reload(); }} />}
     </section>
   );

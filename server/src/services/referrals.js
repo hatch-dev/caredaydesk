@@ -4,9 +4,11 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { can, deny, isUuid, missing, nextNo, perm, textOf } from '../lib/records.js';
+import { whenOf } from './desk.js';
 import { documentAccess } from './documents.js';
 import { notify } from './notifications.js';
-import { loadPatient } from './patients.js';
+import { letterhead } from './letters.js';
+import { loadPatient, patientCard } from './patients.js';
 import { ownIds } from './ownScope.js';
 
 const STATUS = { sent: 'Sent', accepted: 'Accepted', declined: 'Declined', completed: 'Completed', cancelled: 'Cancelled' };
@@ -47,8 +49,18 @@ export async function listReferrals(clinic, user, q = {}) {
   const TAB = { received: (r) => r.to_user_id === user.id, sent: (r) => r.from_user_id === user.id, all: () => true };
   return {
     tab, counts: Object.fromEntries(Object.entries(TAB).map(([k, f]) => [k, rows.filter((r) => f(r) && OPEN.includes(r.status)).length])),
-    referrals: rows.filter(TAB[tab]).map((r) => json(r, user)), clinic: { name: clinic.display_name, phone: clinic.phone, email: clinic.email },
+    referrals: rows.filter(TAB[tab]).map((r) => json(r, user)),
   };
+}
+
+/** GET /referrals/:id/letter: what its printed letter needs besides the referral itself. */
+export async function referralLetter(clinic, user, id) {
+  needClinical(clinic, user);
+  const r = isUuid(id) && (await query(`${SELECT} WHERE r.id = $1 AND r.clinic_id = $2`, [id, clinic.id])).rows[0];
+  const scope = await scopeOf(user);
+  if (!r || (scope && !scope.includes(r.from_user_id) && !scope.includes(r.to_user_id))) throw missing('referral');
+  const p = await patientCard(clinic, r.patient_id);
+  return { letterhead: await letterhead(clinic, r.from_user_id), date: whenOf(clinic, r.created_at).date, patient: { name: p.name, patientNo: p.patientNo, gender: p.gender, age: p.age, dateOfBirth: p.dateOfBirth, alerts: p.alerts } };
 }
 
 /** GET /patients/:id/referral-form: colleagues to refer to. */

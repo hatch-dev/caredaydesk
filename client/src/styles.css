@@ -6048,7 +6048,6 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
   .op-page .two-col { display: block; }
   .op-page .breadcrumbs, .op-page .page-head .btn, .op-page .rec-card-head .pt-ic { display: none; }
   .op-print-plain { padding: 0; }
-  .op-letter p { margin: 0 0 14px; }
 }
 
 .cs-rx-fields .rx-instructions { grid-column: span 2; }

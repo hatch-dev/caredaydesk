@@ -26,22 +26,39 @@ export default function PrintSheet({ onDone, children }) {
   return createPortal(<div className="print-sheet" ref={sheet}>{children}</div>, document.body);
 }
 
-/** The clinic's letterhead, what is on the sheet, and who signs it. */
-export function Letterhead({ head, title, facts = [], children }) {
+/** "30 December 2026", from a date without a time. */
+export const printDay = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' }) : '');
+/** The patient, for `who`: number and gender, then age and date of birth, as far as they are known. */
+export const patientWho = (p) => {
+  const born = p.dateOfBirth && `${p.age != null ? 'born' : 'Born'} ${new Date(`${p.dateOfBirth}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+  return { label: 'Patient', name: p.name, lines: [[p.patientNo, p.gender].filter(Boolean).join(' · '), [p.age != null && `${p.age} year${p.age === 1 ? '' : 's'}`, born].filter(Boolean).join(', ')] };
+};
+export const doctorWho = (label, head) => ({ label, name: head.practitioner, lines: [head.qualifications, head.registrationNo && `Reg. no. ${head.registrationNo}`] });
+
+/**
+ * A prescription or a letter: the clinic at the top with the title and `lines` (number, date) beside it, who it is about
+ * and for (`who`: { label, name, lines }), the content, and who signs. `mark` stands out under the title: "Urgent".
+ */
+export function Letterhead({ head, title, mark, lines = [], who = [], children }) {
+  const contact = [head.phone, head.email].filter(Boolean).join(' · ');
   return (
-    <>
-      <header className="ps-head">
+    <div className="es ps">
+      <header className="es-head">
         {head.logo && <img src={head.logo} alt="" />}
-        <div>
+        <div className="es-clinic">
           <strong>{head.clinic}</strong>
-          <span>{head.address}</span>
-          <span>{[head.phone, head.email].filter(Boolean).join(' · ')}</span>
+          {head.address && <span>{head.address}</span>}
+          {contact && <span>{contact}</span>}
+        </div>
+        <div className="es-doc">
+          <h1>{title}</h1>
+          {lines.filter(Boolean).map((x) => <span key={x}>{x}</span>)}
+          {mark && <b className="ps-mark">{mark}</b>}
         </div>
       </header>
-      <h1>{title}</h1>
-      <dl className="ps-facts">
-        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-      </dl>
+      <div className="es-who">
+        {who.filter((w) => w?.name).map((w) => <div key={w.label}><small>{w.label}</small><strong>{w.name}</strong>{w.lines.filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>)}
+      </div>
       {children}
       <footer className="ps-sign">
         <span className="ps-line" />
@@ -49,23 +66,38 @@ export function Letterhead({ head, title, facts = [], children }) {
         {head.qualifications && <span>{head.qualifications}</span>}
         {head.registrationNo && <span>Reg. no. {head.registrationNo}</span>}
       </footer>
-    </>
+    </div>
   );
 }
 
-/** The medicines of a prescription, as a table to read at the pharmacy. */
-export function RxTable({ items }) {
-  // How it is taken and how much to give: only when someone wrote it.
-  const extra = [['route', 'How to take'], ['quantity', 'Quantity']].filter(([k]) => items.some((r) => r[k]));
+/** What the record says the patient reacts to (of its alerts: "Allergy: Penicillin"), where whoever reads the sheet can't miss it. */
+export function PrintAllergies({ alerts = [] }) {
+  const list = alerts.filter((x) => /^allerg/i.test(x));
+  return <p className={`ps-allergy${list.length ? ' has' : ''}`}>{list.length ? <><b>Allergies:</b> {list.map((x) => x.replace(/^allerg\w*:?\s*/i, '')).join(', ')}</> : 'No allergies recorded'}</p>;
+}
+
+/** The medicines of a prescription, as a table to read at the pharmacy. `foot` is repeated on every page. */
+export function RxTable({ items, foot }) {
+  const some = (k) => items.some((r) => r[k]);
+  // A column nobody filled in is left out.
+  const cols = [['dose', 'Dose'], ['frequency', 'How often'], ['duration', 'For how long'], ['quantity', 'Quantity']].filter(([k]) => some(k));
   return (
-    <table>
-      <thead><tr><th>#</th><th>Medicine</th><th>Dose</th><th>How often</th><th>For how long</th>{extra.map(([k, label]) => <th key={k}>{label}</th>)}<th>Instructions</th></tr></thead>
-      <tbody>
-        {items.map((r, i) => (
-          // eslint-disable-next-line react/no-array-index-key
-          <tr key={i}><td>{i + 1}</td><td><strong>{r.medicine}</strong></td><td>{r.dose}</td><td>{r.frequency}</td><td>{r.duration}</td>{extra.map(([k]) => <td key={k}>{r[k]}</td>)}<td>{r.instructions}</td></tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <p className="ps-rx" aria-hidden="true">Rx</p>
+      <table>
+        <thead><tr><th>#</th><th>Medicine</th>{cols.map(([k, label]) => <th key={k}>{label}</th>)}</tr></thead>
+        {foot && <tfoot><tr><td colSpan={cols.length + 2}>{foot}</td></tr></tfoot>}
+        <tbody>
+          {items.map((r, i) => (
+            // eslint-disable-next-line react/no-array-index-key
+            <tr key={i}>
+              <td>{i + 1}</td>
+              <td><strong>{r.medicine}</strong>{(r.route || r.instructions) && <span>{[r.route, r.instructions].filter(Boolean).join(' · ')}</span>}</td>
+              {cols.map(([k]) => <td key={k}>{r[k] || '—'}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }

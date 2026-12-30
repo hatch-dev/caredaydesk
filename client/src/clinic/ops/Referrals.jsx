@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import Icon from '../../components/Icon.jsx';
+import PrintSheet, { Letterhead, PrintAllergies, doctorWho, patientWho, printDay } from '../../components/PrintSheet.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Empty, Seg, Toolbar } from '../pageKit.jsx';
-import { Ask, PageHead, Said, shortDay, useAct, useFilter, useWhen } from './opsKit.jsx';
+import { Ask, PageHead, Said, useAct, useFilter, useWhen } from './opsKit.jsx';
 
 const TONE = { sent: 'warn', accepted: 'info', completed: 'ok', declined: 'danger', cancelled: 'muted' };
 const ASK = {
@@ -58,30 +59,39 @@ export function ReferForm({ patient, appointmentId, onClose, onDone }) {
   );
 }
 
-function Letter({ r, clinic }) {
-  const when = useWhen();
+/** The letter for someone outside, on the clinic's letterhead. */
+function Letter({ r, letter, onDone }) {
+  const { letterhead: head, patient: p } = letter;
   return (
-    <div className="print-only op-letter">
-      <p><strong>{clinic.name}</strong><br />{[clinic.phone, clinic.email].filter(Boolean).join(' · ')}</p>
-      <p>{when(r.at)} · {r.number}{r.urgency === 'urgent' ? ' · URGENT' : ''}</p>
-      <p>To: {[r.to, r.specialty, r.place].filter(Boolean).join(', ')}</p>
-      <p>Patient: <strong>{r.patient.name}</strong>{r.patient.dateOfBirth ? `, born ${shortDay(r.patient.dateOfBirth)}` : ''}{r.patient.gender ? `, ${r.patient.gender}` : ''} ({r.patient.patientNo})</p>
-      <p className="op-comment">{r.reason}</p>
-      <p>{r.from}</p>
-    </div>
+    <PrintSheet onDone={onDone}>
+      <Letterhead head={head} title="Referral letter" mark={r.urgency === 'urgent' && 'Urgent'} lines={[r.number, printDay(letter.date)]}
+        who={[patientWho(p), { label: 'Referred to', name: r.to, lines: [r.specialty, r.place] }, doctorWho('Referred by', head)]}>
+        <PrintAllergies alerts={p.alerts} />
+        <p className="ps-body">Thank you for seeing {p.name}.</p>
+        <h2>Reason for referral</h2>
+        <p className="ps-body">{r.reason}</p>
+      </Letterhead>
+    </PrintSheet>
   );
 }
 
 /** `hidePatient`: inside a patient's card (a visit, their record), where each referral is stacked to fit a narrow column. */
-export function ReferralList({ list, clinic, hidePatient = false, onChanged }) {
+export function ReferralList({ list, hidePatient = false, onChanged }) {
   const { api, to } = useClinic();
   const when = useWhen();
   const [ask, setAsk] = useState(null); // { action, r }
-  const [print, setPrint] = useState(null);
+  const [print, setPrint] = useState(null); // { r, letter }
   const act = useAct();
   const post = (r, action, reply = '') => api(`/referrals/${r.id}/act`, { method: 'POST', body: { action, reply } });
   const accept = async (r) => { if (await act.run(`a:${r.id}`, `/referrals/${r.id}/act`, { action: 'accept' })) await onChanged('Accepted.'); };
-  const letter = (r) => { setPrint(r); setTimeout(() => { window.print(); setPrint(null); }, 50); };
+  const letter = async (r) => {
+    act.setFailure(null);
+    try {
+      setPrint({ r, letter: await api(`/referrals/${r.id}/letter`) });
+    } catch (err) {
+      act.setFailure(err);
+    }
+  };
   const outcome = (r) => r.can.complete && <button type="button" className="btn sm primary" onClick={() => setAsk({ action: 'complete', r })}>Write outcome</button>;
   return (
     <>
@@ -111,7 +121,7 @@ export function ReferralList({ list, clinic, hidePatient = false, onChanged }) {
           </li>
         ))}
       </ul>
-      {print && <Letter r={print} clinic={clinic} />}
+      {print && <Letter {...print} onDone={() => setPrint(null)} />}
       {ask && <Ask {...ASK[ask.action]} field="reply" onClose={() => setAsk(null)} onSend={async (reply) => { await post(ask.r, ask.action, reply); const m = ASK[ask.action].message; setAsk(null); await onChanged(m); }} />}
     </>
   );
@@ -131,7 +141,7 @@ export default function Referrals() {
       <div className="no-print"><Said act={act} />
         <Toolbar><Seg label="Show" options={[['received', 'To me', c.received], ['sent', 'From me', c.sent], ['all', 'All', c.all]]} value={tab} onChange={setTab} /></Toolbar></div>
       {data.referrals.length === 0 ? <section className="card pk-list"><Empty icon="transfer">No referrals here.</Empty></section> : (
-        <section className="card rec-card op-print-plain" aria-label="Referrals"><ReferralList list={data.referrals} clinic={data.clinic} onChanged={async (m) => { await reload(); act.setNotice(m); }} /></section>
+        <section className="card rec-card op-print-plain" aria-label="Referrals"><ReferralList list={data.referrals} onChanged={async (m) => { await reload(); act.setNotice(m); }} /></section>
       )}
     </div>
   );

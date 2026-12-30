@@ -7,7 +7,7 @@ import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { AskClinic, dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
 import LabReport from '../components/LabReport.jsx';
-import PrintSheet, { Letterhead, RxTable } from '../components/PrintSheet.jsx';
+import PrintSheet, { Letterhead, RxTable, doctorWho, patientWho, printDay } from '../components/PrintSheet.jsx';
 import { SignedIn } from './My.jsx';
 import SendDocument from './SendDocument.jsx';
 import '../styles/portal-extras.css';
@@ -505,8 +505,9 @@ function VisitRecord() {
               <button type="button" className="btn sm mt-12 pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={14} />Print prescription</button>
               {printing && (
                 <PrintSheet onDone={() => setPrinting(false)}>
-                  <Letterhead head={data.letterhead} title="Prescription" facts={[['Patient', v.patient], ['Date', longDate(v.date)], ['Date of birth', v.dateOfBirth && longDate(v.dateOfBirth)]]}>
-                    <RxTable items={v.prescription} />
+                  <Letterhead head={data.letterhead} title="Prescription" lines={[v.prescriptionNo, printDay(v.date)]}
+                    who={[patientWho({ name: v.patient, patientNo: v.patientNo, gender: v.gender, dateOfBirth: v.dateOfBirth }), doctorWho('Prescribed by', data.letterhead)]}>
+                    <RxTable items={v.prescription} foot={[v.patient, v.patientNo, v.prescriptionNo].filter(Boolean).join(' · ')} />
                   </Letterhead>
                 </PrintSheet>
               )}
@@ -613,7 +614,7 @@ function LetterRecord() {
           <button type="button" className="btn primary block pt-icon-btn" onClick={() => setPrinting(true)}><Icon name="download" size={15} />Print or save as PDF</button>
           {printing && (
             <PrintSheet onDone={() => setPrinting(false)}>
-              <Letterhead head={data.letterhead} title={l.title} facts={[['Date', longDate(l.date)], ['Patient', l.patient], ['To', l.to]]}><p className="ps-body">{l.body}</p></Letterhead>
+              <Letterhead head={data.letterhead} title={l.title} lines={[printDay(l.date)]} who={[patientWho({ name: l.patient }), { label: 'To', name: l.to, lines: [] }]}><p className="ps-body">{l.body}</p></Letterhead>
             </PrintSheet>
           )}
         </div>

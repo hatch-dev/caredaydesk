@@ -364,7 +364,7 @@ export async function sharedDocument(account, id, ip) {
 /** GET /portal/records/visits/:id: the summary of a visit the clinic shared (never the clinical notes). */
 export async function visitSummary(account, id) {
   const v = isUuid(id) && (await query(
-    `SELECT v.id, v.clinic_id, a.practitioner_id, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, v.diagnoses, v.prescription, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner,
+    `SELECT v.id, v.clinic_id, a.practitioner_id, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.patient_no, p.gender, v.diagnoses, v.prescription, a.starts_at, coalesce(a.service_label, s.name) AS service, coalesce(u.display_name, u.name) AS practitioner,
             c.display_name AS clinic, c.phone AS clinic_phone, c.timezone, p.name AS patient
        FROM visits v JOIN appointments a ON a.id = v.appointment_id JOIN clinic_services s ON s.id = a.service_id
        JOIN clinic_users u ON u.id = a.practitioner_id JOIN clinics c ON c.id = v.clinic_id JOIN patients p ON p.id = v.patient_id
@@ -374,15 +374,15 @@ export async function visitSummary(account, id) {
   if (!v) throw new HttpError(404, 'NOT_FOUND', 'That visit summary couldn’t be found.');
   const done = (await query('SELECT name, area FROM visit_procedures WHERE visit_id = $1 AND done ORDER BY sort', [v.id])).rows;
   // The prescription in force: a replaced or cancelled one is never shown as what to take.
-  const rx = (await query('SELECT id, status FROM prescriptions WHERE visit_id = $1 ORDER BY signed_at DESC', [v.id])).rows;
+  const rx = (await query('SELECT id, status, number FROM prescriptions WHERE visit_id = $1 ORDER BY signed_at DESC', [v.id])).rows;
   const now = rx.find((x) => x.status === 'active');
-  const items = now ? (await query('SELECT medicine, dose, route, frequency, duration, instructions FROM prescription_items WHERE prescription_id = $1 ORDER BY sort', [now.id])).rows : [];
+  const items = now ? (await query('SELECT medicine, dose, route, frequency, duration, quantity::float AS quantity, instructions FROM prescription_items WHERE prescription_id = $1 ORDER BY sort', [now.id])).rows : [];
   const at = localParts(v.starts_at, v.timezone || 'UTC');
   const clinic = (await query('SELECT * FROM clinics WHERE id = $1', [v.clinic_id])).rows[0];
   return {
     letterhead: await letterhead(clinic, v.practitioner_id),
     summary: {
-      dateOfBirth: v.dob,
+      dateOfBirth: v.dob, patientNo: v.patient_no, gender: v.gender ?? '', prescriptionNo: now?.number ?? null,
       service: v.service, practitioner: v.practitioner, clinic: v.clinic, phone: v.clinic_phone, patient: v.patient, date: at.date, time: at.time,
       diagnoses: v.diagnoses ?? [], procedures: done.map((p) => (p.area ? `${p.name} (${p.area})` : p.name)), prescription: rx.length ? items : v.prescription ?? [],
     },

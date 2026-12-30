@@ -4,22 +4,10 @@
   html:has(body.printing-sheet), body.printing-sheet { min-height: 0; background: #fff !important; }
   body.printing-sheet > *:not(.print-sheet) { display: none !important; }
   body.printing-sheet .print-sheet { display: block; color: #000; background: #fff; font-size: 13px; line-height: 1.5; }
-  .print-sheet .ps-head { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 2px solid #333; }
-  .print-sheet .ps-head img { width: 56px; height: 56px; object-fit: contain; }
-  .print-sheet .ps-head div { display: grid; }
-  .print-sheet .ps-head strong { font-size: 18px; }
   .print-sheet h1 { font-size: 17px; margin: 16px 0 10px; }
-  .print-sheet .ps-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0 0 14px; }
-  .print-sheet .ps-facts div { display: flex; gap: 6px; }
-  .print-sheet .ps-facts dt { color: #444; }
-  .print-sheet .ps-facts dt::after { content: ":"; }
-  .print-sheet .ps-facts dd { margin: 0; font-weight: 600; }
   .print-sheet table { width: 100%; border-collapse: collapse; }
   .print-sheet th, .print-sheet td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid #ccc; }
   .print-sheet tr { break-inside: avoid; }
-  .print-sheet .ps-body { white-space: pre-wrap; margin: 0; }
-  .print-sheet .ps-sign { display: grid; justify-items: end; margin-top: 56px; break-inside: avoid; }
-  .print-sheet .ps-line { width: 200px; margin-bottom: 6px; border-top: 1px solid #333; }
 }
 
 /* The treatment estimate */
@@ -66,4 +54,24 @@
   .lr-sign strong { display: block; margin-bottom: 7px; padding-bottom: 5px; border-bottom: 1px solid #98a2b3; font-size: 13px; font-weight: 600; color: #1b2430; }
   .es-sign.lr-sign { margin-top: 44px; }
   .lr-end { margin: 26px 0 0; text-align: center; font-size: 11px; color: #667085; }
+}
+
+/* A prescription or a letter: the estimate's look, then the medicines or the text, and a line to sign on */
+@media print {
+  .ps .es-doc { max-width: 45%; justify-items: end; overflow-wrap: anywhere; }
+  .ps-mark { margin-top: 5px; padding: 1px 9px; border: 1px solid #b42318; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: #b42318; }
+  .ps-allergy { margin: 0 0 16px; padding: 8px 12px; border: 1px solid #e4e7ec; border-radius: 6px; font-size: 12px; color: #4b5565; }
+  .ps-allergy.has { border-color: #b42318; font-weight: 600; color: #b42318; }
+  .ps-rx { margin: 0 0 6px; font: 700 24px/1 Georgia, "Times New Roman", serif; color: var(--teal); break-after: avoid; }
+  .ps td strong { display: block; font-size: 13.5px; font-weight: 600; color: #1b2430; }
+  .ps td span { display: block; margin-top: 1px; font-size: 11.5px; color: #4b5565; }
+  .ps td { overflow-wrap: anywhere; }
+  .ps tbody td:first-child { width: 1%; overflow-wrap: normal; white-space: nowrap; color: #667085; }
+  .ps tfoot { display: table-footer-group; }
+  .print-sheet .ps tfoot td { padding: 7px 12px 0; border-bottom: 0; text-align: right; font-size: 11px; color: #667085; }
+  .ps-body { margin: 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .print-sheet .ps h2 { margin: 18px 0 4px; font-size: 13px; font-weight: 600; color: var(--teal); break-after: avoid; }
+  .ps-sign { display: grid; justify-content: end; margin-top: 64px; font-size: 11.5px; color: #4b5565; break-inside: avoid; }
+  .ps-sign strong { font-size: 13px; font-weight: 600; color: #1b2430; }
+  .ps-line { width: 220px; margin-bottom: 7px; border-top: 1px solid #98a2b3; }
 }

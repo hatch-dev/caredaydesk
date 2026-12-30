@@ -2,7 +2,7 @@
 // the patient's last prescription, and a printed copy on the clinic's letterhead.
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
-import PrintSheet, { Letterhead, RxTable } from '../../components/PrintSheet.jsx';
+import PrintSheet, { Letterhead, PrintAllergies, RxTable, doctorWho, patientWho, printDay } from '../../components/PrintSheet.jsx';
 import { ErrorBox, Modal } from '../../components/ui.jsx';
 import { longDate } from '../desk/deskKit.jsx';
 import { useClinic } from '../session.jsx';
@@ -105,11 +105,9 @@ export default function Prescription({ data, value, onChange, errors, locked, he
       {saving && <SaveSet items={filled} onClose={() => setSaving(false)} onSaved={(s) => { onHelp({ ...help, sets: [...(help?.sets ?? []).filter((x) => x.id !== s.id), s] }); setSaving(false); }} />}
       {printing && (
         <PrintSheet onDone={() => setPrinting(false)}>
-          <Letterhead head={letterhead} title="Prescription" facts={[
-            ['Patient', patient.name], ['Date', longDate(a.date)], ['Age and gender', [patient.age != null && `${patient.age} years`, patient.gender].filter(Boolean).join(', ')],
-            ['Patient no.', patient.patientNo], ['Allergies', allergies.map((x) => x.replace(/^Allergy: /, '')).join(', ')],
-          ]}>
-            <RxTable items={filled} />
+          <Letterhead head={letterhead} title="Prescription" lines={[printDay(a.date)]} who={[patientWho(patient), doctorWho('Prescribed by', letterhead)]}>
+            <PrintAllergies alerts={patient.alerts} />
+            <RxTable items={filled} foot={[patient.name, patient.patientNo].filter(Boolean).join(' · ')} />
           </Letterhead>
         </PrintSheet>
       )}

@@ -2,7 +2,7 @@
 // patient's record, printed, and shared in the patient portal. An issued letter isn't edited: a wrong one is withdrawn.
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
-import PrintSheet, { Letterhead } from '../../components/PrintSheet.jsx';
+import PrintSheet, { Letterhead, patientWho, printDay } from '../../components/PrintSheet.jsx';
 import { ErrorBox, Modal } from '../../components/ui.jsx';
 import { longDate } from '../desk/deskKit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
@@ -142,7 +142,7 @@ export default function Letters({ patient, visit = null }) {
       {printing && (
         <PrintSheet onDone={() => setPrinting(null)}>
           <Letterhead head={{ ...data.letterhead, practitioner: printing.author, qualifications: printing.qualifications, registrationNo: printing.registrationNo }} title={printing.title}
-            facts={[['Date', longDate(printing.date)], ['Patient', patient.name], ['To', printing.to]]}>
+            lines={[printDay(printing.date)]} who={[patientWho(patient), { label: 'To', name: printing.to, lines: [] }]}>
             <p className="ps-body">{printing.body}</p>
           </Letterhead>
         </PrintSheet>

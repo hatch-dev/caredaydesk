@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
+import PrintSheet, { Letterhead, PrintAllergies, RxTable, doctorWho, patientWho } from '../../components/PrintSheet.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
@@ -173,6 +174,7 @@ export default function Prescription() {
   const { data, error, reload } = useClinicData(`/prescriptions/${rxId}`);
   const act = useAct(reload);
   const [ask, setAsk] = useState(null); // 'close' | 'cancel' | a dispensed line
+  const [printing, setPrinting] = useState(false);
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { prescription: x, items, dispensed, can } = data;
@@ -191,8 +193,17 @@ export default function Prescription() {
     <div className="page desk-page pk-page op-page">
       <PageHead title={x.number} back={['Prescriptions', 'prescriptions']}
         sub={<><b>{record ? <Link to={to(`patients/${p.id}`)}>{p.name}</Link> : p.name}</b> · {[p.patientNo, p.age != null && `${p.age} yrs`].filter(Boolean).join(' · ')}</>}>
-        <button type="button" className="btn" onClick={() => window.print()}><Icon name="file" size={15} /> Print</button>
+        <button type="button" className="btn" disabled={printing} onClick={() => setPrinting(true)}><Icon name="file" size={15} /> Print</button>
       </PageHead>
+      {printing && (
+        <PrintSheet onDone={() => setPrinting(false)}>
+          <Letterhead head={data.letterhead} title="Prescription" mark={x.status !== 'active' && `${x.statusLabel}: not valid`}
+            lines={[x.number, new Date(x.signedAt).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: meta.timezone })]} who={[patientWho(p), doctorWho('Prescribed by', data.letterhead)]}>
+            <PrintAllergies alerts={p.alerts} />
+            <RxTable items={items} foot={[p.name, p.patientNo, x.number].filter(Boolean).join(' · ')} />
+          </Letterhead>
+        </PrintSheet>
+      )}
       <p className="print-only"><strong>{info.clinic.name}</strong><br />Prescription {x.number} · {when(x.signedAt)} · {x.practitioner}</p>
       <Said act={act} />
       {x.status !== 'active' && <p className="alert error mb-16">{x.statusLabel}: {x.cancelReason}. Don’t hand it out.</p>}

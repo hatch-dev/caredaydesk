@@ -11,6 +11,7 @@ import { HttpError, validationError } from '../lib/http.js';
 import { can, deny, isUuid, likeOf, missing, moduleOn, nextNo, numberOf, perm, r2, requireModule, textOf } from '../lib/records.js';
 import { ownIds } from './ownScope.js';
 import { addCharge } from './charges.js';
+import { letterhead } from './letters.js';
 import { notify } from './notifications.js';
 import { prescriptionSigned, stockWentOut } from './notifyEvents.js';
 import { patientCard } from './patients.js';
@@ -157,7 +158,8 @@ export async function getPrescription(ctx, id) {
   const batches = give ? await batchesOf(clinic, items.rows.map((i) => chosen(i)?.id).filter(Boolean), today) : [];
   await log(undefined, ctx, 'prescription.viewed', x);
   return {
-    prescription: { ...headJson(x), patient: { ...headJson(x).patient, age: patient.age, alerts: patient.alerts } },
+    prescription: { ...headJson(x), patient: { ...headJson(x).patient, age: patient.age, alerts: patient.alerts, gender: patient.gender } },
+    letterhead: await letterhead(clinic, x.practitioner_id),
     items: items.rows.map((i) => {
       const m = chosen(i);
       return {

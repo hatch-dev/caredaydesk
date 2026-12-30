@@ -15,7 +15,7 @@ import {
 } from '../services/stock.js';
 import { approvals, attachFile, decideExpense, financeSummary, listExpenses, openFile, saveExpense } from '../services/expenses.js';
 import { searchRecords } from '../services/search.js';
-import { actOnReferral, createReferral, listReferrals, referralForm } from '../services/referrals.js';
+import { actOnReferral, createReferral, listReferrals, referralForm, referralLetter } from '../services/referrals.js';
 
 const router = Router({ mergeParams: true });
 for (const name of ['patientId', 'orderId', 'testId', 'sampleId', 'documentId', 'rxId', 'medicineId', 'batchId', 'supplierId', 'poId', 'expenseId', 'referralId']) {
@@ -99,6 +99,7 @@ get('/finance/summary', (c, req) => financeSummary(c.clinic, c.user, req.query))
 
 // ---------------------------------------------------------------- referrals
 get('/referrals', (c, req) => listReferrals(c.clinic, c.user, req.query));
+get('/referrals/:referralId/letter', (c, req) => referralLetter(c.clinic, c.user, req.params.referralId));
 get('/patients/:patientId/referral-form', (c, req) => referralForm(c.clinic, c.user, req.params.patientId));
 send('post', '/patients/:patientId/referrals', (c, req) => createReferral(c, req.params.patientId, req.body), 201);
 send('post', '/referrals/:referralId/act', (c, req) => actOnReferral(c, req.params.referralId, req.body));

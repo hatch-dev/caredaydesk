@@ -323,6 +323,11 @@ test('referrals to a colleague and outside, the waiting room, and modules turned
   expect((await who.owner.post(at(`/patients/${patient}/referrals`), { toUserId: doc.id, reason: 'x' })).error.fields).toEqual({ toUserId: 'Choose a colleague' });
   const r = ok(await who.owner.post(at(`/patients/${patient}/referrals`), { toName: 'Dr Mehta', toPlace: 'City Hospital', specialty: 'Cardiology', urgency: 'urgent', reason: 'Murmur' }), 201);
   expect((await who.nurse.post(at(`/referrals/${r.id}/act`), { action: 'cancel', reply: 'x' })).status).toBeGreaterThanOrEqual(403);
+  // Its printed letter: the letterhead, who signs and the patient's allergies.
+  const letter = ok(await who.owner.get(at(`/referrals/${r.id}/letter`)));
+  expect(letter.letterhead.practitioner).toBeTruthy();
+  expect(letter.patient.alerts).toEqual(expect.any(Array));
+  expect((await who.reception.get(at(`/referrals/${r.id}/letter`))).status).toBeGreaterThanOrEqual(403);
   expect((await who.owner.post(at(`/referrals/${r.id}/act`), { action: 'complete' })).error.fields).toEqual({ reply: 'Write the outcome' });
   ok(await who.owner.post(at(`/referrals/${r.id}/act`), { action: 'complete', reply: 'Echo normal' }));
   expect(ok(await who.owner.get(at('/referrals?tab=all'))).referrals[0]).toMatchObject({ number: 'REF-0001', status: 'completed', reply: 'Echo normal' });
