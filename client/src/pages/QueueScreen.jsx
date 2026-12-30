@@ -41,6 +41,8 @@ export default function QueueScreen() {
   }, [slug, key]);
   useEffect(() => { document.title = data ? `Waiting room: ${data.clinic}` : 'Waiting room'; }, [data]);
 
+  const dense = data?.practitioners.length > 4; // two rows: fewer of the next numbers
+  const shown = dense ? 3 : 6;
   if (!data) return <main className="qs"><p className="qs-empty">{error ? error.message : 'Loading…'}</p></main>;
   return (
     <main className="qs">
@@ -49,14 +51,18 @@ export default function QueueScreen() {
         <time>{time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: data.timezone })}</time>
       </header>
       {data.practitioners.length === 0 ? <p className="qs-empty">Nobody is waiting right now.</p> : (
-        <div className="qs-grid" aria-live="polite">
+        <div className={`qs-grid${dense ? ' dense' : ''}`} aria-live="polite">
           {data.practitioners.map((p) => (
             <section key={p.practitioner} className="qs-card" aria-label={p.practitioner}>
-              <h2>{p.practitioner}{p.room && <span>{p.room}</span>}</h2>
-              <p className="qs-label">Now seeing</p>
-              <p className="qs-now">{p.now.length ? p.now.map((n) => <b key={n} className={called.includes(n) ? 'called' : ''}>{n}</b>) : <span>–</span>}</p>
-              <p className="qs-label">Next</p>
-              <p className="qs-next">{p.next.length ? p.next.slice(0, 6).map((n) => <b key={n}>{n}</b>) : <span>Nobody waiting</span>}{p.next.length > 6 && <span>+{p.next.length - 6} more</span>}</p>
+              <div className="qs-who"><h2>{p.practitioner}</h2>{p.room && <p>{p.room}</p>}</div>
+              <div className={`qs-seeing${p.now.length ? '' : ' free'}`}>
+                <p className="qs-label">Now seeing</p>
+                <p className={`qs-now${p.now.length > 1 ? ' many' : ''}`}>{p.now.length ? p.now.map((n) => <b key={n} className={called.includes(n) ? 'called' : ''}>{n}</b>) : <span>No one right now</span>}</p>
+              </div>
+              <div className="qs-up">
+                <p className="qs-label">Next</p>
+                <p className="qs-next">{p.next.length ? p.next.slice(0, shown).map((n) => <b key={n}>{n}</b>) : <span>Nobody waiting</span>}{p.next.length > shown && <span>+{p.next.length - shown} more</span>}</p>
+              </div>
             </section>
           ))}
         </div>

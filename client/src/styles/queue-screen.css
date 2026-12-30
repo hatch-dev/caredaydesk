@@ -1,20 +1,51 @@
-/* The waiting-room screen (pages/QueueScreen.jsx): read from across a room, so everything scales with the screen. */
-.qs { min-height: 100vh; display: flex; flex-direction: column; gap: 2.5vmin; padding: 3vmin; background: #091e37; color: #fff; }
-.qs-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.qs-head h1 { display: flex; align-items: center; gap: 1.6vmin; margin: 0; font-size: clamp(20px, 4vmin, 48px); color: #fff; }
+/* The waiting-room screen (a TV): four practitioners to a row, sized to fill the screen; smaller screens get two or one. */
+.qs { min-height: 100vh; display: flex; flex-direction: column; gap: 2.6vmin; padding: 3vmin 3.4vmin; background: #091e37; color: #fff; }
+.qs-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 2.2vmin; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+.qs-head h1 { display: flex; align-items: center; gap: 1.6vmin; margin: 0; font-size: clamp(20px, 3.6vmin, 44px); font-weight: 600; color: #fff; }
 .qs-head h1 img { height: 6vmin; min-height: 32px; width: auto; border-radius: 8px; background: #fff; }
-.qs-head time { font-size: clamp(22px, 5vmin, 60px); font-weight: 700; font-variant-numeric: tabular-nums; }
-.qs-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 2.5vmin; align-content: start; }
-.qs-card { padding: 3vmin; border-radius: 20px; background: #fff; color: #091e37; }
-.qs-card h2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0 0 2vmin; font-size: clamp(18px, 3vmin, 36px); }
-.qs-card h2 span { color: #0f7570; }
-.qs-label { margin: 0; font-size: clamp(14px, 2vmin, 24px); color: #4b587c; }
-.qs-now { display: flex; flex-wrap: wrap; gap: 2vmin; margin: 0 0 2vmin; font-size: clamp(56px, 15vmin, 180px); line-height: 1.1; color: #0f7570; font-variant-numeric: tabular-nums; }
+.qs-head time { font-size: clamp(22px, 4.6vmin, 56px); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* Four to a row, centred when there are fewer. Each card lines up its name, number and "Next" with the ones beside it. */
+.qs-grid { --cols: 4; --gap: 2.2vmin; --num: 9.5vw; flex: 1; display: grid; grid-template-columns: repeat(auto-fit, calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px)); grid-auto-rows: auto minmax(min-content, 1fr) auto; justify-content: center; gap: var(--gap); }
+.qs-card { grid-row: span 3; min-width: 0; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); padding: 2.4vmin; border-radius: 20px; background: #fff; color: #091e37; }
+@supports (grid-template-rows: subgrid) { .qs-card { grid-template-rows: subgrid; } }
+.qs-who { text-align: center; }
+.qs-who h2 { margin: 0; font-size: clamp(17px, 2.7vmin, 32px); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.qs-who p { margin: 0.3em 0 0; font-size: clamp(13px, 1.9vmin, 22px); color: #4b587c; }
+.qs-label { margin: 0; font-size: clamp(13px, 1.9vmin, 22px); font-weight: 500; text-align: center; color: #4b587c; }
+
+.qs-seeing { display: flex; flex-direction: column; padding: 2vmin 1.4vmin; border-radius: 16px; background: #e8f6f5; }
+.qs-seeing.free { background: #f3f5f9; }
+.qs-now { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 0.3em; margin: 0; font-size: min(var(--num), 24vmin); line-height: 1.15; color: #0f7570; font-variant-numeric: tabular-nums; }
+.qs-now.many { font-size: min(calc(var(--num) * 0.6), 14vmin); }
+.qs-now span { font-size: clamp(15px, 2.3vmin, 28px); font-weight: 500; color: #4b587c; }
 .qs-now b.called { animation: qs-called 1s ease-in-out 6; }
-.qs-next { display: flex; flex-wrap: wrap; align-items: center; gap: 1.6vmin; margin: 6px 0 0; }
-.qs-next b { min-width: 2.2em; padding: 0.15em 0.4em; border-radius: 12px; background: #eef2fb; text-align: center; font-size: clamp(22px, 4.4vmin, 56px); font-variant-numeric: tabular-nums; }
-.qs-next span { font-size: clamp(14px, 2.2vmin, 26px); color: #4b587c; }
+
+.qs-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1vmin; min-height: clamp(38px, 6.4vmin, 78px); margin: 1vmin 0 0; }
+.qs-next b { min-width: 2.1em; padding: 0.15em 0.4em; border-radius: 12px; background: #eef2fb; text-align: center; font-size: clamp(20px, 3.6vmin, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.qs-next span { font-size: clamp(13px, 1.9vmin, 22px); color: #4b587c; }
+
 .qs-empty { margin: auto; font-size: clamp(20px, 4vmin, 44px); text-align: center; }
-.qs-foot { font-size: clamp(13px, 1.9vmin, 22px); color: #9edfdb; }
-@keyframes qs-called { 50% { color: #d97706; transform: scale(1.06); } }
+.qs-foot { font-size: clamp(13px, 1.9vmin, 22px); text-align: center; color: #9edfdb; }
+@keyframes qs-called { 50% { color: #b45309; transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .qs-now b.called { animation: none; color: #b45309; } }
+
+/* More than four practitioners: two rows have to fit, as nobody can scroll a TV. */
+@media (min-width: 900px) {
+  .dense .qs-card { row-gap: 1.2vmin; padding: 1.5vmin 1.8vmin; }
+  .dense .qs-who { display: flex; justify-content: center; align-items: baseline; gap: 0.5em; white-space: nowrap; }
+  .dense .qs-who h2 { overflow: hidden; text-overflow: ellipsis; font-size: 2.5vmin; }
+  .dense .qs-who p { margin: 0; font-size: 1.9vmin; }
+  .dense .qs-seeing { padding: 1vmin; }
+  .dense .qs-now { font-size: 13vmin; line-height: 1; }
+  .dense .qs-now.many { font-size: 8vmin; }
+  .dense .qs-now span { font-size: 2.2vmin; }
+  .dense .qs-label, .dense .qs-next span { font-size: 1.9vmin; }
+  .dense .qs-up { display: flex; justify-content: center; align-items: center; gap: 1.2vmin; }
+  .dense .qs-next { flex-wrap: nowrap; min-height: 5vmin; margin: 0; white-space: nowrap; }
+  .dense .qs-next b { font-size: 2.8vmin; border-radius: 8px; }
+}
+
+/* Many TVs report 960 px, so four stay in a row down to 900. */
+@media (max-width: 899px) { .qs-grid { --cols: 2; --num: 18vw; grid-auto-rows: auto; align-content: start; } .qs-seeing { min-height: 22vmin; } }
+@media (max-width: 519px) { .qs { padding: 16px; } .qs-grid { --cols: 1; --gap: 12px; --num: 30vw; } .qs-card { padding: 16px; } }
