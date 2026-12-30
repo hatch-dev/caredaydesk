@@ -15,6 +15,7 @@ import { readDocument } from '../lib/documentStore.js';
 import { ownIds } from './ownScope.js';
 import { addCharge, checkPrice, dropCharges, taxOptions } from './charges.js';
 import { documentAccess, saveDocument } from './documents.js';
+import { letterhead } from './letters.js';
 import { notify } from './notifications.js';
 import { labOrdered, labToCheck, recordShared } from './notifyEvents.js';
 import { loadPatient } from './patients.js';
@@ -327,6 +328,8 @@ export async function getOrder({ clinic, user, ip }, id) {
     toCollect: types.filter((x) => !have.includes(x)),
     reports: results ? docs.rows.map((d) => ({ id: d.id, title: d.title, fileName: d.file_name, size: d.size_bytes, at: d.created_at })) : [],
     rejectSampleReasons: REJECT_SAMPLE_REASONS,
+    // For the printed report: only once released, and only for those who see the results.
+    letterhead: results && o.status === 'released' ? await letterhead(clinic, o.practitioner_id) : null,
     can: {
       accept: full && o.status === 'ordered', reject: full && ['ordered', 'accepted', 'collected'].includes(o.status),
       collect: level(user) !== 'none' && ['ordered', 'accepted'].includes(o.status) && types.some((x) => !have.includes(x)),
@@ -638,6 +641,32 @@ export async function labCounts(clinic, user) {
     [clinic.id, tz, today],
   )).rows[0];
   return { ...counts, urgent: r.urgent, releasedToday: r.released_today };
+}
+
+/** The report a patient prints of results shared with them: what the clinic's own copy shows, and nothing else. The caller has checked it is theirs. */
+export async function patientReport(id) {
+  const o = (await query(`${ORDER_SELECT} WHERE o.id = $1 AND o.shared_at IS NOT NULL AND o.status = 'released'`, [id])).rows[0];
+  if (!o) return null;
+  const [clinic, items, samples, people] = await Promise.all([
+    query('SELECT * FROM clinics WHERE id = $1', [o.clinic_id]),
+    query('SELECT * FROM lab_order_items WHERE order_id = $1 ORDER BY sort', [o.id]),
+    query(`SELECT code, status, collected_at FROM lab_samples WHERE order_id = $1 AND status = 'collected' ORDER BY collected_at, code`, [o.id]),
+    query('SELECT id, coalesce(display_name, name) AS name FROM clinic_users WHERE id = ANY($1)', [[o.entered_by, o.released_by].filter(Boolean)]),
+  ]);
+  const nameOf = (uid) => people.rows.find((p) => p.id === uid)?.name ?? null;
+  return {
+    timezone: clinic.rows[0].timezone,
+    letterhead: await letterhead(clinic.rows[0], o.practitioner_id),
+    order: {
+      number: o.number, patient: { name: o.patient, patientNo: o.patient_no, dateOfBirth: o.dob, gender: o.gender ?? '' }, practitioner: o.practitioner,
+      orderedAt: o.created_at, releasedAt: o.released_at, amendedAt: o.amended_at, enteredBy: nameOf(o.entered_by), releasedBy: nameOf(o.released_by),
+    },
+    items: items.rows.map((i) => ({
+      id: i.id, name: i.name, sampleType: i.sample_type, version: i.version, comment: i.comment,
+      components: i.components.map((c) => ({ key: c.key, name: c.name, unit: c.unit, range: rangeOf(c), value: i.results?.[c.key]?.value ?? '', flag: i.results?.[c.key]?.flag ?? null, flagLabel: FLAGS[i.results?.[c.key]?.flag] ?? null })),
+    })),
+    samples: samples.rows.map((s) => ({ code: s.code, status: s.status, at: s.collected_at })),
+  };
 }
 
 /** Results shared with a patient, as the portal shows them. `where` limits them to the signed-in account. */

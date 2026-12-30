@@ -3,6 +3,8 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
+import LabReport from '../../components/LabReport.jsx';
+import PrintSheet from '../../components/PrintSheet.jsx';
 import { ErrorBox, Field, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
@@ -179,6 +181,7 @@ export default function LabOrder() {
   const [ask, setAsk] = useState(null); // a key of ASK, or { sample }
   const [amend, setAmend] = useState(false);
   const [note, setNote] = useState('');
+  const [printing, setPrinting] = useState(false);
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { order: o, items, samples, can } = data;
@@ -197,9 +200,10 @@ export default function LabOrder() {
     <div className="page desk-page pk-page op-page">
       <PageHead title={o.number} back={['Lab orders', 'lab/orders']}
         sub={<><b>{can.record ? <Link to={to(`patients/${o.patient.id}`)}>{o.patient.name}</Link> : o.patient.name}</b> · {[o.patient.patientNo, o.patient.gender, age && `born ${age}`].filter(Boolean).join(' · ')}</>}>
-        {released && <button type="button" className="btn" onClick={() => window.print()}><Icon name="file" size={15} /> Print</button>}
+        {data.letterhead && <button type="button" className="btn" disabled={printing} onClick={() => setPrinting(true)}><Icon name="file" size={15} /> Print report</button>}
         {can.accept && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => act.run('accept', `${base}/accept`, {}, { message: 'Accepted.' })}>{act.busy === 'accept' ? 'Accepting…' : 'Accept order'}</button>}
       </PageHead>
+      {printing && <PrintSheet onDone={() => setPrinting(false)}><LabReport data={data} timezone={meta.timezone} /></PrintSheet>}
       <p className="print-only"><strong>{info.clinic.name}{meta.phone ? ` · ${meta.phone}` : ''}</strong><br />Ordered by {o.practitioner} · released {when(o.releasedAt)}{o.amendedAt ? ` · corrected ${when(o.amendedAt)}` : ''}</p>
       <Said act={act} />
       <Steps o={o} />

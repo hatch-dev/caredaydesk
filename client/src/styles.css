@@ -4754,6 +4754,7 @@ a.pk-person-name:hover { text-decoration: underline; }
 .pt-slip-actions { max-width: 620px; margin: 16px auto 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .pt .pt-slip-actions .btn { height: 48px; gap: 8px; flex: 1 1 200px; }
 .pt-slip-tip { max-width: 620px; margin: 10px auto 0; }
+.pt-side .pt-slip-tip { margin-bottom: 14px; }
 @media (max-width: 559px) {
   .pt-slip-top, .pt-slip-amount, .pt-slip-rows, .pt-slip-foot { padding-left: 16px; padding-right: 16px; }
   .pt-slip-rows > div { flex-direction: column; gap: 2px; }

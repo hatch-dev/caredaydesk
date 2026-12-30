@@ -6,6 +6,7 @@ import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { AskClinic, dateLabel, FieldErr, money, portal, PortalPage, Skeleton, usePortal } from './kit.jsx';
+import LabReport from '../components/LabReport.jsx';
 import PrintSheet, { Letterhead, RxTable } from '../components/PrintSheet.jsx';
 import { SignedIn } from './My.jsx';
 import SendDocument from './SendDocument.jsx';
@@ -531,6 +532,7 @@ export function MyLabResult() {
 function LabResult() {
   const { id } = useParams();
   const { data, error, reload } = usePortal(`/records/lab/${id}`);
+  const [printing, setPrinting] = useState(false);
   const r = data?.result;
   return (
     <PortalPage title="Test results" subtitle={r ? `${r.clinic} · ${r.patient}` : '\u00a0'} back="/my/bills">
@@ -563,7 +565,16 @@ function LabResult() {
           {r.files.map((f) => <a key={f.id} className="pt-pill-link" href={`${BASE}/api/portal/records/documents/${f.id}`} target="_blank" rel="noopener">Open {f.title}</a>)}
           <p className="muted small">Your practitioner can tell you what these results mean for you.</p>
         </section>
-        <div className="pt-side"><AskClinic title="Questions about these results?" clinic={r.clinic} phone={r.phone} /></div>
+        <div className="pt-side">
+          {data.report && (
+            <div>
+              <button type="button" className="btn primary block pt-icon-btn" disabled={printing} onClick={() => setPrinting(true)}><Icon name="download" size={15} />Download report</button>
+              <p className="muted small pt-center pt-slip-tip">This opens your browser’s print window: choose “Save as PDF” to keep a copy.</p>
+            </div>
+          )}
+          {printing && <PrintSheet onDone={() => setPrinting(false)}><LabReport data={data.report} timezone={data.report.timezone} /></PrintSheet>}
+          <AskClinic title="Questions about these results?" clinic={r.clinic} phone={r.phone} />
+        </div>
         </div>
       )}
     </PortalPage>

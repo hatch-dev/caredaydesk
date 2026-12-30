@@ -3,7 +3,7 @@
 // forms on file. Only a verified gateway event marks a bill paid (settleBalance, called from paymentEvent).
 import { config } from '../config.js';
 import { query, tx } from '../db.js';
-import { portalResults } from './lab.js';
+import { patientReport, portalResults } from './lab.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { localParts } from '../lib/zonedTime.js';
@@ -389,14 +389,14 @@ export async function visitSummary(account, id) {
   };
 }
 
-/** GET /portal/records/lab/:id: a result the clinic released and shared, with its report files. Logged. */
+/** GET /portal/records/lab/:id: a result the clinic released and shared, with its files and the report to print. Logged. */
 export async function sharedResult(account, id, ip) {
   const r = isUuid(id) && (await portalResults('o.id = $1 AND p.account_id = $2 AND p.removed_at IS NULL', [id, account.id]))[0];
   if (!r) throw new HttpError(404, 'NOT_FOUND', 'That result couldn’t be found.');
   const files = (await query('SELECT id, title FROM patient_documents WHERE lab_order_id = $1 AND shared_at IS NOT NULL AND removed_at IS NULL ORDER BY created_at', [r.id])).rows;
   const { clinicId, timezone, patientId, ...result } = r;
   await audit({ actorType: 'patient', actorId: account.id, action: 'lab.viewed', clinicId, targetType: 'patient', targetId: patientId, ip, meta: { number: r.number, by: 'patient' } });
-  return { result: { ...result, date: dayOf(r.releasedAt, timezone), correctedOn: r.correctedAt ? dayOf(r.correctedAt, timezone) : null, files } };
+  return { result: { ...result, date: dayOf(r.releasedAt, timezone), correctedOn: r.correctedAt ? dayOf(r.correctedAt, timezone) : null, files }, report: await patientReport(r.id) };
 }
 
 /** GET /portal/records/letters/:id: a letter the clinic shared (a certificate, a referral). */

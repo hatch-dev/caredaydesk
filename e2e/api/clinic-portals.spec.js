@@ -133,6 +133,7 @@ test('a lab order from the visit to a reviewed, corrected and shared result, and
   o = ok(await who.nurse.get(O()));
   expect(o.items[0].components[0]).not.toHaveProperty('value');
   expect(o.reports).toEqual([]);
+  expect(o.letterhead).toBeNull();
   expect(ok(await who.manager.get(at(`/patients/${patient}`))).documents.items).toEqual([]);
 
   expect((await who.lab.post(O('/check'), { action: 'return' })).error.fields).toEqual({ reason: 'Say what to check again' });
@@ -143,6 +144,7 @@ test('a lab order from the visit to a reviewed, corrected and shared result, and
   o = ok(await who.owner.get(O()));
   expect(o.items[0].components.map((x) => [x.value, x.flag, x.range])).toEqual([['6.5', 'critical', '12 – 15'], ['Negative', 'normal', 'Negative']]);
   expect(o.reports).toHaveLength(1);
+  expect(o.letterhead).toMatchObject({ practitioner: o.order.practitioner });
   const docs = ok(await who.manager.get(at(`/patients/${patient}`))).documents.items;
   expect(docs.map((d) => d.title)).toEqual(['Chest film']);
   expect((await who.owner.del(at(`/patients/${patient}/documents/${docs[0].id}`))).error.code).toBe('LAB_REPORT');
@@ -165,9 +167,13 @@ test('a lab order from the visit to a reviewed, corrected and shared result, and
   expect((await portal.get(P(`/records/lab/${order.id}`))).status).toBe(404);
   ok(await who.owner.post(O('/share'), { shared: true }));
   expect((await labs())[0].title).toBe('Results: Complete blood count, Chest X-ray');
-  const shared = ok(await portal.get(P(`/records/lab/${order.id}`))).result;
+  const { result: shared, report } = ok(await portal.get(P(`/records/lab/${order.id}`)));
   expect(shared.tests[0].results[0]).toMatchObject({ name: 'Haemoglobin', value: '9.5', flag: 'low', range: '12 – 15' });
   expect(shared).not.toHaveProperty('clinicId');
+  // The report they download carries the letterhead and the results, not the clinic's own notes on the order.
+  expect(report.letterhead.clinic).toBe(shared.clinic);
+  expect(report.items[0].components[0]).toMatchObject({ name: 'Haemoglobin', value: '9.5', flag: 'low' });
+  for (const k of ['note', 'reviewNote', 'reason']) expect(report.order).not.toHaveProperty(k);
   expect((await portal.get(P(`/records/documents/${shared.files[0].id}`))).status).toBe(200);
 
   // Signing the visit puts the tests on its invoice, once.
