@@ -4,11 +4,11 @@
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
-import { useClinicData } from '../session.jsx';
+import { useClinic, useClinicData } from '../session.jsx';
 import OutsideList from '../OutsideList.jsx';
 import { dayText } from '../attendanceKit.jsx';
-import { CalendarBar, ClearFilters, Legend, PeopleFilters, PeopleGrid, PickFilter, WallCalendar, addDays, calendarAt, columnClass, daysFrom, peopleShown, useAddress } from '../calendarKit.jsx';
-import { CardHead, Empty, ListTable, Person, Seg, Toolbar } from '../pageKit.jsx';
+import { CalendarBar, ClearFilters, Legend, PeopleFilters, CountRow, PeopleGrid, PickFilter, WallCalendar, WhoCell, addDays, calendarAt, columnClass, daysFrom, peopleShown, periodText, useAddress } from '../calendarKit.jsx';
+import { CardHead, Empty, ListTable, Person, Seg, Tiles, Toolbar } from '../pageKit.jsx';
 import { Facts, PageHead, Said, plural, useAct } from '../ops/opsKit.jsx';
 import { FormModal, HrGate, nameOptions, rangeText, useFields } from './hrKit.jsx';
 
@@ -122,7 +122,8 @@ const toneOf = (types, r) => {
 };
 const typeOf = (r) => r.type?.name ?? 'Leave';
 const words = (r) => `${typeOf(r)}, ${rangeText(r.startDate, r.endDate)}${r.status === 'pending' ? ', waiting' : ''}`;
-const LeaveLegend = ({ types }) => <Legend items={[...types.map((t) => [toneOf(types, { type: t }), t.name.slice(0, 1).toUpperCase(), t.name]), ['leave is-waiting', '', 'Waiting for approval'], ['holiday', 'H', 'Holiday']]} />;
+/** The key to the colours, with the clinic's holidays in the period by name. */
+const LeaveLegend = ({ types, holidays }) => <Legend items={[...types.map((t) => [toneOf(types, { type: t }), t.name.slice(0, 1).toUpperCase(), t.name]), ['leave is-waiting', '', 'Waiting for approval'], ...holidays.map((h) => ['holiday', 'H', `${h.name}, ${dayText(h.day)}`])]} />;
 const queryOf = (address, extra = {}) => new URLSearchParams([...['view', 'date'].map((k) => [k, address.get(k)]), ...Object.entries(extra)].filter(([, v]) => v));
 
 /** Everyone's leave: a row per person, each leave a bar over its days. Pressing a free day adds leave from there. */
@@ -136,6 +137,7 @@ function TeamCalendar({ l, address }) {
   const leave = data.leave.filter((r) => (!status || r.status === status) && people.some((p) => p.id === r.person.id));
   const { view, from, to, today } = data;
   const show = (r) => l.setDialog({ kind: 'show', request: r });
+  const pick = (id) => address.set({ person: address.get('person') === id ? '' : id });
   const onDay = (d) => address.set({ view: 'day', date: d === today ? '' : d });
   const closed = new Map(data.holidays.map((h) => [h.day, h.name]));
   const mayAdd = new Set(l.data.people.map((p) => p.id));
@@ -157,7 +159,7 @@ function TeamCalendar({ l, address }) {
         );
         date = addDays(end, 1);
       } else {
-        out.push(<td key={day} className={columnClass(day, { ...data, closed })}>{mayAdd.has(p.id) && !closed.has(day) && day >= today && <button type="button" className="hr-free" aria-label={`Add leave for ${p.name} from ${dayText(day)}`} onClick={() => l.setDialog({ kind: 'enter', person: p.id, start: day })}><Icon name="plus" size={14} /></button>}</td>);
+        out.push(<td key={day} className={columnClass(day, { ...data, closed })}>{closed.has(day) && <span className="ac-mark holiday" title={closed.get(day)}>H</span>}{mayAdd.has(p.id) && !closed.has(day) && day >= today && <button type="button" className="hr-free" aria-label={`Add leave for ${p.name} from ${dayText(day)}`} onClick={() => l.setDialog({ kind: 'enter', person: p.id, start: day })}><Icon name="plus" size={14} /></button>}</td>);
         date = addDays(day, 1);
       }
     }
@@ -185,14 +187,17 @@ function TeamCalendar({ l, address }) {
             </ListTable>
           )
         ) : (
+          <>
+          {leave.length === 0 && <p className="ck-none"><Icon name="sunrise" size={16} /> Nobody is off in {view === 'month' ? periodText(cal.period) : 'this week'}{to >= today ? '. Press a free day to add leave.' : '.'}</p>}
           <PeopleGrid label="Leave by person" className="hr-leaves" {...data} onDay={onDay}>
             {people.map((p) => (
-              <tr key={p.id}><th scope="row" className="ac-who"><button type="button" className="tk-title" onClick={() => address.set({ person: address.get('person') === p.id ? '' : p.id })}>{p.name}</button><span className="muted small block">{p.role}</span></th>{cells(p)}</tr>
+              <tr key={p.id}><WhoCell p={p} onPick={pick} />{cells(p)}</tr>
             ))}
-            {people.length > 1 && <tr className="hr-count"><th scope="row" className="ac-who">People off</th>{daysFrom(from, to).map((d) => <td key={d} className={columnClass(d, { ...data, closed })}>{offOn(d) || null}</td>)}</tr>}
+            {people.length > 1 && leave.length > 0 && <CountRow label="People off" days={daysFrom(from, to)} countOn={(d) => offOn(d) || null} classOf={(d) => columnClass(d, { ...data, closed })} />}
           </PeopleGrid>
+          </>
         )}
-        {view !== 'day' && <LeaveLegend types={data.types} />}
+        {view !== 'day' && <LeaveLegend {...data} />}
       </section>
     </>
   );
@@ -218,7 +223,7 @@ function MyCalendar({ l }) {
       <CalendarBar cal={cal} actions={<button type="button" className="btn primary" onClick={() => l.setDialog({ kind: 'apply' })}><Icon name="plus" size={15} /> Apply for leave</button>} />
       <section className="card pk-list ac-card" aria-label="My leave calendar">
         <WallCalendar {...data} cell={cell} />
-        <LeaveLegend types={data.types} />
+        <LeaveLegend {...data} />
       </section>
     </>
   );
@@ -381,6 +386,24 @@ function YearList({ l, address, balances }) {
   );
 }
 
+/** Who is away now and next, what waits for a decision, and the next day the clinic is closed. */
+function Figures({ data }) {
+  const { to } = useClinic();
+  const approved = (data.offSoon ?? []).filter((o) => o.status === 'approved');
+  const now = approved.filter((o) => o.startDate <= data.today);
+  const next = approved.filter((o) => o.startDate > data.today);
+  const names = (list) => (list.length > 2 ? `${list[0].name} and ${list.length - 1} more` : list.map((o) => o.name).join(', '));
+  const h = data.nextHoliday;
+  return (
+    <Tiles className="hr-tiles" items={[
+      { label: 'Off today', value: now.length, sub: now.length ? names(now) : 'Nobody', icon: 'sunrise', tone: 'violet', to: to('hr/leave?view=day') },
+      { label: 'To approve', value: data.toApprove.length, sub: data.toApprove.length ? names(data.toApprove.map((r) => r.person)) : 'Nothing waiting', icon: 'clipboardCheck', tone: 'amber' },
+      { label: 'Next 30 days', value: next.length, sub: next.length ? `${next[0].name}, from ${dayText(next[0].startDate)}` : 'No leave planned', icon: 'calendar', tone: 'blue', to: next.length ? to(`hr/leave?date=${next[0].startDate}`) : undefined },
+      { label: 'Next holiday', value: h ? dayText(h.day) : 'None', sub: h ? h.name : 'No holidays entered', icon: 'building', tone: 'teal' },
+    ]} />
+  );
+}
+
 export default function HrLeave() {
   return <HrGate need={['hr.leave']}><LeavePage /></HrGate>;
 }
@@ -396,6 +419,7 @@ function LeavePage() {
         <button type="button" className="btn" onClick={() => l.setDialog({ kind: 'settings' })}><Icon name="sliders" size={15} /> Leave settings</button>
         <button type="button" className="btn primary" onClick={() => l.setDialog({ kind: 'enter' })}><Icon name="plus" size={15} /> Add leave</button>
       </PageHead>
+      <Figures data={l.data} />
       {l.parts}
       <div className="mb-16"><Seg label="Show" options={[['calendar', 'Calendar'], ['list', 'List'], ['balances', 'Balances']]} value={shown} onChange={(k) => address.set({ show: k === 'calendar' ? '' : k, status: '' })} /></div>
       {shown === 'calendar' ? <TeamCalendar key={l.version} l={l} address={address} /> : <YearList key={l.version} l={l} address={address} balances={shown === 'balances'} />}

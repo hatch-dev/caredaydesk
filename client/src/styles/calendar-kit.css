@@ -38,6 +38,14 @@
 .ac-grid :is(th, td):not(.ac-who).ck-last { min-width: 58px; padding: 6px 16px 6px 6px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); }
 .ac-grid tbody tr:hover > :is(td:not(.is-today, .is-off), .ac-who) { background: #fafcfc; }
 
+.ck-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ck-person > span:last-child { min-width: 0; }
+.ck-person .pk-avatar { width: 30px; height: 30px; font-size: 11px; }
+.ck-person .tk-title { line-height: 1.3; }
+.ac-grid .ac-who:has(.ck-person) { min-width: 204px; padding-block: 7px; }
+.ck-none { display: flex; align-items: center; gap: 8px; margin: 0; padding: 11px 16px; border-bottom: 1px solid var(--border); background: var(--surface-muted); font-size: 14px; color: var(--text-muted); }
+.ck-none svg { flex-shrink: 0; color: var(--primary); }
+
 /* ---- the wall calendar ---- */
 .ac-cal .ac-cell { transition: box-shadow 0.12s, background 0.12s; }
 .ac-cell .ac-dot { top: 9px; right: 9px; width: 7px; height: 7px; }
@@ -53,11 +61,17 @@ button.ac-cell:is(:hover, :focus-visible) .ck-add { opacity: 1; }
 .ac-cal.by-day .ac-num i { display: inline; }
 .ac-cal.by-day .ac-text { font-size: 18px; }
 
+/* The days need the room. */
+@media (max-width: 1000px) {
+  .ac-grid .ac-who:has(.ck-person) { min-width: 146px; }
+  .ac-grid .ck-person .pk-avatar { display: none; }
+}
 @media (max-width: 700px) {
   .ck-pick { flex: 1; min-width: 0; }
   .ac-bar .pk-days { gap: 6px; }
   .ac-bar .pk-step { width: 36px; }
   .ac-bar .pk-today { padding: 0 10px; }
+  .ac-grid .ac-who:has(.ck-person) { min-width: 132px; }
   .ck-date { width: 100%; gap: 6px; padding: 0 6px; }
   .ck-date .pk-day { flex: 0 1 auto; min-width: 0; font-size: 13.5px; white-space: nowrap; }
   .ac-grid.by-week :is(th, td):not(.ac-who) { min-width: 92px; }

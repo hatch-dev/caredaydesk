@@ -46,6 +46,12 @@ test('the leave calendar: everyone’s for who approves leave, the person’s ow
   expect([month.view, month.from, month.to.slice(0, 7)]).toEqual(['month', `${a.slice(0, 7)}-01`, a.slice(0, 7)]);
   expect(month.leave.some((r) => r.status === 'rejected'), 'turned down leave isn’t on it').toBe(false);
   expect(await c.status('lab', 'GET', '/leave/calendar')).toBe(403);
+  // The next holiday, for whoever runs leave: not one gone by, nor a day opening late.
+  expect((await c.get('hr', '/leave')).nextHoliday).toBeNull();
+  await q(`INSERT INTO clinic_holidays (clinic_id, day, name, open_from, open_to) VALUES ($1, $2, 'Past', NULL, NULL), ($1, $3, 'Late start', '12:00', '18:00'), ($1, $4, 'Harvest', NULL, NULL)`, [c.clinicId, day(-3), day(40), day(41)]);
+  expect((await c.get('hr', '/leave')).nextHoliday).toEqual({ day: day(41), name: 'Harvest' });
+  expect((await c.get('lab', '/leave')).nextHoliday).toBeNull();
+  await q('DELETE FROM clinic_holidays WHERE clinic_id = $1', [c.clinicId]);
   const own = await c.get('lab', `/leave/calendar?mine=1&view=week&date=${a}`);
   expect([names(own.people), own.leave]).toEqual([['QA lab'], []]);
   expect((await c.get('nurse', `/leave/calendar?mine=1&view=week&date=${a}`)).leave).toHaveLength(1);
@@ -77,6 +83,10 @@ test('the weekly schedule replaces usual hours for a day, and tells the person o
   expect(await row('reception')).toMatchObject({ kind: 'work', planned: true, shift: 'Early', sessions: [{ from: '07:00', to: '13:00' }] });
   expect((await c.get('hr', `/hr/schedule?week=${d}`)).people.find((p) => p.id === c.ids.staff).days.find((x) => x.date === d).sessions).toEqual([{ from: '22:00', to: '06:00' }]);
   expect(await c.told('reception')).toEqual(['Your shifts changed on 2 days']);
+  // Many days planned at once are one short message.
+  await c.ok('hr', 'PUT', '/hr/schedule', { changes: Array.from({ length: 10 }, (_, i) => ({ person: c.ids.staff, day: day(60 + i), set: early })) });
+  const { body } = await one('SELECT body FROM clinic_notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1', [c.ids.staff]);
+  expect(body).toMatch(/^(.+: Early, 07:00–13:00 · ){3}and 7 more$/);
   const month = await c.get('hr', `/hr/schedule?view=month&date=${d}`);
   expect([month.from, month.days.length]).toEqual([`${d.slice(0, 7)}-01`, new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate()]);
   const single = await c.get('reception', `/my-hr/shifts?view=day&date=${d}`);

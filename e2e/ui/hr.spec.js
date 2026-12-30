@@ -196,6 +196,10 @@ test('the calendars: a date chosen, a day, week or month, filters, and a day pre
     await expect(hr.getByRole('row', { name: /QA nurse/ })).toContainText('Sick leave');
     await hr.getByLabel('Status', { exact: true }).selectOption('pending');
     await expect(hr.getByText('Nobody is off on this day.')).toBeVisible();
+    await expect(hr.getByRole('region', { name: 'Next 30 days' })).toContainText('QA nurse');
+    await hr.open(`hr/leave?date=${day(300)}`);
+    await expect(hr.getByText(/^Nobody is off in .* Press a free day to add leave\.$/)).toBeVisible();
+    await hr.open(`hr/leave?view=day&date=${from}&status=pending`);
     await shot(hr, 'leave-calendar.png');
   });
   await test.step('shifts by month and day; changes are kept while moving, until saved', async () => {
@@ -213,6 +217,30 @@ test('the calendars: a date chosen, a day, week or month, filters, and a day pre
     await hr.getByRole('button', { name: 'Undo' }).click();
     await hr.getByRole('button', { name: 'Previous day' }).click();
     await expect(hr.locator('.hr-day-row', { hasText: 'QA lab' }).locator('.hr-day-bar')).toHaveText('09:00–18:00');
+  });
+  await test.step('a shift planned for someone on several days at once, to check before it is saved', async () => {
+    await hr.open(`hr/shifts?view=week&date=${from}`);
+    const planned = hr.getByRole('region', { name: 'Days planned' });
+    const before = Number(await planned.locator('strong').innerText());
+    await hr.getByRole('button', { name: 'Plan shifts' }).click();
+    const d = modal(hr, 'Plan shifts');
+    await d.getByRole('button', { name: 'Add to the plan' }).click();
+    await expect(d.getByText('Choose what to plan')).toBeVisible();
+    await expect(d.getByText('Choose at least one person')).toBeVisible();
+    await d.getByLabel('Shift', { exact: true }).selectOption({ label: 'Early, 09:00–13:00' });
+    await d.getByRole('checkbox', { name: 'QA lab' }).check();
+    await shot(hr, 'plan-shifts.png');
+    await d.getByRole('button', { name: 'Add to the plan' }).click();
+    const row = hr.getByRole('row', { name: /^QA lab/ });
+    const n = await row.locator('.is-changed', { hasText: 'Early' }).count();
+    expect(n).toBeGreaterThan(1);
+    await expect(planned).toContainText(String(before + n));
+    await expect(row.locator('.ck-last')).toHaveText(`${n * 4} h`);
+    await expect(hr.getByRole('row', { name: /^People working/ })).toBeVisible();
+    await hr.getByRole('button', { name: `Save ${n} changes` }).click();
+    await expect(hr.getByRole('status')).toContainText('1 person told.');
+    await expect(row.locator('.hr-plan', { hasText: 'Early' })).toHaveCount(n);
+    await fitsAt(hr);
   });
   await test.step('my own: leave on its days; a free day asks for leave, and a shift for a change', async () => {
     await nurse.open(`my-hr?tab=leave&view=week&date=${from}`);

@@ -66,7 +66,7 @@ export async function savePlan(ctx, body) {
   const { clinic, user } = ctx;
   const list = (Array.isArray(body?.changes) ? body.changes : []).map((x) => ({ person: x?.person, day: x?.day, set: x?.set }));
   if (!list.length) throw validationError({ changes: 'Nothing to save' });
-  if (list.length > 500) throw validationError({ changes: 'Save up to 500 changes at a time' });
+  if (list.length > 1500) throw validationError({ changes: 'Save up to 1,500 changes at a time' });
   const today = clinicToday(clinic);
   const told = await tx((t) => planDays(t, ctx, list, today));
   return { ...told, outside: (await outsideHoursFor(clinic, user, {})).length };
@@ -101,7 +101,7 @@ async function planDays(t, ctx, list, today, quiet = false) {
   for (const [id, lines] of changed) {
     const p = people.get(id);
     await log(t, ctx, 'shifts_planned', p, { days: lines });
-    if (!quiet) await notify(t, clinic.id, [id], { kind: 'shift.changed', title: lines.length === 1 ? 'Your shift changed' : `Your shifts changed on ${lines.length} days`, body: lines.join(' · '), path: `my-hr?tab=shifts&week=${mondayOf(list.find((c) => c.person === id).day)}` }, user.id);
+    if (!quiet) await notify(t, clinic.id, [id], { kind: 'shift.changed', title: lines.length === 1 ? 'Your shift changed' : `Your shifts changed on ${lines.length} days`, body: lines.length > 7 ? `${lines.slice(0, 3).join(' · ')} · and ${lines.length - 3} more` : lines.join(' · '), path: `my-hr?tab=shifts&week=${mondayOf(list.find((c) => c.person === id).day)}` }, user.id);
   }
   return { people: changed.size, days: list.length };
 }

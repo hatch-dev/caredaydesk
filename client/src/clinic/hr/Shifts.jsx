@@ -2,10 +2,10 @@
 // portal), and my own calendar with asking for a change or a swap (the HR page everyone has).
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
-import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
+import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import { CardHead, Empty, ListTable } from '../pageKit.jsx';
-import { CalendarBar, Legend, PeopleFilters, PeopleGrid, WallCalendar, addDays, calendarAt, codesFor, columnClass, peopleShown, toneAt, useAddress } from '../calendarKit.jsx';
+import { Avatar, CardHead, Empty, ListTable, Tiles } from '../pageKit.jsx';
+import { CalendarBar, CountRow, Legend, PeopleFilters, PeopleGrid, WEEKDAYS, WallCalendar, WhoCell, addDays, calendarAt, codesFor, columnClass, peopleShown, periodText, toneAt, useAddress, utc } from '../calendarKit.jsx';
 import { fmtMinutes } from '../WeekEditor.jsx';
 import { dayText, hoursText } from '../attendanceKit.jsx';
 import { Ask, PageHead, Said, plural, useAct } from '../ops/opsKit.jsx';
@@ -21,7 +21,7 @@ function lookOf(d, value, shifts, codes) {
   if (d.kind === 'holiday') return { tone: 'holiday', code: 'H', text: 'Holiday', sessions: [] };
   const i = shifts.findIndex((s) => s.id === value);
   if (i >= 0) return { tone: toneAt(i), code: codes[i], text: shifts[i].name, sessions: value === d.shiftId ? d.sessions : [shifts[i]] };
-  if (value === 'off') return { tone: 'off', code: '–', text: 'Day off', sessions: [] };
+  if (value === 'off') return { tone: 'off is-set', code: '–', text: 'Day off', sessions: [] };
   if (value === valueOf(d, shifts)) return d.sessions.length ? { tone: value === 'own' ? 'own' : 'usual', code: value === 'own' ? 'S' : '•', text: value === 'own' ? 'Changed hours' : 'Usual hours', sessions: d.sessions } : { tone: 'off', code: '–', text: 'Day off', sessions: [] };
   return { tone: 'usual', code: '•', text: 'Usual hours', sessions: null };
 }
@@ -41,9 +41,26 @@ function DayChoice({ p, d, value, shifts, title, onSet }) {
   );
 }
 
-const Who = ({ p, onPick }) => (
-  <th scope="row" className="ac-who"><button type="button" className="tk-title" onClick={() => onPick(p.id)}>{p.name}</button><span className="muted small block">{p.role}</span></th>
-);
+const minutesAt = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** A person's minutes as the plan now stands, with what isn't saved yet. */
+function minutesOf(p, { data, codes, changes }) {
+  const spans = (list) => (list ?? []).reduce((n, s) => { const m = minutesAt(s.to) - minutesAt(s.from); return n + (m > 0 ? m : m + 1440); }, 0);
+  return p.days.reduce((n, d) => {
+    const v = changes[`${p.id} ${d.date}`];
+    return v === undefined ? n : n - spans(d.sessions) + spans(lookOf(d, v, data.shifts, codes).sessions);
+  }, p.minutes);
+}
+
+/** How many work on a day as the plan now stands; null when the clinic is closed or it is everyone's day off. */
+function workingOn(date, { data, people, codes, changes }) {
+  let n = 0;
+  for (const p of people) {
+    const d = p.days.find((x) => x.date === date);
+    // Back to usual hours is only known once saved: counted as working.
+    if (lookOf(d, changes[`${p.id} ${date}`] ?? valueOf(d, data.shifts), data.shifts, codes).sessions?.length !== 0) n += 1;
+  }
+  return n || null;
+}
 
 /** The week or month of everyone shown. */
 function PlanGrid({ data, people, codes, changes, onSet, onPick, onDay }) {
@@ -55,7 +72,7 @@ function PlanGrid({ data, people, codes, changes, onSet, onPick, onDay }) {
     <PeopleGrid label="Schedule" {...data} holidays={holidays} last="Hours" onDay={onDay}>
       {people.map((p) => (
         <tr key={p.id}>
-          <Who p={p} onPick={onPick} />
+          <WhoCell p={p} onPick={onPick} />
           {p.days.map((d) => {
             const value = changes[`${p.id} ${d.date}`] ?? valueOf(d, shifts);
             const look = lookOf(d, value, shifts, codes);
@@ -65,21 +82,21 @@ function PlanGrid({ data, people, codes, changes, onSet, onPick, onDay }) {
             return (
               <td key={d.date} className={columnClass(d.date, { ...data, closed })}>
                 <span className={`${week ? 'ac-day' : 'ac-mark'} hr-plan ${look.tone}${changed ? ' is-changed' : ''}${d.date < today ? ' is-past' : ''}`} title={fixed(d, today) ? title : undefined}>
-                  {week ? <><b>{look.tone === 'usual' && times ? times : look.text}</b>{times && look.tone !== 'usual' && <span>{times}</span>}</> : <span aria-hidden="true">{look.code}</span>}
+                  {week ? <>{(look.tone !== 'usual' || !times) && <b>{look.text}</b>}{(look.sessions ?? []).map((s) => <span key={s.from} className="hr-time">{s.from}–{s.to}</span>)}</> : <span aria-hidden="true">{look.code}</span>}
                   {!week && fixed(d, today) && <span className="sr-only">{title}</span>}
                   {!fixed(d, today) && <DayChoice p={p} d={d} value={value} shifts={shifts} title={title} onSet={onSet} />}
                 </span>
               </td>
             );
           })}
-          <td className="ck-last">{fmtMinutes(p.minutes)}</td>
+          <td className="ck-last">{fmtMinutes(minutesOf(p, { data, codes, changes }))}</td>
         </tr>
       ))}
+      {people.length > 1 && <CountRow label="People working" days={data.days.map((d) => d.date)} last countOn={(d) => workingOn(d, { data, people, codes, changes })} classOf={(d) => columnClass(d, { ...data, closed })} />}
     </PeopleGrid>
   );
 }
 
-const minutesAt = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** One day hour by hour: who is in, and when. */
 function DayPlan({ data, people, codes, changes, onSet, onPick }) {
   const { shifts, today } = data;
@@ -94,7 +111,7 @@ function DayPlan({ data, people, codes, changes, onSet, onPick }) {
       <ul>
         {rows.map(({ p, d, value, look }) => (
           <li key={p.id} className="hr-day-row">
-            <span className="hr-day-who"><button type="button" className="tk-title" onClick={() => onPick(p.id)}>{p.name}</button><span className="muted small block">{p.role}</span></span>
+            <span className="hr-day-who ck-person"><Avatar name={p.name} /><span><button type="button" className="tk-title" onClick={() => onPick(p.id)}>{p.name}</button><span className="muted small block">{p.role}</span></span></span>
             <span className={`hr-day-track${value !== valueOf(d, shifts) ? ' is-changed' : ''}`}>
               {look.sessions?.length ? look.sessions.map((s, i) => {
                 const [a, b] = [minutesAt(s.from), minutesAt(s.to) > minutesAt(s.from) ? minutesAt(s.to) : 1440];
@@ -106,6 +123,63 @@ function DayPlan({ data, people, codes, changes, onSet, onPick }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+const KEYS = ['0', '1', '2', '3', '4', '5', '6'];
+const weekdayOf = (date) => String((utc(date).getUTCDay() + 6) % 7);
+/** Plans several people and days at once, inside the period shown. Nothing is saved yet: it lands in the plan to check. */
+function PlanDialog({ data, people, onClose, onPlan }) {
+  const act = useAct();
+  const first = data.from < data.today ? data.today : data.from;
+  const f = useFields({ set: '', from: first, to: data.to }, act);
+  const [who, setWho] = useState([]);
+  // To begin with, the days people usually work.
+  const [weekdays, setWeekdays] = useState(() => KEYS.filter((k) => people.some((p) => p.days.some((d) => weekdayOf(d.date) === k && d.sessions.length))));
+  const flip = (list, setList, k) => { setList(list.includes(k) ? list.filter((x) => x !== k) : [...list, k]); act.setErrors({}); };
+  const chip = (list, setList, k, label) => <label key={k} className={`chip ${list.includes(k) ? 'on' : ''}`}><input type="checkbox" checked={list.includes(k)} onChange={() => flip(list, setList, k)} />{label}</label>;
+  const several = data.view !== 'day';
+  const go = () => {
+    const { set, from, to } = f.v;
+    const days = (p) => p.days.filter((d) => d.date >= from && d.date <= to && (!several || weekdays.includes(weekdayOf(d.date))) && !fixed(d, data.today));
+    const picks = people.filter((p) => who.includes(p.id)).flatMap((p) => days(p).map((d) => ({ p, d })));
+    const errors = { ...(!set && { set: 'Choose what to plan' }), ...(!who.length && { who: 'Choose at least one person' }), ...(several && !weekdays.length && { weekdays: 'Choose at least one day' }) };
+    if (!Object.keys(errors).length && !picks.length) errors.to = 'No days to plan here: they may be on leave, or the clinic is closed';
+    if (Object.keys(errors).length) { act.setErrors(errors); return; }
+    onPlan(picks, set);
+  };
+  return (
+    <FormModal title="Plan shifts" act={act} button="Add to the plan" onSubmit={go} onClose={onClose}>
+      <div className="form-grid">
+        {f.select('set', 'Shift', [...data.shifts.map((s) => [s.id, `${s.name}, ${s.from}–${s.to}`]), ['off', 'Day off'], ['usual', 'Usual hours']], { empty: 'Choose…', className: 'full' })}
+        <Field className="full" label="People" error={act.errors.who}>
+          <div className="chips hr-picks" role="group" aria-label="People">
+            {people.length > 1 && <label className={`chip ${who.length === people.length ? 'on' : ''}`}><input type="checkbox" checked={who.length === people.length} onChange={() => { setWho(who.length === people.length ? [] : people.map((p) => p.id)); act.setErrors({}); }} />Everyone</label>}
+            {people.map((p) => chip(who, setWho, p.id, p.name))}
+          </div>
+        </Field>
+        {several && f.input('from', 'From', { type: 'date', min: first, max: data.to })}
+        {several && f.input('to', 'To', { type: 'date', min: f.v.from, max: data.to })}
+        {several && <Field className="full" label="Days" error={act.errors.weekdays}><div className="chips" role="group" aria-label="Days">{KEYS.map((k) => chip(weekdays, setWeekdays, k, WEEKDAYS[k]))}</div></Field>}
+      </div>
+    </FormModal>
+  );
+}
+
+/** The period shown at a glance. */
+function Figures({ data, people, codes, changes }) {
+  const working = data.days.map((d) => ({ date: d.date, n: workingOn(d.date, { data, people, codes, changes }) })).filter((d) => d.n != null);
+  const least = working.reduce((a, d) => (!a || d.n < a.n ? d : a), null);
+  const away = people.filter((p) => p.days.some((d) => d.kind === 'leave'));
+  const planned = people.reduce((n, p) => n + p.days.filter((d) => (changes[`${p.id} ${d.date}`] ?? valueOf(d, data.shifts)) !== 'usual').length, 0);
+  return (
+    <Tiles className="hr-tiles" items={[
+      { label: 'Hours', value: fmtMinutes(people.reduce((n, p) => n + minutesOf(p, { data, codes, changes }), 0)), sub: plural(people.length, 'person', 'people'), icon: 'clock', tone: 'teal' },
+      data.view === 'day' ? { label: 'Working', value: `${least?.n ?? 0} of ${people.length}`, sub: dayText(data.from), icon: 'users' }
+        : { label: 'Fewest in a day', value: least?.n ?? 0, sub: !least ? 'Nobody works' : working.every((d) => d.n === least.n) ? 'The same every working day' : dayText(least.date), icon: 'users' },
+      { label: 'On leave', value: away.length, sub: away.length > 2 ? `${away[0].name} and ${away.length - 1} more` : away.map((p) => p.name).join(', ') || 'Nobody', icon: 'sunrise', tone: 'violet' },
+      { label: 'Days planned', value: planned, sub: planned ? 'Differ from usual hours' : 'Everyone has their usual hours', icon: 'calendar', tone: 'amber' },
+    ]} />
   );
 }
 
@@ -185,6 +259,7 @@ function Schedule() {
   // "person day" → what it is set to. Kept while moving to other weeks, until saved or undone.
   const [changes, setChanges] = useState({});
   const [managing, setManaging] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const act = useAct();
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
@@ -195,6 +270,18 @@ function Schedule() {
   const setDay = (p, d, value) => {
     act.setNotice(null);
     setChanges((c) => { const next = { ...c }; if (value === valueOf(d, data.shifts)) delete next[`${p.id} ${d.date}`]; else next[`${p.id} ${d.date}`] = value; return next; });
+  };
+  const planMany = (picks, value) => {
+    const next = { ...changes };
+    let n = 0;
+    for (const { p, d } of picks) {
+      const key = `${p.id} ${d.date}`;
+      if ((next[key] ?? valueOf(d, data.shifts)) !== value) n += 1;
+      if (value === valueOf(d, data.shifts)) delete next[key]; else next[key] = value;
+    }
+    setChanges(next);
+    setPlanning(false);
+    act.setNotice(n ? `${plural(n, 'day')} added to the plan. Check it, then save.` : 'Those days were already planned like that.');
   };
   const save = async () => {
     const r = await act.run('save', '/hr/schedule', { changes: Object.entries(changes).map(([k, v]) => ({ person: k.split(' ')[0], day: k.split(' ')[1], set: v })) }, { method: 'PUT' });
@@ -222,8 +309,13 @@ function Schedule() {
   const shared = { data, people, codes, changes, onSet: setDay, onPick: (id) => set({ person: get('person') === id ? '' : id }) };
   return (
     <div className="page desk-page pk-page">
-      <PageHead title="Shifts"><button type="button" className="btn" onClick={() => setManaging(true)}><Icon name="sliders" size={15} /> Manage shifts</button></PageHead>
+      <PageHead title="Shifts">
+        <button type="button" className="btn" onClick={() => setManaging(true)}><Icon name="sliders" size={15} /> Manage shifts</button>
+        {data.to >= data.today && people.length > 0 && <button type="button" className={`btn${n > 0 ? '' : ' primary'}`} onClick={() => setPlanning(true)}><Icon name="plus" size={15} /> Plan shifts</button>}
+      </PageHead>
+      {people.length > 0 && <Figures {...shared} />}
       <Said act={act} />
+      {data.shifts.length === 0 && <div className="alert info mb-16">To plan anything but the usual hours, first add the shifts your clinic works, such as Morning and Evening. <button type="button" className="linklike" onClick={() => setManaging(true)}>Add shifts</button></div>}
       <Requests rows={data.requests} act={act} onDone={async (m) => { await reload({ background: true }); act.setNotice(m); }} />
       <CalendarBar cal={cal} actions={n > 0 ? <><button type="button" className="btn" onClick={() => setChanges({})}>Undo</button><button type="button" className="btn primary" disabled={!!act.busy} onClick={save}>{act.busy === 'save' ? 'Saving…' : `Save ${plural(n, 'change')}`}</button></>
         : data.view === 'week' && data.to >= data.today ? <button type="button" className="btn" onClick={copyLast}><Icon name="copy" size={15} /> Copy last week</button> : null}>
@@ -233,6 +325,7 @@ function Schedule() {
         {people.length === 0 ? <Empty icon="users">Nobody matches these filters.</Empty> : data.view === 'day' ? <DayPlan {...shared} /> : <PlanGrid {...shared} onDay={(d) => set({ view: 'day', week: '', date: d === data.today ? '' : d })} />}
         <Legend items={legendOf(data.shifts, codes)} />
       </section>
+      {planning && <PlanDialog data={data} people={people} onClose={() => setPlanning(false)} onPlan={planMany} />}
       {managing && <ShiftsDialog shifts={data.shifts} onClose={() => setManaging(false)} onDone={() => reload({ background: true })} />}
     </div>
   );

@@ -209,6 +209,7 @@ export async function leavePage(clinic, user) {
       : null,
     toApprove,
     offSoon,
+    nextHoliday: can(user, 'hr.leave') ? (await daysOff(clinic, today, addDays(today, 365)))[0] ?? null : null,
     ownerNoApproval: user.role === 'owner',
     settings: can(user, 'hr.leave') ? await settingsJson(clinic) : null,
     people: can(user, 'hr.leave') ? staff.filter((s) => s.id !== user.id && (user.role === 'owner' || s.role !== 'owner')).map((s) => ({ id: s.id, name: s.name })).sort((a, b) => a.name.localeCompare(b.name)) : null,

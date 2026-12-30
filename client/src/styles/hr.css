@@ -56,7 +56,15 @@ a.hr-row:hover > span:first-child { color: var(--primary); text-decoration: unde
 
 /* ---- the shift plan. A day's list lies over the coloured day, so all of it can be pressed. ---- */
 .hr-plan { position: relative; }
-.ac-day.hr-plan { min-height: 50px; }
+.ac-day.hr-plan { min-height: 46px; padding: 5px 6px; }
+.hr-time { white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1.35; }
+/* Usual hours and days off stay quiet, so what was planned stands out. */
+.ac-grid.by-week .ac-day.hr-plan:is(.usual, .off:not(.is-set)):not(.is-changed) { background: none; box-shadow: none; }
+.ac-grid.by-week .ac-day.hr-plan.off:not(.is-set, .is-changed) b { font-weight: 500; color: var(--text-muted); }
+.ac-grid.by-week .ac-day.hr-plan:has(.hr-choice:hover) { box-shadow: inset 0 0 0 1.5px var(--primary); background-color: var(--surface); }
+.ac-grid.by-week .hr-plan:has(.hr-choice)::after { content: ''; position: absolute; right: 8px; top: 50%; width: 6px; height: 6px; border: solid var(--primary); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); opacity: 0; pointer-events: none; }
+.ac-grid.by-week .hr-plan:has(.hr-choice:is(:hover, :focus-visible))::after { opacity: 1; }
+.hr-picks { max-height: 240px; overflow-y: auto; }
 .hr-choice { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 14px; }
 .hr-plan:has(.hr-choice:hover), .hr-day-track:has(.hr-choice:hover) { box-shadow: inset 0 0 0 1.5px var(--primary); }
 .hr-plan:has(.hr-choice:focus-visible), .hr-day-track:has(.hr-choice:focus-visible) { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -92,6 +100,8 @@ a.hr-row:hover > span:first-child { color: var(--primary); text-decoration: unde
 .hr-free:is(:hover, :focus-visible) svg { opacity: 1; }
 .hr-count > * { font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
 .ac-grid .hr-count .ac-who { font-weight: 600; }
+.hr-count > :is(td, th.ac-who) { padding-block: 10px; border-top: 1px solid var(--border); background-color: var(--surface-muted); }
+.hr-count td b { color: var(--text); font-variant-numeric: tabular-nums; }
 
 .hr-stage { width: auto; min-width: 140px; height: 38px; }
 .hr-rate { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }

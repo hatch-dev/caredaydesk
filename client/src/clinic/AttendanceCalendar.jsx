@@ -8,7 +8,7 @@ import { useClinicMeta } from './ClinicLayout.jsx';
 import { Empty, ListTable, Person, Tiles } from './pageKit.jsx';
 import { fmtMinutes } from './WeekEditor.jsx';
 import { DayStatus, dayLook, dayText, hoursText, timeIn } from './attendanceKit.jsx';
-import { CalendarBar, ClearFilters, Legend, PeopleGrid, PickFilter, VIEWS as SHORT, WEEKDAYS, WallCalendar, calendarAt, columnClass, daysFrom, inMonth, leading, partsOf, say, useAddress } from './calendarKit.jsx';
+import { CalendarBar, ClearFilters, Legend, PeopleGrid, PickFilter, VIEWS as SHORT, WEEKDAYS, WallCalendar, WhoCell, calendarAt, columnClass, daysFrom, inMonth, leading, partsOf, say, useAddress } from './calendarKit.jsx';
 import { plural } from './ops/opsKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 
@@ -44,10 +44,7 @@ function Mark({ d, name, tz, onClick }) {
 
 const totalsLine = ({ person, totals: t }) => (t.workingDays + t.present + t.leave === 0 ? person.role : [plural(t.present, 'day') + ' present', t.absent > 0 && `${t.absent} absent`].filter(Boolean).join(' · '));
 const Who = ({ p, onPick }) => (
-  <th scope="row" className="ac-who">
-    <button type="button" className="tk-title" onClick={() => onPick(p.person.id)}>{p.person.name}</button>
-    <span className="muted small block">{totalsLine(p)}</span>
-  </th>
+  <WhoCell p={{ ...p.person, role: totalsLine(p) }} onPick={onPick} />
 );
 
 function DayView({ data, tz, onOpen }) {

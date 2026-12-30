@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
-import { Seg, Toolbar } from './pageKit.jsx';
+import { Avatar, Seg, Toolbar } from './pageKit.jsx';
 import '../styles/calendar-kit.css';
 
 // ---------------------------------------------------------------- days
@@ -34,7 +34,7 @@ const periodOf = (view, date) => {
   if (view === 'month') return { view, from: inMonth(y, m - 1, 1), to: inMonth(y, m - 1, 31) };
   return view === 'year' ? { view, from: `${y}-01-01`, to: `${y}-12-31` } : { view, from: date, to: date };
 };
-const periodText = ({ view, from, to }) => {
+export const periodText = ({ view, from, to }) => {
   if (view === 'day') return say(from, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   if (view === 'week') return `${say(from, { day: 'numeric', ...(from.slice(0, 7) === to.slice(0, 7) ? {} : { month: 'short' }) })} – ${say(to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   return view === 'month' ? say(from, { month: 'long', year: 'numeric' }) : from.slice(0, 4);
@@ -161,6 +161,17 @@ export function PeopleGrid({ label, className = '', view, from, to, today, holid
     </div>
   );
 }
+
+/** Who a row of the grid is about. Pressing the name shows only them, or everyone again. */
+export const WhoCell = ({ p, onPick }) => (
+  <th scope="row" className="ac-who">
+    <span className="ck-person"><Avatar name={p.name} /><span><button type="button" className="tk-title" onClick={() => onPick(p.id)}>{p.name}</button><span className="muted small block">{p.role}</span></span></span>
+  </th>
+);
+/** The last row: how many people each day. `countOn(date)`: a number, or null for a day that doesn't count. */
+export const CountRow = ({ label, days, countOn, classOf, last }) => (
+  <tr className="hr-count"><th scope="row" className="ac-who">{label}</th>{days.map((d) => { const n = countOn(d); return <td key={d} className={classOf(d)}>{n != null && <b>{n}</b>}</td>; })}{last && <td className="ck-last" />}</tr>
+);
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const leading = (date) => Array.from({ length: (utc(date).getUTCDay() + 6) % 7 }, (_, i) => <span key={`x${i}`} className="ac-blank" />);
