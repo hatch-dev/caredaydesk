@@ -103,6 +103,13 @@ test('recruitment: a candidate is interviewed, then hired through the staff invi
   expect(made.person).toMatchObject({ job: 'Receptionist', department: 'Front desk', type: 'part_time', status: 'invited' });
   expect(made.documents.map((d) => [d.name, d.hrOnly])).toEqual([['CV', true]]);
   expect(made.onboarding).toHaveLength(2);
+  // Invited until they join, then on probation: the overview, the list and the report agree.
+  const probation = async () => [(await c.get('hr', '/hr')).counts.probation, (await c.get('hr', '/hr/people?status=probation')).rows.length, (await c.get('hr', '/hr/reports?kind=employees')).rows.filter((r) => r.status === 'On probation').length];
+  const [before] = await probation();
+  expect(await probation()).toEqual([before, before, before]);
+  await q(`UPDATE clinic_users SET status = 'active' WHERE id = $1`, [staff.id]);
+  expect(await probation()).toEqual([before + 1, before + 1, before + 1]);
+  await q(`UPDATE clinic_users SET status = 'invited' WHERE id = $1`, [staff.id]);
   expect((await c.get('hr', `/hr/jobs?job=${job}`)).jobs.find((j) => j.id === job)).toMatchObject({ status: 'closed', hired: 1 });
   expect(await c.status('hr', 'DELETE', `/hr/candidates/${mira}`)).toBe(409);
   // HR can't make an owner or a manager's equal.

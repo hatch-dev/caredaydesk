@@ -58,7 +58,7 @@ export async function overview(ctx) {
   return {
     today, waiting, off, coming, leave: can(user, 'hr.leave'),
     attendance: c && { came: c.working + c.finished, expected: c.working + c.finished + c.notIn, notIn: c.notIn }, payroll: can(user, 'hr.payroll') ? await lastRun(clinic) : null,
-    counts: { people: people.length, probation: records ? people.filter((p) => p.employment_status === 'probation').length : null, offToday: can(user, 'hr.leave') ? off.filter((o) => o.from <= today).length : null, openings: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_jobs WHERE clinic_id = $1 AND status = 'open'`, [clinic.id])).rows[0].n : null,
+    counts: { people: people.length, probation: records ? people.filter((p) => p.status === 'active' && p.employment_status === 'probation').length : null, offToday: can(user, 'hr.leave') ? off.filter((o) => o.from <= today).length : null, openings: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_jobs WHERE clinic_id = $1 AND status = 'open'`, [clinic.id])).rows[0].n : null,
       candidates: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_candidates c JOIN hr_jobs j ON j.id = c.job_id WHERE c.clinic_id = $1 AND j.status = 'open' AND c.stage NOT IN ('hired', 'rejected')`, [clinic.id])).rows[0].n : null },
     departments: [...by.values()].sort((a, b) => (a.id === 'none') - (b.id === 'none') || b.n - a.n), canInvite: user.canManageStaff || manages(user),
   };
