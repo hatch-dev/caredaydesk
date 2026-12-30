@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
+import { taxLabel } from '../../format.js';
 import { useClinicData } from '../session.jsx';
 import { Empty, ListTable, SearchBox, Toolbar } from '../pageKit.jsx';
 import { FieldError } from '../visit/visitKit.jsx';
@@ -50,7 +51,7 @@ function TestForm({ test, taxRates, onClose, onDone }) {
         <Field label="Price (optional)" hint="Left empty, nothing is charged." error={act.errors.price} htmlFor="t-price"><input id="t-price" className="input" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
         {taxRates.length > 0 && (
           <Field label="Tax" error={act.errors.taxRateId} htmlFor="t-tax">
-            <select id="t-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}><option value="">No tax</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.rate ? ` (${t.rate}%)` : ''}</option>)}</select>
+            <select id="t-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}><option value="">No tax</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{taxLabel(t.name, t.rate)}</option>)}</select>
           </Field>
         )}
       </div>

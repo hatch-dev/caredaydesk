@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useClinic } from '../session.jsx';
 import Icon from '../../components/Icon.jsx';
+import { taxLabel } from '../../format.js';
 import { ApprovalBox, CardTitle, Failure, FieldError, NotForRole, payMethods, useVisitAction } from './visitKit.jsx';
 import PayLinkButton from '../billing/PayLinkButton.jsx';
 
@@ -78,7 +79,7 @@ function AddLine({ data, act, onAdded }) {
         <div className="field">
           <label htmlFor="line-tax">Tax</label>
           <select id="line-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}>
-            {data.taxRates.map((t) => <option key={t.id} value={t.id}>{t.rate ? `${t.name} (${t.rate}%)` : t.name}</option>)}
+            {data.taxRates.map((t) => <option key={t.id} value={t.id}>{taxLabel(t.name, t.rate)}</option>)}
           </select>
           <FieldError error={act.errors.taxRateId} />
         </div>
@@ -176,7 +177,7 @@ export function Invoice({ data, done, stepTo, money }) {
             <li key={it.id} className="iv-item">
               <div className="iv-name">
                 <strong>{it.name}</strong>
-                <span className="muted small">{it.taxName}{it.taxRate ? ` ${it.taxRate}%` : ''}{it.tax ? ` · tax ${money(it.tax)}` : ''}</span>
+                <span className="muted small">{taxLabel(it.taxName, it.taxRate)}{it.tax ? ` · tax ${money(it.tax)}` : ''}</span>
               </div>
               {cell('Qty', editable ? <><input className="input" inputMode="numeric" aria-label={`Quantity: ${it.name}`} value={valueOf(it, 'qty')} onChange={(e) => setLine(it, i, 'qty', e.target.value)} /><FieldError error={act.errors[`items.${i}.qty`]} /></> : <span>{it.qty}</span>)}
               {cell('Price', <span>{money(it.price)}</span>)}
@@ -205,6 +206,7 @@ export function Invoice({ data, done, stepTo, money }) {
             <FieldError error={act.errors.billToTaxId} />
           </div>
         ) : inv.billToTaxId && <p className="small mt-12"><span className="muted">Patient’s tax number:</span> {inv.billToTaxId}</p>}
+        {inv.clinicTaxId && <p className="small mt-12"><span className="muted">Clinic {inv.clinicTaxId.label}:</span> {inv.clinicTaxId.number}</p>}
       </section>
 
       <section className="card rec-card iv-side" aria-labelledby="iv-sum-title">

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
+import { taxLabel } from '../../format.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { Empty, ListTable, SearchBox, Seg, Toolbar } from '../pageKit.jsx';
 import { PageHead, shortDay, useAct, useFilter, useMoney } from './opsKit.jsx';
@@ -28,7 +29,7 @@ export function MedicineForm({ medicine, forms, taxRates, onClose, onDone }) {
         <Field label="Form" error={act.errors.form} htmlFor="m-form"><select id="m-form" className="input" value={f.form} onChange={(e) => set('form', e.target.value)}>{!forms.includes(f.form) && <option value={f.form}>{f.form || 'Choose…'}</option>}{forms.map((x) => <option key={x}>{x}</option>)}</select></Field>
         <Field label="Counted in" error={act.errors.unit} htmlFor="m-unit"><input id="m-unit" className="input" maxLength={20} placeholder="e.g. tablet, bottle" value={f.unit} onChange={(e) => set('unit', e.target.value)} /></Field>
         <Field label="Price for one (optional)" hint="Left empty, nothing is charged." error={act.errors.price} htmlFor="m-price"><input id="m-price" className="input" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
-        {taxRates.length > 0 && <Field label="Tax" error={act.errors.taxRateId} htmlFor="m-tax"><select id="m-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}><option value="">No tax</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.rate ? ` (${t.rate}%)` : ''}</option>)}</select></Field>}
+        {taxRates.length > 0 && <Field label="Tax" error={act.errors.taxRateId} htmlFor="m-tax"><select id="m-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}><option value="">No tax</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{taxLabel(t.name, t.rate)}</option>)}</select></Field>}
         <Field label="Reorder at (optional)" hint="Marked low at this number or fewer." error={act.errors.reorderLevel} htmlFor="m-reorder"><input id="m-reorder" className="input" inputMode="decimal" value={f.reorderLevel} onChange={(e) => set('reorderLevel', e.target.value)} /></Field>
       </div>
       {medicine && <label className="check mt-16"><input type="checkbox" checked={f.isActive} onChange={(e) => set('isActive', e.target.checked)} /><span className="title">In use</span></label>}

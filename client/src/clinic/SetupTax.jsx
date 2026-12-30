@@ -92,7 +92,7 @@ export default function SetupTax() {
                 <Field label="Tax type" htmlFor="taxType" hint="Set from the country.">
                   <input id="taxType" className="input" value={d.tax.type} readOnly disabled />
                 </Field>
-                <Field label={d.tax.idLabel} htmlFor="taxId" error={errors.taxId} hint="Shown on invoices. Leave blank if not registered.">
+                <Field label={d.tax.idLabel} htmlFor="taxId" error={errors.taxId} hint="Shown on invoices. Leave blank if not registered: no tax is then charged.">
                   <input id="taxId" className="input" value={v.taxId} maxLength={30} disabled={!can} placeholder={d.tax.example ? `e.g. ${d.tax.example}` : ''}
                     onChange={(e) => set('taxId')(e.target.value.toUpperCase())} aria-invalid={!!errors.taxId} />
                 </Field>

@@ -3,6 +3,7 @@
 // table, with its totals above it, and exports to CSV like the other tabs.
 import { ColumnChart, SrTable } from '../components/charts.jsx';
 import { CardHead, Empty, ListTable, Tiles } from './pageKit.jsx';
+import { taxLabel } from '../format.js';
 import '../styles/billing-reports.css';
 
 const pct = (n) => `${n}%`;
@@ -11,7 +12,6 @@ const hourOf = (h) => `${String(h).padStart(2, '0')}:00`;
 /** 95 → "1 h 35 min". */
 const duration = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 const inHours = (m) => Math.round((m / 60) * 100) / 100;
-const taxName = (r) => (r.rate ? `${r.name} ${r.rate}%` : r.name);
 
 function Table({ head, className = 'rp-two', children, foot }) {
   return (
@@ -91,7 +91,7 @@ export const SECTIONS = {
         foot={<tfoot><tr><td>Total</td><td /><Num label="Taxable amount">{money(d.totals.taxable)}</Num><Num label="Tax charged">{money(d.totals.charged)}</Num><Num label="Credited back">{money(d.totals.credited ? -d.totals.credited : 0)}</Num><Num label="Net tax">{money(d.totals.net)}</Num><Num label="Paid so far">{money(d.totals.paid)}</Num></tr></tfoot>}>
         {d.rows.map((r) => (
           <tr key={`${r.name}-${r.rate}`}>
-            <td><b>{taxName(r)}</b></td><Num>{r.invoices}</Num><Num>{money(r.taxable)}</Num><Num>{money(r.charged)}</Num><Num>{money(r.credited ? -r.credited : 0)}</Num><Num strong>{money(r.net)}</Num><Num>{money(r.paid)}</Num>
+            <td><b>{taxLabel(r.name, r.rate)}</b></td><Num>{r.invoices}</Num><Num>{money(r.taxable)}</Num><Num>{money(r.charged)}</Num><Num>{money(r.credited ? -r.credited : 0)}</Num><Num strong>{money(r.net)}</Num><Num>{money(r.paid)}</Num>
           </tr>
         ))}
       </Table>

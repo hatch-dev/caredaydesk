@@ -28,6 +28,13 @@ export function limitPhoneDigits(text, country, { mobile = false } = {}) {
   return out;
 }
 
+/** A tax rate as people read it: "GST 18%". The percentage is added only when the name doesn't already say it. */
+export function taxLabel(name, rate) {
+  if (!rate) return name;
+  const said = (name.match(/[0-9]+(\.[0-9]+)?(?=\s*%)/g) ?? []).some((n) => Number(n) === rate);
+  return said ? name : `${name} ${rate}%`;
+}
+
 // Date-only strings ('YYYY-MM-DD') are parsed as local dates so they never shift a day.
 export function toDate(v) {
   if (!v) return null;

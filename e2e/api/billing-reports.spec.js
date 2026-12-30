@@ -216,6 +216,26 @@ test('payment reminder: what it says, once a day, who can send it, and why it ca
   expect((await remind(boss, '00000000-0000-4000-8000-000000000000')).status).toBe(404);
 });
 
+test('tax is charged only once the clinic has a tax number, which its invoices then show', async ({ newClient }) => {
+  const boss = await owner(newClient);
+  const p = await patient(boss, 'Kiran', '98450 95001');
+  const tax = ok(await boss.get(at('/tax')));
+  const gst18 = tax.rates.find((r) => r.name === 'GST 18%');
+  await q('UPDATE clinic_services SET tax_rate_id = $2, price = 1000 WHERE id = $1', [svc.withDeposit.id, gst18.id]);
+  const bill = async () => ok(await boss.get(at(`/invoices/${(await invoice(boss, p, [{ serviceId: svc.withDeposit.id, qty: 1, discountPct: 0 }])).id}`))).invoice;
+  const setTaxId = (id) => q('UPDATE clinics SET tax_registered = $2::text IS NOT NULL, tax_id = $2 WHERE id = $1', [c.clinicId, id]);
+
+  await setTaxId(null);
+  expect(await bill()).toMatchObject({ tax: 0, total: 1000, clinicTaxId: null, items: [{ taxName: 'No tax', taxRate: 0 }] });
+  await setTaxId('29ABCDE1234F1Z5');
+  expect(await bill()).toMatchObject({ tax: 180, total: 1180, clinicTaxId: { label: 'GSTIN', number: '29ABCDE1234F1Z5' }, items: [{ taxName: 'GST 18%', taxRate: 18 }] });
+  // An exempt service keeps its own rate's name, registered or not.
+  const exempt = tax.rates.find((r) => r.rate === 0);
+  await q('UPDATE clinic_services SET tax_rate_id = $2 WHERE id = $1', [svc.withDeposit.id, exempt.id]);
+  await setTaxId(null);
+  expect(await bill()).toMatchObject({ tax: 0, items: [{ taxName: exempt.name, taxRate: 0 }] });
+});
+
 test('reports: tax, discounts, cancellations, new patients, busiest hours, waiting and booked hours', async ({ newClient }) => {
   const boss = await owner(newClient);
   const desk = await staff(newClient, boss, { role: 'reception', email: 'qa-money-desk@example.test', mobile: '+91 98450 95012' });
@@ -236,6 +256,7 @@ test('reports: tax, discounts, cancellations, new patients, busiest hours, waiti
   await test.step('tax by rate, less credit notes; discounts by who gave them', async () => {
     const rate = await one(`INSERT INTO clinic_tax_rates (clinic_id, name, rate) VALUES ($1, 'GST QA', 18) RETURNING id`, [c.clinicId]);
     await q('UPDATE clinic_services SET tax_rate_id = $2 WHERE id = $1', [svc.withDeposit.id, rate.id]);
+    await q(`UPDATE clinics SET tax_registered = true, tax_id = '29ABCDE1234F1Z5' WHERE id = $1`, [c.clinicId]);
     await q(`UPDATE clinics SET settings = jsonb_set(settings, '{invoicing}', coalesce(settings->'invoicing', '{}') || '{"pricesIncludeTax": false}') WHERE id = $1`, [c.clinicId]);
     // Reception: 1000 + 18% with 5% off. Owner: 2000 + 18% with 20% off. And one without tax or discount.
     await q('UPDATE clinic_services SET price = 1000 WHERE id = $1', [svc.withDeposit.id]);

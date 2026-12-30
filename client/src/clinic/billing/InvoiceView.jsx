@@ -5,6 +5,7 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
 import { formatMoney } from '../desk/deskKit.jsx';
+import { taxLabel } from '../../format.js';
 import { ListTable } from '../pageKit.jsx';
 import { payMethods } from '../visit/visitKit.jsx';
 import PayLinkButton from './PayLinkButton.jsx';
@@ -62,12 +63,13 @@ export default function InvoiceView() {
         </div>
         <p className="muted small">Bill to <Link to={to(`patients/${p.id}`)}>{p.name}</Link>{inv.billToTaxId ? ` · ${inv.billToTaxId}` : ''}{inv.issuedAt ? ` · issued ${when(inv.issuedAt)}` : ''}
           {data.appointmentId && <> · <Link to={to(`visits/${data.appointmentId}/5`)}>Visit</Link></>}</p>
+        {inv.clinicTaxId && <p className="muted small">Clinic {inv.clinicTaxId.label}: {inv.clinicTaxId.number}</p>}
         <div className="mt-8">
           <ListTable className="compact">
             <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Discount</th><th scope="col">Tax</th><th scope="col">Amount</th></tr></thead>
             <tbody>
               {inv.items.map((it) => (
-                <tr key={it.id}><td>{it.name}</td><td>{it.qty}</td><td>{money(it.price)}</td><td>{it.discountPct ? `${it.discountPct}%` : '—'}</td><td>{it.taxName} {it.taxRate ? `${it.taxRate}%` : ''}</td><td>{money(it.amount)}</td></tr>
+                <tr key={it.id}><td>{it.name}</td><td>{it.qty}</td><td>{money(it.price)}</td><td>{it.discountPct ? `${it.discountPct}%` : '—'}</td><td>{taxLabel(it.taxName, it.taxRate)}</td><td>{money(it.amount)}</td></tr>
               ))}
             </tbody>
           </ListTable>

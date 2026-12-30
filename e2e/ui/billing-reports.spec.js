@@ -104,9 +104,13 @@ test('reports: the groups, the new tabs and their CSV', async ({ page }) => {
     if (i % 6 === 5) await q(`UPDATE appointments SET status = 'cancelled', cancelled_by = $3, cancel_reason = $2, cancelled_at = starts_at - make_interval(hours => $4) WHERE id = $1`, [id, reasons[(i - 5) / 6], i > 20 ? 'clinic' : 'patient', i]);
     else await q(`UPDATE appointments SET status = 'completed', arrived_at = starts_at, started_at = starts_at + make_interval(mins => $2), completed_at = ends_at + interval '30 minutes' WHERE id = $1`, [id, 5 + i]);
   }
-  const rate = await one(`INSERT INTO clinic_tax_rates (clinic_id, name, rate) VALUES ($1, 'GST', 18) RETURNING id`, [owner.clinicId]);
+  const rate = await one(`INSERT INTO clinic_tax_rates (clinic_id, name, rate) VALUES ($1, 'GST QA 18%', 18) RETURNING id`, [owner.clinicId]);
+  await q(`UPDATE clinics SET tax_registered = true, tax_id = '29ABCDE1234F1Z5' WHERE id = $1`, [owner.clinicId]);
   await q('UPDATE clinic_services SET tax_rate_id = $2 WHERE id = $1', [svc.withDeposit.id, rate.id]);
-  await post(page, `/patients/${patients[0].id}/invoices`, { items: [{ serviceId: svc.withDeposit.id, qty: 1, discountPct: 10 }] }, 201);
+  const taxed = await post(page, `/patients/${patients[0].id}/invoices`, { items: [{ serviceId: svc.withDeposit.id, qty: 1, discountPct: 10 }] }, 201);
+  await page.goto(`/clinic/${C.slug}/invoices/${taxed.id}`);
+  await expect(page.getByText('Clinic GSTIN: 29ABCDE1234F1Z5')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'GST QA 18%', exact: true })).toBeVisible();
 
   await page.goto(`/clinic/${C.slug}/reports`);
   await page.getByLabel('Date range').selectOption('custom');
@@ -130,8 +134,8 @@ test('reports: the groups, the new tabs and their CSV', async ({ page }) => {
   await expect(await openTab('Appointments', 'Busiest hours')).toContainText('Mon');
   expect((await csv())[0]).toContain('Monday');
   await expect(await openTab('Appointments', 'Waiting time')).toContainText('Dr. QA Owner');
-  await expect(await openTab('Money', 'Tax')).toContainText('GST');
-  expect((await csv())[1]).toContain('"GST"');
+  await expect(await openTab('Money', 'Tax')).toContainText('GST QA 18%');
+  expect((await csv())[1]).toContain('"GST QA 18%"');
   await expect(await openTab('Money', 'Discounts')).toContainText('Dr. QA Owner');
   await expect(await openTab('Team and services', 'Booked hours')).toContainText('Dr. QA Owner');
   // The page's filters apply here too: walk-ins only, so nothing booked online.

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Field, Loading, Modal } from '../components/ui.jsx';
+import { taxLabel } from '../format.js';
 import { useClinicMeta } from './ClinicLayout.jsx';
 import { ReadOnlyNote, useSetupHead } from './SetupKit.jsx';
 import { useClinic, useClinicData } from './session.jsx';
@@ -172,7 +173,7 @@ function ServiceForm({ service, practitioners, rooms, taxRates, specialties, cur
             </Field>
             <Field label="Tax" htmlFor="svc-tax" error={errors.taxRateId} hint={<>Rates are in <Link to={to('setup/tax')}>Tax &amp; invoices</Link>.</>}>
               <select id="svc-tax" className="select" value={v.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}>
-                {taxRates.map((t) => <option key={t.id} value={t.id}>{t.rate ? `${t.name} (${t.rate}%)` : t.name}</option>)}
+                {taxRates.map((t) => <option key={t.id} value={t.id}>{taxLabel(t.name, t.rate)}</option>)}
               </select>
             </Field>
             <label className="check full">

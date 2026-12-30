@@ -252,7 +252,7 @@ test('services & prices: the list, the service editor, adding a service and no l
     await expect(page.getByRole('group', { name: 'Practitioners' }).getByRole('checkbox').first()).toBeChecked();
     await expect(page.getByText('Everyone in Dentistry by default.')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Room' })).toHaveValue('');
-    await page.getByRole('combobox', { name: 'Tax' }).selectOption('GST 18% (18%)');
+    await page.getByRole('combobox', { name: 'Tax' }).selectOption('GST 18%');
     await shot(page, 'setup-service-edit-more.png');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Services & prices');

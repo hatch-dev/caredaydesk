@@ -10,6 +10,7 @@ import { clinicNow, loadBookingData } from './availability.js';
 import { sendChosen } from './messages.js';
 import { calendarScope, limitOf, mayTouch, ownIds, roomNames, whenOf } from './desk.js';
 import { patientCard, statusLabel } from './patients.js';
+import { regionFor } from './region.js';
 import { defaultTaxRateId, invoicingOf, nextNumber } from './taxInvoices.js';
 import { PAYMENT_STATE, applyAdvances, assertDayOpen, dueOf, keepRestOfDeposits, paymentStateOf } from './billing.js';
 import { deskMethodsOf, onlinePaymentsOn } from './clinicPayments.js';
@@ -307,6 +308,7 @@ export async function invoiceJson(clinic, inv, depositPreview = 0) {
       id: r.id, number: r.number, total: Number(r.total), balance: Number(r.balance), createdAt: r.created_at, by: r.by_name, sentBy: r.sent_by,
       payments: pay.filter((p) => new Date(p.collectedAt) <= new Date(r.created_at)),
     })),
+    clinicTaxId: clinic.tax_id ? { label: (await regionFor(clinic.country)).tax.idLabel, number: clinic.tax_id } : null,
     footer: invoicingOf(clinic).footer,
   };
 }
@@ -467,7 +469,10 @@ export async function getVisit(clinic, user, id, ip) {
   // Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on.
   if (can.billing) {
     out.payMethods = deskMethodsOf(clinic);
-    out.taxRates = (await query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1 ORDER BY rate, lower(name)', [clinic.id])).rows.map((r) => ({ id: r.id, name: r.name, rate: Number(r.rate) }));
+    // Without a tax number there is no tax to choose (see taxRates).
+    out.taxRates = clinic.tax_id
+      ? (await query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1 ORDER BY rate, lower(name)', [clinic.id])).rows.map((r) => ({ id: r.id, name: r.name, rate: Number(r.rate) }))
+      : [];
     out.defaultTaxRateId = await defaultTaxRateId(clinic);
     out.discountApprovers = await discountApprovers(clinic, user);
     // Lab tests and medicines not on an invoice yet.
@@ -834,10 +839,15 @@ export async function stepDone(ctx, id, body) {
 }
 
 // ---------------------------------------------------------------- 4 procedures done, sign and complete
+/** Which tax a service's line gets. A clinic without a tax number isn't registered, so it charges none, whatever the service says. */
 export async function taxRates(t, clinic) {
   const fallback = await defaultTaxRateId(clinic, t);
   const rates = new Map((await t.query('SELECT id, name, rate FROM clinic_tax_rates WHERE clinic_id = $1', [clinic.id])).rows.map((r) => [r.id, r]));
-  return (rateId) => rates.get(rateId) ?? rates.get(fallback) ?? { name: 'No tax', rate: 0 };
+  const none = { name: 'No tax', rate: 0 };
+  return (rateId) => {
+    const rate = rates.get(rateId) ?? rates.get(fallback) ?? none;
+    return clinic.tax_id || !Number(rate.rate) ? rate : none;
+  };
 }
 /** One invoice line: discount, then tax on what is left (or taken out of it when prices include tax). */
 function line(price, qty, discountPct, rate, inclusive) {
