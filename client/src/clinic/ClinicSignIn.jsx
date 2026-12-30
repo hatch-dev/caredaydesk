@@ -64,7 +64,7 @@ export function ClinicAuthHead({ clinic, kicker, title, children }) {
 }
 
 export function ClinicSignIn() {
-  const { info, stage, notice, setNotice, refresh, api, to } = useClinic();
+  const { info, stage, user, notice, setNotice, refresh, api, to, after } = useClinic();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState(location.state?.email ?? ''); // after a password reset: the account just reset
@@ -74,7 +74,7 @@ export function ClinicSignIn() {
   const [error, setError] = useState(null);
 
   if (stage === 'loading') return <Loading />;
-  if (stage === 'active') return <Navigate to={location.state?.from || to()} replace />;
+  if (stage === 'active') return <Navigate to={after(location.state, user)} replace />;
   if (stage === 'mfa_setup') return <Navigate to={to('sign-in/setup-2fa')} replace state={location.state} />;
   const clinic = info.clinic;
 
@@ -85,8 +85,8 @@ export function ClinicSignIn() {
     setNotice(null);
     try {
       const r = await api('/auth/login', { method: 'POST', body: { email, password } });
-      await refresh();
-      if (r.next === 'done') navigate(location.state?.from || to(), { replace: true });
+      const s = await refresh();
+      if (r.next === 'done') navigate(after(location.state, s.user), { replace: true });
       else navigate(to(r.next === 'mfa_setup' ? 'sign-in/setup-2fa' : 'sign-in/verify'), { replace: true, state: location.state });
     } catch (err) {
       setError(err);
@@ -148,7 +148,7 @@ export function ClinicSignIn() {
 }
 
 export function ClinicVerify() {
-  const { info, stage, email, refresh, api, to, setSignedIn, setNotice, signOut } = useClinic();
+  const { info, stage, email, refresh, api, to, after, setSignedIn, setNotice, signOut } = useClinic();
   const navigate = useNavigate();
   const location = useLocation();
   const [code, setCode] = useState('');
@@ -172,7 +172,7 @@ export function ClinicVerify() {
         setNotice(`You have ${r.backupCodesLeft} backup ${r.backupCodesLeft === 1 ? 'code' : 'codes'} left. Keep your phone safe: when they run out, contact CareDayDesk support.`);
       }
       setSignedIn(r.user);
-      navigate(location.state?.from || to(), { replace: true });
+      navigate(after(location.state, r.user), { replace: true });
     } catch (err) {
       setError(err);
       setCode('');
@@ -241,7 +241,7 @@ export function ClinicVerify() {
 
 /** Signed in with the password; the role requires 2-step sign-in and it isn't set up yet: scan, enter a code, go in. */
 export function ClinicTwoStepSetup() {
-  const { info, stage, refresh, api, to, setSignedIn, setNotice, signOut } = useClinic();
+  const { info, stage, refresh, api, to, after, setSignedIn, setNotice, signOut } = useClinic();
   const navigate = useNavigate();
   const location = useLocation();
   const [setup, setSetup] = useState(null);
@@ -263,7 +263,7 @@ export function ClinicTwoStepSetup() {
           doneLabel="Continue"
           onDone={() => {
             setSignedIn(done.user);
-            navigate(location.state?.from || to(), { replace: true });
+            navigate(after(location.state, done.user), { replace: true });
           }}
         />
       </ClinicAuthPage>

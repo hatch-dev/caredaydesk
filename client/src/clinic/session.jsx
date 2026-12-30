@@ -11,7 +11,8 @@ export function ClinicProvider({ slug, children }) {
 
   const signedOut = useCallback((message) => {
     setNotice(message ?? null);
-    setSession({ stage: 'none' });
+    // `was`: whose page is left open, so the next person to sign in here isn't sent to it.
+    setSession((s) => ({ stage: 'none', was: s.user?.id ?? s.was }));
   }, []);
 
   /** API calls for this clinic. A 401 outside sign-in means the session ended: back to the sign-in page. */
@@ -77,6 +78,8 @@ export function ClinicProvider({ slug, children }) {
       updateInfo: (changes) => setInfo((i) => (i.clinic ? { ...i, clinic: { ...i.clinic, ...changes } } : i)),
       /** An address inside this clinic's app: to('setup/rooms') → /clinic/<slug>/setup/rooms */
       to: (path = '') => `/clinic/${slug}${path ? `/${path}` : ''}`,
+      /** Where someone goes after signing in: the page they had open or asked for, but not one another person left. */
+      after: (state, user) => (state?.from && (!state.by || state.by === user?.id) ? state.from : `/clinic/${slug}`),
     }),
     [slug, info, session, notice, capi, refresh, signOut],
   );

@@ -36,7 +36,8 @@ export function ErrorBox({ error, onRetry }) {
   return (
     <div className="alert error row" role="alert">
       <span>{error.message ?? String(error)}</span>
-      {onRetry && (
+      {/* Trying again doesn't change what a role may see. */}
+      {onRetry && error.code !== 'FORBIDDEN' && error.code !== 'OWNER_ONLY' && (
         <button type="button" className="linklike" onClick={onRetry} style={{ marginLeft: 'auto' }}>
           Try again
         </button>

@@ -86,12 +86,12 @@ function RedirectTo({ path }) {
 }
 
 function RequireClinicUser({ children }) {
-  const { stage, to } = useClinic();
+  const { stage, was, to } = useClinic();
   const location = useLocation();
   if (stage === 'loading') return <Loading />;
   if (stage === 'mfa_pending') return <Navigate to={to('sign-in/verify')} replace />;
   if (stage === 'mfa_setup') return <Navigate to={to('sign-in/setup-2fa')} replace />;
-  if (stage !== 'active') return <Navigate to={to('sign-in')} replace state={{ from: location.pathname }} />;
+  if (stage !== 'active') return <Navigate to={to('sign-in')} replace state={{ from: location.pathname, by: was }} />;
   return children;
 }
 
