@@ -453,15 +453,17 @@ export function TodayBoard({ embedded = false }) {
                               ? <span className="wl-chip muted">Offer ended</span>
                               : <span className="wl-chip warn"><i aria-hidden="true" />Waiting {waitedFor(w.since)}</span>}
                         </div>
-                        <span className="wl-meta">{w.service} · {w.practitioner}{w.mobile && <> · <a href={`tel:${w.mobile.replace(/[^+0-9]/g, '')}`}>{w.mobile}</a></>}</span>
+                        <span className="wl-meta">{w.service}</span>
+                        <span className="wl-meta">{w.practitioner}</span>
+                        {w.mobile && <a className="wl-meta wl-tel" href={`tel:${w.mobile.replace(/[^+0-9]/g, '')}`}>{w.mobile}</a>}
                         {w.offer && <span className="wl-meta ok"><Icon name="calendar" size={12} />{w.offer.when}</span>}
+                        {data.canBook && (
+                          <button type="button" className="btn sm wl-offer" onClick={() => offer(w)} aria-label={`Offer slot to ${w.patient}`}>
+                            <Icon name="send" size={13} />Offer slot
+                          </button>
+                        )}
                       </div>
-                      {data.canBook && (
-                        <button type="button" className="btn sm wl-offer" onClick={() => offer(w)} aria-label={`Offer slot to ${w.patient}`}>
-                          <Icon name="send" size={13} />Offer slot
-                        </button>
-                      )}
-                      {data.canBook && <button type="button" className="btn sm" aria-label={`Take ${w.patient} off the waiting list`} title="Take off the list" onClick={() => unlist(w)}>×</button>}
+                      {data.canBook && <button type="button" className="btn sm ghost icon-only wl-remove" aria-label={`Take ${w.patient} off the waiting list`} title="Take off the list" onClick={() => unlist(w)}><Icon name="close" size={15} /></button>}
                     </li>
                   ))}
                 </ul>
