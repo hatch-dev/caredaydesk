@@ -4381,6 +4381,13 @@ tr.busy td { background: var(--warn-soft); }
 .pk-tile-label { font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--text-muted); min-width: 0; }
 .pk-tile-value { font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .pk-tile-sub { font-size: 12.5px; color: var(--text-muted); }
+/* A tile that opens a page: all of it can be pressed. */
+.pk-tile.opens { position: relative; transition: border-color 0.15s, box-shadow 0.15s; }
+.pk-tile.opens:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
+.pk-tile.opens a { text-decoration: none; }
+.pk-tile.opens a::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
+.pk-tile.opens a:focus-visible { outline: 0; }
+.pk-tile.opens a:focus-visible::after { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pk-tile .side-ic { width: 28px; height: 28px; border-radius: 8px; }
 
 .pk-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -4403,6 +4410,7 @@ tr.busy td { background: var(--warn-soft); }
 .pk-person { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .pk-avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700;
   background: #e2f2f2; color: #0a756f; }
+img.pk-avatar { object-fit: cover; }
 .pk-avatar.tone-arrived { background: #fff1de; color: #b45309; }
 .pk-avatar.tone-in_treatment { background: #f1ecff; color: #6941c6; }
 .pk-avatar.tone-completed { background: var(--success-soft); color: var(--success); }

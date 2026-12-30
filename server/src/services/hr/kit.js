@@ -5,6 +5,7 @@ import { audit } from '../../lib/audit.js';
 import { discardDocument, readDocument, scanDocument, sniffDocument, storeDocument } from '../../lib/documentStore.js';
 import { HttpError, validationError } from '../../lib/http.js';
 import { can, deny, isUuid, missing, nextNo, requireModule } from '../../lib/records.js';
+import { uploadUrl } from '../../config.js';
 import { roleLabelOf } from '../roles.js';
 
 export const TYPES = { full_time: 'Full time', part_time: 'Part time', contract: 'Contract', intern: 'Intern', visiting: 'Visiting' };
@@ -39,6 +40,7 @@ export const jobOf = (p) => p.job_title || roleOf(p);
 export const personJson = (p) => ({
   id: p.id, name: p.name, role: roleOf(p), job: p.job_title, department: p.department, departmentId: p.department_id, employeeNo: p.employee_no, status: p.status,
   statusLabel: p.status === 'disabled' ? 'Left' : p.status === 'invited' ? 'Invited' : EMPLOYMENT[p.employment_status], type: p.employment_type, typeLabel: TYPES[p.employment_type], joinedOn: p.joined_on,
+  photoUrl: p.photo_path ? uploadUrl(p.photo_path) : null, reportsToName: p.reports_to_name,
 });
 
 /** A record for everyone on the staff who has none yet, in the order they were added. */

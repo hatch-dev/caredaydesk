@@ -2,16 +2,16 @@
 import { query } from '../../db.js';
 import { can, moduleOn, staffWho } from '../../lib/records.js';
 import { addDays } from '../../lib/zonedTime.js';
-import { attendanceOn, dayName } from '../attendance.js';
+import { attendanceOn, dayName, todayList } from '../attendance.js';
 import { waitingRequests } from '../attendanceRequests.js';
-import { waitingForMe } from '../leave.js';
+import { balancesOf, waitingForMe } from '../leave.js';
 import { notify } from '../notifications.js';
 import { clinicToday } from '../staff.js';
 import { employees, hrFor, manages } from './kit.js';
-import { noticesWaiting } from './notices.js';
-import { payrollWaiting } from './payroll.js';
+import { noticesPage, noticesWaiting } from './notices.js';
+import { lastRun, mySlips, payrollWaiting } from './payroll.js';
 import { reviewsWaiting } from './performance.js';
-import { changesWaiting } from './shifts.js';
+import { changesWaiting, myNextDays } from './shifts.js';
 
 export const HR_KEYS = ['hr.people', 'hr.leave', 'hr.shifts', 'hr.payroll', 'hr.reviews', 'hr.hiring', 'hr.notices'];
 const EXPIRY_DAYS = 30;
@@ -51,12 +51,16 @@ export async function overview(ctx) {
   }
   for (const h of (await query(`SELECT to_char(day, 'YYYY-MM-DD') AS day, name FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $2::date + 30`, [clinic.id, today])).rows) coming.push({ day: h.day, text: `Holiday: ${h.name}`, path: 'hr/announcements' });
   coming.sort((a, b) => a.day.localeCompare(b.day));
+  const sees = attendanceOn(clinic) && ['view', 'manage'].includes(user.permissions?.['attendance.staff']);
+  const c = sees ? (await todayList(clinic, user)).counts : null;
   const by = new Map();
-  if (records) for (const p of people) by.set(p.department ?? 'No department', (by.get(p.department ?? 'No department') ?? 0) + 1);
+  if (records) for (const p of people) { const k = p.department_id ?? 'none'; by.set(k, { id: k, name: p.department ?? 'No department', n: (by.get(k)?.n ?? 0) + 1 }); }
   return {
     today, waiting, off, coming, leave: can(user, 'hr.leave'),
-    counts: { people: people.length, probation: records ? people.filter((p) => p.employment_status === 'probation').length : null, offToday: can(user, 'hr.leave') ? off.filter((o) => o.from <= today).length : null, openings: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_jobs WHERE clinic_id = $1 AND status = 'open'`, [clinic.id])).rows[0].n : null },
-    departments: [...by].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n), canInvite: user.canManageStaff || manages(user),
+    attendance: c && { came: c.working + c.finished, expected: c.working + c.finished + c.notIn, notIn: c.notIn }, payroll: can(user, 'hr.payroll') ? await lastRun(clinic) : null,
+    counts: { people: people.length, probation: records ? people.filter((p) => p.employment_status === 'probation').length : null, offToday: can(user, 'hr.leave') ? off.filter((o) => o.from <= today).length : null, openings: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_jobs WHERE clinic_id = $1 AND status = 'open'`, [clinic.id])).rows[0].n : null,
+      candidates: can(user, 'hr.hiring') ? (await query(`SELECT count(*)::int AS n FROM hr_candidates c JOIN hr_jobs j ON j.id = c.job_id WHERE c.clinic_id = $1 AND j.status = 'open' AND c.stage NOT IN ('hired', 'rejected')`, [clinic.id])).rows[0].n : null },
+    departments: [...by.values()].sort((a, b) => (a.id === 'none') - (b.id === 'none') || b.n - a.n), canInvite: user.canManageStaff || manages(user),
   };
 }
 
@@ -73,6 +77,23 @@ export async function myOverview(ctx) {
     hasInterviews: !!(await one(`SELECT count(*)::int AS n FROM hr_interviews WHERE clinic_id = $1 AND interviewer_id = $2 AND status <> 'cancelled'`)),
     details: await one(`SELECT count(*)::int AS n FROM hr_onboarding WHERE clinic_id = $1 AND clinic_user_id = $2 AND by_employee AND done_at IS NULL`),
   };
+}
+
+/** GET /my-hr/home: a person's own HR at a glance. What to do comes first; the rest is what they look up most. */
+export async function myHome(ctx) {
+  const n = await myOverview(ctx);
+  const { clinic, user } = ctx;
+  const today = clinicToday(clinic);
+  const [next, { slips }, { notices, holidays }, balances, leave] = [await myNextDays(ctx, 7), await mySlips(ctx), await noticesPage(ctx), await balancesOf(clinic, user.id, Number(today.slice(0, 4))), (await query(
+    `SELECT id, status, to_char(start_date, 'YYYY-MM-DD') AS "from", to_char(end_date, 'YYYY-MM-DD') AS "to" FROM clinic_staff_leave
+      WHERE clinic_user_id = $1 AND kind = 'leave' AND status IN ('approved', 'pending') AND end_date >= $2::date ORDER BY start_date LIMIT 3`, [user.id, today])).rows];
+  const confirm = notices.filter((x) => x.needsMe).length;
+  const todo = [
+    [confirm, confirm === 1 ? 'announcement to confirm' : 'announcements to confirm', 'notices'], [n.performance, n.performance === 1 ? 'review waits for you' : 'reviews wait for you', 'performance'],
+    [n.shifts, n.shifts === 1 ? 'colleague asks to swap a shift' : 'colleagues ask to swap a shift', 'shifts'], [n.interviews, n.interviews === 1 ? 'interview to hold' : 'interviews to hold', 'interviews'],
+    [n.details, n.details === 1 ? 'onboarding step to do' : 'onboarding steps to do', 'details'],
+  ].filter(([k]) => k).map(([k, text, tab]) => ({ n: k, text, tab }));
+  return { today, todo, next, balances, leave, slip: slips[0] ?? null, notices: notices.filter((x) => x.mine).slice(0, 3).map(({ id, kind, title, at, fresh }) => ({ id, kind, title, at, fresh })), holidays: holidays.slice(0, 3) };
 }
 
 /** Alerts for the top bar (leave has its own). */

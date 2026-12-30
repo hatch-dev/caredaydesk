@@ -14,7 +14,7 @@ import {
 
 const options = async (clinic) => ({ departments: await departmentsOf(clinic), types: optionsOf(TYPES), statuses: optionsOf(EMPLOYMENT) });
 
-/** GET /hr/people?q=&department=&type=&show=left */
+/** GET /hr/people?q=&department=&type=&status=&show=left */
 export async function listPeople(ctx, q = {}) {
   hrFor(ctx, 'hr.people', 'employee records');
   const { clinic, user } = ctx;
@@ -24,7 +24,8 @@ export async function listPeople(ctx, q = {}) {
   const rows = all.filter((p) => (p.status === 'disabled') === left)
     .filter((p) => !text || [p.name, p.employee_no, p.email, p.job_title, p.mobile].some((x) => x?.toLowerCase().includes(text)))
     .filter((p) => !q.department || (q.department === 'none' ? !p.department_id : p.department_id === q.department))
-    .filter((p) => !q.type || p.employment_type === q.type);
+    .filter((p) => !q.type || p.employment_type === q.type)
+    .filter((p) => !q.status || (q.status === 'invited' ? p.status === 'invited' : p.status === 'active' && p.employment_status === q.status));
   return {
     rows: rows.map(personJson), counts: { here: all.filter((p) => p.status !== 'disabled').length, left: all.filter((p) => p.status === 'disabled').length },
     ...(await options(clinic)), canManage: manages(user),

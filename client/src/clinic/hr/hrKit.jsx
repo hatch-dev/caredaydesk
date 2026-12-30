@@ -1,6 +1,7 @@
 // Shared pieces of the HR pages: a form's fields, its dialog, day ranges, tabs, and what a page shows without permission.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, MessagePage, Modal } from '../../components/ui.jsx';
 import { useClinic } from '../session.jsx';
 import { granted, useClinicMeta } from '../ClinicLayout.jsx';
@@ -15,6 +16,43 @@ export const DayLeaf = ({ day }) => {
 };
 export const nameOptions = (list) => list.map((x) => [x.id ?? x.key, x.name ?? x.label]);
 export const STATUS_TONE = { active: 'ok', invited: 'info', disabled: 'muted' };
+
+/** The tabs of a page. Each is [key, label, icon, count?]. On a phone they scroll sideways: the open one stays in view. */
+export function Tabs({ label, items, value, onChange }) {
+  const bar = useRef(null);
+  useEffect(() => {
+    const on = bar.current.querySelector('.on');
+    if (on) bar.current.scrollLeft = on.offsetLeft - (bar.current.clientWidth - on.offsetWidth) / 2;
+  }, [value, items.length]);
+  return (
+    <div ref={bar} className="hr-tabs" role="group" aria-label={label}>
+      {items.map(([k, text, icon, n]) => (
+        <button key={k} type="button" className={k === value ? 'on' : ''} aria-pressed={k === value} onClick={() => onChange(k)}>
+          <Icon name={icon} size={16} />{text}{n > 0 && <span className="seg-count">{n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+/** Bars of one measure. Each row: { key, name, n, text, to? }; the value stands beside its bar. */
+export function Bars({ rows }) {
+  const most = Math.max(...rows.map((r) => r.n), 1);
+  return (
+    <ul className="hr-bars">
+      {rows.map((r) => <li key={r.key ?? r.name}>{r.to ? <Link to={r.to}>{r.name}</Link> : <span>{r.name}</span>}<span className="hr-bar" aria-hidden="true"><span style={{ width: `${(Math.max(r.n, 0) / most) * 100}%` }} /></span><span className="hr-bar-n">{r.text}</span></li>)}
+    </ul>
+  );
+}
+/** How long someone has worked here: "2 years 4 months". */
+export function sinceText(from, today) {
+  if (!from || from > today) return '';
+  const [y, m, d] = from.split('-').map(Number);
+  const [Y, M, D] = today.split('-').map(Number);
+  const months = (Y - y) * 12 + M - m - (D < d ? 1 : 0);
+  if (months < 1) return 'less than a month';
+  const part = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+  return [part(Math.floor(months / 12), 'year'), part(months % 12, 'month')].filter(Boolean).join(' ');
+}
 
 /** A form's values, and its fields with their label and the server's error beside each. */
 export function useFields(initial, act) {

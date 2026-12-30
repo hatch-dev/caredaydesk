@@ -5,10 +5,15 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { csvCell } from '../../format.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { HR_KEYS, useClinicMeta } from '../ClinicLayout.jsx';
-import { Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
+import { CardHead, Empty, ListTable, Seg, Tiles, Toolbar } from '../pageKit.jsx';
 import { fmtMinutes } from '../WeekEditor.jsx';
 import { PageHead, rangeOf, shortDay, useFilter, useMoney } from '../ops/opsKit.jsx';
-import { HrGate, saveCsv } from './hrKit.jsx';
+import { Bars, HrGate, saveCsv } from './hrKit.jsx';
+
+// The figures above each report, and the one shown by department.
+const LOOK = { present: ['check', 'teal'], late: ['clock', 'amber'], absent: ['alert', 'violet'], overtimeMinutes: ['activity', 'blue'], days: ['sunrise', 'violet'], waiting: ['clock', 'amber'], gross: ['plus', 'blue'], less: ['refund', 'amber'], net: ['cash', 'teal'] };
+const FIGURES = { attendance: ['present', 'late', 'absent', 'overtimeMinutes'], leave: ['days', 'waiting'], payroll: ['net', 'gross', 'less'] };
+const CHART = { employees: ['people', 'Employees by department'], attendance: ['absent', 'Days absent by department'], leave: ['days', 'Days of leave by department'], payroll: ['net', 'Net pay by department'] };
 
 export default function HrReports() {
   return <HrGate need={HR_KEYS}><Report /></HrGate>;
@@ -33,6 +38,12 @@ function Report() {
   const cols = people ? r.cols : r.sums;
   const numeric = (c) => ['number', 'minutes', 'money'].includes(c.type);
   const period = r.period ? `${shortDay(r.from)} to ${shortDay(r.to)}` : shortDay(r.today);
+  const [measure, chartTitle] = CHART[r.kind];
+  const has = (word) => r.rows.filter((x) => !x.gone && x.status === word).length;
+  const tiles = r.kind === 'employees' ? [
+    { label: 'Working here', value: r.totals.people, icon: 'users' }, { label: 'On probation', value: has('On probation'), icon: 'clock', tone: 'amber' },
+    { label: 'Joined this year', value: r.rows.filter((x) => x.joined?.slice(0, 4) === r.today.slice(0, 4)).length, icon: 'plus', tone: 'teal' }, { label: 'Serving notice', value: has('Serving notice'), icon: 'transfer', tone: 'violet' },
+  ] : FIGURES[r.kind].flatMap((k) => { const c = r.cols.find((x) => x.key === k); return c ? [{ label: c.label, value: show(c, r.totals[k]) || 0, icon: LOOK[k][0], tone: LOOK[k][1] }] : []; });
   const take = async (as) => {
     setFailure(null);
     try {
@@ -64,9 +75,15 @@ function Report() {
           </span>
         )}
       </Toolbar>
+      {r.rows.length > 0 && <Tiles className="hr-tiles" items={tiles} />}
+      {r.groups.length > 1 && r.groups.some((g) => g[measure] > 0) && (
+        <section className="card desk-card mb-16" aria-labelledby="rp-chart"><CardHead id="rp-chart" icon="chart" tone="teal" title={chartTitle} />
+          <Bars rows={[...r.groups].sort((a, b) => b[measure] - a[measure]).map((g) => ({ name: g.name, n: g[measure], text: r.kind === 'payroll' ? money(g[measure]) : g[measure] }))} />
+        </section>
+      )}
       <section className="card pk-list" aria-label={label}>
         {r.rows.length === 0 ? <Empty icon="chart">Nothing in this period.</Empty> : (
-          <ListTable className="at-table">
+          <ListTable className="at-table hr-short">
             <thead><tr><th>{people ? 'Name' : 'Department'}</th>{people ? <th>Department</th> : <th className="num">People</th>}{cols.map((c) => <th key={c.key} className={numeric(c) ? 'num' : ''}>{c.label}</th>)}</tr></thead>
             <tbody>
               {people ? r.rows.map((x) => <tr key={x.id}><td><b>{x.name}</b><span className="muted small block">{x.job}</span></td><td>{x.department}</td>{cols.map((c) => <td key={c.key} className={numeric(c) ? 'num' : ''}>{show(c, x[c.key])}</td>)}</tr>)

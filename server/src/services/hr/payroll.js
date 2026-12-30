@@ -44,11 +44,11 @@ export async function payrollPage(ctx) {
   const { clinic, user } = ctx;
   const month = clinicToday(clinic).slice(0, 7);
   const [people, salaries, runs] = [await employees(clinic), await query(`${SALARY} WHERE s.clinic_id = $1 ORDER BY s.effective_from DESC`, [clinic.id]), await query(
-    `SELECT r.*, to_char(r.month, 'YYYY-MM') AS ym, to_char(r.paid_on, 'YYYY-MM-DD') AS paid, count(p.id)::int AS people, coalesce(sum(p.net), 0) AS net
+    `SELECT r.*, to_char(r.month, 'YYYY-MM') AS ym, to_char(r.paid_on, 'YYYY-MM-DD') AS paid, count(p.id)::int AS people, coalesce(sum(p.gross), 0) AS gross, coalesce(sum(p.deductions), 0) AS less, coalesce(sum(p.net), 0) AS net
        FROM hr_pay_runs r LEFT JOIN hr_payslips p ON p.run_id = r.id WHERE r.clinic_id = $1 GROUP BY r.id ORDER BY r.month DESC LIMIT 60`, [clinic.id])];
   return {
     month,
-    runs: runs.rows.map((r) => ({ id: r.id, month: r.ym, name: monthName(r.ym), status: r.status, statusLabel: RUN[r.status], people: r.people, net: Number(r.net), paidOn: r.paid })),
+    runs: runs.rows.map((r) => ({ id: r.id, month: r.ym, name: monthName(r.ym), status: r.status, statusLabel: RUN[r.status], people: r.people, gross: Number(r.gross), less: Number(r.less), net: Number(r.net), paidOn: r.paid })),
     people: people.map((p) => {
       const mine = salaries.rows.filter((s) => s.clinic_user_id === p.id);
       const now = mine.find((s) => s.month <= month) ?? null;
@@ -220,17 +220,34 @@ export async function runDetail(ctx, id) {
   const r = await loadRun({ query }, clinic, id);
   const { rows } = await query(`SELECT p.*, coalesce(u.display_name, u.name) AS name, u.role FROM hr_payslips p JOIN clinic_users u ON u.id = p.clinic_user_id WHERE p.run_id = $1 ORDER BY lower(coalesce(u.display_name, u.name))`, [r.id]);
   const total = (k) => r2(rows.reduce((n, p) => n + Number(p[k]), 0));
+  // Who can't be paid by bank yet: asked for before the money goes out.
+  const banks = r.status === 'paid' ? new Map() : new Map((await employees(clinic, { left: true })).map((p) => [p.id, !!bankOf(p).accountNo]));
   const ownerOr = user.role === 'owner' || r.prepared_by !== user.id;
   return {
     id: r.id, month: r.ym, name: monthName(r.ym), status: r.status, statusLabel: RUN[r.status], preparedBy: r.preparer, approvedBy: r.approver, approvedAt: r.approved_at, paidOn: r.paid, note: r.note, expense: r.expense,
     over: lastDayOf(r.ym) < clinicToday(clinic), today: clinicToday(clinic), attendance: attendanceOn(clinic), expenses: moduleOn(clinic, 'expenses'),
     slips: rows.map((p) => ({ ...slipJson(p), name: p.name, canEdit: r.status === 'draft' && mayPay(user, { id: p.clinic_user_id, role: p.role }) })),
-    totals: { gross: total('gross'), deductions: total('deductions'), net: total('net') },
+    totals: { gross: total('gross'), deductions: total('deductions'), net: total('net') }, noBank: rows.filter((p) => banks.get(p.clinic_user_id) === false).map((p) => ({ id: p.clinic_user_id, name: p.name })),
     without: r.status === 'draft' ? (await workOut(clinic, r.ym, new Map(), { query })).without : [],
-    can: { change: r.status === 'draft', submit: r.status === 'draft' && user.role !== 'owner', approve: (r.status === 'submitted' && ownerOr) || (r.status === 'draft' && user.role === 'owner'), sendBack: r.status === 'submitted', pay: r.status === 'approved' },
+    can: { change: r.status === 'draft', submit: r.status === 'draft' && user.role !== 'owner', approve: (r.status === 'submitted' && ownerOr) || (r.status === 'draft' && user.role === 'owner'), sendBack: r.status === 'submitted', pay: r.status === 'approved', bankList: ['approved', 'paid'].includes(r.status) },
   };
 }
 const slipJson = (p) => ({ id: p.id, personId: p.clinic_user_id, ...p.figures, extras: p.extras, overtimeSet: p.overtime_set, gross: Number(p.gross), less: Number(p.deductions), net: Number(p.net) });
+
+/** The list to pay from: each person's bank account and net pay, once the month is approved. Taking it is in the audit log. */
+export async function bankList(ctx, id) {
+  needPayroll(ctx);
+  const { clinic } = ctx;
+  const r = await loadRun({ query }, clinic, id);
+  if (!['approved', 'paid'].includes(r.status)) throw wrong('Approve the payroll first.');
+  const people = new Map((await employees(clinic, { left: true })).map((p) => [p.id, p]));
+  const { rows } = await query('SELECT clinic_user_id AS id, net FROM hr_payslips WHERE run_id = $1', [r.id]);
+  await log({ query }, ctx, 'bank_list', null, { month: monthName(r.ym) });
+  return {
+    month: r.ym,
+    rows: rows.map((x) => { const p = people.get(x.id); const b = bankOf(p); return { name: p.name, employeeNo: p.employee_no, bank: b.bankName ?? '', account: b.accountNo ?? '', accountName: b.accountName || p.name, code: b.bankCode ?? '', net: Number(x.net) }; }).sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
 
 /** Works the draft out again: someone's salary, leave or attendance changed since. */
 export async function refreshRun(ctx, id) {
@@ -351,10 +368,10 @@ export async function deleteRun(ctx, id) {
 
 // ---------------------------------------------------------------- payslips
 const SLIPS = `SELECT p.*, r.status, to_char(r.month, 'YYYY-MM') AS ym, to_char(r.paid_on, 'YYYY-MM-DD') AS paid FROM hr_payslips p JOIN hr_pay_runs r ON r.id = p.run_id`;
-/** The person's own, once approved. */
-export async function mySlips(ctx) {
-  hrFor(ctx);
-  const { rows } = await query(`${SLIPS} WHERE p.clinic_user_id = $1 AND r.status IN ('approved', 'paid') ORDER BY r.month DESC LIMIT 120`, [ctx.user.id]);
+/** The person's own, once approved; or someone else's (`id`), for payroll. */
+export async function mySlips(ctx, id = ctx.user.id) {
+  if (id === ctx.user.id) hrFor(ctx); else { needPayroll(ctx); await employee(ctx.clinic, id); }
+  const { rows } = await query(`${SLIPS} WHERE p.clinic_user_id = $1 AND r.status IN ('approved', 'paid') ORDER BY r.month DESC LIMIT 120`, [id]);
   return { slips: rows.map((p) => ({ id: p.id, month: p.ym, name: monthName(p.ym), gross: Number(p.gross), less: Number(p.deductions), net: Number(p.net), paidOn: p.paid })) };
 }
 export async function openSlip(ctx, id) {
@@ -364,6 +381,11 @@ export async function openSlip(ctx, id) {
   if (!p || !(can(ctx.user, 'hr.payroll') || (own && ['approved', 'paid'].includes(p.status)))) throw missing('payslip');
   const c = ctx.clinic;
   return { ...slipJson(p), month: p.ym, monthName: monthName(p.ym), status: p.status, statusLabel: RUN[p.status], paidOn: p.paid, runId: can(ctx.user, 'hr.payroll') ? p.run_id : null, clinic: { name: c.display_name, address: [c.address_line, c.city, c.postal_code].filter(Boolean).join(', ') } };
+}
+/** The newest month, for the overview. */
+export async function lastRun(clinic) {
+  const { rows: [r] } = await query(`SELECT r.id, to_char(r.month, 'YYYY-MM') AS ym, r.status, coalesce(sum(p.net), 0) AS net FROM hr_pay_runs r LEFT JOIN hr_payslips p ON p.run_id = r.id WHERE r.clinic_id = $1 GROUP BY r.id ORDER BY r.month DESC LIMIT 1`, [clinic.id]);
+  return r ? { id: r.id, name: monthName(r.ym), status: r.status, statusLabel: RUN[r.status], net: Number(r.net) } : null;
 }
 export const payrollWaiting = async (clinic, user) => (can(user, 'hr.payroll')
   ? (await query(`SELECT id, to_char(month, 'YYYY-MM') AS ym FROM hr_pay_runs WHERE clinic_id = $1 AND status = 'submitted' AND ($2 OR prepared_by IS DISTINCT FROM $3) ORDER BY month`, [clinic.id, user.role === 'owner', user.id])).rows.map((r) => ({ id: r.id, name: monthName(r.ym) })) : []);

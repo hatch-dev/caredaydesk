@@ -51,6 +51,15 @@ export async function planOf(ctx, q = {}, mine = false) {
   };
 }
 
+/** The person's own next days: when they work, or why not. */
+export async function myNextDays({ clinic, user }, count) {
+  const today = clinicToday(clinic);
+  const days = Array.from({ length: count }, (_, i) => addDays(today, i));
+  const [p, cal] = [(await workers(clinic)).find((x) => x.id === user.id), await loadCalendar(clinic, today, days.at(-1))];
+  if (!p) return [];
+  return days.map((date) => { const e = expectedOn(cal, p, date); return { date, kind: e.kind, sessions: e.expected, holiday: e.kind === 'holiday' ? cal.holidays.get(date)?.name : null }; });
+}
+
 /** Saves the days changed on the schedule, all together, and tells each person once. `set`: a shift's id, "off", or "usual". */
 export async function savePlan(ctx, body) {
   hrFor(ctx, 'hr.shifts', 'planning shifts');

@@ -27,7 +27,7 @@ export async function noticesPage(ctx) {
   return {
     notices: rows.map((n) => ({
       id: n.id, kind: n.kind, kindLabel: KINDS[n.kind], title: n.title, body: n.body, confirm: n.confirm, file: n.file, at: n.at, by: n.by, to: [n.role, n.department].filter(Boolean).join(', ') || 'Everyone',
-      fresh: n.mine && !n.read_at && n.created_by !== user.id, confirmedAt: n.confirmed_at, needsMe: n.mine && n.confirm && !n.confirmed_at, audience: n.audience, seen: n.seen,
+      mine: n.mine, fresh: n.mine && !n.read_at && n.created_by !== user.id, confirmedAt: n.confirmed_at, needsMe: n.mine && n.confirm && !n.confirmed_at, audience: n.audience, seen: n.seen,
     })),
     holidays, canPost: posts, ...(posts ? { kinds: optionsOf(KINDS), roles: (await roleOptions(clinic.id, user)).map((r) => ({ key: r.key, label: r.label })), departments: await departmentsOf(clinic) } : {}),
   };

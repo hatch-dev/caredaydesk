@@ -48,14 +48,14 @@ export function Seg({ label, options, value, onChange }) {
   );
 }
 
-/** Count tiles. Each is { label, value, sub, icon, tone }; a tile is a labelled region so it can be found by name. */
+/** Count tiles. Each is { label, value, sub, icon, tone, to? }; a tile is a labelled region so it can be found by name. With `to` the whole tile opens that page. */
 export function Tiles({ items, className = '' }) {
   return (
     <div className={`pk-tiles ${className}`}>
-      {items.map(({ label, value, sub, icon, tone = 'blue' }) => (
-        <section key={label} className="pk-tile" aria-label={label}>
+      {items.map(({ label, value, sub, icon, tone = 'blue', to }) => (
+        <section key={label} className={`pk-tile${to ? ' opens' : ''}`} aria-label={label}>
           <span className="pk-tile-top">
-            <span className="pk-tile-label">{label}</span>
+            {to ? <Link className="pk-tile-label" to={to}>{label}</Link> : <span className="pk-tile-label">{label}</span>}
             {icon && <span className={`side-ic ${tone}`} aria-hidden="true"><Icon name={icon} size={15} /></span>}
           </span>
           <strong className="pk-tile-value">{value}</strong>
@@ -78,11 +78,14 @@ export function CardHead({ id, icon, tone = 'blue', title, children, level = 2 }
   );
 }
 
-/** A patient (or person) with their initials; the name links when `to` is given. */
-export function Person({ name, to, sub, tone = '', children }) {
+/** A patient (or person) with their photo or initials; the name links when `to` is given. */
+export const Avatar = ({ name, photo, className = '' }) => (photo
+  ? <img className={`pk-avatar ${className}`} src={photo} alt="" />
+  : <span className={`pk-avatar ${className}`} aria-hidden="true">{initialsOf(name)}</span>);
+export function Person({ name, photo, to, sub, tone = '', children }) {
   return (
     <div className="pk-person">
-      <span className={`pk-avatar ${tone}`} aria-hidden="true">{initialsOf(name)}</span>
+      <Avatar name={name} photo={photo} className={tone} />
       <div className="pk-person-text">
         {to ? <Link className="pk-person-name" to={to}>{name}</Link> : <span className="pk-person-name">{name}</span>}
         {sub && <span className="pk-person-sub">{sub}</span>}

@@ -5,11 +5,12 @@ import { Link, useParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { Checkbox, ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import { CardHead, Empty, ListTable, Person, SearchBox, Seg, Toolbar } from '../pageKit.jsx';
+import { Avatar, CardHead, Empty, ListTable, Person, SearchBox, Seg, Toolbar } from '../pageKit.jsx';
 import { Facts, PageHead, Said, plural, shortDay, useAct, useFileUrl, useFilter, useWhen } from '../ops/opsKit.jsx';
 import { useSearch } from '../ops/LabOrders.jsx';
-import { Confirm, FormModal, HrGate, STATUS_TONE, nameOptions, useFields } from './hrKit.jsx';
-import { SalaryCard } from './Payroll.jsx';
+import { Confirm, FormModal, HrGate, STATUS_TONE, Tabs, nameOptions, sinceText, useFields } from './hrKit.jsx';
+import { PaySlips, SalaryCard } from './Payroll.jsx';
+import { PersonPerformance } from './Performance.jsx';
 import { Balances } from './Leave.jsx';
 
 const toneOf = (p) => (p.status === 'active' && p.statusLabel !== 'Confirmed' ? 'warn' : STATUS_TONE[p.status]);
@@ -79,8 +80,9 @@ function List() {
   const [show, setShow] = useFilter('show', 'here');
   const [department, setDepartment] = useFilter('department', '');
   const [type, setType] = useFilter('type', '');
+  const [status, setStatus] = useFilter('status', '');
   const { text, setText, q } = useSearch();
-  const { data, error, reload } = useClinicData(`/hr/people?${new URLSearchParams({ show, department, type, q })}`);
+  const { data, error, reload } = useClinicData(`/hr/people?${new URLSearchParams({ show, department, type, status, q })}`);
   const [dialog, setDialog] = useState(null);
   const act = useAct();
   if (error && !data) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
@@ -95,21 +97,22 @@ function List() {
         {(user.canManageStaff || data.canManage) && <Link to={to('staff/invite')} className="btn primary"><Icon name="plus" size={15} /> Add employee</Link>}
       </PageHead>
       <Said act={act} />
-      <Toolbar>
+      <Toolbar className="hr-people-bar">
         <Seg label="Show" options={[['here', 'Working here', data.counts.here], ['left', 'Left', data.counts.left]]} value={show} onChange={setShow} />
         <select className="input op-sel" aria-label="Department" value={department} onChange={(e) => setDepartment(e.target.value)}><option value="">All departments</option>{data.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}<option value="none">No department</option></select>
-        <select className="input op-sel" aria-label="Employment" value={type} onChange={(e) => setType(e.target.value)}><option value="">Any employment</option>{data.types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>
+        <select className="input op-sel" aria-label="Employment" value={type} onChange={(e) => setType(e.target.value)}><option value="">Any type</option>{data.types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>
+        {show !== 'left' && <select className="input op-sel" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option>{[...data.statuses, { key: 'invited', label: 'Invited' }].map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
         <SearchBox label="Search employees" placeholder="Name, number, email or designation" value={text} onChange={setText} />
       </Toolbar>
       <section className="card pk-list" aria-label="Employees">
         {data.rows.length === 0 ? <Empty icon="users">Nobody matches.</Empty> : (
-          <ListTable>
-            <thead><tr><th>Name</th><th>Number</th><th>Department</th><th>Employment</th><th>Joined</th><th>Status</th></tr></thead>
+          <ListTable className="hr-short hr-people">
+            <thead><tr><th>Name</th><th>Number</th><th>Department</th><th>Reports to</th><th>Employment</th><th>Joined</th><th>Status</th></tr></thead>
             <tbody>
               {data.rows.map((p) => (
                 <tr key={p.id}>
-                  <td><Person name={p.name} to={to(`hr/people/${p.id}`)} sub={p.job || p.role} /></td>
-                  <td>{p.employeeNo}</td><td>{p.department}</td><td>{p.typeLabel}</td><td>{shortDay(p.joinedOn)}</td><td><span className={`badge ${toneOf(p)}`}>{p.statusLabel}</span></td>
+                  <td><Person name={p.name} photo={p.photoUrl} to={to(`hr/people/${p.id}`)} sub={p.job || p.role} /></td>
+                  <td>{p.employeeNo}</td><td>{p.department}</td><td>{p.reportsToName}</td><td>{p.typeLabel}</td><td>{shortDay(p.joinedOn)}</td><td><span className={`badge ${toneOf(p)}`}>{p.statusLabel}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -232,11 +235,12 @@ function Onboarding({ data, act, onDone }) {
   );
 }
 
-/** One record, for HR (`id`) or the person themselves. */
+/** One record, for HR (`id`) or the person themselves. HR's has a tab for each part; the person's own fits on one page. */
 function Record({ id = null }) {
   const { to, user } = useClinic();
   const { data, error, reload } = useClinicData(id ? `/hr/people/${id}` : '/my-hr/details');
   const [dialog, setDialog] = useState(null);
+  const [wanted, setTab] = useFilter('tab', 'details');
   const act = useAct();
   if (error) return <div className={id ? 'page' : ''}><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
@@ -245,51 +249,92 @@ function Record({ id = null }) {
   const done = async (m) => { setDialog(null); await reload({ background: true }); if (m) act.setNotice(m); };
   const canEdit = own || data.can.edit;
   const b = data.bank;
-  const body = (
+  const edit = (mine) => canEdit && own === mine && <button type="button" className="btn sm ml-auto" onClick={() => setDialog({ kind: 'edit' })}>Edit</button>;
+  const work = (
+    <section className="card desk-card" aria-labelledby="det-title">
+      <CardHead id="det-title" icon="badge" title="Employment">{edit(false)}</CardHead>
+      <Facts rows={[
+        ['Number', p.employeeNo], ['Designation', p.job || p.role], ['Role', p.job && p.role], ['Department', p.department], ['Employment', p.typeLabel],
+        ['Status', <span key="s" className={`badge ${toneOf(p)}`}>{p.statusLabel}</span>], ['Probation ends', shortDay(p.probationEnds)], ['Last day', shortDay(p.lastDay)], ['Joined', shortDay(p.joinedOn)], ['Reports to', p.reportsToName],
+      ]} />
+    </section>
+  );
+  const contact = (
+    <section className="card desk-card" aria-labelledby="con-title">
+      <CardHead id="con-title" icon="user" tone="teal" title="Personal and contact">{edit(true)}</CardHead>
+      <Facts rows={[
+        ['Email', p.email], ['Mobile', p.mobile], ['Birth date', shortDay(p.birthDate)], ['Address', p.address], ['Emergency', p.emergencyName || p.emergencyPhone ? [p.emergencyName || p.emergencyPhone, p.emergencyName && p.emergencyPhone] : null],
+      ]} />
+    </section>
+  );
+  const bank = b && (
+    <section className="card desk-card" aria-labelledby="bank-title">
+      <CardHead id="bank-title" icon="building" tone="violet" title="Bank and tax">{data.can.bank && !own && <button type="button" className="btn sm ml-auto" onClick={() => setDialog({ kind: 'bank' })}>Edit</button>}</CardHead>
+      {Object.values(b).some(Boolean) ? <Facts rows={[['Bank', b.bankName], ['Account', b.accountNo && [b.accountNo, b.accountName]], ['Bank code', b.bankCode], ['Tax number', b.taxNo]]} /> : <p className="muted">Not added yet.</p>}
+      {own && !data.can.bank && <p className="muted small mt-8">Payroll changes these for you.</p>}
+    </section>
+  );
+  const dialogs = (
     <>
-      <Said act={act} />
-      <div className="hr-cols">
-        <div className="hr-stack">
-          <section className="card desk-card" aria-labelledby="det-title">
-            <CardHead id="det-title" icon="badge" title="Details">{canEdit && <button type="button" className="btn sm ml-auto" onClick={() => setDialog({ kind: 'edit' })}>Edit</button>}</CardHead>
-            <Facts rows={[
-              ['Number', p.employeeNo], ['Designation', p.job || p.role], ['Role', p.job && p.role], ['Department', p.department], ['Employment', p.typeLabel],
-              ['Status', <span key="s" className={`badge ${toneOf(p)}`}>{p.statusLabel}</span>], ['Probation ends', shortDay(p.probationEnds)], ['Last day', shortDay(p.lastDay)], ['Joined', shortDay(p.joinedOn)], ['Reports to', p.reportsToName],
-              ['Email', p.email], ['Mobile', p.mobile], ['Birth date', shortDay(p.birthDate)], ['Address', p.address], ['Emergency', p.emergencyName || p.emergencyPhone ? [p.emergencyName || p.emergencyPhone, p.emergencyName && p.emergencyPhone] : null],
-            ]} />
-          </section>
-          {b && (
-            <section className="card desk-card" aria-labelledby="bank-title">
-              <CardHead id="bank-title" icon="building" tone="violet" title="Bank and tax">{data.can.bank && !own && <button type="button" className="btn sm ml-auto" onClick={() => setDialog({ kind: 'bank' })}>Edit</button>}</CardHead>
-              {Object.values(b).some(Boolean) ? <Facts rows={[['Bank', b.bankName], ['Account', b.accountNo && [b.accountNo, b.accountName]], ['Bank code', b.bankCode], ['Tax number', b.taxNo]]} /> : <p className="muted">Not added yet.</p>}
-              {own && !data.can.bank && <p className="muted small mt-8">Payroll changes these for you.</p>}
-            </section>
-          )}
-        </div>
-        <div className="hr-stack">
-          <Onboarding data={data} act={act} onDone={done} />
-          <Documents data={data} setDialog={setDialog} />
-          {!own && data.balances && <section className="card desk-card" aria-labelledby="lv-title"><CardHead id="lv-title" icon="calendar" title="Leave this year"><Link className="btn sm ml-auto" to={to(`hr/leave?show=list&person=${p.id}`)}>All leave</Link></CardHead><Balances list={data.balances} /></section>}
-          {!own && data.can.salary && <SalaryCard id={p.id} />}
-        </div>
-      </div>
       {dialog?.kind === 'edit' && <EditDialog data={data} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'bank' && <BankDialog data={data} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'document' && <DocumentDialog person={p} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'remove' && <Confirm title={`Remove ${dialog.doc.name}?`} text="The file is deleted." button="Remove" act={act} onClose={() => setDialog(null)} onYes={async () => { if (await act.run('del', `/hr/documents/${dialog.doc.id}`, undefined, { method: 'DELETE' })) done('Document removed.'); }} />}
     </>
   );
-  if (own) return body;
+  if (own) {
+    return (
+      <>
+        <Said act={act} />
+        <div className="hr-cols">
+          <div className="hr-stack">{contact}{work}{bank}</div>
+          <div className="hr-stack"><Onboarding data={data} act={act} onDone={done} /><Documents data={data} setDialog={setDialog} /></div>
+        </div>
+        {dialogs}
+      </>
+    );
+  }
   const seesDays = data.attendance && ['view', 'manage'].includes(user.permissions?.['attendance.staff']);
+  const left = data.onboarding.filter((s) => !s.doneAt).length;
+  const tabs = [
+    ['details', 'Details', 'badge'], user.permissions?.['hr.people'] && ['documents', 'Documents', 'file', left], data.balances && ['leave', 'Leave', 'sunrise'],
+    data.can.salary && ['pay', 'Pay', 'cash'], data.can.reviews && ['performance', 'Performance', 'activity'],
+  ].filter(Boolean);
+  const tab = tabs.some(([k]) => k === wanted) ? wanted : 'details';
   return (
     <div className="page desk-page pk-page">
-      <PageHead title={p.name} sub={[p.job || p.role, p.department].filter(Boolean).join(' · ')} back={['Employees', 'hr/people']}>
-        {seesDays && <Link className="btn" to={to(`attendance?tab=calendar&person=${p.id}`)}>Attendance</Link>}
-        {data.can.reviews && <Link className="btn" to={to(`hr/performance?person=${p.id}`)}>Performance</Link>}
-        {data.can.hours && <Link className="btn" to={to(`staff/${p.id}/hours`)}>Working hours</Link>}
-        {data.can.account && <Link className="btn" to={to(`staff/${p.id}`)}>Account and access</Link>}
-      </PageHead>
-      {body}
+      <nav className="breadcrumbs" aria-label="Breadcrumb">
+        <span className="crumb"><Link to={to('hr/people')}>Employees</Link></span>
+        <span className="crumb"><span aria-hidden="true">/</span><span aria-current="page">{p.name}</span></span>
+      </nav>
+      <header className="card hr-hero">
+        <div className="page-head">
+          <Avatar name={p.name} photo={p.photoUrl} className="big" />
+          <div>
+            <h1>{p.name} <span className={`badge ${toneOf(p)}`}>{p.statusLabel}</span></h1>
+            <p className="sub">{[p.job || p.role, p.department].filter(Boolean).join(' · ')}</p>
+          </div>
+          <div className="head-actions no-print">
+            {seesDays && <Link className="btn" to={to(`attendance?tab=calendar&person=${p.id}`)}>Attendance</Link>}
+            {data.can.hours && <Link className="btn" to={to(`staff/${p.id}/hours`)}>Working hours</Link>}
+            {data.can.account && <Link className="btn" to={to(`staff/${p.id}`)}>Account and access</Link>}
+          </div>
+        </div>
+        <dl className="hr-hero-facts">
+          {[
+            ['Employee number', p.employeeNo], ['Employment', p.typeLabel], p.joinedOn && ['Joined', shortDay(p.joinedOn), sinceText(p.joinedOn, p.lastDay && p.lastDay < data.today ? p.lastDay : data.today)], p.reportsToName && ['Reports to', p.reportsToName],
+            p.mobile ? ['Mobile', <a key="m" href={`tel:${p.mobile.replace(/[^+0-9]/g, '')}`}>{p.mobile}</a>] : p.email && ['Email', <a key="e" href={`mailto:${p.email}`}>{p.email}</a>],
+          ].filter(Boolean).map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v}{more && <span className="muted small block">{more}</span>}</dd></div>)}
+        </dl>
+      </header>
+      <Tabs label="Record" items={tabs} value={tab} onChange={(k) => { act.setNotice(null); setTab(k); }} />
+      <Said act={act} />
+      {tab === 'details' && <div className="hr-cols">{work}{contact}</div>}
+      {tab === 'documents' && <div className="hr-cols"><Documents data={data} setDialog={setDialog} /><Onboarding data={data} act={act} onDone={done} /></div>}
+      {tab === 'leave' && <section className="card desk-card" aria-labelledby="lv-title"><CardHead id="lv-title" icon="calendar" title="Leave this year"><Link className="btn sm ml-auto" to={to(`hr/leave?show=list&person=${p.id}`)}>All leave</Link></CardHead><Balances list={data.balances} /></section>}
+      {tab === 'pay' && <div className="hr-stack"><div className="hr-cols"><SalaryCard id={p.id} />{bank}</div><PaySlips id={p.id} /></div>}
+      {tab === 'performance' && <PersonPerformance id={p.id} />}
+      {dialogs}
     </div>
   );
 }

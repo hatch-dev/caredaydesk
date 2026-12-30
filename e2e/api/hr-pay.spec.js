@@ -66,7 +66,21 @@ test('approved by someone else, then fixed; each person opens only their own pay
   await c.ok('owner', 'POST', `/hr/payroll/${run}/send-back`, { note: 'Check the bonus' });
   expect((await c.get('hr', `/hr/payroll/${run}`))).toMatchObject({ status: 'draft', note: 'Check the bonus' });
   await c.ok('hr', 'POST', `/hr/payroll/${run}/submit`);
+  // The list to pay from comes after approval, for payroll only, and is in the audit log.
+  await c.ok('hr', 'PUT', `/hr/people/${c.ids.nurse}/bank`, { bankName: 'City Bank', accountNo: '000123456789', bankCode: 'CITY01' });
+  expect(await c.status('hr', 'POST', `/hr/payroll/${run}/bank-list`)).toBe(409);
+  expect((await c.get('hr', `/hr/payroll/${run}`)).noBank.map((p) => p.id)).not.toContain(c.ids.nurse);
   await c.ok('owner', 'POST', `/hr/payroll/${run}/approve`);
+  expect(await c.status('manager', 'POST', `/hr/payroll/${run}/bank-list`)).toBe(403);
+  const pay = await c.ok('hr', 'POST', `/hr/payroll/${run}/bank-list`);
+  expect(pay.rows.find((r) => r.name === 'QA nurse')).toMatchObject({ bank: 'City Bank', account: '000123456789', code: 'CITY01', net: expect.any(Number) });
+  const [entry] = await q(`SELECT meta::text AS meta FROM audit_log WHERE action = 'hr.bank_list' AND clinic_id = $1`, [c.clinicId]);
+  expect(entry.meta).not.toContain('000123456789');
+  expect((await c.get('hr', `/hr/people/${c.ids.nurse}/payslips`)).slips).toHaveLength(1);
+  for (const who of ['manager', 'lab']) expect(await c.status(who, 'GET', `/hr/people/${c.ids.nurse}/payslips`)).toBe(403);
+  expect((await c.get('nurse', '/my-hr/home')).slip).toMatchObject({ net: expect.any(Number), paidOn: null });
+  expect((await c.get('hr', '/hr')).payroll).toMatchObject({ status: 'approved' });
+  expect((await c.get('manager', '/hr')).payroll).toBeNull();
   const [mine] = (await c.get('nurse', '/my-hr/payslips')).slips;
   expect(await c.told('nurse')).toContainEqual(expect.stringMatching(/^Your payslip for .* is ready$/));
   expect(await c.get('nurse', `/hr/payslips/${mine.id}`)).toMatchObject({ net: mine.net, runId: null, clinic: { name: expect.any(String) } });

@@ -19,15 +19,18 @@ An employee is the same account as in Staff & roles. The HR portal adds an HR re
 
 ## The parts
 
-- **Employees.** Department, designation, joining date, employment type and status, who they report to, documents with an expiry date, and onboarding steps. *Add employee* sends the usual staff invite, so every employee needs an email address.
+- **Overview.** Who is in today, what waits for a decision, this month's payroll and people by department. Each figure opens its list.
+- **Employees.** Each person has one record, with tabs for details, documents, leave, pay and performance. It holds the department, designation, joining date, employment type and status, who they report to, documents with an expiry date, and onboarding steps. *Add employee* sends the usual staff invite, so every employee needs an email address.
 - **Attendance.** The existing Attendance pages. The report now also has overtime: time past the planned hours, from 30 minutes a day.
 - **Leave.** Staff ask on their HR page. The approver sees who else is off, the patients booked and the days left. Leave settings hold the types, the days a year, and whether a type is paid. Days left over don't move to the next year.
 - **Shifts.** A week for everyone. A planned shift replaces the person's usual hours that day, for attendance and for patient booking. Staff can ask for another shift, a day off or a swap; the colleague agrees to a swap first.
-- **Payroll.** A salary has basic pay, allowances, deductions and an overtime rate, from a chosen month. *Start payroll* works out a month from leave and attendance. It is then approved, and marked as paid, which can also add it to Expenses.
+- **Payroll.** A salary has basic pay, allowances, deductions and an overtime rate, from a chosen month. *Start payroll* works out a month from leave and attendance. It is then approved, and marked as paid, which can also add it to Expenses. Once approved, *Bank list* downloads each person's account and net pay as CSV. It needs the payroll permission, and each download is in the audit log.
 - **Performance.** Goals with progress, feedback, and reviews: the person's own words, the reviewer's ratings, then the person reads it.
-- **Recruitment.** Jobs, candidates with their CV, and interviews. *Hire* opens the staff invite, filled in.
+- **Recruitment.** Jobs, candidates with their CV, and interviews. Candidates are on a board by stage: drag a card, or choose the stage on it. *Hire* opens the staff invite, filled in.
 - **Announcements.** For everyone, a role or a department. A policy can ask each person to confirm they have read it. Clinic holidays show here too.
-- **HR reports.** Employees, attendance, leave and payroll, by person or by department, as CSV or PDF. Each export is in the audit log.
+- **HR reports.** Employees, attendance, leave and payroll, by person or by department, with the main figures and a chart above the list, as CSV or PDF. Each export is in the audit log.
+
+Everyone's own **HR** page opens on an overview: what they need to do, their next 7 days, leave left, the last payslip and announcements.
 
 ## Good to know
 

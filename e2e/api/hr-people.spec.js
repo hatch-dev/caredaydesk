@@ -16,7 +16,7 @@ const record = (over = {}) => ({ job: '', departmentId: '', employeeNo: 'EMP-1',
 test('each role reaches its own part of HR; everyone reaches HR; off, there is none', async () => {
   const pages = { '/hr/people': ['owner', 'hr', 'manager'], '/leave/history': ['owner', 'hr', 'manager'], '/hr/schedule': ['owner', 'hr', 'manager'], '/hr/payroll': ['owner', 'hr'], '/hr/performance': ['owner', 'hr', 'manager'], '/hr/jobs': ['owner', 'hr', 'manager'], '/hr': ['owner', 'hr', 'manager'] };
   for (const [path, may] of Object.entries(pages)) for (const who of ['owner', 'hr', 'manager', 'nurse', 'finance', 'staff']) expect(await c.status(who, 'GET', path), `${who} ${path}`).toBe(may.includes(who) ? 200 : 403);
-  for (const who of Object.keys(c.ids)) for (const path of ['/my-hr', '/my-hr/details', '/my-hr/shifts', '/my-hr/payslips', '/my-hr/performance', '/my-hr/interviews', '/hr/notices', '/leave']) expect(await c.status(who, 'GET', path), `${who} ${path}`).toBe(200);
+  for (const who of Object.keys(c.ids)) for (const path of ['/my-hr', '/my-hr/home', '/my-hr/details', '/my-hr/shifts', '/my-hr/payslips', '/my-hr/performance', '/my-hr/interviews', '/hr/notices', '/leave']) expect(await c.status(who, 'GET', path), `${who} ${path}`).toBe(200);
   // HR and other staff see no patients.
   for (const who of ['hr', 'staff']) expect(await c.status(who, 'GET', '/patients')).toBe(403);
   await c.ok('owner', 'PUT', '/modules', { hr: false });
@@ -44,6 +44,8 @@ test('employee records use the staff accounts: one record each, changed by HR, w
   expect((await c.get('nurse', '/my-hr/details')).person).toMatchObject({ address: '14 Lake Road', emergencyName: 'Asha', job: 'Senior nurse' });
   expect((await c.get('hr', '/hr/people?q=senior')).rows.map((r) => r.id)).toEqual([c.ids.nurse]);
   expect((await c.get('hr', `/hr/people?department=${dept}`)).rows).toHaveLength(1);
+  expect((await c.get('hr', '/hr/people?status=probation')).rows.map((r) => r.id)).toEqual([c.ids.nurse]);
+  expect((await c.get('nurse', '/my-hr/home')).next).toHaveLength(7);
 });
 
 test('bank details: payroll and the person only, encrypted, never changed by the person themselves', async () => {

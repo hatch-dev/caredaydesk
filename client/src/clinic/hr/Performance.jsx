@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { Checkbox, ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinicData } from '../session.jsx';
-import { CardHead, Empty, ListTable, Seg, Toolbar } from '../pageKit.jsx';
+import { CardHead, Empty, ListTable, Seg, Tiles, Toolbar } from '../pageKit.jsx';
 import { Facts, PageHead, Said, shortDay, useAct, useFilter, useWhen } from '../ops/opsKit.jsx';
 import { Confirm, FormModal, HrGate, nameOptions, useFields } from './hrKit.jsx';
 
@@ -115,7 +115,14 @@ function ProgressDialog({ goal, onClose, onDone }) {
 }
 
 // ---------------------------------------------------------------- the lists
-function Reviews({ rows, mine, onOpen }) {
+const Due = ({ day, late }) => <>{shortDay(day)}{late && <span className="badge danger ml-6">Overdue</span>}</>;
+const late = (x, today, open) => open && !!x.dueOn && x.dueOn < today;
+const lateReview = (r, today) => late(r, today, ['own', 'review'].includes(r.status));
+const lateGoal = (g, today) => late(g, today, g.status === 'open');
+const Meter = ({ of, text }) => <span className="pk-rate"><span className="plan-bar" aria-hidden="true"><span style={{ width: `${of}%` }} /></span>{text}</span>;
+
+/** `one`: all of one person, so their name isn't repeated. */
+function Reviews({ rows, mine, one, today, onOpen }) {
   if (!rows.length) return <Empty icon="clipboard">No reviews yet.</Empty>;
   return (
     <ListTable>
@@ -123,8 +130,8 @@ function Reviews({ rows, mine, onOpen }) {
       <tbody>
         {rows.map((r) => (
           <tr key={r.id}>
-            <td><button type="button" className="tk-title" onClick={() => onOpen(r)}>{mine && r.me ? 'My review' : r.person}</button><span className="muted small block">{r.period}</span></td>
-            <td>{r.reviewer}</td><td>{shortDay(r.dueOn)}</td><td>{r.score && `${r.score} of 5`}</td>
+            <td><button type="button" className="tk-title" onClick={() => onOpen(r)}>{one ? r.period : mine && r.me ? 'My review' : r.person}</button>{!one && <span className="muted small block">{r.period}</span>}</td>
+            <td>{r.reviewer}</td><td><Due day={r.dueOn} late={lateReview(r, today)} /></td><td>{r.score && <Meter of={r.score * 20} text={`${r.score} of 5`} />}</td>
             <td>{r.can.ownWords || r.can.review || r.can.close ? <button type="button" className="btn sm primary" onClick={() => onOpen(r)}>{r.can.close ? 'Read' : 'Write'}<span className="sr-only"> {r.me ? 'my review' : `${r.person}’s review`}</span></button> : <span className={`badge ${REVIEW_TONE[r.status]}`}>{r.statusLabel}</span>}</td>
           </tr>
         ))}
@@ -132,16 +139,16 @@ function Reviews({ rows, mine, onOpen }) {
     </ListTable>
   );
 }
-function Goals({ rows, mine, onEdit, onProgress }) {
+function Goals({ rows, mine, one, today, onEdit, onProgress }) {
   if (!rows.length) return <Empty icon="activity">No goals yet.</Empty>;
   return (
     <ListTable>
-      <thead><tr><th>Goal</th>{!mine && <th>Name</th>}<th>By</th><th>Progress</th><th><span className="sr-only">Change</span></th></tr></thead>
+      <thead><tr><th>Goal</th>{!one && <th>Name</th>}<th>By</th><th>Progress</th><th><span className="sr-only">Change</span></th></tr></thead>
       <tbody>
         {rows.map((g) => (
           <tr key={g.id}>
-            <td><b>{g.title}</b>{g.details && <span className="muted small block">{g.details}</span>}</td>{!mine && <td>{g.person}</td>}<td>{shortDay(g.dueOn)}</td>
-            <td>{g.status === 'open' ? <>{g.progress}%<span className="plan-bar" aria-hidden="true"><span style={{ width: `${g.progress}%` }} /></span></> : <span className={`badge ${g.status === 'done' ? 'ok' : 'muted'}`}>{g.status === 'done' ? 'Reached' : 'Dropped'}</span>}</td>
+            <td><b>{g.title}</b>{g.details && <span className="muted small block">{g.details}</span>}</td>{!one && <td>{g.person}</td>}<td><Due day={g.dueOn} late={lateGoal(g, today)} /></td>
+            <td>{g.status === 'open' ? <Meter of={g.progress} text={`${g.progress}%`} /> : <span className={`badge ${g.status === 'done' ? 'ok' : 'muted'}`}>{g.status === 'done' ? 'Reached' : 'Dropped'}</span>}</td>
             <td><span className="at-decide">{g.can.progress && <button type="button" className="btn sm" onClick={() => onProgress(g)} aria-label={`Update ${g.title}`}>Update</button>}{!mine && g.can.edit && <button type="button" className="btn sm" onClick={() => onEdit(g)} aria-label={`Edit ${g.title}`}>Edit</button>}</span></td>
           </tr>
         ))}
@@ -149,10 +156,10 @@ function Goals({ rows, mine, onEdit, onProgress }) {
     </ListTable>
   );
 }
-function Feedback({ rows, mine }) {
+function Feedback({ rows, one }) {
   const when = useWhen();
   if (!rows.length) return <Empty icon="message">No feedback yet.</Empty>;
-  return <ul className="hr-rows pad">{rows.map((f) => <li key={f.id}>{!mine && <b>{f.person}</b>}<p className="hr-text">{f.body}</p><span className="muted small">{f.from ?? 'Former staff'} · {when(f.at)}{f.hrOnly && ' · only for HR'}</span></li>)}</ul>;
+  return <ul className="hr-rows pad">{rows.map((f) => <li key={f.id}>{!one && <b>{f.person}</b>}<p className="hr-text">{f.body}</p><span className="muted small">{f.from ?? 'Former staff'} · {when(f.at)}{f.hrOnly && ' · only for HR'}</span></li>)}</ul>;
 }
 
 function useDialogs(page, reload) {
@@ -181,35 +188,52 @@ function Everyone() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const key = ADD[tab] ? tab : 'reviews';
+  const scores = data.reviews.filter((r) => r.score && ['shared', 'closed'].includes(r.status));
+  const goals = data.goals.filter((g) => g.status !== 'dropped');
   return (
     <div className="page desk-page pk-page">
       <PageHead title="Performance"><button type="button" className="btn primary" onClick={() => d.open(ADD[key][0], null, person)}><Icon name="plus" size={15} /> {ADD[key][1]}</button></PageHead>
       <Said act={d.act} />
+      <Tiles items={[
+        { label: 'Reviews under way', value: data.reviews.filter((r) => ['own', 'review'].includes(r.status)).length, icon: 'clipboard' },
+        { label: 'Overdue', value: data.reviews.filter((r) => lateReview(r, data.today)).length + data.goals.filter((g) => lateGoal(g, data.today)).length, sub: 'reviews and goals', icon: 'clock', tone: 'amber' },
+        { label: 'Average rating', value: scores.length ? `${(scores.reduce((n, r) => n + r.score, 0) / scores.length).toFixed(1)} of 5` : '–', sub: scores.length > 0 && `from ${scores.length} ${scores.length === 1 ? 'review' : 'reviews'}`, icon: 'activity', tone: 'violet' },
+        { label: 'Goals reached', value: `${goals.filter((g) => g.status === 'done').length} of ${goals.length}`, icon: 'check', tone: 'teal' },
+      ]} />
       <Toolbar>
         <Seg label="Performance" options={[['reviews', 'Reviews'], ['goals', 'Goals'], ['feedback', 'Feedback']]} value={key} onChange={setTab} />
         <select className="input op-sel" aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)}><option value="">Everyone</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       </Toolbar>
       <section className="card pk-list" aria-label={key}>
-        {key === 'reviews' ? <Reviews rows={data.reviews} onOpen={(r) => d.open('review', r)} /> : key === 'goals' ? <Goals rows={data.goals} onEdit={(g) => d.open('goal', g)} onProgress={(g) => d.open('progress', g)} /> : <Feedback rows={data.feedback} />}
+        {key === 'reviews' ? <Reviews rows={data.reviews} today={data.today} onOpen={(r) => d.open('review', r)} /> : key === 'goals' ? <Goals rows={data.goals} today={data.today} onEdit={(g) => d.open('goal', g)} onProgress={(g) => d.open('progress', g)} /> : <Feedback rows={data.feedback} />}
       </section>
       {d.el}
     </div>
   );
 }
 
-export function MyPerformance() {
-  const { data, error, reload } = useClinicData('/my-hr/performance');
+export const MyPerformance = () => <OnePerson path="/my-hr/performance" mine />;
+/** On an employee's record. */
+export const PersonPerformance = ({ id }) => <OnePerson path={`/hr/performance?person=${id}`} id={id} />;
+function OnePerson({ path, mine = false, id = '' }) {
+  const { data, error, reload } = useClinicData(path);
   const d = useDialogs(data, reload);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  const card = (id, icon, title, body) => <section className="card desk-card" aria-labelledby={id}><CardHead id={id} icon={icon} title={title} />{body}</section>;
+  const mayAdd = !mine && data.people.some((p) => p.id === id);
+  const card = (el, icon, title, kind, body) => (
+    <section className="card desk-card" aria-labelledby={el}>
+      <CardHead id={el} icon={icon} title={title}>{mayAdd && <button type="button" className="btn sm" onClick={() => d.open(ADD[kind][0], null, id)}><Icon name="plus" size={14} /> {ADD[kind][1]}</button>}</CardHead>
+      {body}
+    </section>
+  );
   return (
     <>
       <Said act={d.act} />
       <div className="hr-stack">
-        {card('mp-r', 'clipboard', 'Reviews', <Reviews mine rows={data.reviews} onOpen={(r) => d.open('review', r)} />)}
-        {card('mp-g', 'activity', 'My goals', <Goals mine rows={data.goals} onProgress={(g) => d.open('progress', g)} />)}
-        {card('mp-f', 'message', 'Feedback', <Feedback mine rows={data.feedback} />)}
+        {card('mp-r', 'clipboard', 'Reviews', 'reviews', <Reviews mine={mine} one={!mine} today={data.today} rows={data.reviews} onOpen={(r) => d.open('review', r)} />)}
+        {card('mp-g', 'activity', mine ? 'My goals' : 'Goals', 'goals', <Goals mine={mine} one today={data.today} rows={data.goals} onEdit={(g) => d.open('goal', g)} onProgress={(g) => d.open('progress', g)} />)}
+        {card('mp-f', 'message', 'Feedback', 'feedback', <Feedback one rows={data.feedback} />)}
       </div>
       {d.el}
     </>

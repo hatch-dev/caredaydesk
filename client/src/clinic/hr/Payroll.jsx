@@ -7,7 +7,8 @@ import { useClinic, useClinicData } from '../session.jsx';
 import { CardHead, Empty, ListTable, Person, Seg, Tiles } from '../pageKit.jsx';
 import { fmtMinutes } from '../WeekEditor.jsx';
 import { Ask, Facts, PageHead, Said, plural, shortDay, useAct, useFilter, useMoney } from '../ops/opsKit.jsx';
-import { Confirm, FormModal, HrGate, useFields } from './hrKit.jsx';
+import { csvCell } from '../../format.js';
+import { Confirm, FormModal, HrGate, saveCsv, useFields } from './hrKit.jsx';
 
 const TONE = { draft: 'muted', submitted: 'warn', approved: 'info', paid: 'ok' };
 const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -110,23 +111,32 @@ function PayrollPage() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const none = data.people.filter((p) => !p.salary && !p.next).length;
+  const paid = data.people.filter((p) => p.salary);
+  const sum = (k) => paid.reduce((n, p) => n + p.salary[k], 0);
+  const last = data.runs.find((r) => r.status === 'paid');
+  const open = data.runs.find((r) => r.status !== 'paid');
   return (
     <div className="page desk-page pk-page">
       <PageHead title="Payroll"><button type="button" className="btn primary" disabled={none === data.people.length} onClick={() => setDialog('start')}><Icon name="plus" size={15} /> Start payroll</button></PageHead>
       <Said act={act} />
+      <Tiles className="hr-tiles" items={[
+        { label: 'Salaries a month', value: money(sum('net')), sub: `${plural(paid.length, 'person', 'people')}, after deductions`, icon: 'users' },
+        open && { label: `${open.name}`, value: money(open.net), sub: open.statusLabel, icon: 'clock', tone: 'amber', to: to(`hr/payroll/${open.id}`) },
+        last && { label: 'Last paid', value: money(last.net), sub: `${last.name}, on ${shortDay(last.paidOn)}`, icon: 'cash', tone: 'teal', to: to(`hr/payroll/${last.id}`) },
+      ].filter(Boolean)} />
       <div className="mb-16"><Seg label="Payroll" options={[['runs', 'Months'], ['salaries', 'Salaries', none || null]]} value={tab} onChange={setTab} /></div>
       {tab === 'runs' ? (
         <section className="card pk-list" aria-label="Months">
           {data.runs.length === 0 ? <Empty icon="cash">{none === data.people.length ? 'Set salaries first, then start the first month.' : 'No payroll yet.'}</Empty> : (
-            <ListTable>
-              <thead><tr><th>Month</th><th>People</th><th className="num">Net pay</th><th>Status</th></tr></thead>
-              <tbody>{data.runs.map((r) => <tr key={r.id}><td><Link to={to(`hr/payroll/${r.id}`)}><b>{r.name}</b></Link></td><td>{r.people}</td><td className="num">{money(r.net)}</td><td><span className={`badge ${TONE[r.status]}`}>{r.statusLabel}</span>{r.paidOn && <span className="muted small block">{shortDay(r.paidOn)}</span>}</td></tr>)}</tbody>
+            <ListTable className="hr-short">
+              <thead><tr><th>Month</th><th className="num">People</th><th className="num">Gross</th><th className="num">Deductions</th><th className="num">Net pay</th><th>Status</th></tr></thead>
+              <tbody>{data.runs.map((r) => <tr key={r.id}><td><Link to={to(`hr/payroll/${r.id}`)}><b>{r.name}</b></Link></td><td className="num">{r.people}</td><td className="num">{money(r.gross)}</td><td className="num">{money(r.less)}</td><td className="num"><b>{money(r.net)}</b></td><td><span className={`badge ${TONE[r.status]}`}>{r.statusLabel}</span>{r.paidOn && <span className="muted small block">{shortDay(r.paidOn)}</span>}</td></tr>)}</tbody>
             </ListTable>
           )}
         </section>
       ) : (
         <section className="card pk-list" aria-label="Salaries">
-          <ListTable>
+          <ListTable className="hr-short">
             <thead><tr><th>Name</th><th className="num">Basic</th><th className="num">With allowances</th><th className="num">Net a month</th><th><span className="sr-only">Change</span></th></tr></thead>
             <tbody>
               {data.people.map((p) => (
@@ -179,6 +189,23 @@ function PaidDialog({ run, onClose, onDone }) {
   );
 }
 
+const STEPS = [['draft', 'Draft'], ['submitted', 'Sent for approval'], ['approved', 'Approved'], ['paid', 'Paid']];
+/** How far a month's payroll is. */
+function Progress({ run: r }) {
+  const at = STEPS.findIndex(([k]) => k === r.status);
+  const more = { draft: r.preparedBy, approved: r.approvedBy, paid: shortDay(r.paidOn) };
+  return (
+    <ol className="card hr-steps" aria-label="Progress">
+      {STEPS.map(([k, label], i) => (
+        <li key={k} className={i < at || r.status === 'paid' ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}>
+          <span className="hr-steps-mark" aria-hidden="true">{i < at || r.status === 'paid' ? <Icon name="check" size={14} /> : i + 1}</span>
+          <span><b>{label}</b>{i <= at && more[k] && <small>{more[k]}</small>}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function HrPayRun() {
   return <HrGate need={['hr.payroll']}><PayRun /></HrGate>;
 }
@@ -194,28 +221,40 @@ function PayRun() {
   if (!r) return <Loading />;
   const done = async (m) => { setDialog(null); await reload({ background: true }); act.setNotice(m); };
   const press = async (what, message) => { if (await act.run(what, `/hr/payroll/${id}/${what}`)) done(message); };
+  const bankList = async () => {
+    act.setNotice(null);
+    const x = await act.run('bank', `/hr/payroll/${id}/bank-list`);
+    if (!x) return;
+    // A tab before an account number: a spreadsheet then keeps it as text, with its zeros, not as 1.2E+11.
+    const account = (v) => (/^[\d ]+$/.test(v) ? `"\t${v}"` : csvCell(v));
+    const rows = x.rows.map((b) => [...[b.name, b.employeeNo, b.accountName, b.bank].map(csvCell), account(b.account), csvCell(b.code), csvCell(b.net)]);
+    saveCsv(`salaries-${x.month}-bank-list.csv`, [['Name', 'Employee number', 'Name on the account', 'Bank', 'Account number', 'Bank code', 'Net pay'].map(csvCell), ...rows].map((l) => l.join(',')).join('\r\n'));
+  };
   const days = (d) => [d.unpaidLeave && `${d.unpaidLeave} unpaid leave`, d.absent && `${d.absent} absent`, d.notHere && `${d.notHere} not employed`].filter(Boolean).join(', ');
   return (
     <div className="page desk-page pk-page">
-      <PageHead title={r.name} back={['Payroll', 'hr/payroll']} sub={<><span className={`badge ${TONE[r.status]}`}>{r.statusLabel}</span> {[r.approvedBy && `Approved by ${r.approvedBy}`, r.paidOn && `Paid on ${shortDay(r.paidOn)}`, r.expense].filter(Boolean).join(' · ')}</>}>
+      <PageHead title={r.name} back={['Payroll', 'hr/payroll']} sub={r.expense && `In Expenses as ${r.expense}`}>
         {r.can.change && <button type="button" className="btn" onClick={() => setDialog({ kind: 'delete' })}>Delete</button>}
         {r.can.change && <button type="button" className="btn" disabled={!!act.busy} onClick={() => press('refresh', 'Worked out again.')}>Work out again</button>}
         {r.can.submit && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => press('submit', 'Sent for approval.')}>Send for approval</button>}
+        {r.can.bankList && <button type="button" className="btn" disabled={!!act.busy} onClick={bankList}><Icon name="download" size={15} /> Bank list</button>}
         {r.can.sendBack && <button type="button" className="btn" onClick={() => setDialog({ kind: 'back' })}>Send back</button>}
         {r.can.approve && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => press('approve', 'Approved. Everyone can see their payslip.')}>Approve</button>}
         {r.can.pay && <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'paid' })}>Mark as paid</button>}
       </PageHead>
       <Said act={act} />
+      <Progress run={r} />
       {r.note && r.status === 'draft' && <div className="alert warn mb-16">Sent back: {r.note}</div>}
       {r.status === 'draft' && !r.over && <div className="alert info mb-16">This month isn’t over: days still to come count as worked. Work it out again before you approve it.</div>}
       {r.status === 'submitted' && !r.can.approve && <div className="alert info mb-16">Someone else who runs payroll, or the owner, approves it.</div>}
       {r.without.length > 0 && <div className="alert warn mb-16">No salary set, so no payslip: {r.without.map((p) => p.name).join(', ')}. <Link to={to('hr/payroll?tab=salaries')}>Set salaries</Link></div>}
-      <Tiles items={[
+      {r.noBank.length > 0 && r.noBank.length < r.slips.length && <div className="alert info mb-16">No bank account on record: {r.noBank.map((p, i) => <span key={p.id}>{i > 0 && ', '}<Link to={to(`hr/people/${p.id}?tab=pay`)}>{p.name}</Link></span>)}.</div>}
+      <Tiles className="hr-tiles" items={[
         { label: 'Net pay', value: money(r.totals.net), sub: plural(r.slips.length, 'person', 'people'), icon: 'cash', tone: 'teal' },
         { label: 'Before deductions', value: money(r.totals.gross), icon: 'plus' }, { label: 'Deductions', value: money(r.totals.deductions), icon: 'refund', tone: 'amber' },
       ]} />
       <section className="card pk-list" aria-label="Payslips">
-        <ListTable>
+        <ListTable className="hr-short">
           <thead><tr><th>Name</th><th>Unpaid days</th><th>Overtime</th><th className="num">Gross</th><th className="num">Deductions</th><th className="num">Net pay</th><th><span className="sr-only">Change</span></th></tr></thead>
           <tbody>
             {r.slips.map((s) => (
@@ -226,6 +265,7 @@ function PayRun() {
                 <td className="num">{s.canEdit && <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'slip', slip: s })} aria-label={`Change ${s.name}’s payslip`}>Change</button>}</td>
               </tr>
             ))}
+            <tr className="hr-total"><td><b>Total</b></td><td /><td /><td className="num">{money(r.totals.gross)}</td><td className="num">{money(r.totals.deductions)}</td><td className="num"><b>{money(r.totals.net)}</b></td><td /></tr>
           </tbody>
         </ListTable>
       </section>
@@ -265,8 +305,30 @@ export function Payslip() {
   );
 }
 
+function SlipTable({ label, title, slips }) {
+  const { to } = useClinic();
+  const money = useMoney();
+  return (
+    <section className="card pk-list" aria-label={label}>
+      {title && <h2 className="hr-list-head">{title}</h2>}
+      {slips.length === 0 ? <Empty icon="file">No payslips yet.</Empty> : (
+        <ListTable>
+          <thead><tr><th>Month</th><th className="num">Gross</th><th className="num">Deductions</th><th className="num">Net pay</th><th>Paid on</th></tr></thead>
+          <tbody>{slips.map((s) => <tr key={s.id}><td><Link to={to(`hr/payslips/${s.id}`)}><b>{s.name}</b></Link></td><td className="num">{money(s.gross)}</td><td className="num">{money(s.less)}</td><td className="num"><b>{money(s.net)}</b></td><td>{shortDay(s.paidOn)}</td></tr>)}</tbody>
+        </ListTable>
+      )}
+    </section>
+  );
+}
+/** On an employee's record: their payslips so far. */
+export function PaySlips({ id }) {
+  const { data, error, reload } = useClinicData(`/hr/people/${id}/payslips`);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return null;
+  return <SlipTable label="Payslips" title="Payslips" slips={data.slips} />;
+}
 export function MyPay() {
-  const { to, user } = useClinic();
+  const { user } = useClinic();
   const money = useMoney();
   const { data, error, reload } = useClinicData('/my-hr/payslips');
   const salary = useClinicData(`/hr/salaries/${user.id}`);
@@ -276,14 +338,7 @@ export function MyPay() {
   return (
     <>
       {now && <Tiles items={[{ label: 'My salary', value: money(now.net), sub: `a month after deductions, since ${monthName(now.month)}`, icon: 'cash', tone: 'teal' }]} />}
-      <section className="card pk-list" aria-label="My payslips">
-        {data.slips.length === 0 ? <Empty icon="file">No payslips yet.</Empty> : (
-          <ListTable>
-            <thead><tr><th>Month</th><th className="num">Gross</th><th className="num">Deductions</th><th className="num">Net pay</th><th>Paid on</th></tr></thead>
-            <tbody>{data.slips.map((s) => <tr key={s.id}><td><Link to={to(`hr/payslips/${s.id}`)}><b>{s.name}</b></Link></td><td className="num">{money(s.gross)}</td><td className="num">{money(s.less)}</td><td className="num"><b>{money(s.net)}</b></td><td>{shortDay(s.paidOn)}</td></tr>)}</tbody>
-          </ListTable>
-        )}
-      </section>
+      <SlipTable label="My payslips" slips={data.slips} />
     </>
   );
 }

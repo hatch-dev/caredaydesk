@@ -55,6 +55,7 @@ test('each role’s menu; an employee’s record, documents and onboarding', asy
     await expect(hr.locator('.page-head')).toContainText('Senior nurse · Nursing');
   });
   await test.step('a document, and onboarding', async () => {
+    await hr.getByRole('group', { name: 'Record' }).getByRole('button', { name: 'Documents' }).click();
     await hr.getByRole('button', { name: 'Add', exact: true }).click();
     const d = modal(hr, 'Add a document');
     await d.getByLabel('What it is').fill('Nursing licence');
@@ -82,7 +83,7 @@ test('each role’s menu; an employee’s record, documents and onboarding', asy
 
 test('leave asked for and approved; the week planned; a change asked for', async ({ browser }) => {
   test.setTimeout(120_000);
-  const [hr, nurse] = await Promise.all([c.page(browser, 'hr', 'hr/leave'), c.page(browser, 'nurse', 'my-hr')]);
+  const [hr, nurse] = await Promise.all([c.page(browser, 'hr', 'hr/leave'), c.page(browser, 'nurse', 'my-hr?tab=leave')]);
   const from = day(10);
   await test.step('the nurse applies', async () => {
     await nurse.getByRole('button', { name: 'Apply for leave', exact: true }).click();
@@ -214,7 +215,7 @@ test('the calendars: a date chosen, a day, week or month, filters, and a day pre
     await expect(hr.locator('.hr-day-row', { hasText: 'QA lab' }).locator('.hr-day-bar')).toHaveText('09:00–18:00');
   });
   await test.step('my own: leave on its days; a free day asks for leave, and a shift for a change', async () => {
-    await nurse.open(`my-hr?view=week&date=${from}`);
+    await nurse.open(`my-hr?tab=leave&view=week&date=${from}`);
     await expect(nurse.getByRole('button', { name: /Sick leave/ }).first()).toContainText('Approved');
     await nurse.getByRole('button', { name: /^Apply for leave from/ }).last().click();
     await expect(modal(nurse, 'Apply for leave').getByLabel('First day')).not.toHaveValue('');
@@ -272,13 +273,25 @@ test('a salary, a month’s payroll, and the payslip its person opens', async ({
     await owner.getByRole('link', { name: /Payroll to approve/ }).click();
     await owner.getByRole('button', { name: 'Approve' }).click();
     await said(owner, 'Approved.');
+    await expect(owner.locator('.hr-steps [aria-current=step]')).toContainText('Approved');
+    const list = owner.waitForEvent('download');
+    await owner.getByRole('button', { name: 'Bank list' }).click();
+    expect((await list).suggestedFilename()).toMatch(/^salaries-\d{4}-\d\d-bank-list\.csv$/);
     await owner.getByRole('button', { name: 'Mark as paid' }).click();
     await modal(owner, /as paid$/).getByRole('button', { name: 'Mark as paid' }).click();
     await said(owner, 'Marked as paid.');
     await shot(owner, 'payrun.png');
   });
   await test.step('the nurse opens the payslip; the report has the month', async () => {
-    const nurse = await c.page(browser, 'nurse', 'my-hr?tab=pay');
+    const nurse = await c.page(browser, 'nurse', 'my-hr');
+    await expect(nurse.getByRole('region', { name: 'Last payslip' })).toContainText('33,500');
+    await expect(nurse.getByRole('region', { name: 'My next 7 days' }).locator('li')).toHaveCount(7);
+    await fitsAt(nurse);
+    await shot(nurse, 'my-hr.png');
+    await nurse.getByRole('link', { name: 'All payslips' }).click();
+    await owner.open(`hr/people/${c.ids.nurse}?tab=pay`);
+    await expect(owner.getByRole('region', { name: 'Payslips' })).toContainText('33,500');
+    await fitsAt(owner);
     await nurse.locator('tbody a').first().click();
     await expect(nurse.locator('.hr-slip')).toContainText('Bonus');
     await expect(nurse.locator('.hr-slip-net')).toContainText('33,500');
@@ -288,6 +301,7 @@ test('a salary, a month’s payroll, and the payslip its person opens', async ({
     await nurse.emulateMedia({ media: null });
     await owner.open('hr/reports?kind=employees');
     await expect(owner.getByRole('row', { name: /QA nurse/ })).toContainText('Nursing');
+    await expect(owner.getByRole('region', { name: 'Employees by department' })).toContainText('Nursing');
     await owner.getByRole('tab', { name: 'By department' }).or(owner.getByRole('button', { name: 'By department' })).click();
     await expect(owner.getByRole('row', { name: /Nursing/ })).toContainText('1');
     const file = owner.waitForEvent('download');
@@ -368,6 +382,13 @@ test('a review, an announcement to confirm, and a candidate hired', async ({ bro
     await i.getByLabel('Interviewer').selectOption({ label: 'QA manager' });
     await i.getByRole('button', { name: 'Save' }).click();
     await said(hr, 'Interview planned.');
+    const column = (name) => hr.getByRole('region', { name, exact: true });
+    await expect(column('Interview')).toContainText('Priya Nair');
+    await column('Interview').locator('.hr-cand').dragTo(column('Offer'));
+    await said(hr, 'Priya Nair: Offer.');
+    await expect(column('Offer')).toContainText('Priya Nair');
+    await hr.getByLabel('Stage of Priya Nair').selectOption('interview');
+    await expect(column('Interview')).toContainText('Priya Nair');
     await shot(hr, 'candidates.png');
     await fitsAt(hr);
     await manager.open('my-hr?tab=interviews');
@@ -385,7 +406,8 @@ test('a review, an announcement to confirm, and a candidate hired', async ({ bro
     await expect(hr).toHaveURL(/invite-sent$/);
     await hr.open('hr/people');
     await hr.getByRole('link', { name: 'Priya Nair' }).click();
-    await expect(hr.getByText('Onboarding', { exact: true })).toBeVisible();
     await expect(hr.locator('.page-head')).toContainText('Ward nurse');
+    await hr.getByRole('group', { name: 'Record' }).getByRole('button', { name: 'Documents' }).click();
+    await expect(hr.getByText('Onboarding', { exact: true })).toBeVisible();
   });
 });

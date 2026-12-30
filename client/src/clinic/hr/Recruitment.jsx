@@ -4,13 +4,12 @@ import { Link } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
-import { Empty, ListTable, Seg } from '../pageKit.jsx';
+import { CardHead, Empty, ListTable } from '../pageKit.jsx';
 import { dayText } from '../attendanceKit.jsx';
-import { PageHead, Said, plural, shortDay, useAct, useFileUrl, useFilter } from '../ops/opsKit.jsx';
+import { PageHead, Said, shortDay, useAct, useFileUrl, useFilter } from '../ops/opsKit.jsx';
 import { Confirm, FormModal, HrGate, nameOptions, useFields } from './hrKit.jsx';
 
 const RATING = [['5', '5 · Excellent'], ['4', '4 · Very good'], ['3', '3 · Good'], ['2', '2 · Doubtful'], ['1', '1 · No']];
-const STAGE_TONE = { applied: 'info', interview: 'warn', offer: 'warn', hired: 'ok', rejected: 'muted' };
 
 function JobDialog({ job, page, onClose, onDone }) {
   const act = useAct();
@@ -79,40 +78,53 @@ function ResultDialog({ interview: i, name, onClose, onDone }) {
 }
 const Talk = ({ i }) => <>{dayText(i.date)}, {i.time} · {i.interviewer ?? 'Former staff'}{i.status === 'done' ? ` · ${i.rating} of 5` : i.status === 'cancelled' ? ' · cancelled' : ''}</>;
 
+/** The candidates of a job: a column for each stage. A card is dragged to the next one, or its stage chosen on it. */
 function Candidates({ page, job, act, open, move }) {
   const { to } = useClinic();
   const url = useFileUrl();
-  const [stage, setStage] = useFilter('stage', 'all');
-  const count = (k) => page.candidates.filter((c) => c.stage === k).length;
-  const rows = page.candidates.filter((c) => stage === 'all' || c.stage === stage);
+  const [over, setOver] = useState(null);
+  const inStage = (k) => page.candidates.filter((c) => c.stage === k);
+  const card = (c) => {
+    const active = !['hired', 'rejected'].includes(c.stage);
+    return (
+      <li key={c.id} className="hr-cand" draggable={c.stage !== 'hired'} onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; }}>
+        <button type="button" className="tk-title" onClick={() => open('candidate', c)}>{c.name}</button>
+        <span className="muted small">{[c.source, c.email || c.mobile].filter(Boolean).join(' · ')}</span>
+        {c.file && <a className="small" href={url(`/hr/candidates/${c.id}/file`)} target="_blank" rel="noopener">CV</a>}
+        {c.interviews.map((i) => (
+          <span key={i.id} className="hr-cand-talk">
+            {i.status === 'planned' ? <><button type="button" className="linklike" onClick={() => open('result', { ...i, name: c.name })}><Talk i={i} /></button> <button type="button" className="linklike muted" onClick={() => open('interview', c, i)}>Change</button></> : <Talk i={i} />}
+            {i.notes && <span className="muted block">{i.notes}</span>}
+          </span>
+        ))}
+        {c.stage !== 'hired' && <select className="input hr-stage" aria-label={`Stage of ${c.name}`} disabled={!!act.busy} value={c.stage} onChange={(e) => move(c, e.target.value)}>{page.stages.filter((s) => s.key !== 'hired').map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
+        {(active || c.staffId) && (
+          <span className="hr-cand-do">
+            {active && <button type="button" className="btn sm" onClick={() => open('interview', c)} aria-label={`Plan an interview with ${c.name}`}>Interview</button>}
+            {active && page.canHire && <Link className="btn sm primary" to={to(`staff/invite?candidate=${c.id}`)} aria-label={`Hire ${c.name}`}>Hire</Link>}
+            {c.staffId && <Link className="btn sm" to={to(`hr/people/${c.staffId}`)} aria-label={`Open ${c.name}’s record`}>Open record</Link>}
+          </span>
+        )}
+      </li>
+    );
+  };
+  const drop = (e, k) => { e.preventDefault(); setOver(null); const c = page.candidates.find((x) => x.id === e.dataTransfer.getData('text/plain')); if (c && c.stage !== k && c.stage !== 'hired') move(c, k); };
   return (
     <>
-      <div className="mb-16"><Seg label="Stage" options={[['all', 'All', page.candidates.length], ...page.stages.map((s) => [s.key, s.label, count(s.key)])]} value={stage} onChange={setStage} /></div>
-      <section className="card pk-list" aria-label="Candidates">
-        {rows.length === 0 ? <Empty icon="users">No candidates here yet.</Empty> : (
-          <ListTable>
-            <thead><tr><th>Name</th><th>Contact</th><th>Interviews</th><th>Stage</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}>
-                  <td><button type="button" className="tk-title" onClick={() => open('candidate', c)}>{c.name}</button>{c.source && <span className="muted small block">{c.source}</span>}{c.file && <a className="small block" href={url(`/hr/candidates/${c.id}/file`)} target="_blank" rel="noopener">CV<span className="sr-only"> of {c.name}</span></a>}</td>
-                  <td>{c.email}{c.mobile && <span className="muted small block">{c.mobile}</span>}</td>
-                  <td>{c.interviews.map((i) => <span key={i.id} className="block small">{i.status === 'planned' ? <><button type="button" className="linklike" onClick={() => open('result', { ...i, name: c.name })}><Talk i={i} /></button> <button type="button" className="linklike muted" onClick={() => open('interview', c, i)}>Move</button></> : <Talk i={i} />}{i.notes && <span className="muted block">{i.notes}</span>}</span>)}</td>
-                  <td>{c.stage === 'hired' ? <span className={`badge ${STAGE_TONE.hired}`}>Hired</span> : (
-                    <select className="input hr-stage" aria-label={`Stage of ${c.name}`} disabled={!!act.busy} value={c.stage} onChange={(e) => move(c, e.target.value)}>{page.stages.filter((s) => s.key !== 'hired').map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-                  )}</td>
-                  <td><span className="at-decide">
-                    {!['hired', 'rejected'].includes(c.stage) && <button type="button" className="btn sm" onClick={() => open('interview', c)} aria-label={`Plan an interview with ${c.name}`}>Interview</button>}
-                    {!['hired', 'rejected'].includes(c.stage) && page.canHire && <Link className="btn sm primary" to={to(`staff/invite?candidate=${c.id}`)} aria-label={`Hire ${c.name}`}>Hire</Link>}
-                    {c.staffId && <Link className="btn sm" to={to(`hr/people/${c.staffId}`)} aria-label={`Open ${c.name}’s record`}>Open record</Link>}
-                  </span></td>
-                </tr>
-              ))}
-            </tbody>
-          </ListTable>
-        )}
-      </section>
-      {job.description && <section className="card mt-16"><h2>About the job</h2><p className="hr-text">{job.description}</p></section>}
+      <div className="hr-board">
+        {page.stages.map((s) => {
+          const list = inStage(s.key);
+          // Hiring goes through the staff invite, so nobody is dropped there.
+          const takes = s.key !== 'hired' && { onDragOver: (e) => { e.preventDefault(); setOver(s.key); }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(null); }, onDrop: (e) => drop(e, s.key) };
+          return (
+            <section key={s.key} className={`hr-col ${s.key}${over === s.key ? ' over' : ''}`} aria-label={s.label} {...takes}>
+              <h2>{s.label} <span className="seg-count">{list.length}</span></h2>
+              {list.length > 0 ? <ul>{list.map(card)}</ul> : <p className="muted small">Nobody</p>}
+            </section>
+          );
+        })}
+      </div>
+      {job.description && <section className="card desk-card mt-16" aria-labelledby="job-about"><CardHead id="job-about" icon="file" title="About the job" /><p className="hr-text">{job.description}</p></section>}
     </>
   );
 }
@@ -145,8 +157,16 @@ function Hiring() {
         <section className="card pk-list" aria-label="Jobs">
           {data.jobs.length === 0 ? <Empty icon="badge">No job openings yet.</Empty> : (
             <ListTable>
-              <thead><tr><th>Job</th><th>Employment</th><th>Candidates</th><th>Hired</th><th>Added</th><th>Status</th></tr></thead>
-              <tbody>{data.jobs.map((j) => <tr key={j.id}><td><button type="button" className="tk-title" onClick={() => setJob(j.id)}>{j.title}</button>{j.department && <span className="muted small block">{j.department}</span>}</td><td>{j.typeLabel}</td><td>{plural(j.active, 'candidate')}</td><td>{j.hired} of {j.openings}</td><td>{shortDay(j.at.slice(0, 10))}</td><td><span className={`badge ${j.status === 'open' ? 'ok' : 'muted'}`}>{j.status === 'open' ? 'Open' : 'Closed'}</span></td></tr>)}</tbody>
+              <thead><tr><th>Job</th><th className="num">Applied</th><th className="num">Interview</th><th className="num">Offer</th><th className="num">Hired</th><th>Added</th><th>Status</th></tr></thead>
+              <tbody>
+                {data.jobs.map((j) => (
+                  <tr key={j.id}>
+                    <td><button type="button" className="tk-title" onClick={() => setJob(j.id)}>{j.title}</button><span className="muted small block">{[j.department, j.typeLabel].filter(Boolean).join(' · ')}</span></td>
+                    <td className="num">{j.applied}</td><td className="num">{j.interview}</td><td className="num">{j.offer}</td><td className="num">{j.hired} of {j.openings}</td>
+                    <td>{shortDay(j.at.slice(0, 10))}</td><td><span className={`badge ${j.status === 'open' ? 'ok' : 'muted'}`}>{j.status === 'open' ? 'Open' : 'Closed'}</span></td>
+                  </tr>
+                ))}
+              </tbody>
             </ListTable>
           )}
         </section>

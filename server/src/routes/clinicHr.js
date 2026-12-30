@@ -8,7 +8,7 @@ import { isUuid } from '../lib/records.js';
 import { takeFile } from '../lib/takeFile.js';
 import * as hiring from '../services/hr/hiring.js';
 import * as notices from '../services/hr/notices.js';
-import { myOverview, overview } from '../services/hr/overview.js';
+import { myHome, myOverview, overview } from '../services/hr/overview.js';
 import * as pay from '../services/hr/payroll.js';
 import * as people from '../services/hr/people.js';
 import * as perf from '../services/hr/performance.js';
@@ -33,6 +33,7 @@ const id = (req) => req.params.hrId;
 
 // ---------------------------------------------------------------- everyone's own
 on('get', '/my-hr', (c) => myOverview(c));
+on('get', '/my-hr/home', (c) => myHome(c));
 on('get', '/my-hr/details', (c) => people.personDetail(c, c.user.id));
 on('put', '/my-hr/details', (c, r) => people.saveOwn(c, r.body));
 on('get', '/my-hr/shifts', (c, r) => shifts.planOf(c, r.query, true));
@@ -72,12 +73,14 @@ on('post', '/hr/shift-requests/:hrId/decide', (c, r) => shifts.decideChange(c, i
 on('get', '/hr/payroll', (c) => pay.payrollPage(c));
 on('post', '/hr/payroll', (c, r) => pay.startRun(c, r.body));
 on('get', '/hr/payroll/:hrId', (c, r) => pay.runDetail(c, id(r)));
+on('post', '/hr/payroll/:hrId/bank-list', (c, r) => pay.bankList(c, id(r)));
 on('delete', '/hr/payroll/:hrId', (c, r) => pay.deleteRun(c, id(r)));
 on('post', '/hr/payroll/:hrId/refresh', (c, r) => pay.refreshRun(c, id(r)));
 on('post', '/hr/payroll/:hrId/submit', (c, r) => pay.submitRun(c, id(r)));
 on('post', '/hr/payroll/:hrId/approve', (c, r) => pay.approveRun(c, id(r)));
 on('post', '/hr/payroll/:hrId/send-back', (c, r) => pay.sendBackRun(c, id(r), r.body));
 on('post', '/hr/payroll/:hrId/paid', (c, r) => pay.payRun(c, id(r), r.body));
+on('get', '/hr/people/:hrId/payslips', (c, r) => pay.mySlips(c, id(r)));
 on('get', '/hr/payslips/:hrId', (c, r) => pay.openSlip(c, id(r)));
 on('put', '/hr/payslips/:hrId', (c, r) => pay.saveSlip(c, id(r), r.body));
 on('get', '/hr/salaries/:hrId', (c, r) => pay.salaryHistory(c, id(r)));

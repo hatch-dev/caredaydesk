@@ -26,7 +26,8 @@ export async function hrReport(ctx, q = {}) {
   const kind = kinds.find((k) => k.key === q.kind)?.key ?? kinds[0].key;
   const today = clinicToday(clinic);
   const to = isDay(q.to) ? q.to : today;
-  let from = isDay(q.from) && q.from <= to ? q.from : `${to.slice(0, 7)}-01`;
+  // Payroll comes a month later, so this month alone would be empty.
+  let from = isDay(q.from) && q.from <= to ? q.from : kind === 'payroll' ? `${to.slice(0, 4)}-01-01` : `${to.slice(0, 7)}-01`;
   if (from < addDays(to, -1100)) from = addDays(to, -1100);
   const people = await employees(clinic, { left: true });
   const by = new Map(people.map((p) => [p.id, p]));

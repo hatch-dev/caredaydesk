@@ -21,6 +21,7 @@ export async function hiringPage(ctx, q = {}) {
   const { clinic, user } = ctx;
   const { rows: jobs } = await query(
     `SELECT j.id, j.title, j.department_id AS "departmentId", d.name AS department, j.role_key AS role, j.employment_type AS type, j.openings, j.description, j.status, j.created_at AS at,
+            count(c.id) FILTER (WHERE c.stage = 'applied')::int AS applied, count(c.id) FILTER (WHERE c.stage = 'interview')::int AS interview, count(c.id) FILTER (WHERE c.stage = 'offer')::int AS offer,
             count(c.id) FILTER (WHERE c.stage NOT IN ('hired', 'rejected'))::int AS active, count(c.id) FILTER (WHERE c.stage = 'hired')::int AS hired
        FROM hr_jobs j LEFT JOIN clinic_departments d ON d.id = j.department_id LEFT JOIN hr_candidates c ON c.job_id = j.id WHERE j.clinic_id = $1 GROUP BY j.id, d.name ORDER BY j.status = 'closed', j.created_at DESC`, [clinic.id]);
   const job = jobs.find((j) => j.id === q.job) ?? null;
