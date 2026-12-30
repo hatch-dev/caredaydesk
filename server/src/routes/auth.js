@@ -7,7 +7,7 @@ import {
   decrypt, dummyPasswordCheck, encrypt, generateBackupCodes, hashBackupCode, hashPassword, randomToken, sha256, verifyPassword,
 } from '../lib/crypto.js';
 import { generateTotpSecret, totpEnrollment, verifyTotp } from '../lib/totp.js';
-import { HttpError, clientIp, parse } from '../lib/http.js';
+import { HttpError, clientIp, parse, validationError } from '../lib/http.js';
 import { renderEmail } from '../lib/emailTemplate.js';
 import { audit } from '../lib/audit.js';
 import { sendEmail } from '../lib/messaging.js';
@@ -322,36 +322,35 @@ router.post('/logout', async (req, res) => {
 router.post('/forgot', async (req, res) => {
   const body = parse(z.object({ email }), req.body);
   const admin = (await query('SELECT id, name, email FROM admins WHERE lower(email) = $1 AND is_active', [body.email])).rows[0];
-  if (admin) {
-    const token = randomToken();
-    await query(
-      `INSERT INTO admin_password_resets (admin_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
-      [admin.id, sha256(token)],
-    );
-    const link = `${config.adminAppUrl}/reset-password/${token}`;
-    const subject = 'Reset your CareDayDesk admin password';
-    await sendEmail({
-      to: admin.email,
+  // Says plainly when the email has no account, as the clinic sign-in does (clearer than a neutral answer).
+  if (!admin) throw validationError({ email: "There's no admin account with this email." });
+  const token = randomToken();
+  await query(
+    `INSERT INTO admin_password_resets (admin_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
+    [admin.id, sha256(token)],
+  );
+  const link = `${config.adminAppUrl}/reset-password/${token}`;
+  const subject = 'Reset your CareDayDesk admin password';
+  await sendEmail({
+    to: admin.email,
+    subject,
+    ...renderEmail({
       subject,
-      ...renderEmail({
-        subject,
-        preheader: 'Use this link within 1 hour to choose a new password.',
-        heading: 'Choose a new password',
-        greeting: `Hi ${admin.name},`,
-        paragraphs: ['We got a request to reset the password for your CareDayDesk admin account. Use the button below within 1 hour to choose a new one.'],
-        button: { label: 'Reset my password', url: link },
-        details: [
-          ['Account', admin.email],
-          ['Link expires', 'In 1 hour, works once'],
-        ],
-        note: "If you didn't ask for this, ignore this email: your password stays the same. If it keeps happening, tell your security contact.",
-        footer: 'You receive this because a password reset was requested for your CareDayDesk admin account.',
-      }),
-      template: 'admin.password_reset',
-    });
-    await audit({ actorId: admin.id, action: 'auth.password_reset_requested', ip: clientIp(req) });
-  }
-  // Same answer whether or not the account exists.
+      preheader: 'Use this link within 1 hour to choose a new password.',
+      heading: 'Choose a new password',
+      greeting: `Hi ${admin.name},`,
+      paragraphs: ['We got a request to reset the password for your CareDayDesk admin account. Use the button below within 1 hour to choose a new one.'],
+      button: { label: 'Reset my password', url: link },
+      details: [
+        ['Account', admin.email],
+        ['Link expires', 'In 1 hour, works once'],
+      ],
+      note: "If you didn't ask for this, ignore this email: your password stays the same. If it keeps happening, tell your security contact.",
+      footer: 'You receive this because a password reset was requested for your CareDayDesk admin account.',
+    }),
+    template: 'admin.password_reset',
+  });
+  await audit({ actorId: admin.id, action: 'auth.password_reset_requested', ip: clientIp(req) });
   res.json({ ok: true });
 });
 

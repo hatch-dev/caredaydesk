@@ -24,10 +24,12 @@ async function requestReset(client, email = ADMIN.email) {
   return { token: resetTokenIn(mail[0]), link: resetLinkIn(mail[0]) };
 }
 
-test('unknown email: same answer, nothing sent; CSRF header required', async ({ newClient }) => {
+test('unknown email: says so, nothing sent; CSRF header required', async ({ newClient }) => {
   const client = await newClient();
   const outbox = watchOutbox();
-  expect((await client.post('/api/auth/forgot', { email: 'nobody@example.test' })).json).toEqual({ ok: true });
+  const unknown = await client.post('/api/auth/forgot', { email: 'nobody@example.test' });
+  expect(unknown.status).toBe(422);
+  expect(unknown.json.error.fields).toEqual({ email: "There's no admin account with this email." });
   expect(outbox.to('nobody@example.test')).toHaveLength(0);
   expect((await client.post('/api/auth/forgot', { email: ADMIN.email }, { csrf: false })).status).toBe(403);
 });
