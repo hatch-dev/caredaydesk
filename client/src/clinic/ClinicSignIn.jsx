@@ -298,7 +298,7 @@ export function ClinicTwoStepSetup() {
         Your role needs 2-step sign-in. Set it up once; after that you enter a code from the app each time you sign in.
       </ClinicAuthHead>
       {!setup ? (
-        error ? <AuthAlert>{error.message}</AuthAlert> : <Loading />
+        error ? <AuthAlert>{error.message}</AuthAlert> : <Loading inline />
       ) : (
         <>
           <AuthenticatorSetup setup={setup.mfa} code={code} onCode={setCode} codeError={error?.fields?.code} />

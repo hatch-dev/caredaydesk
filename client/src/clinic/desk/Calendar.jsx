@@ -209,7 +209,7 @@ export function Panel({ id, onChanged, onClose, reasons, showDate = false }) {
   const [noting, setNoting] = useState(false);
   const [notice, setNotice] = useState(null);
   if (error) return <aside className="card desk-card cal-panel"><ErrorBox error={error} onRetry={reload} /></aside>;
-  if (!data) return <aside className="card desk-card cal-panel"><Loading /></aside>;
+  if (!data) return <aside className="card desk-card cal-panel"><Loading inline /></aside>;
   const a = data.appointment;
   const act = async (action) => {
     setBusy(true);

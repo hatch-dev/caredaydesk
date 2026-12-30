@@ -308,7 +308,7 @@ export default function Reports() {
       {error && <div className="mb-16"><ErrorBox error={error} onRetry={reload} /></div>}
       {exportError && <div className="mb-16"><ErrorBox error={exportError} /></div>}
 
-      {extra && (section.error ? <ErrorBox error={section.error} onRetry={section.reload} /> : sec ? <ReportSection name={tab} data={sec} money={money}>{tab === 'attendance' && <button type="button" className="btn sm no-print" onClick={exportDays}><Icon name="download" size={15} /> Day by day CSV</button>}</ReportSection> : <Loading />)}
+      {extra && (section.error ? <ErrorBox error={section.error} onRetry={section.reload} /> : sec ? <ReportSection name={tab} data={sec} money={money}>{tab === 'attendance' && <button type="button" className="btn sm no-print" onClick={exportDays}><Icon name="download" size={15} /> Day by day CSV</button>}</ReportSection> : <Loading inline />)}
 
       {tab === 'overview' && (
         <>

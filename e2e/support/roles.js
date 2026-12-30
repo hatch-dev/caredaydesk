@@ -43,7 +43,7 @@ export async function menu(page) {
 /** Waits for the page's own content: its heading is there and nothing still says "Loading…". */
 export async function loaded(page) {
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-  await expect(page.locator('.loading-block')).toHaveCount(0);
+  await expect(page.locator('.loading-block, .loading-screen')).toHaveCount(0);
 }
 
 /** A picture of the whole page, once it has loaded, beside the test's results. */

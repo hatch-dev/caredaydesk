@@ -190,7 +190,7 @@ export default function TwoStep() {
             Link an authenticator app to <b>{auth.email}</b>. You'll use it every time you sign in.
           </AuthHeader>
           <AuthAlert>{setupError?.message}</AuthAlert>
-          {setup ? <AuthenticatorSetup setup={setup} code={code} onCode={setCode} /> : !setupError && <Loading />}
+          {setup ? <AuthenticatorSetup setup={setup} code={code} onCode={setCode} /> : !setupError && <Loading inline />}
         </>
       ) : useBackup ? (
         <>

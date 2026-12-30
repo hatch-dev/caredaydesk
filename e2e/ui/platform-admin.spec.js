@@ -84,7 +84,7 @@ test('every admin page fits the screen on a computer, a tablet and a phone', asy
     for (const path of pages) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      await expect(page.locator('.loading-block')).toHaveCount(0);
+      await expect(page.locator('.loading-block, .loading-screen')).toHaveCount(0);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(over, `${path} at ${width}: the page doesn't scroll sideways`).toBeLessThanOrEqual(0);
       const cut = await page.locator('.table-wrap').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);

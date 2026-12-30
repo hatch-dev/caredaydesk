@@ -1,11 +1,18 @@
 import Icon from './Icon.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { PageLoading } from './LoadingScreen.jsx';
 
-export function Loading({ label }) {
+/** Inside a dialog, loading stays in the dialog: it can still be closed. */
+const InDialog = createContext(false);
+
+/** Something is loading: the loading screen over the whole page, or, `inline`, a small sign in the card that loads. */
+export function Loading({ inline = false }) {
+  const inDialog = useContext(InDialog);
+  if (!inline && !inDialog) return <PageLoading />;
   return (
     <div className="loading-block" role="status">
       <span className="spinner" aria-hidden="true" />
-      <span className="muted" style={{ marginLeft: 10 }}>{label ?? 'Loading…'}</span>
+      <span className="muted" style={{ marginLeft: 10 }}>Loading…</span>
     </div>
   );
 }
@@ -170,7 +177,7 @@ export function Modal({ title, children, onClose, actions, wide = false }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} style={{ outline: 'none' }}>
         <h2>{title}</h2>
-        {children}
+        <InDialog.Provider value>{children}</InDialog.Provider>
         {actions && <div className="actions">{actions}</div>}
       </div>
     </div>

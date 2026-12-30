@@ -131,7 +131,7 @@ function DeliveryLog({ connected }) {
       <p className="muted small">Every message sent to a patient. A failed one can be sent again, or by another channel.</p>
       {notice && <div className="alert success mt-8" role="status">{notice}</div>}
       {failure && <div className="mt-8"><ErrorBox error={failure} /></div>}
-      {error ? <ErrorBox error={error} onRetry={reload} /> : !data ? <Loading /> : data.rows.length === 0 ? (
+      {error ? <ErrorBox error={error} onRetry={reload} /> : !data ? <Loading inline /> : data.rows.length === 0 ? (
         <p className="rooms-empty muted">{failedOnly ? 'No failed messages. Everything got through.' : 'No messages sent yet.'}</p>
       ) : (
         <div className="table-wrap">

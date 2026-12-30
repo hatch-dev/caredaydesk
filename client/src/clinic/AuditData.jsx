@@ -103,7 +103,7 @@ function Trail() {
         </div>
       </div>
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
-      {error ? <ErrorBox error={error} onRetry={reload} /> : !data ? <Loading /> : rows.length === 0 ? (
+      {error ? <ErrorBox error={error} onRetry={reload} /> : !data ? <Loading inline /> : rows.length === 0 ? (
         <Empty icon="log">Nothing recorded for these filters.</Empty>
       ) : (
         <ListTable className="compact audit-table">

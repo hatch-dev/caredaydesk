@@ -3485,6 +3485,16 @@ a { text-underline-offset: 2px; }
 /* Loading */
 .loading-block { color: var(--text-muted); gap: 4px; }
 .spinner { border-width: 2.5px; }
+/* The loading screen (LoadingScreen.jsx). It covers the page at once; it shows a moment later, so quick loads don't flash. */
+.loading-screen { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgba(243, 244, 246, 0.72); backdrop-filter: blur(3px); cursor: progress; animation: ui-fade-in 0.2s ease-out 0.15s backwards; }
+.loading-card { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 190px; max-width: 280px; padding: 28px 32px 24px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-lg); color: var(--text); font-size: 15px; text-align: center; }
+.loading-card b { font-weight: 600; }
+.loading-card > span:last-child:not(.loading-mark) { color: var(--text-muted); font-size: 13px; }
+.loading-mark { position: relative; display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 8px; }
+.loading-mark img { width: 30px; height: 30px; }
+.loading-mark::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--primary-soft); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .loading-screen { animation: none; } .loading-mark::after { animation-duration: 2.4s; } }
+@media print { .loading-screen { display: none; } }
 button[aria-busy='true'], .btn.busy { position: relative; color: transparent !important; pointer-events: none; }
 button[aria-busy='true']::after, .btn.busy::after {
   content: ''; position: absolute; inset: 0; margin: auto; width: 16px; height: 16px; border-radius: 50%;

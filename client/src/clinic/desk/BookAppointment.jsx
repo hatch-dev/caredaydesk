@@ -517,7 +517,7 @@ function BookFlow({ form, params }) {
                     </div>
                   </>
                 )}
-                {!times ? <Loading /> : times.error ? <ErrorBox error={times.error} /> : parts.length && parts.some((p) => p.times.some((t) => t.free)) ? (
+                {!times ? <Loading inline /> : times.error ? <ErrorBox error={times.error} /> : parts.length && parts.some((p) => p.times.some((t) => t.free)) ? (
                   <div className="pt-times">
                     {parts.map((p) => (
                       <div key={p.part}>

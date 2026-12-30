@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router';
 import { BASE } from './api.js';
 import App from './App.jsx';
 import DatePickerHost from './components/DatePicker.jsx';
+import LoadingScreenHost from './components/LoadingScreen.jsx';
 import './styles.css';
 
 // After a new version is deployed, a tab opened before it can ask for a file that is gone: reload once to get the new
@@ -20,6 +21,7 @@ createRoot(document.getElementById('root')).render(
     <BrowserRouter basename={BASE || undefined}>
       <App />
       <DatePickerHost />
+      <LoadingScreenHost />
     </BrowserRouter>
   </StrictMode>,
 );

@@ -84,7 +84,7 @@ function Thread({ patientId, onChange }) {
   const count = data?.messages.length ?? 0;
   useEffect(() => { if (count) end.current?.scrollIntoView({ block: 'nearest' }); }, [count]);
   if (error) return <section className="card"><ErrorBox error={error} onRetry={reload} /></section>;
-  if (!data) return <section className="card"><Loading /></section>;
+  if (!data) return <section className="card"><Loading inline /></section>;
   const run = async (key, path, body, done) => {
     setBusy(key);
     setFailure(null);
