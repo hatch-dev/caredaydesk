@@ -1,6 +1,7 @@
 /* A printed prescription or letter (components/PrintSheet.jsx): hidden on screen, alone on paper. */
 .print-sheet { display: none; }
 @media print {
+  html:has(body.printing-sheet), body.printing-sheet { min-height: 0; background: #fff !important; }
   body.printing-sheet > *:not(.print-sheet) { display: none !important; }
   body.printing-sheet .print-sheet { display: block; color: #000; background: #fff; font-size: 13px; line-height: 1.5; }
   .print-sheet .ps-head { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 2px solid #333; }
@@ -19,4 +20,29 @@
   .print-sheet .ps-body { white-space: pre-wrap; margin: 0; }
   .print-sheet .ps-sign { display: grid; justify-items: end; margin-top: 56px; break-inside: avoid; }
   .print-sheet .ps-line { width: 200px; margin-bottom: 6px; border-top: 1px solid #333; }
+}
+
+/* The treatment estimate */
+@media print {
+  .es { --teal: #0f7570; print-color-adjust: exact; -webkit-print-color-adjust: exact; color: #1b2430; }
+  .es-head { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 2px solid var(--teal); }
+  .es-head img { flex: none; width: auto; height: 60px; max-width: 150px; object-fit: contain; }
+  .es-clinic { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 11.5px; color: #4b5565; }
+  .es-clinic strong { font-size: 19px; line-height: 1.3; color: #1b2430; }
+  .es-doc { flex: none; display: grid; gap: 1px; text-align: right; font-size: 11.5px; color: #4b5565; }
+  .print-sheet .es-doc h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--teal); }
+  .es-who { display: flex; gap: 28px; margin: 18px 0 20px; }
+  .es-who > div { flex: 1; min-width: 0; display: grid; align-content: start; gap: 1px; font-size: 11.5px; color: #4b5565; overflow-wrap: anywhere; }
+  .es-who small { font-size: 11px; color: #667085; }
+  .es-who strong { font-size: 13.5px; font-weight: 600; color: #1b2430; }
+  .print-sheet .es th { padding: 9px 12px; border-bottom: 0; background: #e8f5f4; font-size: 11.5px; font-weight: 600; color: var(--teal); }
+  .print-sheet .es td { padding: 10px 12px; border-bottom: 1px solid #e4e7ec; }
+  .print-sheet .es .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .print-sheet .es-stage td { padding-top: 14px; font-weight: 600; break-after: avoid; }
+  .es-end { break-inside: avoid; }
+  .es-total { display: flex; justify-content: space-between; align-items: center; gap: 24px; width: 290px; margin: 16px 0 0 auto; padding: 11px 12px 11px 14px; border-radius: 8px; background: var(--teal); color: #fff; font-size: 13px; }
+  .es-total strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .es-note { margin: 18px 0 0; font-size: 11.5px; color: #4b5565; }
+  .es-sign { display: flex; justify-content: space-between; gap: 40px; margin-top: 64px; font-size: 11.5px; color: #4b5565; }
+  .es-sign span { width: 220px; padding-top: 7px; border-top: 1px solid #98a2b3; }
 }

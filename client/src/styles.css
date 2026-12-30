@@ -3378,22 +3378,6 @@ html.pt-root::-webkit-scrollbar { display: none; }
 @media (max-width: 760px) { .add-line { grid-template-columns: 1fr 1fr; } .add-line-actions { grid-column: 1 / -1; } }
 .approval-box { padding: 14px; border: 1px solid #f4dcb5; border-left: 3px solid #d08a2a; border-radius: 10px; background: var(--warn-soft); }
 .approval-box h3 { font-size: 14px; }
-.estimate-print { display: none; }
-@media print {
-  body.printing-estimate * { visibility: hidden; }
-  body.printing-estimate .estimate-print, body.printing-estimate .estimate-print * { visibility: visible; }
-  body.printing-estimate .estimate-print { display: block; position: absolute; inset: 0 auto auto 0; width: 100%; padding: 24px; color: #000; background: #fff; }
-  .estimate-print h1 { font-size: 20px; margin-bottom: 4px; }
-  .estimate-print h2 { font-size: 16px; margin: 0 0 12px; }
-  .estimate-print p { margin: 0 0 8px; }
-  .estimate-print table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  .estimate-print th, .estimate-print td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ccc; }
-  .estimate-print tfoot td { font-weight: 700; border-bottom: 0; }
-  .estimate-print .estimate-note { margin-top: 16px; font-size: 12px; color: #444; }
-}
-
-.send-estimate { display: inline-flex; gap: 6px; align-items: center; }
-.send-estimate .input.sm { width: auto; padding-block: 4px; }
 
 /* ================================================================ polish: depth, motion and states (all panels)
    Same layout and content everywhere; this layer only adds soft elevation, hover/press/focus feedback and short
@@ -5064,8 +5048,10 @@ fieldset:disabled .cs-pill { cursor: default; opacity: .75; }
 .tp-stage-list li span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-share { display: grid; gap: 8px; margin-top: 16px; }
 .tp-share .btn { height: 40px; justify-content: center; }
-.tp-share .send-estimate { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.tp-share .send-estimate .input { height: 42px; }
+.tp-share .send-estimate { display: grid; gap: 10px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tp-send-label { font-size: 13.5px; font-weight: 500; color: var(--text-muted); }
+.send-estimate .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.send-estimate .seg button { justify-content: center; padding: 0 6px; }
 .tp-accept-actions { display: grid; gap: 8px; }
 .tp-accept-actions .btn { height: 40px; justify-content: center; }
 .tp-panel { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }

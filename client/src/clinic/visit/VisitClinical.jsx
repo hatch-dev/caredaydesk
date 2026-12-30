@@ -9,6 +9,7 @@ import { useClinic } from '../session.jsx';
 import { CardTitle, Failure, FieldError, NotForRole, useVisitAction } from './visitKit.jsx';
 import Measurements from './Measurements.jsx';
 import { useClinicMeta } from '../ClinicLayout.jsx';
+import PrintSheet from '../../components/PrintSheet.jsx';
 import { LabCard, ReferralsCard, RevisePrescription } from '../ops/CareCards.jsx';
 import { RxStatus } from '../ops/opsKit.jsx';
 import Letters from './Letters.jsx';
@@ -404,39 +405,61 @@ export function Consultation({ data, done, stepTo }) {
 }
 
 // ---------------------------------------------------------------- V03 treatment plan
-/** Prints only the estimate: the page gets a class that hides everything else while the print dialog is open. */
-function printEstimate() {
-  document.body.classList.add('printing-estimate');
-  const off = () => { document.body.classList.remove('printing-estimate'); window.removeEventListener('afterprint', off); };
-  window.addEventListener('afterprint', off);
-  window.print();
-}
-
-function EstimatePrint({ data, plan, rows, money }) {
-  const clinic = useClinic().info?.clinic;
-  const nameOf = (r) => r.name || data.catalog.find((c) => c.id === r.serviceId)?.name || 'Procedure';
-  const total = rows.reduce((t, r) => t + (Number(r.price) || 0), 0);
+/** The estimate on paper: the clinic's letterhead, who it is for, the procedures by stage, the total and room to sign. */
+function EstimateSheet({ data, plan, rows, money }) {
+  const { patient: p, letterhead: head, catalog } = data;
+  const priceOf = (r) => Number(r.price) || 0;
+  const sum = (list) => list.reduce((t, r) => t + priceOf(r), 0);
+  const nameOf = (r) => r.name || catalog.find((c) => c.id === r.serviceId)?.name || 'Procedure';
+  const stages = [...new Set(rows.map((r) => Number(r.stage)))].sort((x, y) => x - y)
+    .map((no) => ({ no, title: plan.stages?.[no - 1]?.title || `Stage ${no}`, rows: rows.filter((r) => Number(r.stage) === no) }));
+  // Columns nobody filled in are left out.
+  const area = rows.some((r) => r.area);
+  const planned = rows.some((r) => r.plannedOn);
+  const span = 1 + area + planned;
+  const contact = [head.phone, head.email].filter(Boolean).join(' · ');
   return (
-    <div className="estimate-print" aria-hidden="true">
-      <h1>{clinic?.name ?? ''}</h1>
-      <h2>Treatment estimate</h2>
-      <p>{data.patient.name} · {new Date().toLocaleDateString('en-GB', { dateStyle: 'long' })}</p>
-      <p><strong>{plan.title}</strong>{plan.version > 1 ? ` (version ${plan.version})` : ''}</p>
+    <div className="es">
+      <header className="es-head">
+        {head.logo && <img src={head.logo} alt="" />}
+        <div className="es-clinic">
+          <strong>{head.clinic}</strong>
+          {head.address && <span>{head.address}</span>}
+          {contact && <span>{contact}</span>}
+        </div>
+        <div className="es-doc">
+          <h1>Treatment estimate</h1>
+          <span>{new Date().toLocaleDateString('en-GB', { dateStyle: 'long' })}</span>
+          {plan.version > 1 && <span>Version {plan.version}</span>}
+        </div>
+      </header>
+      <div className="es-who">
+        <div><small>Patient</small><strong>{p.name}</strong>{p.patientNo && <span>{p.patientNo}</span>}</div>
+        {head.practitioner && <div><small>Practitioner</small><strong>{head.practitioner}</strong>{head.qualifications && <span>{head.qualifications}</span>}{head.registrationNo && <span>Reg. no. {head.registrationNo}</span>}</div>}
+        <div><small>Plan</small><strong>{plan.title}</strong><span>{rows.length} procedure{rows.length === 1 ? '' : 's'}</span></div>
+      </div>
       <table>
-        <thead><tr><th>Stage</th><th>Procedure</th><th>Tooth / area</th><th>Planned</th><th>Estimate</th></tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            // eslint-disable-next-line react/no-array-index-key
-            <tr key={i}><td>{plan.stages?.[Number(r.stage) - 1]?.title ?? r.stage}</td><td>{nameOf(r)}</td><td>{r.area}</td><td>{r.plannedOn ? longDate(r.plannedOn) : ''}</td><td>{money(Number(r.price) || 0)}</td></tr>
-          ))}
-        </tbody>
-        <tfoot><tr><td colSpan={4}>Total estimate</td><td>{money(total)}</td></tr></tfoot>
+        <thead><tr><th>Procedure</th>{area && <th>Tooth / area</th>}{planned && <th>Planned for</th>}<th className="num">Estimate</th></tr></thead>
+        {stages.map((st) => (
+          <tbody key={st.no}>
+            {stages.length > 1 && <tr className="es-stage"><td colSpan={span}>{st.title}</td><td className="num">{money(sum(st.rows))}</td></tr>}
+            {st.rows.map((r, i) => (
+              // eslint-disable-next-line react/no-array-index-key
+              <tr key={i}><td>{nameOf(r)}</td>{area && <td>{r.area}</td>}{planned && <td>{r.plannedOn ? longDate(r.plannedOn) : ''}</td>}<td className="num">{money(priceOf(r))}</td></tr>
+            ))}
+          </tbody>
+        ))}
       </table>
-      <p className="estimate-note">This is an estimate. The final bill follows what is done at each visit.</p>
+      <div className="es-end">
+        <p className="es-total"><span>Total estimate</span><strong>{money(sum(rows))}</strong></p>
+        <p className="es-note">This is an estimate. The final bill follows what is done at each visit.</p>
+        <div className="es-sign"><span>Patient’s signature and date</span><span>For {head.clinic}</span></div>
+      </div>
     </div>
   );
 }
 
+const SEND_BY = [['email', 'Email'], ['whatsapp', 'WhatsApp'], ['sms', 'SMS']];
 const planRows = (plan) => (plan?.items ?? []).map((i) => ({
   id: i.id, stage: i.stage, serviceId: i.serviceId ?? '', area: i.area, practitionerId: i.practitionerId ?? '', plannedOn: i.plannedOn ?? '',
   price: String(i.price), today: i.status === 'today', status: i.status, name: i.name,
@@ -451,7 +474,8 @@ export function Plan({ data, done, stepTo, money }) {
   const [how, setHow] = useState('in_clinic');
   const [name, setName] = useState(data.patient.guardian?.name ?? data.patient.name);
   const [reason, setReason] = useState('');
-  const [sendBy, setSendBy] = useState('whatsapp');
+  const [sendBy, setSendBy] = useState('email');
+  const [printing, setPrinting] = useState(false);
   const act = useVisitAction(a.id, null);
   if (!can.clinicalView) return <NotForRole what="treatment plans" />;
   const editable = can.write && !data.visit.signedAt;
@@ -607,13 +631,14 @@ export function Plan({ data, done, stepTo, money }) {
           {plan && live.length > 0 && (
             <div className="tp-share">
               {dirty && <p className="muted small">Save the plan first to print or send it.</p>}
-              <button type="button" className="btn block" disabled={dirty} onClick={() => printEstimate()}><Icon name="download" size={15} /> Print estimate</button>
+              <button type="button" className="btn block" disabled={dirty} onClick={() => setPrinting(true)}><Icon name="file" size={15} /> Print estimate</button>
               {can.write && (
                 <div className="send-estimate">
-                  <select className="input" aria-label="Send estimate by" value={sendBy} onChange={(e) => setSendBy(e.target.value)} disabled={dirty}>
-                    <option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option>
-                  </select>
-                  <button type="button" className="btn" disabled={dirty || !!act.busy}
+                  <span className="tp-send-label" id="send-by">Send to the patient by</span>
+                  <div className="seg" role="group" aria-labelledby="send-by">
+                    {SEND_BY.map(([k, l]) => <button key={k} type="button" className={sendBy === k ? 'on' : ''} aria-pressed={sendBy === k} disabled={dirty} onClick={() => setSendBy(k)}>{l}</button>)}
+                  </div>
+                  <button type="button" className="btn primary block" disabled={dirty || !!act.busy}
                     aria-busy={act.busy === 'send' || undefined}
                     onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
                     <Icon name="send" size={15} /> Send estimate
@@ -622,7 +647,7 @@ export function Plan({ data, done, stepTo, money }) {
               )}
             </div>
           )}
-          {plan && <EstimatePrint data={data} plan={plan} rows={live} money={money} />}
+          {printing && <PrintSheet onDone={() => setPrinting(false)}><EstimateSheet data={data} plan={plan} rows={live} money={money} /></PrintSheet>}
         </section>
 
         {plan && editable && ['draft', 'proposed'].includes(plan.status) && (

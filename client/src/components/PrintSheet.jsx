@@ -1,25 +1,29 @@
 // A page to print (or save as PDF): a prescription, a letter. Only the sheet is printed, never the app around it. The
 // sheet sits in the page's body, hidden, while `children` is asked for, and goes away when the print window closes.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/print-sheet.css';
 
 /** Shows the browser's print window as soon as it is rendered; `onDone` is called once it closes. */
 export default function PrintSheet({ onDone, children }) {
+  const sheet = useRef(null);
   useEffect(() => {
     document.body.classList.add('printing-sheet');
     const off = () => onDone();
     window.addEventListener('afterprint', off);
-    // After the sheet is painted (its logo may still be loading: give it a moment).
-    const t = setTimeout(() => window.print(), 150);
+    // After the sheet is painted and its logo has loaded, but never held up for long by a logo that doesn't.
+    let gone = false;
+    const loaded = Promise.all([...sheet.current.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+    const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+    Promise.all([wait(150), Promise.race([loaded, wait(3000)])]).then(() => { if (!gone) window.print(); });
     return () => {
-      clearTimeout(t);
+      gone = true;
       window.removeEventListener('afterprint', off);
       document.body.classList.remove('printing-sheet');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return createPortal(<div className="print-sheet">{children}</div>, document.body);
+  return createPortal(<div className="print-sheet" ref={sheet}>{children}</div>, document.body);
 }
 
 /** The clinic's letterhead, what is on the sheet, and who signs it. */
