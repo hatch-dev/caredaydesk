@@ -49,3 +49,22 @@
 /* Many TVs report 960 px, so four stay in a row down to 900. */
 @media (max-width: 899px) { .qs-grid { --cols: 2; --num: 18vw; grid-auto-rows: auto; align-content: start; } .qs-seeing { min-height: 22vmin; } }
 @media (max-width: 519px) { .qs { padding: 16px; } .qs-grid { --cols: 1; --gap: 12px; --num: 30vw; } .qs-card { padding: 16px; } }
+
+/* One practitioner's own screen: their name across the top, the number large on the left, who is next on the right. */
+.qs-grid.one { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+.one .qs-card { grid-row: auto; grid-template: auto minmax(0, 1fr) / minmax(0, 1.7fr) minmax(0, 1fr); gap: 2.4vmin; padding: 3vmin; }
+.one .qs-who { grid-column: 1 / -1; }
+.one .qs-who h2 { font-size: clamp(22px, 5.4vmin, 72px); }
+.one .qs-who p, .one .qs-label { font-size: clamp(15px, 2.8vmin, 34px); }
+.one .qs-now { font-size: min(30vw, 44vmin); }
+.one .qs-now.many { font-size: min(16vw, 24vmin); }
+.one .qs-now span, .one .qs-next span { font-size: clamp(16px, 3vmin, 38px); }
+.one .qs-up { display: flex; flex-direction: column; padding: 2vmin; border-radius: 16px; background: #f3f5f9; }
+.one .qs-next { flex: 1; align-content: center; gap: 1.8vmin; }
+.one .qs-next b { flex: 0 0 calc(50% - 0.9vmin); background: #fff; font-size: clamp(24px, 6.4vmin, 88px); }
+.one .qs-next b:only-child { flex-basis: auto; min-width: 2.6em; font-size: clamp(32px, 12vmin, 160px); }
+.one .qs-next span { flex: 0 0 100%; text-align: center; }
+@media (max-width: 899px), (orientation: portrait) {
+  .one .qs-card { grid-template: auto minmax(34vh, 1fr) auto / minmax(0, 1fr); }
+  .one .qs-next b { flex-basis: auto; }
+}

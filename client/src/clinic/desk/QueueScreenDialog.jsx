@@ -1,37 +1,42 @@
-// The link to the waiting-room screen: opened on the TV, no sign-in, queue numbers only.
+// The links to the waiting-room screens: one per practitioner, for clinics where each has a waiting room, and one that
+// shows everyone. Opened on the TV, no sign-in, queue numbers only.
 import { useEffect, useState } from 'react';
 import { BASE } from '../../api.js';
-import { CopyField, ErrorBox, Loading, Modal } from '../../components/ui.jsx';
+import { CopyButton, ErrorBox, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic } from '../session.jsx';
 
 export default function QueueScreenDialog({ onClose }) {
   const { api, slug } = useClinic();
-  const [key, setKey] = useState(null);
+  const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const load = async (renew = false) => {
     setError(null);
     try {
-      setKey((await api('/queue-screen', { method: 'POST', body: { renew } })).key);
-      if (renew) setNotice('New link made. Screens open on the old one stop working.');
+      setData(await api('/queue-screen', { method: 'POST', body: { renew } }));
+      if (renew) setNotice('New links made. Screens open on the old ones stop working.');
     } catch (err) {
       setError(err);
     }
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const url = `${window.location.origin}${BASE}/queue/${slug}/${key}`;
+  const url = data && `${window.location.origin}${BASE}/queue/${slug}/${data.key}`;
+  const screens = data && [...data.practitioners.map((p) => ({ name: p.name, url: `${url}/${p.id}` })), { name: 'All practitioners', text: 'For one shared waiting room', url }];
   return (
-    <Modal title="Waiting-room screen" onClose={onClose} actions={(
-      <>
-        <button type="button" className="btn" onClick={onClose}>Close</button>
-        {key && <a className="btn primary" href={url} target="_blank" rel="noopener">Open the screen</a>}
-      </>
-    )}>
-      <p className="muted">Patients get a number when they are checked in. Open this on the TV in the waiting room: it shows who is being seen and who is next, by number only.</p>
-      {error ? <ErrorBox error={error} /> : !key ? <Loading /> : (
+    <Modal title="Waiting-room screens" onClose={onClose} actions={<button type="button" className="btn" onClick={onClose}>Close</button>}>
+      <p className="muted">Patients get a number when they are checked in. Each practitioner has a screen for the TV in their waiting room: who is being seen and who is next, by number only.</p>
+      {error ? <ErrorBox error={error} /> : !data ? <Loading /> : (
         <div className="mt-12">
-          <CopyField value={url} label="Copy link" />
-          <p className="muted small mt-8" role="status">{notice ?? 'Anyone with the link can see the numbers.'} <button type="button" className="linklike small" onClick={() => load(true)}>Make a new link</button></p>
+          <ul className="screen-links">
+            {screens.map((s) => (
+              <li key={s.url}>
+                <span><b>{s.name}</b>{s.text && <small className="muted">{s.text}</small>}</span>
+                <CopyButton value={s.url} label="Copy link" />
+                <a className="btn sm primary" href={s.url} target="_blank" rel="noopener" aria-label={`Open the screen: ${s.name}`}>Open</a>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small mt-12" role="status">{notice ?? 'Anyone with a link can see the numbers.'} <button type="button" className="linklike small" onClick={() => load(true)}>Make new links</button></p>
         </div>
       )}
     </Modal>

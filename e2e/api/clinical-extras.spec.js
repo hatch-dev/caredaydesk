@@ -80,6 +80,17 @@ test('queue numbers: given in order of arrival, kept when a check-in is undone, 
   expect(s.json.practitioners).toHaveLength(1);
   expect(s.json.practitioners[0]).toMatchObject({ now: [first], next: [first + 1] });
   expect(JSON.stringify(s.json)).not.toMatch(/Token (One|Two)/);
+  // A practitioner's own screen: only their queue, shown also when it is empty.
+  const { practitioners } = (await desk.post(at('/queue-screen'))).json;
+  const { practitioner_id: seenBy } = await one('SELECT practitioner_id FROM appointments WHERE id = $1', [a.id]);
+  expect(practitioners.map((p) => p.id)).toContain(seenBy);
+  const own = await tv.get(`/api/portal/queue/${C.slug}/${key}/${seenBy}`);
+  expect(own.json).toMatchObject({ single: true, practitioners: [{ now: [first], next: [first + 1] }] });
+  for (const p of practitioners.filter((x) => x.id !== seenBy)) {
+    expect((await tv.get(`/api/portal/queue/${C.slug}/${key}/${p.id}`)).json.practitioners).toMatchObject([{ practitioner: p.name, now: [], next: [] }]);
+  }
+  expect((await tv.get(`/api/portal/queue/${C.slug}/${key}/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}`)).status).toBe(404);
+  expect((await tv.get(`/api/portal/queue/${C.slug}/${'0'.repeat(24)}/${seenBy}`)).status).toBe(404);
   expect((await tv.get(`/api/portal/queue/${C.slug}/${'0'.repeat(24)}`)).status).toBe(404);
   // A new link stops the old one.
   const renewed = (await desk.post(at('/queue-screen'), { renew: true })).json.key;

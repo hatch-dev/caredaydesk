@@ -24,7 +24,7 @@ export default function App() {
           {/* Clinic-facing page (served from the clinic app domain in production). */}
           <Route path="/invite/:token" element={<AcceptInvite />} />
           {/* The waiting-room TV: queue numbers only, by a secret link. */}
-          <Route path="/queue/:slug/:key" element={<QueueScreen />} />
+          <Route path="/queue/:slug/:key/:practitionerId?" element={<QueueScreen />} />
           <Route path="*" element={<AdminApp />} />
         </Routes>
       )}

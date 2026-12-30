@@ -311,7 +311,7 @@ export function TodayBoard({ embedded = false }) {
             <h2 id="queue-title">Queue <span className="queue-count">{rows.length}</span></h2>
             <div className="queue-filters">
               {data.canBook && data.counts.confirmed > 0 && <button type="button" className="btn sm" onClick={() => setLate(true)}><Icon name="clock" size={15} />Running late</button>}
-              {data.canScreen && <button type="button" className="btn sm" onClick={() => setScreen(true)}><Icon name="screen" size={15} />Waiting-room screen</button>}
+              {data.canScreen && <button type="button" className="btn sm" onClick={() => setScreen(true)}><Icon name="screen" size={15} />Waiting-room screens</button>}
               {status && (
                 <button type="button" className="queue-chip" onClick={() => setStatus('')} aria-label={`Showing ${statusLabel} only. Show everyone`}>
                   {statusLabel} only <Icon name="close" size={13} />

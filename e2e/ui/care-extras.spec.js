@@ -103,8 +103,8 @@ test('question, arrival, queue number, prescription, letter, report and rating',
     await page.goto(`/clinic/${C.slug}/today`);
     await expect(page.getByText(/10 min late/)).toBeVisible();
     await shot(page, 'today.png');
-    await page.getByRole('button', { name: 'Waiting-room screen' }).click();
-    const link = await page.getByRole('link', { name: 'Open the screen' }).getAttribute('href');
+    await page.getByRole('button', { name: 'Waiting-room screens' }).click();
+    const link = await page.getByRole('link', { name: 'Open the screen: All practitioners' }).getAttribute('href');
     await shot(page, 'queue-dialog.png');
     await page.getByRole('button', { name: 'Close', exact: true }).last().click();
     expect((await page.request.post(at(`/appointments/${apptId}/status`), { headers: HEADERS, data: { action: 'check_in' } })).ok()).toBe(true);

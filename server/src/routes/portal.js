@@ -51,9 +51,9 @@ router.get('/c/:slug', async (req, res) => {
   res.json({ clinic: clinicInfo(await clinicBySlug(req.params.slug)) });
 });
 
-// The waiting-room screen: opened by its secret link on the clinic's TV, queue numbers only.
-router.get('/queue/:slug/:key', async (req, res) => {
-  res.set('Cache-Control', 'no-store').json(await queueScreen(req.params.slug, req.params.key));
+// The waiting-room screen (every practitioner, or one's own): opened by its secret link on a TV, queue numbers only.
+router.get(['/queue/:slug/:key', '/queue/:slug/:key/:practitionerId'], async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await queueScreen(req.params.slug, req.params.key, req.params.practitionerId));
 });
 
 const published = async (req) => {

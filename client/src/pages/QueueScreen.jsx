@@ -1,5 +1,6 @@
 // The waiting-room screen, for a TV: who is being seen and who is next, by queue number. Nobody is signed in on it, so
-// it shows numbers only. Opened by a secret link from Today in the clinic app; refreshes by itself.
+// it shows numbers only. Opened by a secret link from Today in the clinic app, for every practitioner or for one with a
+// waiting room of their own; refreshes by itself.
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../api.js';
@@ -8,7 +9,7 @@ import '../styles/queue-screen.css';
 const EVERY = 8000;
 
 export default function QueueScreen() {
-  const { slug, key } = useParams();
+  const { slug, key, practitionerId } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [time, setTime] = useState(() => new Date());
@@ -19,7 +20,7 @@ export default function QueueScreen() {
     let timer;
     const load = async () => {
       try {
-        const d = await api(`/portal/queue/${slug}/${key}`);
+        const d = await api(`/portal/queue/${slug}/${key}${practitionerId ? `/${practitionerId}` : ''}`);
         if (stop) return;
         // Numbers that weren't being seen a moment ago light up until the next change.
         const now = d.practitioners.flatMap((p) => p.now);
@@ -38,11 +39,11 @@ export default function QueueScreen() {
     load();
     const clock = setInterval(() => setTime(new Date()), 10_000);
     return () => { stop = true; clearTimeout(timer); clearInterval(clock); };
-  }, [slug, key]);
-  useEffect(() => { document.title = data ? `Waiting room: ${data.clinic}` : 'Waiting room'; }, [data]);
+  }, [slug, key, practitionerId]);
+  useEffect(() => { document.title = data ? `Waiting room: ${data.single ? data.practitioners[0].practitioner : data.clinic}` : 'Waiting room'; }, [data]);
 
   const dense = data?.practitioners.length > 4; // two rows: fewer of the next numbers
-  const shown = dense ? 3 : 6;
+  const shown = dense ? 3 : data?.single ? 8 : 6;
   if (!data) return <main className="qs"><p className="qs-empty">{error ? error.message : 'Loading…'}</p></main>;
   return (
     <main className="qs">
@@ -51,7 +52,7 @@ export default function QueueScreen() {
         <time>{time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: data.timezone })}</time>
       </header>
       {data.practitioners.length === 0 ? <p className="qs-empty">Nobody is waiting right now.</p> : (
-        <div className={`qs-grid${dense ? ' dense' : ''}`} aria-live="polite">
+        <div className={`qs-grid${dense ? ' dense' : ''}${data.single ? ' one' : ''}`} aria-live="polite">
           {data.practitioners.map((p) => (
             <section key={p.practitioner} className="qs-card" aria-label={p.practitioner}>
               <div className="qs-who"><h2>{p.practitioner}</h2>{p.room && <p>{p.room}</p>}</div>

@@ -3517,6 +3517,13 @@ button[aria-busy='true']::after, .btn.busy::after {
   .page, .pt-main, .wizard-main { animation: none; }
 }
 
+/* The waiting-room screens' links: a row per practitioner. */
+.screen-links { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.screen-links li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.screen-links li:last-child { border-bottom: 0; }
+.screen-links li > span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.screen-links .btn { flex: none; }
+
 /* Today: what the patient still owes, on their queue row (FD-03). */
 .due-line { color: var(--warn); font-weight: 600; }
 
