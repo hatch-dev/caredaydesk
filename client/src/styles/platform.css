@@ -36,8 +36,26 @@
   .clinics-table .cell-action { grid-column: 4; grid-row: 1; justify-self: end; align-self: center; }
 }
 
-/* Plans: a card keeps its width when there is only one. */
-.pa-plans { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+/* Plans: one panel each, with its limits in a ruled grid and what is included below. */
+.pa-plans { display: grid; gap: 16px; }
+.pa-plan header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; }
+.pa-plan-icon { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); }
+.pa-plan-name { flex: 1; min-width: 0; }
+.pa-plan-name h2 { margin: 0; font-size: 18px; }
+.pa-plan-clinics { font-size: 14px; color: var(--text-muted); white-space: nowrap; }
+.pa-plan-clinics b { font-weight: 600; color: var(--text); }
+/* The gaps are the rules between cells, so they stay right at any number of columns. */
+.pa-plan dl { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin: 0; border-block: 1px solid var(--border); background: var(--border); }
+.pa-plan dl:last-child { border-bottom: 0; }
+.pa-plan dl > div { min-width: 0; padding: 16px 24px 18px; background: var(--surface); }
+.pa-plan dt { font-size: 13px; color: var(--text-muted); }
+.pa-plan dd { margin: 4px 0 0; font-size: 20px; font-weight: 600; line-height: 28px; color: var(--text); }
+.pa-plan dd small { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.pa-plan dd .none { font-size: 14px; font-weight: 500; color: var(--text-soft); }
+.pa-plan ul { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 16px 24px; list-style: none; font-size: 14px; }
+.pa-plan li { display: flex; align-items: center; gap: 8px; }
+.pa-plan li svg { flex-shrink: 0; color: var(--primary); }
+@media (max-width: 1340px) { .pa-plan dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 @media (max-width: 640px) {
   .clinic-facts.pa-use { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -45,4 +63,8 @@
   .pa-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pa-filters > * { width: 100%; }
   .pa-sort { width: 100%; }
+  .pa-plan header { padding: 16px; }
+  .pa-plan dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pa-plan dl > div { padding: 12px 16px 14px; }
+  .pa-plan ul { flex-direction: column; padding: 14px 16px; }
 }
