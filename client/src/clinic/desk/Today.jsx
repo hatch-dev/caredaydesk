@@ -168,7 +168,7 @@ function DeskNote({ initial }) {
         <span className="side-ic violet" aria-hidden="true"><Icon name="edit" size={16} /></span>
         <label htmlFor="desk-note" className="side-card-title">Quick note for the desk</label>
       </div>
-      <textarea id="desk-note" className="input" rows={2} maxLength={300} value={text} placeholder="e.g. Dr. Rao running 10 min late" onChange={(e) => { setText(e.target.value.replace(/^\s+/, '')); setMsg(null); }} onBlur={save} />
+      <textarea id="desk-note" className="textarea" rows={2} maxLength={300} value={text} placeholder="e.g. Dr. Rao running 10 min late" onChange={(e) => { setText(e.target.value.replace(/^\s+/, '')); setMsg(null); }} onBlur={save} />
       <p className="muted small mt-4" role="status">{msg ?? 'Everyone at the desk sees it. Saved when you click away.'}</p>
     </section>
   );
@@ -310,8 +310,8 @@ export function TodayBoard({ embedded = false }) {
           <div className="card-title-row queue-head">
             <h2 id="queue-title">Queue <span className="queue-count">{rows.length}</span></h2>
             <div className="queue-filters">
-              {data.canBook && data.counts.confirmed > 0 && <button type="button" className="linklike small" onClick={() => setLate(true)}>Running late</button>}
-              {data.canScreen && <button type="button" className="linklike small" onClick={() => setScreen(true)}>Waiting-room screen</button>}
+              {data.canBook && data.counts.confirmed > 0 && <button type="button" className="btn sm" onClick={() => setLate(true)}><Icon name="clock" size={15} />Running late</button>}
+              {data.canScreen && <button type="button" className="btn sm" onClick={() => setScreen(true)}><Icon name="screen" size={15} />Waiting-room screen</button>}
               {status && (
                 <button type="button" className="queue-chip" onClick={() => setStatus('')} aria-label={`Showing ${statusLabel} only. Show everyone`}>
                   {statusLabel} only <Icon name="close" size={13} />

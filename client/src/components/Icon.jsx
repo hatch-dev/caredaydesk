@@ -33,6 +33,7 @@ const ICONS = {
   cash: <path d="M3 7h18v10H3z M12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z M6 10v4 M18 10v4" />,
   upi: <path d="M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1z M10 7h4v4h-4z M10 14h1 M13 14h1 M11 18h2" />,
   file: <path d="M14 3H7a1 1 0 00-1 1v16a1 1 0 001 1h10a1 1 0 001-1V7l-4-4z M14 3v4h4 M9 13h6 M9 17h4" />,
+  screen: <path d="M4 4h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z M12 16v4 M8 20h8" />,
   bell: <path d="M6 16V11a6 6 0 0112 0v5l2 2H4l2-2z M10 21h4" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   search: <path d="M11 4a7 7 0 100 14 7 7 0 000-14z M20 20l-4-4" />,
