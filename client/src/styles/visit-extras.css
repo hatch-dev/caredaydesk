@@ -39,17 +39,31 @@
 .sn-bar .check .title, .sn-bar .check .desc { display: block; }
 .sn-bar .check .desc { font-size: 13px; color: var(--text-muted); }
 .sn-bar .btn.primary { flex: 0 0 auto; }
-.sn-bar .check + .btn, .sn-bar > .btn:first-child { margin-left: auto; }
+.sn-bar > :not(.btn) + .btn, .sn-bar > .btn:first-child { margin-left: auto; }
 
-/* The cards beside the notes: one heading style, and room for a title and its button on one line. */
-.two-col.visit-cols.cs { grid-template-columns: minmax(0, 1fr) 360px; }
-.cs > .desk-col:last-child .rec-card-title h2 { font-size: 15.5px; font-weight: 700; }
+/* A plan to read: each stage's name and total, then its procedures with their status and price. */
+.tp-read + .tp-read { margin-top: 18px; }
+.tp-read-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-muted); }
+.tp-read-head h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tp-read-head .tp-stage-no { width: 26px; height: 26px; font-size: 13px; }
+.tp-read .rec-rows li { flex-wrap: nowrap; }
+.tp-read-head + .rec-rows li { padding-left: 12px; padding-right: 12px; }
+.tp-read-head + .rec-rows li:first-child { padding-top: 12px; }
+.tp-read:last-child .rec-rows li:last-child { padding-bottom: 0; }
+.tp-read-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.tp-read-end { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; }
+.tp-read-end strong { min-width: 72px; text-align: right; }
+
+/* The cards beside the notes and the plan: one heading style, and room for a title and its button on one line. */
+.two-col.visit-cols:is(.cs, .tp) { grid-template-columns: minmax(0, 1fr) 360px; }
+.visit-cols:is(.cs, .tp) > .desk-col:last-child .rec-card-title h2 { font-size: 15.5px; font-weight: 700; }
 @media (max-width: 1100px) {
-  .two-col.visit-cols.cs { grid-template-columns: minmax(0, 1fr); }
+  .two-col.visit-cols:is(.cs, .tp) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .sn-part { grid-template-columns: minmax(0, 1fr); }
   .sn-vitals > div { flex: 1 1 40%; }
+  .tp-read-end { flex-direction: column-reverse; align-items: flex-end; gap: 4px; }
   .sn-bar .check { flex-basis: 100%; }
   .sn-bar .btn, .sn-bar .btn.primary { flex: 1 1 100%; order: 0; margin-left: 0; }
   /* Short titles: the one button stays beside them. */

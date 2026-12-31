@@ -548,6 +548,63 @@ const planRows = (plan) => (plan?.items ?? []).map((i) => ({
   price: String(i.price), today: i.status === 'today', status: i.status, name: i.name,
 }));
 
+const ITEM_STATUS = { done: ['ok', 'Done'], today: ['info', 'Today'], planned: ['muted', 'Planned'] };
+
+/** Where the plan stands: its status, version, and who accepted it. */
+function PlanStatus({ plan }) {
+  const tone = ['accepted', 'in_progress'].includes(plan.status) ? 'ok' : plan.status === 'proposed' ? 'info' : 'muted';
+  return (
+    <>
+      <span className={`badge ${tone}`}>{plan.statusLabel}</span>
+      {plan.version > 1 && <span> · version {plan.version}</span>}
+      {plan.accepted && <span> · accepted {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</span>}
+    </>
+  );
+}
+
+/** A plan that can't be changed here (the visit is signed, or not this role's to write): its procedures, to read. */
+function ReadPlan({ data, money }) {
+  const { to } = useClinic();
+  const { plan, patient } = data;
+  if (!plan) {
+    return (
+      <section className="card rec-card" aria-labelledby="plan-title">
+        <CardTitle id="plan-title" icon="clipboard" tone="violet" title="Treatment plan" sub="No plan is open. Finished and declined plans are on the patient’s record.">
+          <Link className="btn sm" to={to(`patients/${patient.id}?tab=plans`)}>View plans</Link>
+        </CardTitle>
+      </section>
+    );
+  }
+  const live = plan.items.filter((i) => i.status !== 'cancelled');
+  const stages = [...new Set(live.map((i) => Number(i.stage)))].sort((x, y) => x - y)
+    .map((no) => ({ no, title: plan.stages?.[no - 1]?.title || `Stage ${no}`, items: live.filter((i) => Number(i.stage) === no) }));
+  return (
+    <section className="card rec-card" aria-labelledby="plan-title">
+      <CardTitle id="plan-title" icon="clipboard" tone="violet" title={plan.title} sub={<PlanStatus plan={plan} />} />
+      {!live.length && <p className="muted small">No procedures in this plan.</p>}
+      {stages.map((st) => (
+        <div key={st.no} className="tp-read">
+          {(stages.length > 1 || st.title !== 'Stage 1') && (
+            <div className="tp-read-head"><span className="tp-stage-no" aria-hidden="true">{st.no}</span><h3>{st.title}</h3><strong>{money(st.items.reduce((t, i) => t + i.price, 0))}</strong></div>
+          )}
+          <ul className="rec-rows">
+            {st.items.map((i) => {
+              const [tone, label] = ITEM_STATUS[i.status] ?? ITEM_STATUS.planned;
+              const facts = [i.area, i.practitioner, i.plannedOn && i.status !== 'done' && `Planned for ${longDate(i.plannedOn)}`].filter(Boolean).join(' · ');
+              return (
+                <li key={i.id}>
+                  <span className="tp-read-main"><b>{i.name}</b>{facts && <span className="muted small">{facts}</span>}</span>
+                  <span className="tp-read-end"><span className={`badge ${tone}`}>{label}</span><strong>{money(i.price)}</strong></span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function Plan({ data, done, stepTo, money }) {
   const { appointment: a, plan, can, catalog } = data;
   const [title, setTitle] = useState(plan?.title ?? `${a.service} plan`);
@@ -599,21 +656,16 @@ export function Plan({ data, done, stepTo, money }) {
   const cur = money(0).replace(/[\d.,\s]/g, '') || '₹';
   const todayCount = live.filter((r) => r.today && r.status !== 'done').length;
   const stageTotal = (no) => live.filter((r) => Number(r.stage) === no).reduce((t, r) => t + (Number(r.price) || 0), 0);
-  const tone = plan?.status === 'accepted' || plan?.status === 'in_progress' ? 'ok' : plan?.status === 'proposed' ? 'info' : 'muted';
+  const doneCount = live.filter((r) => r.status === 'done').length;
+  const counts = [`${live.length} procedure${live.length === 1 ? '' : 's'}`, doneCount && `${doneCount} done`, todayCount && `${todayCount} today`].filter(Boolean).join(' · ');
 
   return (
-    <div className="two-col visit-cols tp">
+    <div className={editable || plan ? 'two-col visit-cols tp' : 'desk-col tp'}>
       <div className="desk-col">
-        <section className="card rec-card" aria-labelledby="plan-title">
+        {!editable ? <ReadPlan data={data} money={money} /> : <section className="card rec-card" aria-labelledby="plan-title">
           <CardTitle id="plan-title" icon="clipboard" tone="violet" title="Treatment plan"
-            sub={plan ? (
-              <>
-                <span className={`badge ${tone}`}>{plan.statusLabel}</span>
-                {plan.version > 1 && <span> · version {plan.version}</span>}
-                {plan.accepted && <span> · {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</span>}
-              </>
-            ) : 'Group the procedures into stages. Tick “Do today” for what you do at this visit.'} />
-          <fieldset disabled={!editable} className="plain-fieldset">
+            sub={plan ? <PlanStatus plan={plan} /> : 'Group the procedures into stages. Tick “Do today” for what you do at this visit.'} />
+          <div>
             <div className="field">
               <label htmlFor="plan-name">Plan name</label>
               <input id="plan-name" className="input" maxLength={120} placeholder="e.g. Root canal and crown, lower right" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -677,21 +729,26 @@ export function Plan({ data, done, stepTo, money }) {
                               <input type="checkbox" aria-label={`Do today ${i + 1}`} checked={r.today} onChange={(e) => setRow(i, 'today', e.target.checked)} />
                               <span aria-hidden="true">Do today</span>
                             </label>
-                            {editable && <button type="button" className="btn sm tp-remove" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>}
+                            <button type="button" className="btn sm tp-remove" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>
                           </div>
                         </li>
                       )))}
                     </ol>
-                    {editable && <button type="button" className="btn sm tp-add" onClick={() => add(no)}>+ Add procedure</button>}
+                    <button type="button" className="btn sm tp-add" onClick={() => add(no)}>+ Add procedure</button>
                   </div>
                 );
               })}
-              {editable && stages.length < 10 && <button type="button" className="btn tp-add-stage" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
+              {stages.length < 10 && <button type="button" className="btn tp-add-stage" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
             </div>
-          </fieldset>
-          <Failure failure={act.failure} />
-          {!editable && <Link className="btn mt-12" to={stepTo(4)}>Procedures</Link>}
-        </section>
+          </div>
+        </section>}
+        <Failure failure={act.failure} />
+        {!editable && (
+          <div className="cs-bar sn-bar">
+            <span className="muted small">{data.visit.signedAt ? `This visit is signed. ${plan ? 'Change the plan' : 'Start one'} at the next visit.` : 'Your role can read the plan, not change it.'}</span>
+            <Link className="btn primary" to={stepTo(4)}>Go to procedures <Icon name="arrow" size={16} /></Link>
+          </div>
+        )}
         {editable && (
           <div className="cs-bar">
             <span className="muted small autosave">{dirty ? 'Unsaved changes' : plan ? 'All changes saved' : 'Not saved yet'}</span>
@@ -703,10 +760,10 @@ export function Plan({ data, done, stepTo, money }) {
       </div>
 
       <div className="desk-col">
-        <section className="card rec-card" aria-labelledby="est-title">
-          <CardTitle id="est-title" icon="receipt" tone="teal" title="Estimate" sub={live.length ? `${live.length} procedure${live.length === 1 ? '' : 's'}${todayCount ? ` · ${todayCount} today` : ''}` : 'Add procedures to build the estimate.'} />
+        {(editable || plan) && <section className="card rec-card" aria-labelledby="est-title">
+          <CardTitle id="est-title" icon="receipt" tone="teal" title="Estimate" sub={live.length ? counts : editable ? 'Add procedures to build the estimate.' : 'No procedures.'} />
           <div className="plan-total tp-total"><span className="muted">Total estimate</span> <strong>{money(estimate)}</strong></div>
-          {stages.length > 1 && (
+          {editable && stages.length > 1 && (
             <ul className="tp-stage-list">
               {stages.map((st, si) => <li key={si}><span>{si + 1}. {st || `Stage ${si + 1}`}</span><strong>{money(stageTotal(si + 1))}</strong></li>)}
             </ul>
@@ -721,7 +778,7 @@ export function Plan({ data, done, stepTo, money }) {
                   <div className="seg" role="group" aria-labelledby="send-by">
                     {SEND_BY.map(([k, l]) => <button key={k} type="button" className={sendBy === k ? 'on' : ''} aria-pressed={sendBy === k} disabled={dirty} onClick={() => setSendBy(k)}>{l}</button>)}
                   </div>
-                  <button type="button" className="btn primary block" disabled={dirty || !!act.busy}
+                  <button type="button" className="btn block" disabled={dirty || !!act.busy}
                     aria-busy={act.busy === 'send' || undefined}
                     onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
                     <Icon name="send" size={15} /> Send estimate
@@ -731,7 +788,7 @@ export function Plan({ data, done, stepTo, money }) {
             </div>
           )}
           {printing && <PrintSheet onDone={() => setPrinting(false)}><EstimateSheet data={data} plan={plan} rows={live} money={money} /></PrintSheet>}
-        </section>
+        </section>}
 
         {plan && editable && ['draft', 'proposed'].includes(plan.status) && (
           <section className="card rec-card" aria-labelledby="accept-title">
