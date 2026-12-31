@@ -516,7 +516,10 @@ export async function getVisit(clinic, user, id, ip) {
       await audit({ actorType: 'clinic_user', actorId: user.id, action: 'visit.viewed_not_treating', clinicId: clinic.id, targetType: 'appointment', targetId: a.id, ip, meta: { ref: a.ref } });
     }
   }
-  if (can.billingView) out.invoice = await invoiceJson(clinic, inv, depositPaid);
+  if (can.billingView) {
+    out.invoice = await invoiceJson(clinic, inv, depositPaid);
+    out.letterhead ??= await letterhead(clinic); // receipts are printed on it
+  }
   if (can.billing && inv && onlinePaymentsOn(clinic)) out.payLink = { last: await lastLink({ invoiceId: inv.id }) };
   // Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on.
   if (can.billing) {

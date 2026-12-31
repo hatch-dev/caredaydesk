@@ -7,6 +7,8 @@ import Icon from '../../components/Icon.jsx';
 import { taxLabel } from '../../format.js';
 import { ApprovalBox, CardTitle, Failure, FieldError, NotForRole, payMethods, useVisitAction } from './visitKit.jsx';
 import PayLinkButton from '../billing/PayLinkButton.jsx';
+import PrintSheet from '../../components/PrintSheet.jsx';
+import ReceiptSheet from './ReceiptSheet.jsx';
 
 /** The next way to pay when a bill is split: UPI first, as the most used after cash. */
 const nextMethod = (methods, rows) => {
@@ -356,6 +358,7 @@ const SENT_NAME = { sms: 'SMS', whatsapp: 'WhatsApp', email: 'email' };
 
 function ReceiptCard({ r, inv, data, money, act, clinic }) {
   const [sent, setSent] = useState(null);
+  const [printing, setPrinting] = useState(false);
   const send = async (channel) => {
     setSent(null);
     const res = await act.run(`${r.id}:${channel}`, `/receipts/${r.id}/send`, { channel });
@@ -392,7 +395,7 @@ function ReceiptCard({ r, inv, data, money, act, clinic }) {
         <div className="rc-send no-print">
           <p className="rc-send-title"><strong>Give the patient their receipt</strong>{r.sentBy.length > 0 && <span className="muted small">Already sent by {r.sentBy.map((c) => SENT_NAME[c] ?? c).join(' and ')}</span>}</p>
           <div className="rc-send-row">
-            <button type="button" className="rc-send-btn" onClick={() => window.print()}><Icon name="file" size={18} /><span>Print</span></button>
+            <button type="button" className="rc-send-btn" disabled={printing} onClick={() => setPrinting(true)}><Icon name="file" size={18} /><span>Print</span></button>
             {SEND.map(([k, l, ic]) => (
               <button key={k} type="button" className={`rc-send-btn${r.sentBy.includes(k) ? ' sent' : ''}`} disabled={!!act.busy} onClick={() => send(k)} aria-label={`Send by ${k === 'email' ? 'email' : l}`}>
                 <Icon name={act.busy === `${r.id}:${k}` ? 'clock' : ic} size={18} /><span>{l}</span>{r.sentBy.includes(k) && <Icon name="check" size={14} />}
@@ -402,6 +405,7 @@ function ReceiptCard({ r, inv, data, money, act, clinic }) {
           {sent && <p className="alert success mt-8" role="status">{sent}</p>}
         </div>
       )}
+      {printing && <PrintSheet onDone={() => setPrinting(false)}><ReceiptSheet r={r} inv={inv} patient={data.patient} head={data.letterhead} money={money} /></PrintSheet>}
     </section>
   );
 }
