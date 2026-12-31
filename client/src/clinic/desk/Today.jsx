@@ -1,6 +1,6 @@
 // R01 Today: the day's counts, the live queue (check in, send in, complete, no-show, cancel, reschedule), what needs
 // attention, the waiting list and a note for everyone at the desk. Refreshes every minute.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Loading, Modal } from '../../components/ui.jsx';
@@ -124,11 +124,31 @@ function RowMenu({ a, onCancel, onAct, onNote }) {
   const { to } = useClinic();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const pop = useRef(null);
+  // Placed on the window, not in the table, which would cut it off; above the button when there is no room below.
+  useLayoutEffect(() => {
+    if (!open || !pop.current) return;
+    const at = ref.current.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h } = pop.current;
+    const below = at.bottom + 4 + h <= window.innerHeight - 8;
+    pop.current.style.top = `${below ? at.bottom + 4 : Math.max(8, at.top - 4 - h)}px`;
+    pop.current.style.left = `${Math.max(8, at.right - w)}px`;
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
-    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const shut = () => setOpen(false);
+    const close = (e) => ref.current && !ref.current.contains(e.target) && shut();
+    const key = (e) => e.key === 'Escape' && shut();
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', shut, true);
+    window.addEventListener('resize', shut);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', shut, true);
+      window.removeEventListener('resize', shut);
+    };
   }, [open]);
   const items = [
     a.actions.includes('reschedule') && <Link key="r" role="menuitem" to={to(`appointments/new?reschedule=${a.id}`)}>Reschedule</Link>,
@@ -142,7 +162,7 @@ function RowMenu({ a, onCancel, onAct, onNote }) {
   return (
     <div className="row-menu" ref={ref}>
       <button type="button" className="btn sm" aria-label={`More for ${a.patient?.name}`} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
-      {open && <div className="row-menu-pop" role="menu">{items}</div>}
+      {open && <div className="row-menu-pop" role="menu" ref={pop}>{items}</div>}
     </div>
   );
 }

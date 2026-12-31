@@ -3022,7 +3022,7 @@ html.pt-root::-webkit-scrollbar { display: none; }
 }
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .row-menu { position: relative; }
-.row-menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 150px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 10px 24px rgba(20, 23, 28, 0.12); display: grid; }
+.row-menu-pop { position: fixed; z-index: 40; min-width: 150px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 10px 24px rgba(20, 23, 28, 0.12); display: grid; }
 .row-menu-pop a, .row-menu-pop button { display: block; padding: 8px 10px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 14px; text-align: left; color: var(--text); text-decoration: none; cursor: pointer; }
 .row-menu-pop a:hover, .row-menu-pop button:hover { background: var(--surface-muted); }
 
