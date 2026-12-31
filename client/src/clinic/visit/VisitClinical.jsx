@@ -459,7 +459,7 @@ export function Consultation({ data, done, stepTo }) {
         {data.visit && meta.modules?.lab !== false && <LabCard patient={data.patient} appointmentId={a.id} canOrder={can.write} />}
         {data.visit && <ReferralsCard patient={data.patient} appointmentId={a.id} canRefer={can.write} />}
         <Measurements list={data.measurements} />
-        {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" icon />}
+        {data.attachments && <PatientDocuments patientId={data.patient.id} docs={data.attachments} visitId={data.visit.id} heading="Attachments" />}
         {data.visit && !n?.hidden && (
           <Letters patient={data.patient} visit={{
             appointmentId: a.id, date: a.date, diagnoses: f.restricted ? [] : f.diagnoses,

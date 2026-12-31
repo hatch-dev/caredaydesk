@@ -1,4 +1,4 @@
-/* The visit's prescription and letters (clinic/visit/Prescription.jsx, Letters.jsx), and its notes once they are locked. */
+/* The visit's prescription, letters and documents (clinic/visit/Prescription.jsx, Letters.jsx, clinic/desk/PatientDocuments.jsx), and its notes once they are locked. */
 .rx-allergy { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
 .rx-allergy svg { flex: 0 0 auto; margin-top: 2px; }
 .rx-quick { margin: 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -13,6 +13,8 @@
 .rx-save-set { justify-self: start; margin-top: 10px; }
 .letter-body { white-space: pre-wrap; }
 .letter-list li.withdrawn .title { text-decoration: line-through; color: var(--text-muted); }
+.doc-list b { min-width: 0; overflow-wrap: anywhere; }
+.doc-new + .doc-list, .error-text + :is(.doc-new, .doc-list) { margin-top: 14px; }
 @media (max-width: 900px) {
   .cs-rx-fields .rx-medicine { grid-column: 1 / -1; }
 }
@@ -41,9 +43,7 @@
 
 /* The cards beside the notes: one heading style, and room for a title and its button on one line. */
 .two-col.visit-cols.cs { grid-template-columns: minmax(0, 1fr) 360px; }
-.cs .desk-card { padding: 18px 20px; }
-.cs .desk-card .card-title-row { margin-bottom: 12px; }
-.cs > .desk-col:last-child :is(.rec-card-title, .card-title-row) h2 { font-size: 15.5px; font-weight: 700; }
+.cs > .desk-col:last-child .rec-card-title h2 { font-size: 15.5px; font-weight: 700; }
 @media (max-width: 1100px) {
   .two-col.visit-cols.cs { grid-template-columns: minmax(0, 1fr); }
 }
@@ -52,8 +52,7 @@
   .sn-vitals > div { flex: 1 1 40%; }
   .sn-bar .check { flex-basis: 100%; }
   .sn-bar .btn, .sn-bar .btn.primary { flex: 1 1 100%; order: 0; margin-left: 0; }
-  .cs .desk-card { padding: 16px; }
   /* Short titles: the one button stays beside them. */
-  .visit-cols.cs :is([aria-labelledby='addenda-title'], [aria-labelledby='srx-title'], [aria-labelledby='letters-title']) .rec-card-title { flex-basis: 0; }
-  .visit-cols.cs :is([aria-labelledby='addenda-title'], [aria-labelledby='srx-title'], [aria-labelledby='letters-title']) .rec-card-actions { flex-basis: auto; padding-left: 0; }
+  .visit-cols.cs :is([aria-labelledby='addenda-title'], [aria-labelledby='srx-title'], [aria-labelledby='letters-title'], [aria-labelledby='docs-title-visit']) .rec-card-title { flex-basis: 0; }
+  .visit-cols.cs :is([aria-labelledby='addenda-title'], [aria-labelledby='srx-title'], [aria-labelledby='letters-title'], [aria-labelledby='docs-title-visit']) .rec-card-actions { flex-basis: auto; padding-left: 0; }
 }

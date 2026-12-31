@@ -3,15 +3,15 @@
 // added there belongs to the visit and is on the patient's record too.
 import { useRef, useState } from 'react';
 import { BASE } from '../../api.js';
-import Icon from '../../components/Icon.jsx';
 import { useClinic } from '../session.jsx';
+import { CardTitle } from '../visit/visitKit.jsx';
+import '../../styles/visit-extras.css';
 
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const titleOf = (name) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ').trim().slice(0, 120);
 
-// With `icon`, the heading carries an icon like the other cards of the patient record.
-export default function PatientDocuments({ patientId, docs, visitId = null, heading = 'Documents', icon = false }) {
+export default function PatientDocuments({ patientId, docs, visitId = null, heading = 'Documents' }) {
   const { api, slug } = useClinic();
   const [items, setItems] = useState(docs.items);
   const [file, setFile] = useState(null);
@@ -70,23 +70,21 @@ export default function PatientDocuments({ patientId, docs, visitId = null, head
     });
   };
 
+  const titleId = `docs-title${visitId ? '-visit' : ''}`;
+  const none = !items.length && !file && (visitId ? 'Nothing attached, such as an X-ray or a report.' : 'No documents yet.');
   return (
-    <section className="card desk-card" aria-labelledby={`docs-title${visitId ? '-visit' : ''}`}>
-      <div className="card-title-row">
-        <span className="rec-title-ic">
-          {icon && <span className="pt-ic blue" aria-hidden="true"><Icon name="file" size={16} /></span>}
-          <h2 id={`docs-title${visitId ? '-visit' : ''}`}>{heading}</h2>
-        </span>
+    <section className="card rec-card" aria-labelledby={titleId}>
+      <CardTitle id={titleId} icon="file" tone="blue" title={heading} sub={none}>
         {docs.canUpload && !file && (
           <label className="btn sm">
-            {icon && <Icon name="plus" size={14} />} Add
+            + Add
             <input ref={input} type="file" className="sr-only" aria-label={visitId ? 'Add an attachment' : 'Add a document'} accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
           </label>
         )}
-      </div>
-      {error && <p className="error-text small mt-8" role="alert">{error}</p>}
+      </CardTitle>
+      {error && <p className="error-text small" role="alert">{error}</p>}
       {file && (
-        <form className="doc-new mt-8" onSubmit={(e) => { e.preventDefault(); upload(); }}>
+        <form className="doc-new" onSubmit={(e) => { e.preventDefault(); upload(); }}>
           <div className="field">
             <label htmlFor="doc-title">Title</label>
             <input id="doc-title" className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -101,24 +99,24 @@ export default function PatientDocuments({ patientId, docs, visitId = null, head
           </div>
         </form>
       )}
-      <ul className="record-list mt-8">
-        {items.map((d) => (
-          <li key={d.id}>
-            <span>
-              <a href={`${BASE}/api/clinic/${slug}${base}/${d.id}`} target="_blank" rel="noopener">{d.title}</a>
-              <span className="muted small"> {day(d.uploadedAt)} · {size(d.size)}</span>
-              {d.fromPatient ? <> <span className="badge ok">From the patient</span></> : d.shared && <> <span className="badge info">Shared</span></>}
-            </span>
-            {(docs.canShare || docs.canUpload) && (
-              <span className="row">
-                {docs.canShare && !d.fromPatient && <button type="button" className="btn sm ghost" disabled={busy === d.id} onClick={() => toggleShare(d)}>{d.shared ? 'Stop sharing' : 'Share'}</button>}
-                {docs.canUpload && <button type="button" className="btn sm ghost danger" disabled={busy === d.id} onClick={() => remove(d)} aria-label={`Remove ${d.title}`}>Remove</button>}
-              </span>
-            )}
-          </li>
-        ))}
-        {!items.length && !file && <li className="muted">{visitId ? 'Nothing attached, such as an X-ray or a report.' : 'No documents yet.'}</li>}
-      </ul>
+      {items.length > 0 && (
+        <ul className="rec-rows op-refs in-card doc-list">
+          {items.map((d) => (
+            <li key={d.id}>
+              <div className="op-ref">
+                <span className="op-badges"><b><a href={`${BASE}/api/clinic/${slug}${base}/${d.id}`} target="_blank" rel="noopener">{d.title}</a></b>{d.fromPatient ? <span className="badge ok">From the patient</span> : d.shared && <span className="badge info">Shared</span>}</span>
+                <span className="muted small">{day(d.uploadedAt)} · {size(d.size)}</span>
+              </div>
+              {(docs.canShare || docs.canUpload) && (
+                <span className="op-row-actions">
+                  {docs.canShare && !d.fromPatient && <button type="button" className="btn sm" disabled={busy === d.id} onClick={() => toggleShare(d)}>{d.shared ? 'Stop sharing' : 'Share'}</button>}
+                  {docs.canUpload && <button type="button" className="btn sm danger" disabled={busy === d.id} onClick={() => remove(d)} aria-label={`Remove ${d.title}`}>Remove</button>}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

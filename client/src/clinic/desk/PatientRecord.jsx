@@ -448,7 +448,7 @@ export default function PatientRecord() {
           <div className="rec-grid">
             {data.documents ? (
               <div className="desk-col">
-                <PatientDocuments key={p.id} patientId={p.id} docs={data.documents} icon />
+                <PatientDocuments key={p.id} patientId={p.id} docs={data.documents} />
                 <Letters key={`l-${p.id}`} patient={p} />
               </div>
             ) : <div />}
