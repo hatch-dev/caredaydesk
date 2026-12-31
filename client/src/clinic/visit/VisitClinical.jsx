@@ -58,40 +58,34 @@ function Addenda({ data }) {
   const { appointment: a, can, notes: n } = data;
   const [items, setItems] = useState(data.addenda ?? []);
   const [textValue, setText] = useState('');
-  const [writing, setWriting] = useState(false);
   const act = useVisitAction(a.id, null);
   if (!n?.signedAt || n.hidden) return null;
   const add = async (e) => {
     e.preventDefault();
     const r = await act.run('add', '/addendum', { text: textValue });
-    if (r) { setItems((x) => [...x, r.addendum]); setText(''); setWriting(false); }
+    if (r) { setItems((x) => [...x, r.addendum]); setText(''); }
   };
   return (
-    <section className="card rec-card" aria-labelledby="addenda-title">
-      <CardTitle id="addenda-title" icon="edit" tone="blue" title="Addenda" sub={items.length ? null : 'Nothing added since signing.'}>
-        {can.write && !writing && <button type="button" className="btn sm" onClick={() => setWriting(true)}>+ Add addendum</button>}
-      </CardTitle>
-      {items.length > 0 && (
-        <ul className="record-list">
+    <section className="card desk-card" aria-labelledby="addenda-title">
+      <h2 id="addenda-title">Addenda</h2>
+      {items.length ? (
+        <ul className="record-list mt-8">
           {items.map((d) => (
             <li key={d.id} className="addendum">
               <span><span className="addendum-text">{d.text}</span><span className="muted small"><br />{d.by} · {new Date(d.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span></span>
             </li>
           ))}
         </ul>
-      )}
-      {can.write && writing && (
-        <form className={items.length ? 'mt-12' : undefined} onSubmit={add} noValidate>
+      ) : <p className="muted small mt-8">Nothing added since signing.</p>}
+      {can.write && (
+        <form className="mt-12" onSubmit={add} noValidate>
           <div className={`field${act.errors.text ? ' invalid' : ''}`}>
             <label htmlFor="addendum">Add to the signed notes</label>
-            <textarea id="addendum" className="textarea" rows={3} autoFocus maxLength={4000} value={textValue} onChange={(e) => { setText(e.target.value); act.clear('text'); }} />
+            <textarea id="addendum" className="textarea" rows={2} maxLength={4000} value={textValue} onChange={(e) => { setText(e.target.value); act.clear('text'); }} />
             <FieldError error={act.errors.text} />
           </div>
           <Failure failure={act.failure} />
-          <div className="row mt-12">
-            <button className="btn sm primary" disabled={!!act.busy || !textValue.trim()}>{act.busy ? 'Adding…' : 'Save addendum'}</button>
-            <button type="button" className="btn sm" disabled={!!act.busy} onClick={() => { setWriting(false); setText(''); act.clear('text'); }}>Cancel</button>
-          </div>
+          <button className="btn sm mt-8" disabled={!!act.busy || !textValue.trim()}>{act.busy ? 'Adding…' : 'Add addendum'}</button>
         </form>
       )}
     </section>
@@ -143,55 +137,6 @@ function calcOf(kind, f, day) {
   if (!f.assessment.last_period || f.assessment.pregnant === 'No') return '';
   const weeks = Math.floor((Date.parse(day) - Date.parse(f.assessment.last_period)) / (7 * 86_400_000));
   return weeks >= 0 && weeks <= 45 ? `${weeks} weeks` : '';
-}
-
-/** One answer of the assessment as text; empty when it wasn't recorded. */
-function answerOf(q, f, day) {
-  if (q.calc) return calcOf(q.calc, f, day);
-  const v = f.assessment[q.key];
-  if (Array.isArray(v)) return v.join(', ');
-  const t = String(v ?? '').trim();
-  if (!t) return '';
-  if (/^\d+ to \d+$/.test(q.unit ?? '')) return `${t} (${q.unit})`; // a scale, not a unit
-  return q.type === 'date' ? longDate(t) : q.unit ? `${t} ${q.unit}` : t;
-}
-
-/** Notes that can't be changed here (signed, restricted, or not this role's to write): what was recorded, to read. */
-function ReadNotes({ data, f, vitalsOnly, children }) {
-  const { appointment: a, notes: n } = data;
-  const vitals = VITALS.filter(([k]) => String(f.vitals[k] ?? '').trim());
-  const found = data.assessmentForm.map((q) => ({ ...q, answer: answerOf(q, f, a.date) }));
-  const answered = found.filter((q) => q.answer);
-  const parts = [
-    !vitalsOnly && ['Chief complaint', f.complaint.trim() && <p className="sn-text">{f.complaint}</p>],
-    // Once signed, only what the note itself says: the record may have changed since.
-    !vitalsOnly && ['Medical history', (n?.history ?? '').trim() && <p className="sn-text">{n.history}</p>],
-    ['Vitals', vitals.length > 0 && (
-      <dl className="sn-vitals">
-        {vitals.map(([k, label, , unit]) => <div key={k}><dt>{label}</dt><dd>{f.vitals[k]} <small>{unit}</small></dd></div>)}
-      </dl>
-    )],
-    !vitalsOnly && ['Assessment', answered.length > 0 && (
-      <dl className="rec-kv sn-found">
-        {answered.map((q) => <div key={q.key} className={q.long ? 'wide' : undefined}><dt>{q.label}</dt><dd className="sn-text">{q.answer}</dd></div>)}
-      </dl>
-    )],
-    !vitalsOnly && ['Diagnoses', f.diagnoses.length > 0 && <div className="alert-chips sn-dx">{f.diagnoses.map((d) => <span key={d} className="badge info">{d}</span>)}</div>],
-    !vitalsOnly && ['Clinical notes', f.notes.trim() && <p className="sn-text">{f.notes}</p>],
-  ].filter(Boolean);
-  const missing = parts.flatMap(([label, body]) => (body ? [] : [label]));
-  return (
-    <section className="card rec-card" aria-labelledby="sn-title">
-      <CardTitle id="sn-title" icon={n?.signedAt ? 'shieldCheck' : 'clipboard'} tone="teal" title={vitalsOnly ? 'Vitals' : 'Consultation notes'}
-        sub={n?.signedAt ? `Signed on ${new Date(n.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The notes are locked.` : 'Not signed yet.'}>
-        {n?.restricted && <span className="badge warn">Restricted</span>}
-        {children}
-      </CardTitle>
-      {n?.hidden && <p className="alert info">This note is restricted to its author.</p>}
-      {parts.map(([label, body]) => body && <div key={label} className="sn-part"><h3>{label}</h3>{body}</div>)}
-      {!n?.hidden && missing.length > 0 && <p className="sn-missing muted small">Not recorded: {missing.join(', ').toLowerCase()}</p>}
-    </section>
-  );
 }
 
 // ---------------------------------------------------------------- V02 consultation and charting
@@ -258,24 +203,15 @@ export function Consultation({ data, done, stepTo }) {
   };
 
   const pick = (q) => (o) => setIn('assessment', q.key, f.assessment[q.key] === o ? '' : o);
-  const printButton = data.visit && !n?.hidden && <button type="button" className={locked ? 'btn sm' : 'btn block'} disabled={!!act.busy || !!report} onClick={print}><Icon name="file" size={16} /> Print consultation</button>;
-  const canShareNow = n?.signedAt && can.share && !n.restricted;
-  const canGoOn = n?.signedAt && (data.visit?.signedAt || can.write);
-  // An addendum has a form of its own, so locked notes aren't inside one.
-  const Main = locked ? 'div' : 'form';
   const filledVitals = VITALS.filter(([k]) => String(f.vitals[k] ?? '').trim()).length;
 
   return (
     <div className="two-col visit-cols cs">
-      <Main className="desk-col" {...(locked ? {} : { noValidate: true, onSubmit: (e) => { e.preventDefault(); save('save'); } })}>
+      <form className="desk-col" onSubmit={(e) => { e.preventDefault(); save('save'); }} noValidate>
+        {n?.signedAt && <p className="alert info">Signed on {new Date(n.signedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. The notes are locked.</p>}
+        {n?.hidden && <p className="alert info">This note is restricted to its author.</p>}
         {!vitalsOnly && a.status === 'arrived' && data.visit?.readyAt && <p className="alert info">Ready since {clock(new Date(data.visit.readyAt))}{data.visit.readyNote ? `: ${data.visit.readyNote}` : ''}</p>}
-        {locked ? (
-          <>
-            <ReadNotes data={data} f={f} vitalsOnly={vitalsOnly}>{printButton}</ReadNotes>
-            <Failure failure={printError} />
-            <Addenda data={data} />
-          </>
-        ) : <>
+        <fieldset disabled={locked} className="plain-fieldset desk-col">
           {!vitalsOnly && (
             <section className="card rec-card" aria-labelledby="cc-title">
               <CardTitle id="cc-title" icon="message" tone="blue" title="Complaint and history" sub="Why the patient came, in their words, and anything relevant from before." />
@@ -284,11 +220,13 @@ export function Consultation({ data, done, stepTo }) {
                 <input id="complaint" className="input" maxLength={1000} placeholder="e.g. Pain in the lower back for 3 weeks" value={f.complaint} onChange={(e) => set('complaint', e.target.value)} />
                 <FieldError error={act.errors.complaint} />
               </div>
-              <div className="field">
-                <label htmlFor="history">Medical history</label>
-                <textarea id="history" className="textarea" rows={3} maxLength={4000} placeholder="Past illnesses, surgeries, current medicines, allergies" value={f.history} onChange={(e) => set('history', e.target.value)} />
-                {!n?.history && data.historyFromRecord && <span className="hint">Filled in from the record. Check it with the patient.</span>}
-              </div>
+              {!n?.hidden && (
+                <div className="field">
+                  <label htmlFor="history">Medical history</label>
+                  <textarea id="history" className="textarea" rows={3} maxLength={4000} placeholder="Past illnesses, surgeries, current medicines, allergies" value={f.history} onChange={(e) => set('history', e.target.value)} />
+                  {!n?.history && data.historyFromRecord && <span className="hint">Filled in from the record. Check it with the patient.</span>}
+                </div>
+              )}
             </section>
           )}
           <section className="card rec-card" aria-labelledby="vitals-title">
@@ -372,10 +310,12 @@ export function Consultation({ data, done, stepTo }) {
               </section>
               <section className="card rec-card" aria-labelledby="notes-title">
                 <CardTitle id="notes-title" icon="clipboard" tone="blue" title="Notes and diagnosis" sub="Your notes stay inside the clinic unless you share a summary." />
-                <div className="field">
-                  <label htmlFor="notes">Clinical notes</label>
-                  <textarea id="notes" className="textarea" rows={4} maxLength={8000} placeholder="What you found, what you advised, what happens next" value={f.notes} onChange={(e) => set('notes', e.target.value)} />
-                </div>
+                {!n?.hidden && (
+                  <div className="field">
+                    <label htmlFor="notes">Clinical notes</label>
+                    <textarea id="notes" className="textarea" rows={4} maxLength={8000} placeholder="What you found, what you advised, what happens next" value={f.notes} onChange={(e) => set('notes', e.target.value)} />
+                  </div>
+                )}
                 <div className="field">
                   <label htmlFor="dx">Diagnoses</label>
                   <div className="dx-row">
@@ -393,13 +333,13 @@ export function Consultation({ data, done, stepTo }) {
                   )}
                   <FieldError error={act.errors.diagnoses} />
                 </div>
-                {(can.restricted !== 'none' || can.share) && (
+                {(can.restricted !== 'none' || (can.share && !n?.signedAt)) && (
                   <div className="cs-options">
                     {can.restricted !== 'none' && (
                       <label className={`check cs-option${f.restricted ? ' on' : ''}`}><input type="checkbox" checked={f.restricted} onChange={(e) => set('restricted', e.target.checked)} />
                         <span><span className="title">Restricted note</span><span className="desc">Only {can.restricted === 'author' ? 'you' : 'clinicians allowed restricted notes'} can read it</span></span></label>
                     )}
-                    {can.share && (
+                    {can.share && !n?.signedAt && (
                       <label className={`check cs-option${f.shareSummary && !f.restricted ? ' on' : ''}`}><input type="checkbox" checked={f.shareSummary && !f.restricted} disabled={f.restricted} onChange={(e) => set('shareSummary', e.target.checked)} />
                         <span><span className="title">Share a visit summary with the patient</span>
                           <span className="desc">{f.restricted ? 'A restricted note isn’t shared' : 'Seen in the patient portal after signing: diagnosis, procedures done, prescription'}</span></span></label>
@@ -409,9 +349,9 @@ export function Consultation({ data, done, stepTo }) {
               </section>
             </>
           )}
-        </>}
+        </fieldset>
         {/* Once signed, "Prescription in force" shows it: a later change would leave this one out of date. */}
-        {!vitalsOnly && !(locked && (data.prescriptions?.length > 0 || !f.prescription.length)) && <Prescription data={data} value={f.prescription} onChange={setRx} errors={act.errors} locked={locked} help={help} onHelp={setHelp} />}
+        {!vitalsOnly && !(locked && data.prescriptions?.length > 0) && <Prescription data={data} value={f.prescription} onChange={setRx} errors={act.errors} locked={locked} help={help} onHelp={setHelp} />}
         <Failure failure={act.failure} />
         {!locked && vitalsOnly && a.status === 'arrived' && (
           <section className="card rec-card" aria-labelledby="ready-title">
@@ -433,28 +373,26 @@ export function Consultation({ data, done, stepTo }) {
             {!vitalsOnly && <button type="button" className="btn primary" disabled={!!act.busy} onClick={() => save('next')}>Next: treatment plan <Icon name="arrow" size={16} /></button>}
           </div>
         )}
-        {(canShareNow || canGoOn) && (
-          <div className="cs-bar sn-bar">
-            {canShareNow && (
-              <label className="check"><input type="checkbox" checked={f.shareSummary} disabled={!!act.busy}
-                onChange={async (e) => { const r = await act.run('share', '/share', { shared: e.target.checked }); if (r) set('shareSummary', r.shareSummary); }} />
-                <span><span className="title">Share a visit summary with the patient</span>
-                  <span className="desc">Seen in the patient portal: diagnosis, procedures done, prescription</span></span></label>
-            )}
-            {canGoOn && (data.visit?.signedAt
-              ? <Link className="btn primary" to={stepTo(5)}>Go to invoice <Icon name="arrow" size={16} /></Link>
-              : (
-                <>
-                  <Link className="btn" to={stepTo(4)}>No plan needed: procedures</Link>
-                  <Link className="btn primary" to={stepTo(3)}>Next: treatment plan <Icon name="arrow" size={16} /></Link>
-                </>
-              ))}
-          </div>
+        {n?.signedAt && can.share && !n.restricted && (
+          <label className="check cs-option"><input type="checkbox" checked={f.shareSummary} disabled={!!act.busy}
+            onChange={async (e) => { const r = await act.run('share', '/share', { shared: e.target.checked }); if (r) set('shareSummary', r.shareSummary); }} />
+            <span><span className="title">Share a visit summary with the patient</span>
+              <span className="desc">Seen in the patient portal: diagnosis, procedures done, prescription</span></span></label>
         )}
-      </Main>
+        {n?.signedAt && (data.visit?.signedAt
+          ? <Link className="btn" to={stepTo(5)}>Go to invoice</Link>
+          : can.write && (
+            <div className="cs-bar">
+              <Link className="btn" to={stepTo(4)}>No plan needed: procedures</Link>
+              <Link className="btn primary" to={stepTo(3)}>Next: treatment plan <Icon name="arrow" size={16} /></Link>
+            </div>
+          ))}
+      </form>
       <div className="desk-col">
-        {!locked && <>{printButton}<Failure failure={printError} /></>}
+        {data.visit && !n?.hidden && <button type="button" className="btn block" disabled={!!act.busy || !!report} onClick={print}><Icon name="file" size={16} /> Print consultation</button>}
+        <Failure failure={printError} />
         {report && <ConsultationSheet report={report} onDone={() => setReport(null)} />}
+        <Addenda data={data} />
         <SignedRx data={data} done={done} />
         {data.visit && meta.modules?.lab !== false && <LabCard patient={data.patient} appointmentId={a.id} canOrder={can.write} />}
         {data.visit && <ReferralsCard patient={data.patient} appointmentId={a.id} canRefer={can.write} />}
@@ -548,63 +486,6 @@ const planRows = (plan) => (plan?.items ?? []).map((i) => ({
   price: String(i.price), today: i.status === 'today', status: i.status, name: i.name,
 }));
 
-const ITEM_STATUS = { done: ['ok', 'Done'], today: ['info', 'Today'], planned: ['muted', 'Planned'] };
-
-/** Where the plan stands: its status, version, and who accepted it. */
-function PlanStatus({ plan }) {
-  const tone = ['accepted', 'in_progress'].includes(plan.status) ? 'ok' : plan.status === 'proposed' ? 'info' : 'muted';
-  return (
-    <>
-      <span className={`badge ${tone}`}>{plan.statusLabel}</span>
-      {plan.version > 1 && <span> · version {plan.version}</span>}
-      {plan.accepted && <span> · accepted {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</span>}
-    </>
-  );
-}
-
-/** A plan that can't be changed here (the visit is signed, or not this role's to write): its procedures, to read. */
-function ReadPlan({ data, money }) {
-  const { to } = useClinic();
-  const { plan, patient } = data;
-  if (!plan) {
-    return (
-      <section className="card rec-card" aria-labelledby="plan-title">
-        <CardTitle id="plan-title" icon="clipboard" tone="violet" title="Treatment plan" sub="No plan is open. Finished and declined plans are on the patient’s record.">
-          <Link className="btn sm" to={to(`patients/${patient.id}?tab=plans`)}>View plans</Link>
-        </CardTitle>
-      </section>
-    );
-  }
-  const live = plan.items.filter((i) => i.status !== 'cancelled');
-  const stages = [...new Set(live.map((i) => Number(i.stage)))].sort((x, y) => x - y)
-    .map((no) => ({ no, title: plan.stages?.[no - 1]?.title || `Stage ${no}`, items: live.filter((i) => Number(i.stage) === no) }));
-  return (
-    <section className="card rec-card" aria-labelledby="plan-title">
-      <CardTitle id="plan-title" icon="clipboard" tone="violet" title={plan.title} sub={<PlanStatus plan={plan} />} />
-      {!live.length && <p className="muted small">No procedures in this plan.</p>}
-      {stages.map((st) => (
-        <div key={st.no} className="tp-read">
-          {(stages.length > 1 || st.title !== 'Stage 1') && (
-            <div className="tp-read-head"><span className="tp-stage-no" aria-hidden="true">{st.no}</span><h3>{st.title}</h3><strong>{money(st.items.reduce((t, i) => t + i.price, 0))}</strong></div>
-          )}
-          <ul className="rec-rows">
-            {st.items.map((i) => {
-              const [tone, label] = ITEM_STATUS[i.status] ?? ITEM_STATUS.planned;
-              const facts = [i.area, i.practitioner, i.plannedOn && i.status !== 'done' && `Planned for ${longDate(i.plannedOn)}`].filter(Boolean).join(' · ');
-              return (
-                <li key={i.id}>
-                  <span className="tp-read-main"><b>{i.name}</b>{facts && <span className="muted small">{facts}</span>}</span>
-                  <span className="tp-read-end"><span className={`badge ${tone}`}>{label}</span><strong>{money(i.price)}</strong></span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </section>
-  );
-}
-
 export function Plan({ data, done, stepTo, money }) {
   const { appointment: a, plan, can, catalog } = data;
   const [title, setTitle] = useState(plan?.title ?? `${a.service} plan`);
@@ -656,16 +537,21 @@ export function Plan({ data, done, stepTo, money }) {
   const cur = money(0).replace(/[\d.,\s]/g, '') || '₹';
   const todayCount = live.filter((r) => r.today && r.status !== 'done').length;
   const stageTotal = (no) => live.filter((r) => Number(r.stage) === no).reduce((t, r) => t + (Number(r.price) || 0), 0);
-  const doneCount = live.filter((r) => r.status === 'done').length;
-  const counts = [`${live.length} procedure${live.length === 1 ? '' : 's'}`, doneCount && `${doneCount} done`, todayCount && `${todayCount} today`].filter(Boolean).join(' · ');
+  const tone = plan?.status === 'accepted' || plan?.status === 'in_progress' ? 'ok' : plan?.status === 'proposed' ? 'info' : 'muted';
 
   return (
-    <div className={editable || plan ? 'two-col visit-cols tp' : 'desk-col tp'}>
+    <div className="two-col visit-cols tp">
       <div className="desk-col">
-        {!editable ? <ReadPlan data={data} money={money} /> : <section className="card rec-card" aria-labelledby="plan-title">
+        <section className="card rec-card" aria-labelledby="plan-title">
           <CardTitle id="plan-title" icon="clipboard" tone="violet" title="Treatment plan"
-            sub={plan ? <PlanStatus plan={plan} /> : 'Group the procedures into stages. Tick “Do today” for what you do at this visit.'} />
-          <div>
+            sub={plan ? (
+              <>
+                <span className={`badge ${tone}`}>{plan.statusLabel}</span>
+                {plan.version > 1 && <span> · version {plan.version}</span>}
+                {plan.accepted && <span> · {new Date(plan.accepted.at).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · {plan.accepted.how} · {plan.accepted.name}</span>}
+              </>
+            ) : 'Group the procedures into stages. Tick “Do today” for what you do at this visit.'} />
+          <fieldset disabled={!editable} className="plain-fieldset">
             <div className="field">
               <label htmlFor="plan-name">Plan name</label>
               <input id="plan-name" className="input" maxLength={120} placeholder="e.g. Root canal and crown, lower right" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -729,26 +615,21 @@ export function Plan({ data, done, stepTo, money }) {
                               <input type="checkbox" aria-label={`Do today ${i + 1}`} checked={r.today} onChange={(e) => setRow(i, 'today', e.target.checked)} />
                               <span aria-hidden="true">Do today</span>
                             </label>
-                            <button type="button" className="btn sm tp-remove" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>
+                            {editable && <button type="button" className="btn sm tp-remove" aria-label={`Remove procedure ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>}
                           </div>
                         </li>
                       )))}
                     </ol>
-                    <button type="button" className="btn sm tp-add" onClick={() => add(no)}>+ Add procedure</button>
+                    {editable && <button type="button" className="btn sm tp-add" onClick={() => add(no)}>+ Add procedure</button>}
                   </div>
                 );
               })}
-              {stages.length < 10 && <button type="button" className="btn tp-add-stage" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
+              {editable && stages.length < 10 && <button type="button" className="btn tp-add-stage" onClick={() => setStages((x) => [...x, `Stage ${x.length + 1}`])}>+ Add stage</button>}
             </div>
-          </div>
-        </section>}
-        <Failure failure={act.failure} />
-        {!editable && (
-          <div className="cs-bar sn-bar">
-            <span className="muted small">{data.visit.signedAt ? `This visit is signed. ${plan ? 'Change the plan' : 'Start one'} at the next visit.` : 'Your role can read the plan, not change it.'}</span>
-            <Link className="btn primary" to={stepTo(4)}>Go to procedures <Icon name="arrow" size={16} /></Link>
-          </div>
-        )}
+          </fieldset>
+          <Failure failure={act.failure} />
+          {!editable && <Link className="btn mt-12" to={stepTo(4)}>Procedures</Link>}
+        </section>
         {editable && (
           <div className="cs-bar">
             <span className="muted small autosave">{dirty ? 'Unsaved changes' : plan ? 'All changes saved' : 'Not saved yet'}</span>
@@ -760,10 +641,10 @@ export function Plan({ data, done, stepTo, money }) {
       </div>
 
       <div className="desk-col">
-        {(editable || plan) && <section className="card rec-card" aria-labelledby="est-title">
-          <CardTitle id="est-title" icon="receipt" tone="teal" title="Estimate" sub={live.length ? counts : editable ? 'Add procedures to build the estimate.' : 'No procedures.'} />
+        <section className="card rec-card" aria-labelledby="est-title">
+          <CardTitle id="est-title" icon="receipt" tone="teal" title="Estimate" sub={live.length ? `${live.length} procedure${live.length === 1 ? '' : 's'}${todayCount ? ` · ${todayCount} today` : ''}` : 'Add procedures to build the estimate.'} />
           <div className="plan-total tp-total"><span className="muted">Total estimate</span> <strong>{money(estimate)}</strong></div>
-          {editable && stages.length > 1 && (
+          {stages.length > 1 && (
             <ul className="tp-stage-list">
               {stages.map((st, si) => <li key={si}><span>{si + 1}. {st || `Stage ${si + 1}`}</span><strong>{money(stageTotal(si + 1))}</strong></li>)}
             </ul>
@@ -778,7 +659,7 @@ export function Plan({ data, done, stepTo, money }) {
                   <div className="seg" role="group" aria-labelledby="send-by">
                     {SEND_BY.map(([k, l]) => <button key={k} type="button" className={sendBy === k ? 'on' : ''} aria-pressed={sendBy === k} disabled={dirty} onClick={() => setSendBy(k)}>{l}</button>)}
                   </div>
-                  <button type="button" className="btn block" disabled={dirty || !!act.busy}
+                  <button type="button" className="btn primary block" disabled={dirty || !!act.busy}
                     aria-busy={act.busy === 'send' || undefined}
                     onClick={async () => { const r = await act.run('send', '/plan/send', { channel: sendBy }); if (r) await done(`Estimate sent to ${r.to}.`); }}>
                     <Icon name="send" size={15} /> Send estimate
@@ -788,7 +669,7 @@ export function Plan({ data, done, stepTo, money }) {
             </div>
           )}
           {printing && <PrintSheet onDone={() => setPrinting(false)}><EstimateSheet data={data} plan={plan} rows={live} money={money} /></PrintSheet>}
-        </section>}
+        </section>
 
         {plan && editable && ['draft', 'proposed'].includes(plan.status) && (
           <section className="card rec-card" aria-labelledby="accept-title">
