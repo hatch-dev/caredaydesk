@@ -197,6 +197,17 @@ function DepositDialog({ appt: a, onClose, onSent }) {
   );
 }
 
+/** Keeps what is on screen current: every minute, and on coming back to the tab. Waits while `paused`. */
+function useKeepCurrent(reload, paused) {
+  useEffect(() => {
+    if (paused) return undefined;
+    const again = () => document.visibilityState === 'visible' && reload({ background: true });
+    const t = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', again); };
+  }, [reload, paused]);
+}
+
 /** An appointment with its actions; `showDate` where the list around it covers more than a day or week (Appointments). */
 export function Panel({ id, onChanged, onClose, reasons, showDate = false }) {
   const { api, to } = useClinic();
@@ -208,6 +219,7 @@ export function Panel({ id, onChanged, onClose, reasons, showDate = false }) {
   const [asking, setAsking] = useState(false);
   const [noting, setNoting] = useState(false);
   const [notice, setNotice] = useState(null);
+  useKeepCurrent(reload, busy || cancelling || asking || noting);
   if (error) return <aside className="card desk-card cal-panel"><ErrorBox error={error} onRetry={reload} /></aside>;
   if (!data) return <aside className="card desk-card cal-panel"><Loading inline /></aside>;
   const a = data.appointment;
@@ -428,6 +440,7 @@ export default function Calendar() {
   const picker = useRef(null);
   // FD-08: drag a scheduled booking to another time or practitioner; the reschedule panel opens with the same checks.
   const [drag, setDrag] = useState(null); // { id, offset }
+  useKeepCurrent(reload, !!drag);
   const canDrag = (a) => data?.canBook && !byRoom && a.status === 'confirmed';
   const drop = (e, column) => {
     e.preventDefault();
