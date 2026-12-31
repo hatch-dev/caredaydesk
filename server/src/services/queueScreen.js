@@ -35,12 +35,12 @@ export async function queueScreenLink({ clinic, user, ip }, body = {}) {
 /** GET /portal/queue/:slug/:key[/:practitionerId] (no sign-in): every practitioner's queue, or one's. */
 export async function queueScreen(slug, key, only = null) {
   const c = /^[0-9a-f]{24}$/.test(String(key)) && (await query('SELECT * FROM clinics WHERE slug = $1 AND queue_key = $2', [String(slug).toLowerCase(), key])).rows[0];
-  if (!c) throw new HttpError(404, 'NOT_FOUND', 'This screen’s link no longer works. Open it again from Today in the clinic app.');
+  if (!c) throw new HttpError(404, 'NOT_FOUND', 'This link no longer works. Patients: open Live queue again from your booking. Clinic staff: open the screen again from Today.');
   const one = only && (/^[0-9a-f-]{36}$/i.test(only) && (await query(
     `SELECT id, coalesce(display_name, name) AS name FROM clinic_users WHERE id = $1 AND clinic_id = $2 AND is_practitioner AND status = 'active'`,
     [only, c.id],
   )).rows[0]);
-  if (only && !one) throw new HttpError(404, 'NOT_FOUND', 'This practitioner has no screen now. Open another one from Today in the clinic app.');
+  if (only && !one) throw new HttpError(404, 'NOT_FOUND', 'This practitioner has no live queue now. Patients: please ask at the front desk. Clinic staff: open another screen from Today.');
   const tz = c.timezone || 'UTC';
   const now = clinicNow(c);
   const rows = (await query(
