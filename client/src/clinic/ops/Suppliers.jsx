@@ -8,7 +8,11 @@ import { Empty, ListTable } from '../pageKit.jsx';
 import { PageHead, Said, useAct } from './opsKit.jsx';
 
 const EMPTY = { name: '', contact: '', phone: '', email: '', taxId: '', address: '', isActive: true };
-const FIELDS = [['name', 'Name', 120], ['contact', 'Contact person (optional)', 80], ['phone', 'Phone (optional)', 30], ['email', 'Email (optional)', 120], ['taxId', 'Tax number (optional)', 30], ['address', 'Address (optional)', 300]];
+const FIELDS = [
+  ['name', 'Name', 120, 'City Medical Supplies'], ['contact', 'Contact person (optional)', 80, 'Ravi Kumar'],
+  ['phone', 'Phone (optional)', 30, '98450 12345'], ['email', 'Email (optional)', 120, 'orders@supplier.com'],
+  ['taxId', 'Tax number (optional)', 30, 'GSTIN 29ABCDE1234F1Z5'], ['address', 'Address (optional)', 300, '12 MG Road, Bengaluru'],
+];
 
 function SupplierForm({ supplier, onClose, onDone }) {
   const [f, setF] = useState(supplier ?? EMPTY);
@@ -17,8 +21,8 @@ function SupplierForm({ supplier, onClose, onDone }) {
   return (
     <Modal wide title={supplier ? `Edit ${supplier.name}` : 'Add a supplier'} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : 'Save supplier'}</button></>}>
       <div className="form-grid">
-        {FIELDS.map(([k, l, max]) => (
-          <Field key={k} label={l} error={act.errors[k]} htmlFor={`s-${k}`}><input id={`s-${k}`} className="input" maxLength={max} value={f[k]} onChange={(e) => { setF((x) => ({ ...x, [k]: e.target.value })); act.clear(k); }} /></Field>
+        {FIELDS.map(([k, l, max, eg]) => (
+          <Field key={k} label={l} error={act.errors[k]} htmlFor={`s-${k}`}><input id={`s-${k}`} className="input" maxLength={max} placeholder={`e.g. ${eg}`} value={f[k]} onChange={(e) => { setF((x) => ({ ...x, [k]: e.target.value })); act.clear(k); }} /></Field>
         ))}
       </div>
       {supplier && <label className="check mt-16"><input type="checkbox" checked={f.isActive} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.checked }))} /><span className="title">Still ordering from them</span></label>}
