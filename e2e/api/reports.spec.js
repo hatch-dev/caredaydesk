@@ -94,7 +94,7 @@ test('figures, filters, range checks and who sees what', async ({ newClient }) =
   expect(r.overview).toEqual({
     appointments: 3, onlineShare: 0, noShows: 1, noShowRate: 33.3,
     collected: 4500, reconciledShare: 6.7, // only the gateway-confirmed 300 so far
-    receivables: 500, openInvoices: 1, refunds: 200, refundCount: 1,
+    receivables: 500, openInvoices: 1, refunds: 200, refundCount: 1, refundsToApprove: 0, refundsToPay: 0,
   });
   expect(r.appointments.byStatus.filter((s) => s.count)).toEqual([
     { key: 'completed', label: 'Completed', count: 2 }, { key: 'no_show', label: 'No-show', count: 1 }, { key: 'cancelled', label: 'Cancelled', count: 1 },

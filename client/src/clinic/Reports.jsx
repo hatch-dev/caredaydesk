@@ -317,7 +317,7 @@ export default function Reports() {
             { label: 'No-show rate', value: pct(o.noShowRate), sub: `${o.noShows} no-show${o.noShows === 1 ? '' : 's'}`, icon: 'alert', tone: 'amber' },
             { label: 'Collected', value: money(o.collected), sub: `${pct(o.reconciledShare)} reconciled`, icon: 'card', tone: 'teal' },
             { label: 'Receivables', value: money(o.receivables), sub: `${o.openInvoices} invoice${o.openInvoices === 1 ? '' : 's'} open`, icon: 'receipt', tone: 'violet' },
-            { label: 'Refunds', value: money(o.refunds), sub: `${o.refundCount} refund${o.refundCount === 1 ? '' : 's'}`, icon: 'refund', tone: 'red' },
+            { label: 'Refunds', value: money(o.refunds), sub: [`${o.refundCount} paid out`, o.refundsToPay > 0 && `${money(o.refundsToPay)} to pay out`, o.refundsToApprove > 0 && `${money(o.refundsToApprove)} to approve`].filter(Boolean).join(' · '), icon: 'refund', tone: 'red' },
           ]} />
           <div className="two-col report-cols mt-16">
             <section className="card" aria-labelledby="chart-title">

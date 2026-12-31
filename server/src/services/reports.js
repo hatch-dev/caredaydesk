@@ -76,7 +76,7 @@ export async function reports(clinic, user, q = {}) {
   // Money rows are matched to the filters only through an appointment; without filters every row counts.
   const join = (filtered ? 'JOIN' : 'LEFT JOIN');
 
-  const [appts, desk, online, creditRefunds, gatewayRefunds, invoiced, items, open, options] = await Promise.all([
+  const [appts, desk, online, creditRefunds, gatewayRefunds, waiting, invoiced, items, open, options] = await Promise.all([
     query(
       `SELECT a.id, a.starts_at, to_char(a.starts_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day, to_char(a.starts_at AT TIME ZONE $4, 'HH24:MI') AS time,
               a.status, a.source, a.ref, a.deposit_outcome, a.cancel_reason, a.practitioner_id, a.service_id, a.extra_service_ids,
@@ -117,6 +117,14 @@ export async function reports(clinic, user, q = {}) {
          FROM patient_payments pp ${join} appointments a ON a.id = pp.appointment_id${w.sql}
         WHERE pp.clinic_id = $1 AND ${DIRECT_GATEWAY_REFUND} AND pp.refunded_at >= $2 AND pp.refunded_at < $3`,
       params,
+    ),
+    // Refunds not paid back yet: waiting now, whatever the range.
+    query(
+      `SELECT coalesce(sum(c.amount) FILTER (WHERE c.status = 'pending'), 0) AS to_approve, coalesce(sum(c.amount) FILTER (WHERE c.status = 'approved'), 0) AS to_pay
+         FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id LEFT JOIN visits v ON v.id = i.visit_id
+         ${join} appointments a ON a.id = coalesce(v.appointment_id, i.missed_appointment_id, c.appointment_id)${apptWhere(f, 'a', 2).sql}
+        WHERE c.clinic_id = $1 AND c.kind = 'refund' AND c.status IN ('pending', 'approved')`,
+      [clinic.id, ...w.params],
     ),
     query(
       `SELECT i.total, a.practitioner_id
@@ -238,6 +246,7 @@ export async function reports(clinic, user, q = {}) {
       collected, reconciledShare: rate(reconciled, collected),
       receivables: receivables.total, openInvoices: receivables.count,
       refunds: sum(refunds.rows, 'amount'), refundCount: refunds.rows.length,
+      refundsToApprove: r2(Number(waiting.rows[0].to_approve)), refundsToPay: r2(Number(waiting.rows[0].to_pay)),
     },
     appointments: { byStatus, bySource, total: rows.length, rows: rows.slice(0, LIST_LIMIT), truncated: rows.length > LIST_LIMIT },
     noShows: { count: noShows.length, rate: rate(noShows.length, booked), rows: noShows },
