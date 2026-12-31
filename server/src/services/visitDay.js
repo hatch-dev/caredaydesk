@@ -1,5 +1,6 @@
 // The patient's side of a visit: "I'm here" or "running late" on the day, their queue number and how many are before
 // them, and how the visit was afterwards (seen by the clinic only).
+import crypto from 'node:crypto';
 import { query } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
@@ -44,6 +45,25 @@ export async function aheadOf(appointmentIds) {
     [appointmentIds],
   )).rows;
   return new Map(rows.map((r) => [r.id, r.ahead]));
+}
+
+/**
+ * For checked-in bookings still waiting: { [appointmentId]: path of their practitioner's waiting-room screen }, which
+ * shows queue numbers only. The clinic's key is made here if nobody at the desk has opened the screens yet.
+ */
+export async function queuePathsOf(appointmentIds) {
+  if (!appointmentIds.length) return new Map();
+  const read = async () => (await query(
+    `SELECT a.id, a.clinic_id, a.practitioner_id, c.slug, c.queue_key FROM appointments a JOIN clinics c ON c.id = a.clinic_id
+       JOIN clinic_users u ON u.id = a.practitioner_id AND u.is_practitioner AND u.status = 'active'
+      WHERE a.id = ANY($1) AND a.status = 'arrived' AND a.token_no IS NOT NULL`,
+    [appointmentIds],
+  )).rows;
+  let rows = await read();
+  const without = [...new Set(rows.filter((r) => !r.queue_key).map((r) => r.clinic_id))];
+  for (const id of without) await query('UPDATE clinics SET queue_key = $2 WHERE id = $1 AND queue_key IS NULL', [id, crypto.randomBytes(12).toString('hex')]);
+  if (without.length) rows = await read();
+  return new Map(rows.map((r) => [r.id, `/queue/${r.slug}/${r.queue_key}/${r.practitioner_id}`]));
 }
 
 /** The account's follow-ups that are due soon and not booked: [{ id, label, date, clinic, slug, patient, serviceId }]. */

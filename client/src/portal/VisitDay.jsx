@@ -1,5 +1,6 @@
 // What a booking card offers on the day ("I'm here", "Running late", the queue number) and after it (how was it?).
 import { useState } from 'react';
+import { BASE } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox, Modal } from '../components/ui.jsx';
 import { FieldErr, portal } from './kit.jsx';
@@ -26,9 +27,10 @@ export function DayStatus({ b, onChange }) {
   };
   if (b.token != null) {
     return (
-      <div className="vd-token" role="status">
+      <div className="vd-token">
         <b>{b.token}</b>
-        <span><strong>Your number</strong>{b.status === 'in_treatment' ? 'You’re being seen now' : b.ahead === 0 ? 'You’re next' : b.ahead != null ? `${b.ahead} ${b.ahead === 1 ? 'person' : 'people'} before you` : 'Listen for your number'}</span>
+        <span role="status"><strong>Your number</strong>{b.status === 'in_treatment' ? 'You’re being seen now' : b.ahead === 0 ? 'You’re next' : b.ahead != null ? `${b.ahead} ${b.ahead === 1 ? 'person' : 'people'} before you` : 'Listen for your number'}</span>
+        {b.queue && <a className="btn sm" href={`${BASE}${b.queue}`} target="_blank" rel="noopener"><Icon name="screen" size={14} />Live queue</a>}
       </div>
     );
   }

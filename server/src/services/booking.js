@@ -26,7 +26,7 @@ import { checkBookingCode, emailVerified, sendBookingCode } from './bookingEmail
 import { addFamily, createAccountForBooking, emailOf, parsePerson, requireNewEmail, saveSelf, sendWelcome } from './patientAccount.js';
 import { clinicBySlug, practitionerFor, serviceFor, whenLabel } from './portal.js';
 import { offerFreedTime, offerOf, settleWaitlist } from './waitlist.js';
-import { aheadOf, followUpsOf, mayRate } from './visitDay.js';
+import { aheadOf, followUpsOf, mayRate, queuePathsOf } from './visitDay.js';
 
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 const PENDING_EXTRA_MINUTES = 15;
@@ -703,8 +703,9 @@ export async function myBookings(account) {
   ).rows;
   const due = await formsDueFor(bookings.filter((b) => b.upcoming).map((b) => b.id));
   for (const b of bookings) b.forms = due.get(b.id) ?? [];
-  const before = await aheadOf(bookings.filter((b) => b.isToday && b.status === 'arrived').map((b) => b.id));
-  for (const b of bookings) b.ahead = before.get(b.id) ?? null;
+  const here = bookings.filter((b) => b.isToday && b.status === 'arrived').map((b) => b.id);
+  const [before, screens] = await Promise.all([aheadOf(here), queuePathsOf(here)]);
+  for (const b of bookings) Object.assign(b, { ahead: before.get(b.id) ?? null, queue: screens.get(b.id) ?? null });
   return {
     followUps: await followUpsOf(account),
     upcoming: bookings.filter((b) => b.upcoming),

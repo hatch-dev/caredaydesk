@@ -18,6 +18,7 @@
 .vd-token { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 12px; background: #e1f5f4; }
 .vd-token > b { font-size: 30px; line-height: 1.1; color: var(--pt-teal); font-variant-numeric: tabular-nums; }
 .vd-token span { display: grid; }
+.vd-token .btn { margin-left: auto; flex: 0 0 auto; }
 .vd-day { display: grid; gap: 8px; }
 .vd-day p { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--pt-teal); font-size: 14px; }
 .vd-day p svg { flex: 0 0 auto; margin-top: 3px; }

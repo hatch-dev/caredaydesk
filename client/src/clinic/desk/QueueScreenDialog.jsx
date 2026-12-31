@@ -24,7 +24,7 @@ export default function QueueScreenDialog({ onClose }) {
   const screens = data && [...data.practitioners.map((p) => ({ name: p.name, url: `${url}/${p.id}` })), { name: 'All practitioners', text: 'For one shared waiting room', url }];
   return (
     <Modal title="Waiting-room screens" onClose={onClose} actions={<button type="button" className="btn" onClick={onClose}>Close</button>}>
-      <p className="muted">Patients get a number when they are checked in. Each practitioner has a screen for the TV in their waiting room: who is being seen and who is next, by number only.</p>
+      <p className="muted">Patients get a number when they are checked in. Each practitioner has a screen for the TV in their waiting room: who is being seen and who is next, by number only. Checked-in patients can open it from the patient portal too.</p>
       {error ? <ErrorBox error={error} /> : !data ? <Loading /> : (
         <div className="mt-12">
           <ul className="screen-links">
