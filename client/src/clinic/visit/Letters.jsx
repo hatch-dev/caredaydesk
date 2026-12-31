@@ -117,19 +117,19 @@ export default function Letters({ patient, visit = null }) {
       </CardTitle>
       {failure && <ErrorBox error={failure} />}
       {data.letters.length > 0 && (
-        <ul className="record-list letter-list">
+        <ul className="rec-rows op-refs in-card letter-list">
           {data.letters.map((l) => (
             <li key={l.id} className={l.withdrawn ? 'withdrawn' : ''}>
-              <span>
-                <span className="title">{l.title}</span>
-                <span className="muted small"> {longDate(l.date)} · {l.author}</span>
-                {l.withdrawn ? <> <span className="badge muted">Withdrawn</span></> : l.shared && <> <span className="badge info">Shared</span></>}
-              </span>
+              <div className="op-ref">
+                <span className="op-badges"><b className="title">{l.title}</b>{l.withdrawn ? <span className="badge muted">Withdrawn</span> : l.shared && <span className="badge info">Shared</span>}</span>
+                {l.to && <span className="op-ref-to">To <b>{l.to}</b></span>}
+                <span className="muted small">{longDate(l.date)} · {l.author}</span>
+              </div>
               {!l.withdrawn && (
-                <span className="row">
-                  <button type="button" className="btn sm ghost" onClick={() => setPrinting(l)} aria-label={`Print ${l.title}, ${longDate(l.date)}`}>Print</button>
-                  {data.canShare && <button type="button" className="btn sm ghost" disabled={busy === l.id} onClick={() => run(l, 'share', { shared: !l.shared })}>{l.shared ? 'Stop sharing' : 'Share'}</button>}
-                  {data.canWrite && <button type="button" className="btn sm ghost danger" disabled={busy === l.id} aria-label={`Withdraw ${l.title}, ${longDate(l.date)}`}
+                <span className="op-row-actions">
+                  <button type="button" className="btn sm" onClick={() => setPrinting(l)} aria-label={`Print ${l.title}, ${longDate(l.date)}`}><Icon name="file" size={14} /> Print</button>
+                  {data.canShare && <button type="button" className="btn sm" disabled={busy === l.id} onClick={() => run(l, 'share', { shared: !l.shared })}>{l.shared ? 'Stop sharing' : 'Share'}</button>}
+                  {data.canWrite && <button type="button" className="btn sm danger" disabled={busy === l.id} aria-label={`Withdraw ${l.title}, ${longDate(l.date)}`}
                     onClick={() => window.confirm(`Withdraw “${l.title}”? It stays on the record, marked as withdrawn${l.shared ? ', and the patient no longer sees it' : ''}.`) && run(l, 'withdraw')}>Withdraw</button>}
                 </span>
               )}
