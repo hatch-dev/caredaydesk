@@ -36,8 +36,11 @@ export default function Visit() {
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData(`/visits/${appointmentId}`);
   const location = useLocation();
-  // Back from booking the next visit or filling a form: what happened there.
-  const [notice, setNotice] = useState(location.state?.notice ?? null);
+  const at = Number(step) || null;
+  // What just happened (here, or while booking the next visit or filling a form). It belongs to one step and goes when
+  // another is opened.
+  const [notice, setNotice] = useState(location.state?.notice ? { text: location.state.notice, at } : null);
+  useEffect(() => setNotice((x) => (x && x.at !== at ? null : x)), [at]);
   // Bumped after each action so the open step starts again from what was saved.
   const [rev, setRev] = useState(0);
   useEffect(() => {
@@ -48,10 +51,10 @@ export default function Visit() {
   const done = useCallback(async (message, next) => {
     await reload();
     setRev((n) => n + 1);
-    setNotice(message ?? null);
+    setNotice(message ? { text: message, at: next ?? at } : null);
     if (next) navigate(stepTo(next));
     window.scrollTo?.(0, 0);
-  }, [reload, navigate, stepTo]);
+  }, [reload, navigate, stepTo, at]);
 
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
@@ -71,7 +74,7 @@ export default function Visit() {
         <StatusBadge status={a.status} label={a.statusLabel} />
       </section>
       <StepBar steps={data.steps} current={data.current} open={open} to={stepTo} />
-      {notice && <div className="alert success mt-16" role="status"><Icon name="check" size={16} /> {notice}</div>}
+      {notice && notice.at === at && <div className="alert success mt-16" role="status"><Icon name="check" size={16} /> {notice.text}</div>}
       <div className="mt-16" key={`${open}-${rev}`}>
         {closedOff ? <p className="alert info">This appointment is {a.statusLabel.toLowerCase()}.</p>
           : open === 1 ? <CheckIn {...props} />
