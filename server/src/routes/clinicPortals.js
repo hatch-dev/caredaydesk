@@ -9,6 +9,7 @@ import { takeFile } from '../lib/takeFile.js';
 import {
   acceptOrder, addReport, amendOrder, cancelOrder, checkOrder, collectSamples, createOrder, enterResults, getOrder, listOrders, listTests, openReport, orderForm, rejectOrder, rejectSample, removeReport, reviewOrder, saveTest, shareOrder,
 } from '../services/lab.js';
+import { exportLabFinance, labFinance } from '../services/labFinance.js';
 import { batchesFor, cancelPrescription, closePrescription, dispense, getPrescription, listPrescriptions, takeBack } from '../services/pharmacy.js';
 import {
   actOnPurchaseOrder, addBatch, adjustBatch, getPurchaseOrder, listPurchaseOrders, listSuppliers, medicineDetail, poForm, receiveGoods, saveMedicine, savePurchaseOrder, saveSupplier, searchMedicines, stockList,
@@ -36,6 +37,8 @@ get('/search', (c, req) => searchRecords(c.clinic, c.user, req.query.q));
 get('/lab/tests', (c) => listTests(c.clinic, c.user));
 send('post', '/lab/tests', (c, req) => saveTest(c, null, req.body), 201);
 send('put', '/lab/tests/:testId', (c, req) => saveTest(c, req.params.testId, req.body));
+get('/lab/finance', (c, req) => labFinance(c.clinic, c.user, req.query));
+send('post', '/lab/finance/export', (c, req) => exportLabFinance(c, req.body));
 get('/lab/orders', (c, req) => listOrders(c.clinic, c.user, req.query, c.ip));
 get('/lab/orders/:orderId', (c, req) => getOrder(c, req.params.orderId));
 get('/patients/:patientId/lab-form', (c, req) => orderForm(c.clinic, c.user, req.params.patientId));

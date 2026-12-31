@@ -10,7 +10,7 @@
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
-import { can, deny, isUuid, likeOf, missing, moduleOn, nextNo, perm, requireModule, textOf } from '../lib/records.js';
+import { can, deny, isUuid, likeOf, missing, moduleOn, nextNo, numberOf, perm, requireModule, textOf } from '../lib/records.js';
 import { readDocument } from '../lib/documentStore.js';
 import { ownIds } from './ownScope.js';
 import { addCharge, checkPrice, dropCharges, taxOptions } from './charges.js';
@@ -35,17 +35,20 @@ const log = (db, { clinic, user, ip }, action, o, meta = {}) =>
   audit({ actorType: 'clinic_user', actorId: user.id, action, clinicId: clinic.id, targetType: 'patient', targetId: o.patient_id, ip, meta: { number: o.number, order: o.id, ...meta } }, db);
 
 // ---------------------------------------------------------------- the test list
-const testJson = (r) => ({
+const testJson = (r, user) => ({
   id: r.id, name: r.name, category: r.category, sampleType: r.sample_type, preparation: r.preparation, price: r.price == null ? null : Number(r.price),
   taxRateId: r.tax_rate_id, components: r.components, isActive: r.is_active,
+  // What the clinic owes the lab for it: only for those who may see the lab's money or set prices.
+  ...(seesLabMoney(user) ? { labAmount: r.lab_amount == null ? null : Number(r.lab_amount) } : {}),
 });
+const seesLabMoney = (user) => can(user, 'lab.finance') || can(user, 'setup.manage');
 
 /** GET /lab/tests: everyone who orders, runs or prices tests. */
 export async function listTests(clinic, user) {
   requireModule(clinic, 'lab');
   if (!isLab(user) && !can(user, 'clinical.write') && !can(user, 'setup.manage')) throw deny('the test list');
   const { rows } = await query('SELECT * FROM lab_tests WHERE clinic_id = $1 ORDER BY is_active DESC, lower(name)', [clinic.id]);
-  return { tests: rows.map(testJson), canEdit: mayEditTests(user), taxRates: mayEditTests(user) ? await taxOptions(clinic) : [] };
+  return { tests: rows.map((r) => testJson(r, user)), canEdit: mayEditTests(user), seesLabAmount: seesLabMoney(user), canSetLabAmount: can(user, 'setup.manage'), taxRates: mayEditTests(user) ? await taxOptions(clinic) : [] };
 }
 const mayEditTests = (user) => level(user) === 'full' || can(user, 'setup.manage');
 
@@ -93,25 +96,33 @@ export async function saveTest(ctx, id, body) {
   const preparation = textOf(body?.preparation, 300, 'preparation', errors);
   const components = checkComponents(body?.components, errors);
   const { price, taxRateId } = await checkPrice(clinic, body, errors);
+  // What the lab is due is agreed by whoever runs the clinic, never by the lab itself.
+  const setsAmount = can(user, 'setup.manage');
+  const labAmount = setsAmount ? numberOf(body?.labAmount, 'labAmount', errors, { empty: null, msg: 'Enter an amount' })
+    : id ? numberOf((await query('SELECT lab_amount FROM lab_tests WHERE id = $1 AND clinic_id = $2', [id, clinic.id])).rows[0]?.lab_amount, 'labAmount', errors, { empty: null }) : null;
+  if (labAmount != null && !errors.price && labAmount > (price ?? 0)) {
+    if (setsAmount) errors.labAmount = price == null ? 'Enter the price first' : 'More than the price';
+    else errors.price = `The lab is due ${labAmount} for this test, so the price can’t be lower. Ask the clinic manager to change that first.`;
+  }
   if (Object.keys(errors).length) throw validationError(errors);
   const isActive = body?.isActive !== false;
   return tx(async (t) => {
     const clash = (await t.query('SELECT 1 FROM lab_tests WHERE clinic_id = $1 AND lower(name) = lower($2) AND id IS DISTINCT FROM $3', [clinic.id, name, id])).rowCount;
     if (clash) throw validationError({ name: 'A test with this name is on the list already' });
-    const values = [name, category, sampleType, preparation, price, taxRateId, JSON.stringify(components), isActive];
+    const values = [name, category, sampleType, preparation, price, taxRateId, JSON.stringify(components), isActive, labAmount];
     const row = id
       ? (await t.query(
-        `UPDATE lab_tests SET name = $3, category = $4, sample_type = $5, preparation = $6, price = $7, tax_rate_id = $8, components = $9, is_active = $10, updated_at = now()
+        `UPDATE lab_tests SET name = $3, category = $4, sample_type = $5, preparation = $6, price = $7, tax_rate_id = $8, components = $9, is_active = $10, lab_amount = $11, updated_at = now()
           WHERE id = $1 AND clinic_id = $2 RETURNING *`,
         [id, clinic.id, ...values],
       )).rows[0]
       : (await t.query(
-        `INSERT INTO lab_tests (clinic_id, name, category, sample_type, preparation, price, tax_rate_id, components, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+        `INSERT INTO lab_tests (clinic_id, name, category, sample_type, preparation, price, tax_rate_id, components, is_active, lab_amount) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
         [clinic.id, ...values],
       )).rows[0];
     if (!row) throw missing('test');
-    await audit({ actorType: 'clinic_user', actorId: user.id, action: id ? 'lab_test.updated' : 'lab_test.added', clinicId: clinic.id, targetType: 'lab_test', targetId: row.id, ip, meta: { name, price } }, t);
-    return { test: testJson(row) };
+    await audit({ actorType: 'clinic_user', actorId: user.id, action: id ? 'lab_test.updated' : 'lab_test.added', clinicId: clinic.id, targetType: 'lab_test', targetId: row.id, ip, meta: { name, price, labAmount } }, t);
+    return { test: testJson(row, user) };
   });
 }
 
@@ -186,8 +197,8 @@ export async function createOrder(ctx, patientId, body) {
     for (const [i, id] of ids.entries()) {
       const x = tests.find((r) => r.id === id);
       await t.query(
-        `INSERT INTO lab_order_items (order_id, test_id, name, category, sample_type, price, tax_rate_id, components, sort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [o.id, x.id, x.name, x.category, x.sample_type, x.price, x.tax_rate_id, JSON.stringify(x.components), i],
+        `INSERT INTO lab_order_items (order_id, test_id, name, category, sample_type, price, tax_rate_id, components, sort, lab_amount) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [o.id, x.id, x.name, x.category, x.sample_type, x.price, x.tax_rate_id, JSON.stringify(x.components), i, x.lab_amount],
       );
     }
     await log(t, ctx, 'lab.ordered', o, { tests: ids.map((id) => tests.find((r) => r.id === id).name), priority });

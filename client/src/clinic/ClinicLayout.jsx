@@ -69,6 +69,7 @@ export const NAV = [
     items: [
       { path: 'lab/orders', label: 'Lab orders', icon: 'chart', when: seesLab, module: 'lab' },
       { path: 'lab/tests', label: 'Test list', icon: 'listChecks', when: (u) => u.permissions?.['lab.orders'] === 'full' || u.permissions?.['setup.manage'] === true, module: 'lab' },
+      { path: 'lab/finance', label: 'Lab finance', icon: 'cash', perm: 'lab.finance', module: 'lab' },
     ],
   },
   {

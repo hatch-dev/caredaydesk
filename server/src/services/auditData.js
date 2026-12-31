@@ -89,7 +89,7 @@ const LABELS = {
   'appointment.called': 'Patient called from the waiting room', 'visit.ready': 'Ready for the practitioner', 'visit.note_signed': 'Clinical note signed', 'invoice.charges_added': 'Lab tests and medicines added to an invoice',
   'lab.ordered': 'Lab tests ordered', 'lab.accepted': 'Lab order accepted', 'lab.rejected': 'Lab order rejected', 'lab.cancelled': 'Lab order cancelled', 'lab.collected': 'Samples collected', 'lab.sample_rejected': 'Sample rejected',
   'lab.results_entered': 'Results entered', 'lab.returned': 'Results sent back to check', 'lab.released': 'Results released', 'lab.amended': 'Released result corrected', 'lab.reviewed': 'Results reviewed', 'lab.viewed': 'Results opened',
-  'lab.shared': 'Results shared with the patient', 'lab.unshared': 'Results no longer shared', 'lab.report_opened': 'Lab report opened', 'lab.report_removed': 'Lab report removed', 'lab_test.added': 'Lab test added', 'lab_test.updated': 'Lab test changed',
+  'lab.shared': 'Results shared with the patient', 'lab.unshared': 'Results no longer shared', 'lab.report_opened': 'Lab report opened', 'lab.report_removed': 'Lab report removed', 'lab.finance_exported': 'Lab financial report printed or downloaded', 'lab_test.added': 'Lab test added', 'lab_test.updated': 'Lab test changed',
   'prescription.signed': 'Prescription signed', 'prescription.viewed': 'Prescription opened', 'prescription.replaced': 'Prescription replaced', 'prescription.cancelled': 'Prescription cancelled', 'prescription.dispensed': 'Medicines handed out',
   'prescription.closed': 'Prescription not dispensed here', 'prescription.returned': 'Medicine taken back',
   'medicine.added': 'Medicine added', 'medicine.updated': 'Medicine changed', 'stock.received': 'Stock added', 'stock.adjusted': 'Stock count corrected', 'supplier.added': 'Supplier added', 'supplier.updated': 'Supplier changed',
@@ -130,6 +130,7 @@ export function changeOf(r, cur) {
   if (a === 'invoice.discount') return list(m.lines);
   if (a === 'invoice.reminded') return `${money(m.amount, cur)} still to pay · by ${m.by}`;
   if (a === 'invoice.exported') return `${m.rows} invoice${m.rows === 1 ? '' : 's'}${m.from ? ` · from ${shortDate(m.from)}` : ''}${m.to ? ` · to ${shortDate(m.to)}` : ''}`;
+  if (a === 'lab.finance_exported') return `${m.rows} test${m.rows === 1 ? '' : 's'}${m.from ? ` · ${shortDate(m.from)} to ${shortDate(m.to)}` : ' · all dates'}`;
   if (a === 'day.summary_sent') return `${shortDate(m.day)} · to ${m.to} ${m.to === 1 ? 'person' : 'people'}`;
   if (a === 'plan.accept' || a === 'plan.propose') return `${m.title} · v${m.version}${m.how ? ` · ${m.how === 'portal' ? 'in the patient portal' : m.how}` : ''}`;
   if (a === 'plan.estimate_sent') return `${m.title} · v${m.version} · ${m.channel === 'whatsapp' ? 'WhatsApp' : m.channel === 'sms' ? 'SMS' : 'email'}`;

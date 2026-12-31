@@ -56,6 +56,7 @@ import MyProfile from './MyProfile.jsx';
 import Notifications, { NotificationSettings } from './Notifications.jsx';
 import LabOrders from './ops/LabOrders.jsx';
 import LabOrder from './ops/LabOrder.jsx';
+import LabFinance from './ops/LabFinance.jsx';
 import LabTests from './ops/LabTests.jsx';
 import Prescriptions from './ops/Prescriptions.jsx';
 import Prescription from './ops/Prescription.jsx';
@@ -217,6 +218,7 @@ function ClinicRoutes() {
         <Route path="lab/orders" element={<LabOrders />} />
         <Route path="lab/orders/:orderId" element={<LabOrder />} />
         <Route path="lab/tests" element={<LabTests />} />
+        <Route path="lab/finance" element={<LabFinance />} />
         <Route path="prescriptions" element={<Prescriptions />} />
         <Route path="prescriptions/:rxId" element={<Prescription />} />
         <Route path="stock" element={<Stock />} />

@@ -1,0 +1,126 @@
+// Lab finance: each test's charge, what was paid of it and what the lab is due, through part payments of a shared
+// invoice, a refund and a discount. The lab can't set its own amount; roles without the permission see nothing.
+import { test, expect, freshApiServerPerFile } from '../support/fixtures.js';
+import { q, resetAuthState } from '../support/db.js';
+import { enrollAdmin, signIn } from '../support/flows.js';
+import { OWNER_PASSWORD, acceptInvite, clinicWithOwner, freshClinicCode, removeClinics } from '../support/clinic.js';
+import { AdminClient } from '../support/client.js';
+import { E2E } from '../support/env.js';
+import { makeBookable, removePatients } from '../support/portal.js';
+
+freshApiServerPerFile();
+
+const C = { name: 'QA Lab Finance', slug: 'qa-e2e-labfin', ownerEmail: 'qa-labfin-owner@example.test' };
+const MOBILE = '+91 98450 41301';
+const PASSWORD = 'Portal-Desk-2026';
+const at = (path) => `/api/clinic/${C.slug}${path}`;
+const ok = (res, status = 200) => { expect(res.status, JSON.stringify(res.json)).toBe(status); return res.json; };
+const who = {};
+let c;
+let svc;
+
+async function enter({ email, password, secret, id }) {
+  const client = await AdminClient.create(E2E.apiUrl);
+  ok(await client.post(at('/auth/login'), { email, password }));
+  ok(await client.post(at('/auth/mfa'), { code: await freshClinicCode(secret, id) }));
+  return client;
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  await resetAuthState();
+  await removeClinics([C.slug]);
+  await removePatients([MOBILE]);
+  const { secret } = await enrollAdmin();
+  const admin = await signIn(await AdminClient.create(E2E.apiUrl), secret);
+  c = await clinicWithOwner(admin.ctx, C);
+  await admin.dispose();
+  svc = await makeBookable(c);
+  await q('UPDATE clinic_subscriptions SET staff_logins_included = 20 WHERE clinic_id = $1', [c.clinicId]);
+  who.owner = await enter({ email: C.ownerEmail, password: OWNER_PASSWORD, secret: c.secret, id: c.ownerId });
+  for (const [i, role] of ['reception', 'lab', 'finance'].entries()) {
+    const email = `qa-labfin-${role}@example.test`;
+    const { staff } = ok(await who.owner.post(at('/staff'), { name: `QA ${role}`, email, role, mobile: `+91 98450 5310${i}`, mobileCountry: 'IN' }), 201);
+    const fresh = await AdminClient.create(E2E.apiUrl);
+    const { secret: s } = await acceptInvite(fresh.ctx, staff.id, PASSWORD);
+    await fresh.dispose();
+    who[role] = await enter({ email, password: PASSWORD, secret: s, id: staff.id });
+  }
+});
+test.afterAll(async () => {
+  for (const x of Object.values(who)) await x.dispose();
+  await removeClinics([C.slug]);
+  await removePatients([MOBILE]);
+});
+
+test('each test’s charge, payments and what the lab is due', async () => {
+  test.setTimeout(90_000);
+  const report = async (role = 'lab', query = '') => ok(await who[role].get(at(`/lab/finance${query}`)));
+  const row = (r, name) => r.rows.find((x) => x.test === name);
+  const near = (n) => expect.closeTo(n, 5);
+
+  // The amounts: agreed by whoever runs the clinic, not by the lab.
+  const cbc = ok(await who.lab.post(at('/lab/tests'), { name: 'Blood count', sampleType: 'Blood', price: 350, labAmount: 1 }), 201).test;
+  expect(cbc.labAmount).toBeNull();
+  const xray = ok(await who.lab.post(at('/lab/tests'), { name: 'Chest X-ray', category: 'imaging', price: 500 }), 201).test;
+  const put = (role, t, extra) => who[role].put(at(`/lab/tests/${t.id}`), { ...t, ...extra });
+  expect((await put('owner', xray, { labAmount: 501 })).error.fields).toEqual({ labAmount: 'More than the price' });
+  expect(ok(await put('owner', xray, { labAmount: 300 })).test.labAmount).toBe(300);
+  expect(ok(await put('lab', xray, { labAmount: 500, preparation: 'Remove metal' })).test).toMatchObject({ labAmount: 300, preparation: 'Remove metal' });
+  expect((await put('lab', xray, { price: 200 })).error.fields.price).toContain('The lab is due 300');
+
+  // Ordered: nothing yet. Accepted: charged, but not billed.
+  const { patient } = ok(await who.reception.post(at('/patients'), { firstName: 'Asha', lastName: 'Rao', dateOfBirth: '1988-02-03', gender: 'Female', mobile: '98450 41301', email: 'p9845041301@example.test' }), 201);
+  const order = ok(await who.owner.post(at(`/patients/${patient.id}/lab-orders`), { tests: [cbc.id, xray.id], priority: 'routine' }), 201);
+  expect((await report()).totals.count).toBe(0);
+  ok(await who.lab.post(at(`/lab/orders/${order.id}/accept`)));
+  let r = await report();
+  expect(r.totals).toMatchObject({ count: 2, amount: 850, paid: 0, unpaid: 850, notBilled: 850, payable: 650, earned: 0, pending: 650 });
+  expect(row(r, 'Chest X-ray')).toMatchObject({ state: 'to_bill', amount: 500, payable: 300, agreed: true, patient: 'Asha Rao', orderNo: order.number, invoiceNo: null });
+  // A later change of the test doesn't touch what was ordered.
+  ok(await put('owner', xray, { labAmount: 400 }));
+  expect(row(await report(), 'Chest X-ray').payable).toBe(300);
+
+  // On one invoice with a consultation: 333 + 350 + 500 = 1183.
+  const charges = ok(await who.reception.get(at(`/patients/${patient.id}/new-invoice`))).charges.map((x) => x.id);
+  const inv = ok(await who.owner.post(at(`/patients/${patient.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1, price: 333 }], charges }), 201);
+  const invoiceId = inv.invoice?.id ?? inv.id;
+  r = await report();
+  expect(r.totals).toMatchObject({ amount: 850, paid: 0, unpaid: 850, notBilled: 0 });
+  expect(row(r, 'Blood count').state).toBe('unpaid');
+
+  const pay = async (amount) => ok(await who.reception.post(at(`/invoices/${invoiceId}/payments`), { payments: [{ method: 'cash', amount }] }));
+  await pay(500);
+  r = await report();
+  // 500 of 1183: the first line 140.74, then 147.93 and 211.33, which add up to 500 exactly.
+  expect(row(r, 'Blood count')).toMatchObject({ state: 'part', paid: near(147.93), unpaid: near(202.07), payable: 350, earned: near(147.93), paidBy: 'Cash' });
+  expect(row(r, 'Chest X-ray')).toMatchObject({ state: 'part', paid: near(211.33), unpaid: near(288.67), payable: 300, earned: near(126.8), pending: near(173.2) });
+  expect(r.totals.paid + r.totals.unpaid).toBeCloseTo(850, 5);
+  expect(r.totals.earned + r.totals.pending).toBeCloseTo(650, 5);
+
+  await pay(683);
+  r = await report();
+  expect(r.totals).toMatchObject({ amount: 850, paid: 850, unpaid: 0, payable: 650, earned: 650, pending: 0 });
+  expect(r.rows.map((x) => x.state)).toEqual(['paid', 'paid']);
+
+  // Half of the invoice goes back: the tests' charge and the lab's amount fall in step.
+  const [payment] = ok(await who.owner.get(at(`/invoices/${invoiceId}/payments`))).payments.filter((p) => p.amount === 683);
+  const cn = ok(await who.reception.post(at('/credit-notes'), { invoiceId, kind: 'refund', paymentId: payment.id, amount: 591.5, method: 'cash', reason: 'Billing error' }), 201);
+  expect((await report()).totals.paid).toBe(850); // asked for, not approved
+  ok(await who.owner.post(at(`/credit-notes/${cn.id}/decide`), { action: 'approve', code: await freshClinicCode(c.secret, c.ownerId) }));
+  r = await report();
+  expect(r.totals).toMatchObject({ amount: near(425), paid: near(425), unpaid: 0, payable: near(325), earned: near(325), pending: 0 });
+  expect(row(r, 'Chest X-ray').refunded).toBeCloseTo(250, 1);
+
+  // By test, by period, and who may see it.
+  expect(r.tests.map((t) => [t.test, t.count])).toEqual([['Chest X-ray', 1], ['Blood count', 1]]);
+  expect((await report('finance', '?period=last')).totals.count).toBe(0);
+  expect((await report('owner', '?period=all')).totals.count).toBe(2);
+  expect((await report('finance')).opensOrders).toBe(false);
+  expect(JSON.stringify(r)).not.toMatch(/results|components/);
+  for (const [m, p] of [['get', '/lab/finance'], ['post', '/lab/finance/export']]) expect((await who.reception[m](at(p))).status).toBe(403);
+  expect(ok(await who.lab.post(at('/lab/finance/export'), { period: 'month' })).rows).toHaveLength(2);
+  expect(await q(`SELECT meta->>'rows' AS n FROM audit_log WHERE clinic_id = $1 AND action = 'lab.finance_exported'`, [c.clinicId])).toEqual([{ n: '2' }]);
+  ok(await who.owner.put(at('/modules'), { lab: false }));
+  expect((await who.lab.get(at('/lab/finance'))).error.code).toBe('MODULE_OFF');
+});

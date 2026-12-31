@@ -34,7 +34,7 @@ test('a lab test from the consultation to the patient portal', async ({ page, br
     await lab.goto(url(''));
     // The first page of the run: the development server may still be compiling it.
     await expect(lab.getByRole('region', { name: 'Your overview' })).toContainText('To collect', { timeout: 30_000 });
-    expect(await menu(lab)).toEqual(['Dashboard', 'Tasks', 'HR', 'Lab orders', 'Test list']);
+    expect(await menu(lab)).toEqual(['Dashboard', 'Tasks', 'HR', 'Lab orders', 'Test list', 'Lab finance']);
     await shot(lab, 'lab-dashboard.png');
   });
 

@@ -9,14 +9,14 @@ import { Empty, ListTable, SearchBox, Toolbar } from '../pageKit.jsx';
 import { FieldError } from '../visit/visitKit.jsx';
 import { PageHead, Said, plural, useAct, useMoney } from './opsKit.jsx';
 
-const EMPTY = { name: '', category: 'lab', sampleType: 'Blood', preparation: '', price: '', taxRateId: '', components: [], isActive: true };
+const EMPTY = { name: '', category: 'lab', sampleType: 'Blood', preparation: '', price: '', labAmount: '', taxRateId: '', components: [], isActive: true };
 const ROW = { name: '', unit: '', low: '', high: '', criticalLow: '', criticalHigh: '', normal: '' };
 const SAMPLES = ['Blood', 'Urine', 'Stool', 'Sputum', 'Throat swab', 'Tissue'];
 const text = (v) => (v == null ? '' : String(v));
 
-function TestForm({ test, taxRates, onClose, onDone }) {
+function TestForm({ test, taxRates, setsLabAmount, onClose, onDone }) {
   const [f, setF] = useState(() => (test
-    ? { ...test, price: text(test.price), taxRateId: test.taxRateId ?? '', components: test.components.map((c) => ({ ...ROW, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, text(v)])) })) }
+    ? { ...test, price: text(test.price), labAmount: text(test.labAmount), taxRateId: test.taxRateId ?? '', components: test.components.map((c) => ({ ...ROW, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, text(v)])) })) }
     : EMPTY));
   const act = useAct();
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
@@ -49,6 +49,9 @@ function TestForm({ test, taxRates, onClose, onDone }) {
         )}
         <Field label="Preparation (optional)" error={act.errors.preparation} htmlFor="t-prep"><input id="t-prep" className="input" maxLength={300} placeholder="e.g. Fast for 8 hours" value={f.preparation} onChange={(e) => set('preparation', e.target.value)} /></Field>
         <Field label="Price (optional)" hint="Left empty, nothing is charged." error={act.errors.price} htmlFor="t-price"><input id="t-price" className="input" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} /></Field>
+        {setsLabAmount && (
+          <Field label="Due to the lab (optional)" hint="Left empty, the lab gets the full charge, less tax." error={act.errors.labAmount} htmlFor="t-lab"><input id="t-lab" className="input" inputMode="decimal" value={f.labAmount} onChange={(e) => set('labAmount', e.target.value)} /></Field>
+        )}
         {taxRates.length > 0 && (
           <Field label="Tax" error={act.errors.taxRateId} htmlFor="t-tax">
             <select id="t-tax" className="input" value={f.taxRateId} onChange={(e) => set('taxRateId', e.target.value)}><option value="">No tax</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{taxLabel(t.name, t.rate)}</option>)}</select>
@@ -91,7 +94,7 @@ export default function LabTests() {
       <section className="card pk-list" aria-label="Tests">
         {rows.length === 0 ? <Empty icon="activity">{data.tests.length ? 'No tests match.' : 'No tests yet. Add the ones your clinic does, so practitioners can order them.'}</Empty> : (
           <ListTable>
-            <thead><tr><th scope="col">Test</th><th scope="col">Sample</th><th scope="col">Measures</th><th scope="col" className="num">Price</th><th scope="col"><span className="sr-only">Edit</span></th></tr></thead>
+            <thead><tr><th scope="col">Test</th><th scope="col">Sample</th><th scope="col">Measures</th><th scope="col" className="num">Price</th>{data.seesLabAmount && <th scope="col" className="num">Due to the lab</th>}<th scope="col"><span className="sr-only">Edit</span></th></tr></thead>
             <tbody>
               {rows.map((t) => (
                 <tr key={t.id}>
@@ -99,6 +102,7 @@ export default function LabTests() {
                   <td>{t.category === 'imaging' ? 'Imaging' : t.sampleType}</td>
                   <td>{t.components.length ? plural(t.components.length, 'value') : 'Written finding'}</td>
                   <td className="num">{t.price == null ? '—' : money(t.price)}</td>
+                  {data.seesLabAmount && <td className="num">{t.price == null ? '—' : t.labAmount == null ? 'Full charge' : money(t.labAmount)}</td>}
                   <td className="num">{data.canEdit && <button type="button" className="btn sm" onClick={() => setEdit(t)} aria-label={`Edit ${t.name}`}>Edit</button>}</td>
                 </tr>
               ))}
@@ -106,7 +110,7 @@ export default function LabTests() {
           </ListTable>
         )}
       </section>
-      {edit && <TestForm test={edit === 'new' ? null : edit} taxRates={data.taxRates} onClose={() => setEdit(null)} onDone={async (m) => { setEdit(null); await reload(); act.setNotice(m); }} />}
+      {edit && <TestForm test={edit === 'new' ? null : edit} taxRates={data.taxRates} setsLabAmount={data.canSetLabAmount} onClose={() => setEdit(null)} onDone={async (m) => { setEdit(null); await reload(); act.setNotice(m); }} />}
     </div>
   );
 }

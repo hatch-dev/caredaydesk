@@ -59,6 +59,7 @@ export const PERMISSIONS = [
         options: [{ value: 'none', label: 'Not allowed' }, { value: 'collect', label: 'Collect samples' }, { value: 'full', label: 'Process orders and results' }],
       },
       { key: 'lab.verify', label: 'Check and release results', hint: 'The practitioner sees a result once it is released. Also corrects released results; the old version is kept', kind: 'bool', sensitive: true },
+      { key: 'lab.finance', label: 'Lab finance', hint: 'What tests were charged, what patients paid and owe, and what the lab is due. Patient names, never results', kind: 'bool', sensitive: true },
       { key: 'pharmacy.dispense', label: 'Dispense prescriptions', hint: 'Sees prescriptions and the patient’s allergies, not the clinical notes', kind: 'bool', sensitive: true },
       { key: 'pharmacy.stock', label: 'Medicines, stock and suppliers', hint: 'Batches, stock counts, purchase orders and deliveries', kind: 'bool' },
     ],
@@ -134,7 +135,7 @@ export const SYSTEM_ROLES = [
     settings: {
       ...NONE, 'patients.view': 'all', 'patients.edit': true, 'messages.reply': 'all', 'calendar.view': 'all', 'appointments.manage': 'all', 'appointments.late_move': true, 'appointments.urgent': true,
       'clinical.view': 'all', 'billing.invoices': 'full', 'billing.discount': 100, 'billing.refunds': true, 'reports.view': 'all', 'setup.manage': true, 'audit.view': true,
-      'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all', 'attendance.staff': 'manage',
+      'lab.finance': true, 'pharmacy.stock': true, 'finance.expenses': 'all', 'finance.approve': true, 'tasks.give': 'all', 'attendance.staff': 'manage',
       'hr.people': 'manage', 'hr.leave': true, 'hr.shifts': true, 'hr.reviews': true, 'hr.hiring': true, 'hr.notices': true,
     },
   },
@@ -160,7 +161,7 @@ export const SYSTEM_ROLES = [
   },
   {
     key: 'lab', name: 'Lab / diagnostics', description: 'Lab orders, samples and results. No clinical notes', require2fa: true, bookable: false,
-    settings: { ...NONE, 'lab.orders': 'full', 'lab.verify': true },
+    settings: { ...NONE, 'lab.orders': 'full', 'lab.verify': true, 'lab.finance': true },
   },
   {
     key: 'pharmacy', name: 'Pharmacy and stock', description: 'Dispensing, medicines, stock and purchase orders. No clinical notes', require2fa: true, bookable: false,
@@ -168,7 +169,7 @@ export const SYSTEM_ROLES = [
   },
   {
     key: 'finance', name: 'Finance / accounts', description: 'Invoices, payments, refunds, expenses and reports. No clinical records', require2fa: true, bookable: false,
-    settings: { ...NONE, 'billing.invoices': 'full', 'billing.refunds': true, 'reports.view': 'all', 'finance.expenses': 'all' },
+    settings: { ...NONE, 'billing.invoices': 'full', 'billing.refunds': true, 'reports.view': 'all', 'finance.expenses': 'all', 'lab.finance': true },
   },
   {
     key: 'hr', name: 'HR', description: 'Employees, attendance, leave, shifts, payroll, reviews and hiring. No patient records', require2fa: true, bookable: false,

@@ -907,7 +907,7 @@ export async function taxRates(t, clinic) {
   };
 }
 /** One invoice line: discount, then tax on what is left (or taken out of it when prices include tax). */
-function line(price, qty, discountPct, rate, inclusive) {
+export function line(price, qty, discountPct, rate, inclusive) {
   const gross = r2(price * qty);
   const discount = r2(gross * discountPct / 100);
   const base = r2(gross - discount);
