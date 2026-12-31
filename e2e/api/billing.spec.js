@@ -116,7 +116,7 @@ test('credit notes and refunds, advances, and the day’s collections', async ({
   expect((await decide(cn2.json.id, { action: 'reject', reason: 'Outside policy' })).json.status).toBe('rejected');
   expect((await decide(cn3.json.id, { action: 'approve', code: await freshClinicCode(c.secret, c.ownerId) })).json.status).toBe('approved');
   // An offline refund is paid out with a reference.
-  expect((await desk.post(at(`/credit-notes/${cn3.json.id}/pay-out`), {})).json.error.fields).toEqual({ reference: 'Enter the receipt number or UTR' });
+  expect((await desk.post(at(`/credit-notes/${cn3.json.id}/pay-out`), {})).json.error.fields).toEqual({ reference: 'Enter the reference number' });
   expect((await desk.post(at(`/credit-notes/${cn3.json.id}/pay-out`), { reference: 'RF-0012' })).status).toBe(200);
   // A credit kept as an advance.
   const cn4 = await desk.post(at('/credit-notes'), { invoiceId: v1.invoice.id, kind: 'credit', paymentId: cash.id, amount: 200, reason: 'Goodwill' });

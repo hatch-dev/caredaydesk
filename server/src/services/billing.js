@@ -349,7 +349,7 @@ export async function payOutRefund({ clinic, user, ip }, id, body) {
     const c = await loadCreditNote(t, clinic, id);
     if (c.status !== 'approved') throw new HttpError(409, 'WRONG_STATUS', 'Only an approved refund can be paid out.');
     const reference = String(body?.reference ?? '').trim();
-    if (!reference) throw validationError({ reference: 'Enter the receipt number or UTR' });
+    if (!reference) throw validationError({ reference: 'Enter the reference number' });
     if (reference.length > 60) throw validationError({ reference: 'Use at most 60 characters' });
     await assertDayOpen(t, clinic);
     await t.query(`UPDATE credit_notes SET status = 'refunded', payout_ref = $2, paid_out_at = now(), paid_out_by = $3, updated_at = now() WHERE id = $1`, [c.id, reference, user.id]);

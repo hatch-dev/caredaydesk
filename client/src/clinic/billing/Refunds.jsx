@@ -179,7 +179,7 @@ function Decide({ c, mode, onClose, onDone, money }) {
   const cfg = {
     approve: { title: `Approve ${c.number}`, label: 'Your 2-step code', field: 'code', button: `Approve ${money(c.amount)}`, path: 'decide', body: { action: 'approve', code: value } },
     reject: { title: `Reject ${c.number}`, label: 'Why it is rejected', field: 'reason', button: 'Reject', path: 'decide', body: { action: 'reject', reason: value } },
-    payout: { title: `Pay out ${c.number}`, label: 'Receipt number or UTR', field: 'reference', button: `Paid out ${money(c.amount)}`, path: 'pay-out', body: { reference: value } },
+    payout: { title: `Pay out ${c.number}`, label: 'Reference number', field: 'reference', button: `Paid out ${money(c.amount)}`, path: 'pay-out', body: { reference: value } },
   }[mode];
   const go = async () => {
     setBusy(true);

@@ -89,7 +89,7 @@ test('invoices, a refund approved and paid out, and closing the day', async ({ p
     await expect(page.getByText('Nothing is waiting.')).toBeVisible();
     await expect(page.locator('.badge').filter({ hasText: 'Approved · to pay out' })).toBeVisible();
     await page.getByRole('button', { name: 'Pay out CN-0001' }).click();
-    await page.getByLabel('Receipt number or UTR').fill('RF-0012');
+    await page.getByLabel('Reference number').fill('RF-0012');
     await page.getByRole('button', { name: /^Paid out/ }).click();
     await expect(page.getByRole('status')).toHaveText('CN-0001 paid out.');
     await expect(page.locator('.badge').filter({ hasText: 'Refunded · recorded offline' })).toBeVisible();
