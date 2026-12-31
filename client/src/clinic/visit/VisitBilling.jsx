@@ -243,7 +243,7 @@ export function Payment({ data, done, stepTo, money }) {
   if (!inv || inv.status === 'draft') return <p className="alert info">Issue the invoice first. <Link to={stepTo(5)}>Go to invoice</Link></p>;
   const sum = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const left = Math.round((inv.balance - sum) * 100) / 100;
-  const setRow = (i, k, v) => { setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r))); act.clear(`payments.${i}.${k}`); act.clear('payments'); };
+  const setRow = (i, k, v) => { setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r))); act.clear(`payments.${i}.${k}`); if (k === 'method') act.clear(`payments.${i}.reference`); act.clear('payments'); };
   const record = async () => {
     const r = await act.run('pay', '/payments', { payments: rows.map((x) => ({ ...x, amount: Number(x.amount) })) });
     if (r) await done(`Payment recorded. Receipt ${r.number}.`, 7);
@@ -274,7 +274,7 @@ export function Payment({ data, done, stepTo, money }) {
                   <div className="pa-item-head">
                     <span className="pa-no">{i + 1}</span>
                     <strong>{rows.length > 1 ? `Payment ${i + 1}` : 'How the patient pays'}</strong>
-                    {rows.length > 1 && <button type="button" className="btn sm ghost danger pa-rm" aria-label={`Remove payment ${i + 1}`} title="Remove this payment" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>}
+                    {rows.length > 1 && <button type="button" className="btn sm ghost danger pa-rm" aria-label={`Remove payment ${i + 1}`} title="Remove this payment" onClick={() => { setRows((x) => x.filter((_, j) => j !== i)); act.setErrors({}); }}><Icon name="close" size={16} /></button>}
                   </div>
                   <div className="pa-methods" role="radiogroup" aria-label={`Method ${i + 1}`}>
                     {METHODS.map(([k, l]) => (
@@ -286,12 +286,12 @@ export function Payment({ data, done, stepTo, money }) {
                   <div className="pa-fields">
                     <div>
                       <label className="tp-label" htmlFor={`pay-amt-${i}`}>Amount</label>
-                      <div className="tp-money"><span>{cur}</span><input id={`pay-amt-${i}`} className="input" inputMode="decimal" aria-label={`Amount ${i + 1}`} placeholder="0" value={r.amount} onChange={(e) => setRow(i, 'amount', e.target.value)} /></div>
+                      <div className="tp-money"><span>{cur}</span><input id={`pay-amt-${i}`} className="input" inputMode="decimal" aria-label={`Amount ${i + 1}`} aria-invalid={!!act.errors[`payments.${i}.amount`]} placeholder="0" value={r.amount} onChange={(e) => setRow(i, 'amount', e.target.value)} /></div>
                       <FieldError error={act.errors[`payments.${i}.amount`]} />
                     </div>
                     <div>
                       <label className="tp-label" htmlFor={`pay-ref-${i}`}>{REF_LABEL[r.method]}</label>
-                      <input id={`pay-ref-${i}`} className="input" aria-label={`${REF_LABEL[r.method]} ${i + 1}`} placeholder={REF_HINT[r.method]} maxLength={60} value={r.reference} onChange={(e) => setRow(i, 'reference', e.target.value)} />
+                      <input id={`pay-ref-${i}`} className="input" aria-label={`${REF_LABEL[r.method]} ${i + 1}`} aria-invalid={!!act.errors[`payments.${i}.reference`]} placeholder={REF_HINT[r.method]} maxLength={60} value={r.reference} onChange={(e) => setRow(i, 'reference', e.target.value)} />
                       <FieldError error={act.errors[`payments.${i}.reference`]} />
                     </div>
                   </div>

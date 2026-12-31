@@ -1143,6 +1143,11 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .input:disabled, .select:disabled { background-color: var(--surface-muted); color: var(--text-muted); cursor: not-allowed; }
 .invalid .input, .invalid .select, .invalid .textarea { border-color: var(--danger); }
 .invalid .input:focus, .invalid .select:focus { box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.12); }
+/* A field's error wherever the field is, also in tables and rows that aren't a .field: red text under it and a red box. */
+:where(span.error, p.error):where(:not(.badge)) { font-size: 13px; color: var(--danger); }
+:where(:not(.field) > :is(.input, .select, .textarea, .tp-money, .cs-unit, .iv-pct) + .error) { display: block; margin-top: 5px; }
+:is(.input, .select, .textarea):is(:has(+ .error), [aria-invalid='true']):not(:disabled), :is(.tp-money, .cs-unit, .iv-pct):has(+ .error) .input:not(:disabled) { border-color: var(--danger); }
+:is(.input, .select, .textarea):is(:has(+ .error), [aria-invalid='true']):not(:disabled):focus, :is(.tp-money, .cs-unit, .iv-pct):has(+ .error) .input:not(:disabled):focus { box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.12); }
 .input-suffix { height: 44px; border-color: #d3d7de; border-radius: 10px; transition: border-color 0.15s, box-shadow 0.15s; }
 .input-suffix input { height: 42px; padding: 0 14px; }
 .input-suffix span { font-size: 14px; }

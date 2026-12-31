@@ -95,8 +95,8 @@ export default function InvoiceView() {
             <select className="input" aria-label="Method" value={row.method} onChange={(e) => set('method', e.target.value)}>
               {METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <input className="input narrow" inputMode="decimal" aria-label="Amount" value={row.amount} onChange={(e) => set('amount', e.target.value)} />
-            <input className="input" aria-label={REF_LABEL[row.method]} placeholder={REF_LABEL[row.method]} maxLength={60} value={row.reference} onChange={(e) => set('reference', e.target.value)} />
+            <input className="input narrow" inputMode="decimal" aria-label="Amount" aria-invalid={!!errors['payments.0.amount']} value={row.amount} onChange={(e) => set('amount', e.target.value)} />
+            <input className="input" aria-label={REF_LABEL[row.method]} aria-invalid={!!errors['payments.0.reference']} placeholder={REF_LABEL[row.method]} maxLength={60} value={row.reference} onChange={(e) => set('reference', e.target.value)} />
           </div>
           <FieldError error={errors['payments.0.amount'] ?? errors['payments.0.reference'] ?? errors.payments} />
           {failure && <div className="mt-12"><ErrorBox error={failure} /></div>}
