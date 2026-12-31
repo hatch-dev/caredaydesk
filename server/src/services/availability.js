@@ -98,7 +98,14 @@ export async function loadBookingData(clinic, from, to, db = pool, { desk = fals
       [clinic.id, from, to],
     ),
     () => db.query(`SELECT to_char(day, 'YYYY-MM-DD') AS day, name, open_from, open_to FROM clinic_holidays WHERE clinic_id = $1 AND day BETWEEN $2::date AND $3::date`, [clinic.id, from, to]),
-    () => db.query('SELECT id, name, category, capacity, is_active, to_char(out_until, \'YYYY-MM-DD\') AS out_until FROM clinic_rooms WHERE clinic_id = $1', [clinic.id]),
+    // `care`: the specialties whose services name the room (a physio gym); none: a room for anyone.
+    () => db.query(
+      `SELECT r.id, r.name, r.category, r.capacity, r.is_active, to_char(r.out_until, 'YYYY-MM-DD') AS out_until,
+              ARRAY(SELECT DISTINCT s.specialty FROM clinic_services s
+                     WHERE s.clinic_id = r.clinic_id AND s.is_active AND s.kind = 'regular' AND s.specialty IS NOT NULL AND r.id = ANY(s.resource_ids)) AS care
+         FROM clinic_rooms r WHERE r.clinic_id = $1`,
+      [clinic.id],
+    ),
     () => db.query(
       `SELECT id, practitioner_id, starts_at, busy_until, resource_ids FROM appointments
         WHERE clinic_id = $1 AND (status = ANY($4) OR (status = 'held' AND hold_expires_at > now()))
@@ -197,15 +204,41 @@ function isFree(data, p, start, until, resources, skip) {
 }
 
 /**
- * A room for a visit that names none ("any free room"): the first usable room still free from `start` to `until`.
- * null: every room is taken; [] when the clinic has no rooms set up.
+ * The rooms a visit with `p` can go in, best first: those of its kind of care, then those for anyone, then the others.
+ * An emergency or "Others" visit (or `strict`) never goes in a room that is only for another kind of care.
  */
-export function freeRoom(data, date, start, until, skip = []) {
-  const rooms = [...data.rooms.values()].filter((r) => r.category === 'room' && roomUsable(r, date)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+function roomsFor(data, date, service, p, strict = false) {
+  const care = service.care ? [service.care] : (service.kind ?? 'regular') === 'regular' ? (service.parts ?? [service]).map((s) => s.specialty).filter(Boolean) : [];
+  const want = care.length ? care : p?.specialties ?? [];
+  const rank = (r) => (!r.care.length || !want.length ? 1 : r.care.some((k) => want.includes(k)) ? 0 : 2);
+  return [...data.rooms.values()]
+    .filter((r) => r.category === 'room' && roomUsable(r, date) && (rank(r) < 2 || !(strict || (service.kind ?? 'regular') !== 'regular')))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/**
+ * A room for a visit that names none ("any free room"): the best of roomsFor still free from `start` to `until`.
+ * null: every one is taken; [] when the clinic has none set up for it.
+ */
+function freeRoom(data, date, start, until, service, p, { skip = [], strict = false } = {}) {
+  const rooms = roomsFor(data, date, service, p, strict);
   if (!rooms.length) return [];
   const skipSet = skip instanceof Set ? skip : new Set(skip);
   const hit = rooms.find((r) => isFree(data, { id: null }, start, until, [r.id], skipSet));
   return hit ? [hit.id] : null;
+}
+
+/**
+ * The rooms of a visit that goes in even when it's busy (a walk-in, an urgent one squeezed in): the service's own, else a
+ * free one that suits it, else the room the practitioner is in then. None of these: no room, for the desk to choose.
+ */
+export function roomsNow(data, date, start, until, service, p) {
+  if (service.resource_ids?.length) return service.resource_ids;
+  const free = freeRoom(data, date, start, until, service, p, { strict: true });
+  if (free) return free;
+  const rooms = roomsFor(data, date, service, p, true).map((r) => r.id);
+  const theirs = data.appointments.filter((a) => a.practitioner_id === p?.id && a.start < until && a.until > start).flatMap((a) => a.resource_ids ?? []);
+  return rooms.filter((id) => theirs.includes(id)).slice(0, 1);
 }
 
 /** Practitioners patients can book for a service. */
@@ -290,7 +323,7 @@ export function timesOn(data, service, date, { practitionerId = null, skip = [],
         if (start < earliest) continue;
         const until = start + (service.duration_min + service.buffer_min) * 60_000;
         const entry = byTime.get(time) ?? { time, free: false, who: [], resources: {} };
-        const resources = !usable || !isFree(data, p, start, until, named ?? [], skipSet) ? null : named ?? freeRoom(data, date, start, until, skipSet);
+        const resources = !usable || !isFree(data, p, start, until, named ?? [], skipSet) ? null : named ?? freeRoom(data, date, start, until, service, p, { skip: skipSet });
         if (resources) {
           entry.free = true;
           entry.who.push(p.id);

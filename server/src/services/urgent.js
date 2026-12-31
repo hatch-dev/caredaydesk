@@ -12,7 +12,7 @@ import { checkPhone } from '../lib/phone.js';
 import { addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 import { specialtyInfo } from '../catalog.js';
 import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
-import { assignPractitioner, careChoices, clinicNow, freeRoom, loadBookingData, offering, requireCare, sessionsOn, termsNow, timesOn } from './availability.js';
+import { assignPractitioner, careChoices, clinicNow, loadBookingData, offering, requireCare, roomsNow, sessionsOn, termsNow, timesOn } from './availability.js';
 import { clashes, limitOf, manageScope, mayTouch, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
 import { notify } from './notifications.js';
@@ -296,7 +296,7 @@ export async function bookUrgent({ clinic, user, ip }, body) {
     let delays = [];
     if (squeeze) {
       const s = await squeezeOf(clinic, user, body);
-      const resources = freeRoom(s.data, s.date, s.start, s.until) ?? [];
+      const resources = roomsNow(s.data, s.date, s.start, s.until, s.service, s.p);
       overlap = clashes(s.data, s.p.id, resources, s.start, s.until);
       delays = await delaysOf(clinic, s.p.id, s.start, s.until, t);
       x = { service: s.service, practitionerId: s.p.id, practitioner: s.p.display_name || s.p.name, start: s.start, resources, tell: body?.tell !== false };

@@ -14,7 +14,7 @@ import { uploadUrl } from '../config.js';
 import { specialtyInfo } from '../catalog.js';
 import { policyText } from './bookingRules.js';
 import { emergencyTimesText } from './specialBookings.js';
-import { assignPractitioner, careChoices, clinicNow, combineServices, clinicalRecordsOn, depositFor, freeRoom, leaveOn, loadBookingData, nextFree, offering, requireCare, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
+import { assignPractitioner, careChoices, clinicNow, combineServices, clinicalRecordsOn, depositFor, leaveOn, loadBookingData, nextFree, offering, requireCare, roomsNow, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
 import { initials, titleOf, whenLabel } from './portal.js';
 import { formsDueFor } from './clinicForms.js';
 import { messageSettings, queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
@@ -513,11 +513,9 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     let visits;
     if (v.mode === 'walk_in') {
       const who = walkInPractitioner(data, service, p, today);
-      visits = [{ no: 1, practitionerId: who, start: new Date(Math.floor(Date.now() / 60_000) * 60_000), resources: service.resource_ids ?? [] }];
-      if (!visits[0].resources.length) {
-        const from = visits[0].start.getTime();
-        visits[0].resources = freeRoom(data, today.date, from, from + (service.duration_min + service.buffer_min) * 60_000) ?? [];
-      }
+      visits = [{ no: 1, practitionerId: who, start: new Date(Math.floor(Date.now() / 60_000) * 60_000), resources: [] }];
+      const from = visits[0].start.getTime();
+      visits[0].resources = roomsNow(data, today.date, from, from + (service.duration_min + service.buffer_min) * 60_000, namedFor(service, p), data.practitioners.find((y) => y.id === who));
     } else {
       const entry = timesOn(data, namedFor(service, p), v.date, { practitionerId: p?.id, skip, notice: 0 }).times.find((x) => x.time === v.time);
       if (!entry?.free) throw new HttpError(409, 'TAKEN', 'That time isn’t free any more. Choose another.');
