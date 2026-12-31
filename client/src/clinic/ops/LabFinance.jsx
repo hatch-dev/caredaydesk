@@ -145,7 +145,7 @@ export default function LabFinance() {
               ))}
             </tbody>
           </ListTable>
-          <p className="muted small mt-12">A part payment is shared across everything on its invoice. The lab’s amount leaves out tax, and is earned as the patient pays.</p>
+          <p className="muted small mt-12">A part payment is shared across everything on its invoice; a refund lowers a test only if it was for that test or for everything. The lab’s amount leaves out tax, and is earned as the patient pays.</p>
         </section>
       )}
       {printing && <PrintSheet onDone={() => setPrinting(null)}><LabFinanceReport data={printing} money={money} /></PrintSheet>}

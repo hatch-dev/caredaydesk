@@ -125,11 +125,12 @@ export async function keepRestOfDeposits(t, clinic, appointment, by) {
 }
 
 // ---------------------------------------------------------------- B03 credit notes and refunds
+const ABOUT = { all: 'Everything on the invoice', other: 'Other treatments, not a lab test' };
 const CN_SELECT = `
   SELECT c.*, i.number AS invoice_no, p.name AS patient, ip.method AS payment_method, ip.reference AS payment_ref,
-         rq.name AS requested_by_name, dc.name AS decided_by_name
+         rq.name AS requested_by_name, dc.name AS decided_by_name, it.name AS about_item
     FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = c.patient_id
-    LEFT JOIN invoice_payments ip ON ip.id = c.payment_id
+    LEFT JOIN invoice_payments ip ON ip.id = c.payment_id LEFT JOIN invoice_items it ON it.id = c.invoice_item_id
     LEFT JOIN clinic_users rq ON rq.id = c.requested_by LEFT JOIN clinic_users dc ON dc.id = c.decided_by`;
 function cnStatus(c) {
   if (c.status === 'pending') return 'Waiting for approval';
@@ -143,6 +144,7 @@ function cnJson(c) {
   return {
     id: c.id, number: c.number, kind: c.kind, kindLabel: c.kind === 'refund' ? 'Refund to patient' : c.kind === 'adjust' ? 'Correction to the bill' : 'Credit kept as advance',
     invoice: c.invoice_id ? { id: c.invoice_id, number: c.invoice_no } : null, deposit: !!c.deposit_payment_id, patient: c.patient, amount: Number(c.amount), reason: c.reason, note: c.note,
+    about: c.about === 'item' ? c.about_item : ABOUT[c.about] ?? null,
     method: c.method, methodLabel: c.method ? REFUND_METHODS[c.method] : null,
     payment: c.kind === 'adjust' ? 'Not paid yet' : c.deposit_payment_id ? 'Online deposit' : c.payment_method ? `${METHOD_LABEL[c.payment_method] ?? c.payment_method}${c.payment_ref ? ` · ${c.payment_ref}` : ''}` : null,
     status: c.status, statusLabel: cnStatus(c), requestedBy: c.requested_by_name, requestedAt: c.created_at, decidedBy: c.decided_by_name, decidedAt: c.decided_at,
@@ -189,16 +191,41 @@ async function loadInvoice(clinic, id, db = { query }) {
   return inv;
 }
 
+/**
+ * What a credit note on this invoice can be for, when it has a lab test (the lab's amount depends on it): each test, the
+ * other treatments, everything. Each with the most it can still take. Empty when there is nothing to ask.
+ */
+async function aboutOptions(db, inv) {
+  const { rows } = await db.query(
+    `SELECT ii.id, ii.name, ii.amount, EXISTS (SELECT 1 FROM patient_charges c WHERE c.invoice_item_id = ii.id AND c.kind = 'lab') AS lab,
+            coalesce((SELECT sum(n.amount) FROM credit_notes n WHERE n.invoice_item_id = ii.id AND n.status <> 'rejected'), 0) AS taken
+       FROM invoice_items ii WHERE ii.invoice_id = $1 ORDER BY ii.sort, ii.id`,
+    [inv.id],
+  );
+  const labs = rows.filter((l) => l.lab);
+  if (!labs.length) return [];
+  const others = rows.filter((l) => !l.lab);
+  const left = (n) => Math.max(0, r2(n));
+  const options = labs.map((l) => ({ key: l.id, label: l.name, most: left(Number(l.amount) - Number(l.taken)) }));
+  if (others.length) {
+    const taken = Number((await db.query(`SELECT coalesce(sum(amount), 0) AS n FROM credit_notes WHERE invoice_id = $1 AND about = 'other' AND status <> 'rejected'`, [inv.id])).rows[0].n);
+    options.push({ key: 'other', label: ABOUT.other, most: left(others.reduce((s, l) => s + Number(l.amount), 0) - taken) });
+  }
+  if (rows.length > 1) options.push({ key: 'all', label: ABOUT.all, most: left(Number(inv.total) - Number(inv.credited)) });
+  return options;
+}
+
 /** The payments of an invoice that a credit note can go against (B03 "New request"). */
 export async function invoicePayments(clinic, user, invoiceId) {
   requireAll(user);
   const inv = await loadInvoice(clinic, invoiceId);
-  if (inv.status !== 'issued') return { invoice: invoiceRow(inv), payments: [] };
+  if (inv.status !== 'issued') return { invoice: invoiceRow(inv), payments: [], about: [] };
   const payments = await refundable({ query }, inv.id);
   const unpaid = await unpaidPart({ query }, inv);
   // The part nobody paid can only be credited: it comes off the bill.
   if (unpaid > 0) payments.push({ id: 'unpaid', method: 'unpaid', label: `Not paid yet ${unpaid}`, amount: unpaid, refundable: unpaid, gateway: false, creditOnly: true });
-  return { invoice: invoiceRow(inv), payments };
+  const about = await aboutOptions({ query }, inv);
+  return { invoice: invoiceRow(inv), payments, about: about.length > 1 ? about : [] };
 }
 
 export async function requestCreditNote({ clinic, user, ip }, body) {
@@ -220,6 +247,10 @@ export async function requestCreditNote({ clinic, user, ip }, body) {
     const amount = r2(Number(body?.amount));
     if (!(amount > 0)) errors.amount = 'Enter the amount';
     else if (pay && amount > pay.refundable) errors.amount = pay.refundable > 0 ? `At most ${pay.refundable} ${unpaid ? 'is unpaid on this invoice' : 'of this payment is left'}` : 'This payment is already fully refunded or credited';
+    const options = await aboutOptions(t, inv);
+    const about = options.length === 1 ? options[0] : options.find((o) => o.key === body?.about);
+    if (options.length && !about) errors.about = 'Choose what it is for';
+    else if (about && !errors.amount && amount > about.most) errors.amount = about.most > 0 ? `At most ${about.most} is left for this` : 'Nothing is left to refund for this';
     const reason = String(body?.reason ?? '');
     if (!REFUND_REASONS.includes(reason)) errors.reason = 'Choose a reason';
     const note = String(body?.note ?? '').trim();
@@ -234,9 +265,9 @@ export async function requestCreditNote({ clinic, user, ip }, body) {
     if (Object.keys(errors).length) throw validationError(errors);
     const number = await nextNumber(t, clinic, 'credit');
     const row = (await t.query(
-      `INSERT INTO credit_notes (clinic_id, invoice_id, payment_id, patient_id, number, kind, amount, reason, note, method, requested_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-      [clinic.id, inv.id, pay.id, inv.patient_id, number, unpaid ? 'adjust' : kind, amount, reason, note, method, user.id],
+      `INSERT INTO credit_notes (clinic_id, invoice_id, payment_id, patient_id, number, kind, amount, reason, note, method, requested_by, about, invoice_item_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+      [clinic.id, inv.id, pay.id, inv.patient_id, number, unpaid ? 'adjust' : kind, amount, reason, note, method, user.id, about ? (ABOUT[about.key] ? about.key : 'item') : null, about && !ABOUT[about.key] ? about.key : null],
     )).rows[0];
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'credit_note.requested', clinicId: clinic.id, targetType: 'invoice', targetId: inv.id, ip, meta: { number, invoice: inv.number, kind, amount, reason } }, t);
     await refundAsked(t, clinic, { number, amount, why: reason, actorId: user.id });

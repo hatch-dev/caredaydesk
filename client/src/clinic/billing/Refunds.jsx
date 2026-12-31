@@ -25,7 +25,8 @@ function NewRequest({ page, onDone, money }) {
   const [found, setFound] = useState([]);
   const [invoice, setInvoice] = useState(null);
   const [payments, setPayments] = useState([]);
-  const [f, setF] = useState({ kind: 'refund', paymentId: '', amount: '', reason: '', note: '', method: 'cash' });
+  const [about, setAbout] = useState([]); // what it can be for: asked when the invoice has a lab test
+  const [f, setF] = useState({ kind: 'refund', paymentId: '', amount: '', about: '', reason: '', note: '', method: 'cash' });
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -35,8 +36,9 @@ function NewRequest({ page, onDone, money }) {
       const r = await api(`/invoices/${id}/payments`);
       setInvoice(r.invoice);
       setPayments(r.payments);
+      setAbout(r.about);
       const first = r.payments.find((p) => p.refundable > 0);
-      setF((x) => ({ ...x, paymentId: first?.id ?? '', amount: first ? String(first.refundable) : '', method: first?.gateway ? 'gateway' : 'cash' }));
+      setF((x) => ({ ...x, about: '', paymentId: first?.id ?? '', amount: first ? String(first.refundable) : '', method: first?.gateway ? 'gateway' : 'cash' }));
       setFound([]);
       setQ('');
     } catch (err) {
@@ -64,7 +66,8 @@ function NewRequest({ page, onDone, money }) {
       const r = await api('/credit-notes', { method: 'POST', body: { ...f, invoiceId: invoice?.id ?? '', amount: Number(f.amount), method: f.kind === 'refund' ? f.method : null } });
       setInvoice(null);
       setPayments([]);
-      setF({ kind: 'refund', paymentId: '', amount: '', reason: '', note: '', method: 'cash' });
+      setAbout([]);
+      setF({ kind: 'refund', paymentId: '', amount: '', about: '', reason: '', note: '', method: 'cash' });
       await onDone(`${r.number} sent for approval.`);
     } catch (err) {
       setErrors(err.fields ?? {});
@@ -83,7 +86,7 @@ function NewRequest({ page, onDone, money }) {
           <div className="picked rf-picked">
             <span className="rf-picked-ic" aria-hidden="true"><Icon name="receipt" size={16} /></span>
             <span className="rf-picked-text">{invoice.number} · {invoice.patient.name}<small>Total {money(invoice.total)}</small></span>
-            <button type="button" className="btn sm" onClick={() => { setInvoice(null); setPayments([]); }}>Change</button>
+            <button type="button" className="btn sm" onClick={() => { setInvoice(null); setPayments([]); setAbout([]); }}>Change</button>
           </div>
         ) : (
           <>
@@ -131,6 +134,18 @@ function NewRequest({ page, onDone, money }) {
           <Err e={errors.amount} />
         </div>
       </div>
+      {about.length > 0 && (
+        <div className="field">
+          <label htmlFor="cn-about">What is it for?</label>
+          <select id="cn-about" className="input" value={f.about}
+            onChange={(e) => { const o = about.find((x) => x.key === e.target.value); set('about', e.target.value); if (o && pay) set('amount', String(Math.min(o.most, pay.refundable))); }}>
+            <option value="">Choose…</option>
+            {about.map((o) => <option key={o.key} value={o.key} disabled={o.most <= 0}>{o.label}</option>)}
+          </select>
+          <Err e={errors.about} />
+          <span className="muted small">What the lab is due goes down only if it is for a lab test or everything.</span>
+        </div>
+      )}
       <div className="two-col even">
         <div className="field">
           <label htmlFor="cn-reason">Reason</label>
@@ -266,6 +281,7 @@ export default function Refunds() {
                   </div>
                   <dl className="rf-req-facts">
                     <div><dt>Type</dt><dd>{c.kind === 'refund' ? `Refund · ${c.methodLabel ?? ''}` : c.kindLabel}</dd></div>
+                    {c.about && <div><dt>For</dt><dd>{c.about}</dd></div>}
                     <div><dt>Reason</dt><dd>{c.reason}{c.note && <span className="muted small block">{c.note}</span>}</dd></div>
                     <div><dt>Asked by</dt><dd>{c.requestedBy}<span className="muted small block">{when(c.requestedAt)}</span></dd></div>
                   </dl>

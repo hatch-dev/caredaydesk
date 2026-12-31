@@ -49,7 +49,7 @@ export default function LabFinanceReport({ data, money }) {
         </tbody>
       </table>
       <div className="es-end">
-        <p className="es-note">A part payment is shared across everything on its invoice. The lab’s amount leaves out tax, and is earned as the patient pays.{t.notBilled > 0 && ` Unpaid includes ${money(t.notBilled)} not billed yet.`}</p>
+        <p className="es-note">A part payment is shared across everything on its invoice; a refund lowers a test only if it was for that test or for everything. The lab’s amount leaves out tax, and is earned as the patient pays.{t.notBilled > 0 && ` Unpaid includes ${money(t.notBilled)} not billed yet.`}</p>
         <div className="es-sign"><span>Checked by the lab</span><span>Checked by accounts</span></div>
       </div>
     </div>

@@ -152,7 +152,7 @@ test('each test’s charge, payments and what the lab is due', async () => {
 
   // Half of the invoice goes back: the tests' charge and the lab's amount fall in step.
   const [payment] = ok(await who.owner.get(at(`/invoices/${invoiceId}/payments`))).payments.filter((p) => p.amount === 683);
-  const cn = ok(await who.reception.post(at('/credit-notes'), { invoiceId, kind: 'refund', paymentId: payment.id, amount: 591.5, method: 'cash', reason: 'Billing error' }), 201);
+  const cn = ok(await who.reception.post(at('/credit-notes'), { invoiceId, kind: 'refund', paymentId: payment.id, about: 'all', amount: 591.5, method: 'cash', reason: 'Billing error' }), 201);
   expect((await report()).totals.paid).toBe(850); // asked for, not approved
   ok(await who.owner.post(at(`/credit-notes/${cn.id}/decide`), { action: 'approve', code: await freshClinicCode(c.secret, c.ownerId) }));
   r = await report();
@@ -160,15 +160,45 @@ test('each test’s charge, payments and what the lab is due', async () => {
   expect(row(r, 'Chest X-ray').refunded).toBeCloseTo(250, 1);
   expect(r.balance).toMatchObject({ earned: near(325), paid: 400, owed: near(-75), most: 0 }); // paid ahead
 
+  // A second invoice, half paid: 333 + 350 + 500, of which 591.50 is in.
+  const again = ok(await who.owner.post(at(`/patients/${patient.id}/lab-orders`), { tests: [cbc.id, xray.id], priority: 'routine' }), 201);
+  ok(await who.lab.post(at(`/lab/orders/${again.id}/accept`)));
+  const more = ok(await who.reception.get(at(`/patients/${patient.id}/new-invoice`))).charges.map((x) => x.id);
+  const second = ok(await who.owner.post(at(`/patients/${patient.id}/invoices`), { items: [{ serviceId: svc.plain.id, qty: 1, price: 333 }], charges: more }), 201);
+  const id2 = second.invoice?.id ?? second.id;
+  ok(await who.reception.post(at(`/invoices/${id2}/payments`), { payments: [{ method: 'cash', amount: 591.5 }] }));
+  const of2 = async (name) => { const x = (await report()).rows.find((y) => y.orderNo === again.number && y.test === name); return { amount: x.amount, paid: x.paid, unpaid: x.unpaid, payable: x.payable, earned: x.earned, refunded: x.refunded }; };
+  const before = { cbc: await of2('Blood count'), xray: await of2('Chest X-ray') };
+  expect(before.cbc).toMatchObject({ amount: 350, paid: 175, unpaid: 175, payable: 350, earned: 175 });
+  // Asked what it is for, and no more than that comes to.
+  const form2 = ok(await who.reception.get(at(`/invoices/${id2}/payments`)));
+  expect(form2.about.map((o) => [o.label, o.most])).toEqual([['Blood count', 350], ['Chest X-ray', 500], ['Other treatments, not a lab test', 333], ['Everything on the invoice', 1183]]);
+  const refund = async (extra) => who.reception.post(at('/credit-notes'), { invoiceId: id2, kind: 'refund', paymentId: form2.payments[0].id, method: 'cash', reason: 'Billing error', ...extra });
+  expect((await refund({ amount: 100 })).error.fields).toEqual({ about: 'Choose what it is for' });
+  expect((await refund({ amount: 400, about: 'other' })).error.fields).toEqual({ amount: 'At most 333 is left for this' });
+  const approve = async (x) => ok(await who.owner.post(at(`/credit-notes/${x.id}/decide`), { action: 'approve', code: await freshClinicCode(c.secret, c.ownerId) }));
+  // For another treatment: nothing changes for the lab, even on a bill that is only half paid.
+  await approve(ok(await refund({ amount: 100, about: 'other' }), 201));
+  expect({ cbc: await of2('Blood count'), xray: await of2('Chest X-ray') }).toEqual(before);
+  // One from before this was asked: the same, as long as the other treatments can take it.
+  await q("UPDATE credit_notes SET about = NULL WHERE invoice_id = $1", [id2]);
+  expect({ cbc: await of2('Blood count'), xray: await of2('Chest X-ray') }).toEqual(before);
+  // For the blood count: only that one goes down.
+  await approve(ok(await refund({ amount: 50, about: form2.about[0].key }), 201));
+  expect(await of2('Blood count')).toEqual({ amount: 300, paid: 125, unpaid: 175, payable: 300, earned: 125, refunded: 50 });
+  expect(await of2('Chest X-ray')).toEqual(before.xray);
+  expect(ok(await who.reception.get(at(`/invoices/${id2}`))).invoice.balance).toBeCloseTo(175 + 250 + 166.5, 5);
+
   // By test, by period, and who may see it.
-  expect(r.tests.map((t) => [t.test, t.count])).toEqual([['Chest X-ray', 1], ['Blood count', 1]]);
+  r = await report();
+  expect(r.tests.map((t) => [t.test, t.count])).toEqual([['Chest X-ray', 2], ['Blood count', 2]]);
   expect((await report('finance', '?period=last')).totals.count).toBe(0);
-  expect((await report('owner', '?period=all')).totals.count).toBe(2);
+  expect((await report('owner', '?period=all')).totals.count).toBe(4);
   expect((await report('finance')).opensOrders).toBe(false);
   expect(JSON.stringify(r)).not.toMatch(/results|components/);
   for (const [m, p] of [['get', '/lab/finance'], ['post', '/lab/finance/export']]) expect((await who.reception[m](at(p))).status).toBe(403);
-  expect(ok(await who.lab.post(at('/lab/finance/export'), { period: 'month' })).rows).toHaveLength(2);
-  expect(await q(`SELECT meta->>'rows' AS n FROM audit_log WHERE clinic_id = $1 AND action = 'lab.finance_exported'`, [c.clinicId])).toEqual([{ n: '2' }]);
+  expect(ok(await who.lab.post(at('/lab/finance/export'), { period: 'month' })).rows).toHaveLength(4);
+  expect(await q(`SELECT meta->>'rows' AS n FROM audit_log WHERE clinic_id = $1 AND action = 'lab.finance_exported'`, [c.clinicId])).toEqual([{ n: '4' }]);
   ok(await who.owner.put(at('/modules'), { lab: false }));
   expect((await who.lab.get(at('/lab/finance'))).error.code).toBe('MODULE_OFF');
 });

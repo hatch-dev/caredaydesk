@@ -3,7 +3,10 @@
 //
 //   - A test is charged when the lab accepts the order (patient_charges); a test without a price isn't here.
 //   - Payments are taken for a whole invoice. Each is shared over the invoice's lines by their amounts, to the cent, so
-//     the shares of an invoice always add up to what was paid on it. Refunds and credit notes are shared the same way.
+//     the shares of an invoice always add up to what was paid on it.
+//   - A refund or credit note comes off what it was for (credit_notes.about): that test, everything on the invoice, or the
+//     other treatments. One that doesn't say comes off the other treatments first, so it never lowers the lab's amount
+//     unless there is nothing else left to take it from.
 //   - Due to the lab: the test's own agreed amount (lab_amount), or else the whole charge less discount and tax. A refund
 //     lowers it in step. It is "earned" as far as the patient has paid, and "pending" for the rest.
 //   - Payments to the lab are entered by whoever handles the clinic's expenses, never by the lab. The balance (earned less
@@ -39,6 +42,49 @@ export function shareOut(lines, amount) {
   return out;
 }
 
+/**
+ * Where an issued invoice's money stands, line by line: { stands, received, due, refunded } as Maps by line id.
+ * `lines`: [{ id, amount, lab }], `notes`: approved credit notes, oldest first. The lines add up to the invoice's own figures.
+ */
+export function moneyByLine(inv, lines, notes) {
+  const stands = new Map(lines.map((l) => [l.id, r2(l.amount)]));
+  const refunded = new Map(lines.map((l) => [l.id, 0]));
+  const sum = (m) => r2([...m.values()].reduce((s, n) => s + n, 0));
+  const add = (m, id, n) => m.set(id, r2(m.get(id) + n));
+  // Takes `amount` off `from`, by what each still stands at; returns what didn't fit.
+  const takeOff = (from, amount, moneyBack) => {
+    const part = Math.min(amount, r2(from.reduce((s, l) => s + stands.get(l.id), 0)));
+    for (const [id, n] of shareOut(from.map((l) => ({ id: l.id, amount: stands.get(l.id) })), part)) {
+      add(stands, id, -n);
+      if (moneyBack) add(refunded, id, n);
+    }
+    return r2(amount - part);
+  };
+  const others = lines.filter((l) => !l.lab);
+  const labs = lines.filter((l) => l.lab);
+  const said = r2(notes.reduce((s, n) => s + Number(n.amount), 0));
+  const rest = r2(Number(inv.credited) - said);
+  for (const n of rest > 0 ? [...notes, { amount: rest, kind: 'credit' }] : notes) {
+    const first = n.about === 'item' ? lines.filter((l) => l.id === n.invoice_item_id) : n.about === 'all' ? lines : [];
+    let left = Number(n.amount);
+    for (const group of [first, others, labs]) if (left > 0) left = takeOff(group, left, n.kind === 'refund');
+  }
+  // Each line's share of what was paid, less what went back for it, and never more than it still comes to.
+  const paid = shareOut(lines, Number(inv.paid));
+  const received = new Map(lines.map((l) => [l.id, Math.min(stands.get(l.id), Math.max(0, r2(paid.get(l.id) - refunded.get(l.id))))]));
+  // More than the bill now comes to was kept as the patient's advance: it isn't this invoice's money any more.
+  const holds = Math.min(sum(stands), Math.max(0, r2(Number(inv.paid) - Number(inv.refunded))));
+  let gap = r2(holds - sum(received));
+  if (gap > 0) for (const [id, n] of shareOut(lines.map((l) => ({ id: l.id, amount: r2(stands.get(l.id) - received.get(l.id)) })), gap)) add(received, id, n);
+  for (const group of [others, labs]) {
+    if (gap >= 0) break;
+    const part = Math.min(-gap, r2(group.reduce((s, l) => s + received.get(l.id), 0)));
+    for (const [id, n] of shareOut(group.map((l) => ({ id: l.id, amount: received.get(l.id) })), part)) add(received, id, -n);
+    gap = r2(gap + part);
+  }
+  return { stands, received, refunded, due: new Map(lines.map((l) => [l.id, r2(stands.get(l.id) - received.get(l.id))])) };
+}
+
 /** The first and last day asked for. This month unless told otherwise; "all" has neither. */
 function rangeOf(clinic, q) {
   const today = clinicToday(clinic);
@@ -72,12 +118,12 @@ function rowOf(c, { shares, paidOn, rateOf, inclusive }) {
   const unpaid = s ? s.due.get(c.item_id) : full.amount;
   const amount = r2(paid + unpaid);
   const refunded = s ? s.refunded.get(c.item_id) : 0;
-  const kept = s ? s.kept : 1; // how much of the invoice still stands after credit notes
+  const kept = s && full.amount > 0 ? s.stands.get(c.item_id) / full.amount : 1; // how much of the test's charge still stands
   const payable = r2((c.lab_amount == null ? full.amount - full.tax : Number(c.lab_amount)) * kept);
   const earned = s && unpaid <= 0 ? payable : r2(amount > 0 ? (payable * paid) / amount : 0);
   let state = 'paid';
   if (!s) state = 'to_bill';
-  else if (kept <= 0) state = s.moneyBack ? 'refunded' : 'cancelled';
+  else if (kept <= 0) state = refunded > 0 ? 'refunded' : 'cancelled';
   else if (unpaid > 0) state = paid > 0 ? 'part' : 'unpaid';
   const last = s && paid > 0 ? paidOn.get(c.invoice_id) : null;
   return {
@@ -105,8 +151,10 @@ async function chargedTests(clinic) {
   );
   const issued = new Map(rows.filter((r) => r.invoice_id && r.inv_status !== 'draft').map((r) => [r.invoice_id, r]));
   const ids = [...issued.keys()];
-  const [lines, payments, rateOf] = await Promise.all([
-    query('SELECT id, invoice_id, amount FROM invoice_items WHERE invoice_id = ANY($1) ORDER BY sort, id', [ids]),
+  const [lines, notes, payments, rateOf] = await Promise.all([
+    query(`SELECT ii.id, ii.invoice_id, ii.amount, EXISTS (SELECT 1 FROM patient_charges c WHERE c.invoice_item_id = ii.id AND c.kind = 'lab') AS lab
+             FROM invoice_items ii WHERE ii.invoice_id = ANY($1) ORDER BY ii.sort, ii.id`, [ids]),
+    query(`SELECT invoice_id, kind, amount, about, invoice_item_id FROM credit_notes WHERE invoice_id = ANY($1) AND status NOT IN ('pending', 'rejected') ORDER BY decided_at, created_at`, [ids]),
     query(
       `SELECT invoice_id, to_char(max(collected_at) AT TIME ZONE $2, 'YYYY-MM-DD') AS day, array_agg(DISTINCT method ORDER BY method) AS methods
          FROM invoice_payments WHERE invoice_id = ANY($1) GROUP BY invoice_id`,
@@ -114,18 +162,8 @@ async function chargedTests(clinic) {
     ),
     taxRates({ query }, clinic),
   ]);
-  const shares = new Map(ids.map((id) => {
-    const inv = issued.get(id);
-    const own = lines.rows.filter((l) => l.invoice_id === id);
-    const total = Number(inv.total);
-    const stands = Math.max(0, r2(total - Number(inv.credited)));
-    // More than the bill now comes to was kept as the patient's advance: it isn't this invoice's money any more.
-    const received = Math.min(stands, Math.max(0, r2(Number(inv.paid) - Number(inv.refunded))));
-    return [id, {
-      received: shareOut(own, received), due: shareOut(own, r2(stands - received)), refunded: shareOut(own, Number(inv.refunded)),
-      kept: total > 0 ? stands / total : 1, moneyBack: Number(inv.refunded) > 0,
-    }];
-  }));
+  const of = (list, id) => list.rows.filter((x) => x.invoice_id === id);
+  const shares = new Map(ids.map((id) => [id, moneyByLine(issued.get(id), of(lines, id), of(notes, id))]));
   const paidOn = new Map(payments.rows.map((p) => [p.invoice_id, { day: p.day, methods: p.methods.map((m) => METHOD[m] ?? m).join(', ') }]));
   return rows.map((c) => rowOf(c, { shares, paidOn, rateOf, inclusive: invoicingOf(clinic).pricesIncludeTax === true }));
 }
