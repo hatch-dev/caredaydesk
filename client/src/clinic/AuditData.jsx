@@ -1,7 +1,7 @@
 // A05 Audit & data: the audit trail (who did what, to which record, what changed; read-only, exportable), the
 // security and retention settings, and patients' requests to close their portal account.
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ErrorBox, Loading, Modal } from '../components/ui.jsx';
 import { useClinic, useClinicData } from './session.jsx';
 import { useClinicMeta } from './ClinicLayout.jsx';
@@ -248,7 +248,6 @@ function Settings({ data, reload }) {
           )}
         </section>
       </div>
-      {data.support.requests.length > 0 && <Support support={data.support} onDone={async (m) => { setNotice(m); await reload(); }} />}
       {can && (
         <div className="row-actions mt-16">
           <button type="button" className="btn primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
@@ -266,8 +265,8 @@ function Settings({ data, reload }) {
 }
 
 const SUPPORT = { requested: 'waiting for your answer', approved: 'allowed', denied: 'declined', revoked: 'ended', expired: 'time over' };
-/** PA-23: CareDayDesk support asks to look at the setup; the owner allows it for a while, or not. */
-function Support({ support, onDone }) {
+/** PA-23: CareDayDesk support asks to look at the setup; the owner allows it for a while, or not. `requests`: the ones to show here. */
+function Support({ requests, canDecide, onDone }) {
   const { api } = useClinic();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
@@ -284,24 +283,24 @@ function Support({ support, onDone }) {
   };
   const at = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return (
-    <section className="card mt-16" id="support" aria-labelledby="sup-title">
-      <h2 id="sup-title">Support access</h2>
+    <section className="card" aria-label="Support access">
+      <h2>Support access</h2>
       <p className="muted small">CareDayDesk support can look at your setup and staff pages only when the owner allows it. They can’t change anything or see patients.</p>
       {failure && <div className="mt-8"><ErrorBox error={failure} /></div>}
-      <ul className="record-list mt-16">
-        {support.requests.map((r) => (
+      <div className="mt-12"><ul className="record-list">
+        {requests.map((r) => (
           <li key={r.id}>
-            <span>{r.reason}<span className="muted small block">Asked {at(r.createdAt)} · for {r.hours} hour{r.hours === 1 ? '' : 's'} · {SUPPORT[r.status]}{r.status === 'approved' ? ` until ${at(r.expiresAt)}` : ''}</span></span>
-            {support.canDecide && r.status === 'requested' && (
+            <span>{r.reason}<span className="muted small block">Asked {at(r.createdAt)} · for {r.hours} hour{r.hours === 1 ? '' : 's'} · {r.status === 'requested' && !canDecide ? 'waiting for the owner’s answer' : SUPPORT[r.status]}{r.status === 'approved' ? ` until ${at(r.expiresAt)}` : ''}</span></span>
+            {canDecide && r.status === 'requested' && (
               <span className="row-actions">
                 <button type="button" className="btn sm" disabled={busy} onClick={() => act(r, 'decline', 'Support access declined.')}>Decline</button>
                 <button type="button" className="btn sm primary" disabled={busy} onClick={() => act(r, 'allow', 'Support access allowed.')}>Allow</button>
               </span>
             )}
-            {support.canDecide && r.status === 'approved' && <button type="button" className="btn sm" disabled={busy} onClick={() => act(r, 'end', 'Support access ended.')}>End now</button>}
+            {canDecide && r.status === 'approved' && <button type="button" className="btn sm" disabled={busy} onClick={() => act(r, 'end', 'Support access ended.')}>End now</button>}
           </li>
         ))}
-      </ul>
+      </ul></div>
     </section>
   );
 }
@@ -317,6 +316,26 @@ function backupLine(b, day) {
 
 export default function AuditData() {
   const { data, error, reload } = useClinicData('/audit/data');
+  const { hash, key } = useLocation();
+  const [answered, setAnswered] = useState(null);
+  const requests = data?.support.requests ?? [];
+  // A request to answer, or access that is open now, comes first; the earlier ones are at the end.
+  const live = requests.filter((r) => ['requested', 'approved'].includes(r.status));
+  const past = requests.filter((r) => !live.includes(r));
+  const onAnswer = async (m) => {
+    setAnswered(m);
+    window.dispatchEvent(new Event('clinic-alerts')); // it is no longer to do
+    await reload();
+  };
+  // From the alert about a request, also when this page is open already.
+  const opened = useRef(key);
+  useEffect(() => {
+    if (hash !== '#support' || opened.current === key) return;
+    opened.current = key;
+    setAnswered(null);
+    reload();
+    window.scrollTo({ top: 0 });
+  }, [hash, key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="page desk-page">
       <div className="page-head">
@@ -325,8 +344,11 @@ export default function AuditData() {
           <p className="sub">Who changed what, plus security, retention and patients’ data requests.</p>
         </div>
       </div>
+      {answered && <div className="alert success mb-16" role="status">{answered}</div>}
+      {live.length > 0 && <div className="mb-16"><Support requests={live} canDecide={data.support.canDecide} onDone={onAnswer} /></div>}
       <Trail />
       {error ? <div className="mt-16"><ErrorBox error={error} onRetry={reload} /></div> : !data ? <Loading /> : <Settings data={data} reload={reload} />}
+      {past.length > 0 && <div className="mt-16"><Support requests={past} canDecide={data.support.canDecide} onDone={onAnswer} /></div>}
     </div>
   );
 }

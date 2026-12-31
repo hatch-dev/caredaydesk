@@ -262,7 +262,7 @@ export const staffJoined = (t, clinicId, { userId, invitedBy }) => safely(t, asy
   await notify(db, clinicId, invitedBy ? [invitedBy] : await managers(db, clinicId), { kind: 'staff.joined', title: `${u.name} accepted the invite`, body: 'They can sign in now', path: `staff/${userId}` }, userId);
 });
 export const supportAsked = (t, clinicId, reason) => safely(t, async (db) => {
-  await notify(db, clinicId, await staffWho(clinicId, (_s, u) => u.role === 'owner', db), { kind: 'support.requested', title: 'CareDayDesk support asks to open your workspace', body: reason, path: 'audit' });
+  await notify(db, clinicId, await staffWho(clinicId, (_s, u) => u.role === 'owner', db), { kind: 'support.requested', title: 'CareDayDesk support asks to open your workspace', body: reason, path: 'audit#support' });
 });
 
 // ---------------------------------------------------------------- the daily check

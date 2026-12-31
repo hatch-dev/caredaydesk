@@ -298,7 +298,8 @@ function Alerts({ compact = false }) {
     const refresh = () => { notes.reload({ background: true }); reload({ background: true }); notesChanged(); };
     const stop = user.support ? () => {} : listen(`/clinic/${slug}/notifications/stream`, refresh);
     const timer = setInterval(() => { if (document.visibilityState === 'visible') notes.reload({ background: Date.now() - lastInput > 60_000 }); }, 60_000);
-    return () => { stop(); clearInterval(timer); };
+    window.addEventListener('clinic-alerts', reload); // a page dealt with one of them
+    return () => { stop(); clearInterval(timer); window.removeEventListener('clinic-alerts', reload); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [popups, closePopup] = usePopups(notes.data?.items, notes.data?.popups);
   const alerts = data?.alerts ?? [];
