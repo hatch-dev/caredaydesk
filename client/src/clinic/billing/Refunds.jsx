@@ -16,7 +16,7 @@ const Err = ({ e }) => (e ? <span className="error">{e}</span> : null);
 const KINDS = [['refund', 'Refund to patient', 'Money goes back to the patient', 'refund'], ['credit', 'Credit kept as advance', 'Kept to use at their next visit', 'receipt']];
 const METHOD_ICON = { gateway: 'globe', cash: 'cash', bank: 'building' };
 const EDGE = { approved: 'todo', refunded: 'ok', credited: 'ok', applied: 'ok', rejected: 'bad' };
-const STEPS = [['Request', 'Staff choose the payment and why'], ['Approve', 'A manager confirms with their 2-step code'], ['Pay out', 'Cash or bank refunds get a reference']];
+const stepsOf = (withCode) => [['Request', 'Staff choose the payment and why'], ['Approve', withCode ? 'A manager confirms with their 2-step code' : 'A manager checks it and approves'], ['Pay out', 'Cash or bank refunds get a reference']];
 
 function NewRequest({ page, onDone, money }) {
   const { api } = useClinic();
@@ -170,7 +170,8 @@ function NewRequest({ page, onDone, money }) {
 
 /** Approve (2-step code), reject (reason) or pay out (reference) one request. */
 function Decide({ c, mode, onClose, onDone, money }) {
-  const { api } = useClinic();
+  const { api, user } = useClinic();
+  const asks = mode !== 'approve' || user.asksForCode;
   const [value, setValue] = useState('');
   const [error, setError] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -207,18 +208,19 @@ function Decide({ c, mode, onClose, onDone, money }) {
         <div><dt>Type</dt><dd>{c.kindLabel}{c.kind === 'refund' && c.methodLabel ? ` · ${c.methodLabel}` : ''}</dd></div>
         <div><dt>Reason</dt><dd>{c.reason}{c.note ? ` · ${c.note}` : ''}</dd></div>
       </dl>
-      <div className={`field mt-12${error ? ' invalid' : ''}`}>
+      {asks && <div className={`field mt-12${error ? ' invalid' : ''}`}>
         <label htmlFor="decide-value">{cfg.label}</label>
         <input id="decide-value" className="input" autoFocus inputMode={mode === 'approve' ? 'numeric' : 'text'} autoComplete={mode === 'approve' ? 'one-time-code' : 'off'}
           maxLength={mode === 'approve' ? 6 : 300} placeholder={{ approve: '6-digit code from your app', reject: 'e.g. Outside the refund policy', payout: 'e.g. RF-0012 or the UTR' }[mode]} value={value} onChange={(e) => setValue(e.target.value)} />
         {error && <span className="error">{error}</span>}
-      </div>
+      </div>}
       {failure && <ErrorBox error={failure} />}
     </Modal>
   );
 }
 
 export default function Refunds() {
+  const { user } = useClinic();
   const meta = useClinicMeta();
   const { data, error, reload } = useClinicData('/refunds');
   const [notice, setNotice] = useState(null);
@@ -241,7 +243,7 @@ export default function Refunds() {
         {data.pending.length > 0 && <span className="badge warn">{data.pending.length} waiting for approval</span>}
       </div>
       <ol className="rf-steps" aria-label="How a refund works">
-        {STEPS.map(([t, sub], n) => <li key={t}><span className="rf-step-no">{n + 1}</span><span><b>{t}</b><small>{sub}</small></span></li>)}
+        {stepsOf(user.asksForCode).map(([t, sub], n) => <li key={t}><span className="rf-step-no">{n + 1}</span><span><b>{t}</b><small>{sub}</small></span></li>)}
       </ol>
       {notice && <div className="alert success mb-16" role="status">{notice}</div>}
       <div className={data.canRequest ? 'two-col even refunds-cols' : ''}>
@@ -250,7 +252,7 @@ export default function Refunds() {
           <CardHead id="queue-title" icon="shieldCheck" tone="amber" title="Approval queue">
             {data.pending.length > 0 && <span className="seg-count">{data.pending.length}</span>}
           </CardHead>
-          {data.canApprove && data.pending.length > 0 && <p className="muted small pk-hint">Approving asks for your 2-step code.</p>}
+          {user.asksForCode && data.canApprove && data.pending.length > 0 && <p className="muted small pk-hint">Approving asks for your 2-step code.</p>}
           {data.pending.length ? (
             <ul className="rf-queue">
               {data.pending.map((c) => (

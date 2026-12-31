@@ -25,10 +25,10 @@ export default function StaffTransfer() {
     e.preventDefault();
     setErrors({});
     setFailure(null);
-    if (!/^\d{6}$/.test(code)) return setErrors({ code: 'Enter the 6-digit code from your authenticator app' });
+    if (user.asksForCode && !/^\d{6}$/.test(code)) return setErrors({ code: 'Enter the 6-digit code from your authenticator app' });
     setBusy(true);
     try {
-      const r = await api('/staff/transfer-ownership', { method: 'POST', body: { to: to2, code } });
+      const r = await api('/staff/transfer-ownership', { method: 'POST', body: { to: to2, ...(user.asksForCode ? { code } : {}) } });
       // Our own role changed: reload so the menu follows it.
       navigate(to(`staff/${r.owner.id}`), { replace: true });
       window.location.reload();
@@ -53,14 +53,14 @@ export default function StaffTransfer() {
       ) : (
         <form className="staff-form" onSubmit={submit} noValidate>
           <section className="card role-card">
-            <Field label="New owner *" htmlFor="transfer-to" error={errors.to} hint="Owners need 2-step sign-in, so only managers who use it can be chosen.">
+            <Field label="New owner *" htmlFor="transfer-to" error={errors.to} hint={user.asksForCode ? 'Owners need 2-step sign-in, so only managers who use it can be chosen.' : undefined}>
               <select id="transfer-to" className="select" value={to2} onChange={(e) => setPick(e.target.value)}>
                 {data.managers.map((m) => <option key={m.id} value={m.id} disabled={!m.twoStep}>{m.name} · {m.email}{m.twoStep ? '' : ' (no 2-step sign-in yet)'}</option>)}
               </select>
             </Field>
-            <Field label="Your 2-step code *" htmlFor="transfer-code" error={errors.code} className="mt-12">
+            {user.asksForCode && <Field label="Your 2-step code *" htmlFor="transfer-code" error={errors.code} className="mt-12">
               <input id="transfer-code" className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-            </Field>
+            </Field>}
           </section>
           {failure && <div className="alert error mt-12" role="alert">{failure}</div>}
           <div className="card staff-bar mt-16">

@@ -475,6 +475,11 @@ export async function checkOwnCode(t, userId, code) {
   await t.query('DELETE FROM login_throttle WHERE email = $1', [key]);
 }
 
+/** The signed-in person confirms their own change with their code; nothing to enter while 2-step is off on this server. */
+export async function confirmOwn(t, userId, code) {
+  if (config.clinicTwoStep) await checkOwnCode(t, userId, code);
+}
+
 const changeRoleSchema = z.object({
   role: z.string({ message: 'Choose a role' }).trim().min(1, 'Choose a role'),
   specialty: z.string().optional(),
@@ -500,7 +505,7 @@ export async function changeRole(ctx, id, body) {
   if (v.role === u.role) throw validationError({ role: `They already have this role (${roleLabel(u)}).` });
   const toManages = managesClinic(next);
   if (toManages && user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can give a role that manages the clinic.');
-  const needsCode = toManages || managesClinic(roleRowOf(u));
+  const needsCode = config.clinicTwoStep && (toManages || managesClinic(roleRowOf(u)));
   if (needsCode && !v.code) throw validationError({ code: 'Enter the 6-digit code from your authenticator app' });
 
   const toPractitioner = next.bookable || (u.is_practitioner && v.keepProfile);
@@ -510,7 +515,7 @@ export async function changeRole(ctx, id, body) {
   // No longer bookable: their upcoming appointments are moved or cancelled first (A03.6).
   if (u.is_practitioner && !toPractitioner) await assertNoUpcoming(clinic, u, 'changing their role');
   await tx(async (t) => {
-    if (needsCode) await checkOwnCode(t, user.id, v.code);
+    if (needsCode) await confirmOwn(t, user.id, v.code);
     if (toPractitioner !== u.is_practitioner) await checkSeat(t, clinic.id, toPractitioner);
     await t.query(
       `UPDATE clinic_users SET role = $2, is_practitioner = $3, specialty = $4, practitioner_type = $5,
@@ -646,14 +651,14 @@ export async function transferOwnership(ctx, body) {
   const fields = {};
   const u = /^[0-9a-f-]{36}$/i.test(toId) ? (await query('SELECT * FROM clinic_users WHERE id = $1 AND clinic_id = $2', [toId, clinic.id])).rows[0] : null;
   if (!u || roleKeyOf(u.role) !== 'manager' || u.status !== 'active') fields.to = 'Choose an active clinic manager';
-  else if (!u.totp_enabled) fields.to = `${u.name} has to turn on 2-step sign-in first: owners need it.`;
-  if (!body?.code) fields.code = 'Enter the 6-digit code from your authenticator app';
+  else if (config.clinicTwoStep && !u.totp_enabled) fields.to = `${u.name} has to turn on 2-step sign-in first: owners need it.`;
+  if (config.clinicTwoStep && !body?.code) fields.code = 'Enter the 6-digit code from your authenticator app';
   if (Object.keys(fields).length) throw validationError(fields);
   await tx(async (t) => {
-    await checkOwnCode(t, user.id, String(body.code).trim());
+    await confirmOwn(t, user.id, String(body.code ?? '').trim());
     await t.query(`UPDATE clinic_users SET role = 'manager' WHERE id = $1 AND role = 'owner'`, [user.id]);
     await t.query(`UPDATE clinic_users SET role = 'owner' WHERE id = $1`, [u.id]);
-    await logStaff(t, ctx, 'staff.ownership_transferred', u, { from: user.name, to: u.name, confirmedWith: '2-step code' });
+    await logStaff(t, ctx, 'staff.ownership_transferred', u, { from: user.name, to: u.name, ...(config.clinicTwoStep ? { confirmedWith: '2-step code' } : {}) });
   });
   return { owner: { id: u.id, name: u.name } };
 }
@@ -662,7 +667,7 @@ export async function transferOwnership(ctx, body) {
 export async function transferCandidates(clinic, user) {
   if (user.role !== 'owner') throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can transfer ownership.');
   const { rows } = await query(`SELECT id, name, email, role, totp_enabled FROM clinic_users WHERE clinic_id = $1 AND status = 'active' AND role IN ('manager', 'admin') ORDER BY lower(name)`, [clinic.id]);
-  return { managers: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, twoStep: r.totp_enabled })) };
+  return { managers: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, twoStep: r.totp_enabled || !config.clinicTwoStep })) };
 }
 
 export async function reactivate(ctx, id) {

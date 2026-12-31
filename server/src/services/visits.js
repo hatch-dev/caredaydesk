@@ -330,6 +330,8 @@ function stepsOf(a, v, inv) {
 
 /** Who can approve a discount above this person's limit (BL-03): active staff whose role allows more, with 2-step on. */
 export async function discountApprovers(clinic, user) {
+  // Another person's agreement needs their code: with 2-step off on this server, the manager gives the discount themselves.
+  if (!config.clinicTwoStep) return [];
   const mine = Number(user.permissions?.['billing.discount'] ?? 0);
   return (await query(
     `SELECT u.id, coalesce(u.display_name, u.name) AS name, u.role, u.is_practitioner, ${PERSON_SETTINGS} FROM clinic_users u

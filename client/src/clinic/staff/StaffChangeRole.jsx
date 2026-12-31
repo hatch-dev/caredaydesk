@@ -9,7 +9,7 @@ import UpcomingAppointments from './UpcomingAppointments.jsx';
 
 export default function StaffChangeRole() {
   const { id } = useParams();
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const navigate = useNavigate();
   const detail = useClinicData(`/staff/${id}`);
   const form = useClinicData('/staff/invite-form');
@@ -39,7 +39,7 @@ export default function StaffChangeRole() {
   const becomingPractitioner = !s.isPractitioner && next?.bookable;
   // No longer bookable: their upcoming appointments are moved or cancelled first.
   const stopsBooking = leavingBookable && !v.keepProfile;
-  const needsCode = !!next && (next.managesClinic || !!current?.managesClinic);
+  const needsCode = user.asksForCode && !!next && (next.managesClinic || !!current?.managesClinic);
   const known = form.data.specialties.some((x) => x.key === s.specialty) ? s.specialty : null;
   const specialty = v.specialty || known || form.data.specialties[0]?.key || '';
 

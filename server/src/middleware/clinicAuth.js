@@ -79,6 +79,8 @@ export const publicClinicUser = (s) => {
     canManageSetup: manages, canManageStaff: manages,
     // 2-step sign-in is off for them (their role leaves it optional): they can turn it on.
     canTurnOnTwoStep: config.clinicTwoStep && !s.totp_enabled,
+    // Sensitive changes ask for their code, unless 2-step is switched off on this server (CLINIC_TWO_STEP=off).
+    asksForCode: config.clinicTwoStep,
   };
 };
 

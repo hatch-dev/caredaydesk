@@ -61,7 +61,8 @@ export const config = {
   // ADMIN_TWO_STEP=off lets platform admins sign in with their password alone (for a test server only). On by default.
   adminTwoStep: env.ADMIN_TWO_STEP !== 'off',
   // CLINIC_TWO_STEP=off: clinic staff sign in with their password alone, whatever their role says, and invites skip the
-  // authenticator step (for a test server only). On by default.
+  // authenticator step; approving a refund, giving a manager role and transferring ownership ask for no code either (for
+  // a test server only). On by default.
   clinicTwoStep: env.CLINIC_TWO_STEP !== 'off',
 
   // SEAT_LIMITS=on caps practitioners and staff logins at the clinic's plan. Off for now: a clinic can add as many

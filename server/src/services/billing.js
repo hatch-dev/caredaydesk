@@ -7,7 +7,7 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
-import { checkOwnCode, clinicToday } from './staff.js';
+import { confirmOwn, clinicToday } from './staff.js';
 import { nextNumber } from './taxInvoices.js';
 import { unclosedDays } from './unclosedDays.js';
 import { dayClosedWith, paymentMismatch, refundAsked, refundDecided } from './notifyEvents.js';
@@ -268,7 +268,7 @@ export async function decideCreditNote({ clinic, user, ip }, id, body) {
       return { status: 'rejected' };
     }
     if (body?.action !== 'approve') throw validationError({ action: 'Choose approve or reject' });
-    await checkOwnCode(t, user.id, String(body?.code ?? '').trim());
+    await confirmOwn(t, user.id, String(body?.code ?? '').trim());
     // Money through the gateway moves now, so not on a closed day.
     if (c.kind === 'refund' && c.method === 'gateway') await assertDayOpen(t, clinic);
     if (c.deposit_payment_id) {

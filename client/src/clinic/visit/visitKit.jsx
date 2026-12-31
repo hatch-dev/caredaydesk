@@ -43,6 +43,15 @@ export const payMethods = (allowed) => PAY_METHODS.filter(([k]) => !allowed || a
 
 /** A discount above the person's limit: the manager who allows it, and their 2-step code. */
 export function ApprovalBox({ limit, approvers = [], value, onChange, errors }) {
+  const { user } = useClinic();
+  if (!user.asksForCode) {
+    return (
+      <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
+        <h3 id="approve-title">Manager approval</h3>
+        <p className="warn-text small">You can give up to {limit}%. For more, a manager signs in and gives the discount.</p>
+      </div>
+    );
+  }
   return (
     <div className="approval-box mt-12" role="group" aria-labelledby="approve-title">
       <h3 id="approve-title">Manager approval</h3>
