@@ -207,8 +207,10 @@ test('stock: a purchase order approved by someone else, received in parts, count
   const med = async (name, extra = {}) => ok(await who.pharmacy.post(at('/stock'), { name, form: 'Tablet', unit: 'tablet', price: 5, reorderLevel: 20, ...extra }), 201).id;
   who.amox = await med('Amoxicillin 500 mg');
   who.azi = await med('Azithromycin 500 mg', { price: 25, reorderLevel: 0 });
-  expect((await who.pharmacy.post(at('/suppliers'), { name: 'MediSupply', email: 'nope' })).error.fields).toEqual({ email: 'Enter a valid email address' });
-  const sup = ok(await who.pharmacy.post(at('/suppliers'), { name: 'MediSupply', phone: '+91 80 4000 1000' }), 201).id;
+  expect((await who.pharmacy.post(at('/suppliers'), { name: 'MediSupply', email: 'nope', phone: '+91 123' })).error.fields).toEqual({
+    contact: 'Enter who to ask for', phone: expect.stringContaining('phone number'), email: 'Enter a valid email address', address: 'Enter the address',
+  });
+  const sup = ok(await who.pharmacy.post(at('/suppliers'), { name: 'MediSupply', contact: 'Ravi Kumar', phone: '+91 80 4000 1000', email: 'orders@medisupply.test', address: '12 MG Road, Bengaluru' }), 201).id;
   expect(ok(await who.pharmacy.get(at('/stock?show=low'))).medicines.map((m) => m.name)).toEqual(['Amoxicillin 500 mg']);
 
   const po = ok(await who.pharmacy.post(at('/purchase-orders'), { supplierId: sup, items: [{ medicineId: who.amox, qty: 100, cost: 2.5 }], submit: true }), 201);

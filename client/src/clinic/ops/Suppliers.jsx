@@ -1,32 +1,52 @@
 // Who the clinic buys medicines and supplies from.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import Icon from '../../components/Icon.jsx';
+import PhoneInput, { countryOfNumber, fullNumber, localNumber } from '../../components/PhoneInput.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
+import { useClinicMeta } from '../ClinicLayout.jsx';
 import { Empty, ListTable } from '../pageKit.jsx';
 import { PageHead, Said, useAct } from './opsKit.jsx';
 
 const EMPTY = { name: '', contact: '', phone: '', email: '', taxId: '', address: '', isActive: true };
-const FIELDS = [
-  ['name', 'Name', 120, 'City Medical Supplies'], ['contact', 'Contact person (optional)', 80, 'Ravi Kumar'],
-  ['phone', 'Phone (optional)', 30, '98450 12345'], ['email', 'Email (optional)', 120, 'orders@supplier.com'],
-  ['taxId', 'Tax number (optional)', 30, 'GSTIN 29ABCDE1234F1Z5'], ['address', 'Address (optional)', 300, '12 MG Road, Bengaluru'],
-];
 
+/** Everything but the tax number is needed; what is missing or wrong shows under its own box. */
 function SupplierForm({ supplier, onClose, onDone }) {
-  const [f, setF] = useState(supplier ?? EMPTY);
+  const meta = useClinicMeta();
+  const [country, setCountry] = useState(() => countryOfNumber(supplier?.phone, meta.worldCountries, meta.country));
+  const dial = meta.worldCountries.find((c) => c.code === country);
+  const [f, setF] = useState(() => (supplier ? { ...supplier, phone: localNumber(supplier.phone, dial) } : EMPTY));
   const act = useAct();
-  const save = async () => { if (await act.run('save', supplier ? `/suppliers/${supplier.id}` : '/suppliers', f, { method: supplier ? 'PUT' : 'POST' })) onDone(`${f.name} is saved.`); };
+  const form = useRef(null);
+  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); act.clear(k); };
+  const save = async (e) => {
+    e.preventDefault();
+    const body = { ...f, phone: fullNumber(f.phone, dial), phoneCountry: country };
+    if (await act.run('save', supplier ? `/suppliers/${supplier.id}` : '/suppliers', body, { method: supplier ? 'PUT' : 'POST' })) onDone(`${f.name.trim()} is saved.`);
+    else setTimeout(() => form.current?.querySelector('.field.invalid > input, .field.invalid input[type=tel]')?.focus(), 50);
+  };
+  const box = (k, label, max, eg, more = {}) => (
+    <Field label={label} error={act.errors[k]} htmlFor={`s-${k}`}>
+      <input id={`s-${k}`} className="input" autoComplete="off" maxLength={max} placeholder={`e.g. ${eg}`} aria-required={label.endsWith('*') || undefined} aria-invalid={!!act.errors[k] || undefined} value={f[k]} onChange={(e) => set(k, e.target.value)} {...more} />
+    </Field>
+  );
   return (
-    <Modal wide title={supplier ? `Edit ${supplier.name}` : 'Add a supplier'} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : 'Save supplier'}</button></>}>
-      <div className="form-grid">
-        {FIELDS.map(([k, l, max, eg]) => (
-          <Field key={k} label={l} error={act.errors[k]} htmlFor={`s-${k}`}><input id={`s-${k}`} className="input" maxLength={max} placeholder={`e.g. ${eg}`} value={f[k]} onChange={(e) => { setF((x) => ({ ...x, [k]: e.target.value })); act.clear(k); }} /></Field>
-        ))}
-      </div>
-      {supplier && <label className="check mt-16"><input type="checkbox" checked={f.isActive} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.checked }))} /><span className="title">Still ordering from them</span></label>}
-      <ErrorBox error={act.failure} />
+    <Modal wide title={supplier ? `Edit ${supplier.name}` : 'Add a supplier'} onClose={onClose} actions={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="supplier-form" className="btn primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save supplier'}</button></>}>
+      <form id="supplier-form" ref={form} onSubmit={save} noValidate>
+        <div className="form-grid">
+          {box('name', 'Name *', 120, 'City Medical Supplies')}
+          {box('contact', 'Contact person *', 80, 'Ravi Kumar')}
+          <Field label="Phone *" error={act.errors.phone} htmlFor="s-phone">
+            <PhoneInput id="s-phone" countries={meta.worldCountries} country={country} onCountryChange={(c) => { setCountry(c || meta.country); act.clear('phone'); }} value={f.phone} onChange={(v) => set('phone', v)} invalid={!!act.errors.phone} />
+          </Field>
+          {box('email', 'Email *', 120, 'orders@supplier.com', { type: 'email' })}
+          {box('address', 'Address *', 300, '12 MG Road, Bengaluru')}
+          {box('taxId', 'Tax number (optional)', 30, 'GSTIN 29ABCDE1234F1Z5')}
+        </div>
+        {supplier && <label className="check mt-16"><input type="checkbox" checked={f.isActive} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.checked }))} /><span className="title">Still ordering from them</span></label>}
+        <ErrorBox error={act.failure} />
+      </form>
     </Modal>
   );
 }

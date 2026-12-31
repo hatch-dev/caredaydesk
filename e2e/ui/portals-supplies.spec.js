@@ -164,7 +164,9 @@ test('medicines, dispensing, ordering, expenses and the finance summary', async 
   await test.step('what is low is ordered from a supplier', async () => {
     await pharmacy.goto(url('suppliers'));
     await pharmacy.getByRole('button', { name: 'Add supplier' }).click();
-    await pharmacy.getByRole('dialog').getByLabel('Name', { exact: true }).fill('MediSupply');
+    await pharmacy.getByRole('button', { name: 'Save supplier' }).click();
+    await expect(pharmacy.getByRole('dialog').locator('.field.invalid')).toHaveCount(5); // all but the tax number
+    for (const [id, value] of [['name', 'MediSupply'], ['contact', 'Ravi Kumar'], ['phone', '98450 12345'], ['email', 'orders@medisupply.test'], ['address', '12 MG Road, Bengaluru']]) await pharmacy.locator(`#s-${id}`).fill(value);
     await pharmacy.getByRole('button', { name: 'Save supplier' }).click();
     await expect(pharmacy.getByRole('status')).toContainText('MediSupply is saved.');
     await pharmacy.goto(url('purchase-orders/new'));

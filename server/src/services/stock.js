@@ -5,7 +5,9 @@ import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { can, deny, isDay, isUuid, likeOf, missing, nextNo, numberOf, perm, r2, requireModule, staffWho, textOf } from '../lib/records.js';
+import { checkPhone } from '../lib/phone.js';
 import { addDays } from '../lib/zonedTime.js';
+import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
 import { checkPrice, taxOptions } from './charges.js';
 import { notify } from './notifications.js';
 import { stockWentOut } from './notifyEvents.js';
@@ -209,11 +211,17 @@ export async function saveSupplier(ctx, id, body) {
   needStock(clinic, user);
   const errors = {};
   const v = {
-    name: textOf(body?.name, 120, 'name', errors, 'Enter the supplier’s name'), contact: textOf(body?.contact, 80, 'contact', errors), phone: textOf(body?.phone, 30, 'phone', errors),
-    email: textOf(body?.email, 120, 'email', errors), taxId: textOf(body?.taxId, 30, 'taxId', errors), address: textOf(body?.address, 300, 'address', errors),
+    name: textOf(body?.name, 120, 'name', errors, 'Enter the supplier’s name'), contact: textOf(body?.contact, 80, 'contact', errors, 'Enter who to ask for'),
+    phone: textOf(body?.phone, 30, 'phone', errors, 'Enter the phone number'), email: textOf(body?.email, 120, 'email', errors, 'Enter the email address'),
+    taxId: textOf(body?.taxId, 30, 'taxId', errors), address: textOf(body?.address, 300, 'address', errors, 'Enter the address'),
   };
   if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errors.email = 'Enter a valid email address';
-  if (v.phone && !/^[+0-9 ()-]{6,30}$/.test(v.phone)) errors.phone = 'Enter a phone number';
+  if (v.phone && !errors.phone) {
+    // Against the country picked for its code, else the country the code belongs to.
+    const picked = WORLD_COUNTRY_BY_CODE[body?.phoneCountry];
+    const { phone, error } = checkPhone(v.phone, { country: picked && v.phone.startsWith(picked.dialCode) ? picked : undefined });
+    if (error) errors.phone = error; else v.phone = phone;
+  }
   if (Object.keys(errors).length) throw validationError(errors);
   return tx(async (t) => {
     if ((await t.query('SELECT 1 FROM suppliers WHERE clinic_id = $1 AND lower(name) = lower($2) AND id IS DISTINCT FROM $3', [clinic.id, v.name, id])).rowCount) throw validationError({ name: 'This supplier is on the list already' });
