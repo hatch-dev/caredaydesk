@@ -147,6 +147,15 @@ function lanesOf(appts) {
   return out;
 }
 
+/** An appointment's place in its column; those at the same time share the width. */
+const placeOf = (a, scale, { lane, of }) => ({
+  top: scale.y(a.startMin),
+  height: Math.max(24, scale.y(a.endMin) - scale.y(a.startMin) - 2),
+  left: `calc(${(lane / of) * 100}% + 3px)`,
+  width: `calc(${100 / of}% - 6px)`,
+  right: 'auto',
+});
+
 const shortDate = (iso, opts) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' });
 /** "14 – 20 Dec 2026", "28 Dec – 3 Jan 2027". */
 function weekLabel(start, end) {
@@ -322,14 +331,7 @@ function WeekGrid({ data, selected, onSelect, onDay }) {
                   </div>
                 ))}
                 {d.appointments.map((a) => {
-                  const { lane, of } = lanes.get(a.id);
-                  const style = {
-                    top: scale.y(a.startMin),
-                    height: Math.max(24, scale.y(a.endMin) - scale.y(a.startMin) - 2),
-                    left: `calc(${(lane / of) * 100}% + 3px)`,
-                    width: `calc(${100 / of}% - 6px)`,
-                    right: 'auto',
-                  };
+                  const style = placeOf(a, scale, lanes.get(a.id));
                   if (a.status === 'held') {
                     return <div key={a.id} className="cal-appt held" style={style} title={a.statusLabel}><span className="cal-appt-in"><b>{a.time}</b> {a.statusLabel}</span></div>;
                   }
@@ -561,7 +563,7 @@ export default function Calendar() {
                   {scale.marks.map((m) => <span key={m} className={m % 60 ? 'half' : 'hour'} style={{ top: scale.y(m) }}>{hhmm(m)}</span>)}
                   {showNow && <NowAt scale={scale} nowMin={data.nowMin} />}
                 </div>
-                {data.columns.map((c) => (
+                {data.columns.map((c) => [c, lanesOf(c.appointments)]).map(([c, lanes]) => (
                   <div key={c.id} className="cal-col" style={{ height }} onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => drop(e, c)}>
                     {scale.marks.map((m) => <span key={m} className={`cal-line${m % 60 ? ' half' : ''}`} style={{ top: scale.y(m) }} />)}
                     {closedBands(c.sessions, data.from, data.to).map(([a, b]) => (
@@ -571,15 +573,14 @@ export default function Calendar() {
                     ))}
                     {bookFree && freeGaps(c, freeFrom).map((g) => <FreeSlot key={g[0]} gap={g} scale={scale} who={c.name} onBook={(m) => book(c, m)} />)}
                     {c.appointments.map((a) => {
-                      const top = scale.y(a.startMin);
-                      const h = Math.max(24, scale.y(a.endMin) - top - 2);
-                      const tall = h >= 40;
+                      const style = placeOf(a, scale, lanes.get(a.id));
+                      const tall = style.height >= 40;
                       const label = a.status === 'held' ? a.statusLabel : a.patient.name;
                       return a.status === 'held' ? (
-                        <div key={a.id} className="cal-appt held" style={{ top, height: h }}><span className="cal-appt-in"><b>{a.statusLabel}</b> · {a.holdMinutes} min left</span></div>
+                        <div key={a.id} className="cal-appt held" style={style}><span className="cal-appt-in"><b>{a.statusLabel}</b> · {a.holdMinutes} min left</span></div>
                       ) : (
                         <button
-                          key={a.id} type="button" className={`cal-appt st-${a.status}${tall ? '' : ' short'}${selected === a.id ? ' on' : ''}`} style={{ top, height: h }}
+                          key={a.id} type="button" className={`cal-appt st-${a.status}${tall ? '' : ' short'}${selected === a.id ? ' on' : ''}`} style={style}
                           onClick={() => setSelected(a.id)} aria-label={`${label}, ${a.time}, ${a.service}, ${a.statusLabel}`}
                           draggable={canDrag(a)} title={canDrag(a) ? 'Drag to move' : undefined}
                           onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ id: a.id, offset: e.clientY - e.currentTarget.getBoundingClientRect().top }); }}
