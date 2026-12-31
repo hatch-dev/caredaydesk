@@ -4094,7 +4094,6 @@ tr.busy td { background: var(--warn-soft); }
 @media (max-width: 400px) {
   .pt .pt-head-in { gap: 8px; }
   .pt .pt-head-right { gap: 2px; }
-  .pt .pt-head-link { padding: 0 12px; font-size: 13.5px; gap: 6px; }
 }
 @media (max-width: 379.98px) {
   .pt .pt-head-link svg { display: none; }
@@ -4102,7 +4101,6 @@ tr.busy td { background: var(--warn-soft); }
 }
 @media (max-width: 345px) {
   .pt .pt-logo img { height: 22px; }
-  .pt .pt-head-link { height: 36px; padding: 0 10px; font-size: 12.5px; }
   .pt .pt-bell { width: 36px; }
 }
 
@@ -4218,6 +4216,12 @@ tr.busy td { background: var(--warn-soft); }
 .pt .pt-summary-icon svg { width: 20px; height: 20px; stroke-width: 2; }
 .pt .pt-head-link { gap: 8px; }
 .pt .pt-head-link svg { width: 20px; height: 20px; }
+/* Phones: a smaller button, clear of the logo. The area that takes a tap stays 44px high. */
+@media (max-width: 559.98px) {
+  .pt .pt-head-link { position: relative; height: 32px; padding: 0 10px; font-size: 12px; gap: 5px; }
+  .pt .pt-head-link::after { content: ''; position: absolute; inset: -7px 0; }
+  .pt .pt-head-link svg { width: 15px; height: 15px; }
+}
 .pt .pt-tile svg { width: 26px; height: 26px; stroke-width: 2; }
 @media (min-width: 760px) {
   .pt .pt-tile svg { width: 32px; height: 32px; }
