@@ -3,7 +3,8 @@ import { shortDay } from './opsKit.jsx';
 import '../../styles/lab-finance.css';
 
 export default function LabFinanceReport({ data, money }) {
-  const { letterhead: head, range, totals: t } = data;
+  const { letterhead: head, range, totals: t, balance: b } = data;
+  const payouts = data.payouts.filter((p) => !p.removed);
   const contact = [head.phone, head.email].filter(Boolean).join(' · ');
   const period = range.from ? `${shortDay(range.from)} to ${shortDay(range.to)}` : `All dates up to ${shortDay(range.today)}`;
   return (
@@ -24,6 +25,16 @@ export default function LabFinanceReport({ data, money }) {
           <tr className="lf-total"><td>Total</td><td className="num">{t.count}</td><td className="num">{money(t.amount)}</td><td className="num">{money(t.paid)}</td><td className="num">{money(t.unpaid)}</td><td className="num">{money(t.payable)}</td><td className="num">{money(t.earned)}</td><td className="num">{money(t.pending)}</td></tr>
         </tbody>
       </table>
+      <h2>Payments to the lab</h2>
+      <table>
+        <thead><tr><th>Payment</th><th>Date</th><th>Paid by</th><th>Reference</th><th className="num">Amount</th></tr></thead>
+        <tbody>
+          {payouts.map((p) => <tr key={p.id}><td>{p.number}</td><td className="lf-day">{shortDay(p.paidOn)}</td><td>{p.methodLabel}</td><td>{p.reference || '—'}</td><td className="num">{money(p.amount)}</td></tr>)}
+          {payouts.length === 0 && <tr><td colSpan={5}>None in this period.</td></tr>}
+          {payouts.length > 0 && <tr className="lf-total"><td colSpan={4}>Paid to the lab in this period</td><td className="num">{money(data.paidToLab)}</td></tr>}
+        </tbody>
+      </table>
+      <p className="es-note lf-balance">Up to {shortDay(range.today)}, all dates: earned {money(b.earned)}, paid to the lab {money(b.paid)}, <b>{b.owed < 0 ? `paid ahead ${money(-b.owed)}` : `still to be paid ${money(b.owed)}`}</b>.</p>
       <h2>Every test</h2>
       <table>
         <thead><tr><th>Date</th><th>Order</th><th>Test</th><th>Patient</th><th>Invoice</th><th>Status</th><th className="num">Charge</th><th className="num">Paid</th><th className="num">Unpaid</th><th className="num">Due to the lab</th><th className="num">Pending</th></tr></thead>

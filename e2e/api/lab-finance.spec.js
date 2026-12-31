@@ -103,6 +103,34 @@ test('each test’s charge, payments and what the lab is due', async () => {
   expect(r.totals).toMatchObject({ amount: 850, paid: 850, unpaid: 0, payable: 650, earned: 650, pending: 0 });
   expect(r.rows.map((x) => x.state)).toEqual(['paid', 'paid']);
 
+  // Handed over to the lab: by finance or the owner, never by the lab, and never more than it is due.
+  const payout = (role, extra = {}) => who[role].post(at('/lab/finance/payouts'), { amount: 400, paidOn: r.range.today, method: 'bank', reference: 'UTR-1', ...extra });
+  expect((await payout('lab')).status).toBe(403);
+  expect((await payout('reception')).status).toBe(403);
+  expect((await payout('finance', { amount: '', method: '', paidOn: '2999-01-01' })).error.fields).toEqual({ amount: 'Enter the amount', method: 'Choose how it was paid', paidOn: 'Choose today or an earlier day' });
+  expect((await payout('finance', { reference: '' })).error.fields).toEqual({ reference: 'Enter the reference number' });
+  expect((await payout('finance', { amount: 650.01 })).error.fields.amount).toContain('At most 650');
+  // Two at once for the same balance: only one goes through.
+  const both = await Promise.all([payout('finance'), payout('owner')]);
+  expect(both.map((x) => x.status).sort()).toEqual([201, 422]);
+  ok(await payout('finance', { amount: 250, method: 'cash', reference: '' }), 201);
+  r = await report();
+  expect(r.balance).toEqual({ earned: 650, paid: 650, owed: 0, most: 0 });
+  expect(r).toMatchObject({ canPay: false, paidToLab: 650 });
+  expect((await report('finance')).canPay).toBe(true);
+  expect((await payout('owner', { amount: 1 })).error.fields.amount).toBe('The lab isn’t due anything more');
+  // One entered by mistake: a reason is needed, once, and the balance comes back.
+  const cash = r.payouts.find((p) => p.methodLabel === 'Cash');
+  const remove = (role, reason) => who[role].post(at(`/lab/finance/payouts/${cash.id}/remove`), { reason });
+  expect((await remove('lab', 'x')).status).toBe(403);
+  expect((await remove('finance', '')).error.fields.reason).toBe('Say why it is removed');
+  ok(await remove('finance', 'Entered twice'));
+  expect((await remove('finance', 'Entered twice')).status).toBe(409);
+  r = await report();
+  expect(r.balance).toMatchObject({ paid: 400, owed: 250 });
+  expect(r.payouts.find((p) => p.id === cash.id)).toMatchObject({ removed: true, removeReason: 'Entered twice' });
+  expect((await report('lab', '?period=last'))).toMatchObject({ payouts: [], paidToLab: 0, balance: { paid: 400, owed: 250 } });
+
   // Half of the invoice goes back: the tests' charge and the lab's amount fall in step.
   const [payment] = ok(await who.owner.get(at(`/invoices/${invoiceId}/payments`))).payments.filter((p) => p.amount === 683);
   const cn = ok(await who.reception.post(at('/credit-notes'), { invoiceId, kind: 'refund', paymentId: payment.id, amount: 591.5, method: 'cash', reason: 'Billing error' }), 201);
@@ -111,6 +139,7 @@ test('each test’s charge, payments and what the lab is due', async () => {
   r = await report();
   expect(r.totals).toMatchObject({ amount: near(425), paid: near(425), unpaid: 0, payable: near(325), earned: near(325), pending: 0 });
   expect(row(r, 'Chest X-ray').refunded).toBeCloseTo(250, 1);
+  expect(r.balance).toMatchObject({ earned: near(325), paid: 400, owed: near(-75), most: 0 }); // paid ahead
 
   // By test, by period, and who may see it.
   expect(r.tests.map((t) => [t.test, t.count])).toEqual([['Chest X-ray', 1], ['Blood count', 1]]);

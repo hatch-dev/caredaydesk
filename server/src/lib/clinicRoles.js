@@ -59,7 +59,7 @@ export const PERMISSIONS = [
         options: [{ value: 'none', label: 'Not allowed' }, { value: 'collect', label: 'Collect samples' }, { value: 'full', label: 'Process orders and results' }],
       },
       { key: 'lab.verify', label: 'Check and release results', hint: 'The practitioner sees a result once it is released. Also corrects released results; the old version is kept', kind: 'bool', sensitive: true },
-      { key: 'lab.finance', label: 'Lab finance', hint: 'What tests were charged, what patients paid and owe, and what the lab is due. Patient names, never results', kind: 'bool', sensitive: true },
+      { key: 'lab.finance', label: 'Lab finance', hint: 'What tests were charged, what patients paid and owe, and what the lab is due. With All expenses, also records payments to the lab', kind: 'bool', sensitive: true },
       { key: 'pharmacy.dispense', label: 'Dispense prescriptions', hint: 'Sees prescriptions and the patient’s allergies, not the clinical notes', kind: 'bool', sensitive: true },
       { key: 'pharmacy.stock', label: 'Medicines, stock and suppliers', hint: 'Batches, stock counts, purchase orders and deliveries', kind: 'bool' },
     ],

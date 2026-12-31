@@ -9,7 +9,7 @@ import { takeFile } from '../lib/takeFile.js';
 import {
   acceptOrder, addReport, amendOrder, cancelOrder, checkOrder, collectSamples, createOrder, enterResults, getOrder, listOrders, listTests, openReport, orderForm, rejectOrder, rejectSample, removeReport, reviewOrder, saveTest, shareOrder,
 } from '../services/lab.js';
-import { exportLabFinance, labFinance } from '../services/labFinance.js';
+import { exportLabFinance, labFinance, recordPayout, removePayout } from '../services/labFinance.js';
 import { batchesFor, cancelPrescription, closePrescription, dispense, getPrescription, listPrescriptions, takeBack } from '../services/pharmacy.js';
 import {
   actOnPurchaseOrder, addBatch, adjustBatch, getPurchaseOrder, listPurchaseOrders, listSuppliers, medicineDetail, poForm, receiveGoods, saveMedicine, savePurchaseOrder, saveSupplier, searchMedicines, stockList,
@@ -19,7 +19,7 @@ import { searchRecords } from '../services/search.js';
 import { actOnReferral, createReferral, listReferrals, referralForm, referralLetter } from '../services/referrals.js';
 
 const router = Router({ mergeParams: true });
-for (const name of ['patientId', 'orderId', 'testId', 'sampleId', 'documentId', 'rxId', 'medicineId', 'batchId', 'supplierId', 'poId', 'expenseId', 'referralId']) {
+for (const name of ['patientId', 'orderId', 'testId', 'sampleId', 'documentId', 'rxId', 'medicineId', 'batchId', 'supplierId', 'poId', 'expenseId', 'referralId', 'payoutId']) {
   router.param(name, (_req, _res, next, id) => {
     if (!isUuid(id)) throw new HttpError(404, 'NOT_FOUND', "That item doesn't exist.");
     next();
@@ -39,6 +39,8 @@ send('post', '/lab/tests', (c, req) => saveTest(c, null, req.body), 201);
 send('put', '/lab/tests/:testId', (c, req) => saveTest(c, req.params.testId, req.body));
 get('/lab/finance', (c, req) => labFinance(c.clinic, c.user, req.query));
 send('post', '/lab/finance/export', (c, req) => exportLabFinance(c, req.body));
+send('post', '/lab/finance/payouts', (c, req) => recordPayout(c, req.body), 201);
+send('post', '/lab/finance/payouts/:payoutId/remove', (c, req) => removePayout(c, req.params.payoutId, req.body));
 get('/lab/orders', (c, req) => listOrders(c.clinic, c.user, req.query, c.ip));
 get('/lab/orders/:orderId', (c, req) => getOrder(c, req.params.orderId));
 get('/patients/:patientId/lab-form', (c, req) => orderForm(c.clinic, c.user, req.params.patientId));

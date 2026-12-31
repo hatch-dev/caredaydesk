@@ -9,6 +9,7 @@ import { csvCell } from '../../format.js';
 import { useClinic, useClinicData } from '../session.jsx';
 import { CardHead, Empty, ListTable, SearchBox, Seg, Tiles, Toolbar } from '../pageKit.jsx';
 import LabFinanceReport from './LabFinanceReport.jsx';
+import LabPayouts from './LabPayouts.jsx';
 import { PageHead, plural, rangeOf, shortDay, useMoney } from './opsKit.jsx';
 import '../../styles/lab-finance.css';
 
@@ -73,7 +74,7 @@ export default function LabFinance() {
     <div className="page desk-page pk-page op-page lf-page">
       <PageHead title="Lab finance" sub="What patients paid and owe for each test, and what the lab is due.">
         <button type="button" className="btn" disabled={busy || !t.count} onClick={() => take(download)}><Icon name="download" size={15} /> Download CSV</button>
-        <button type="button" className="btn primary" disabled={busy || !t.count} onClick={() => take(setPrinting)}>Print report</button>
+        <button type="button" className="btn primary" disabled={busy || (!t.count && !data.payouts.length)} onClick={() => take(setPrinting)}>Print report</button>
       </PageHead>
       {failure && <div className="mb-16"><ErrorBox error={failure} /></div>}
       <Toolbar>
@@ -93,6 +94,8 @@ export default function LabFinance() {
         { label: 'Lab earnings', value: money(t.earned), sub: `of ${money(t.payable)} due to the lab`, icon: 'cash', tone: 'teal' },
         { label: 'Lab pending', value: money(t.pending), sub: t.pending ? 'until patients pay' : 'nothing pending', icon: 'clock', tone: 'amber' },
       ]} />
+
+      <LabPayouts data={data} reload={reload} />
 
       <section className="card pk-list" aria-labelledby="lf-rows">
         <div className="lf-bar">
