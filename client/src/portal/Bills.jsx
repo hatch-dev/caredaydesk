@@ -300,8 +300,8 @@ function Plan() {
 }
 
 // ---------------------------------------------------------------- receipts: one layout for bill and deposit receipts
-/** A receipt as a paper slip: the clinic, a Paid stamp, the amount, then label/value rows; Download PDF prints it. */
-function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount, when, rows, footer, back, backLabel }) {
+/** A receipt as a paper slip: the clinic, a Paid stamp, the amount, then label/value rows. `pdf`: where its PDF is, laid out like the clinic's own. */
+function ReceiptSlip({ clinic, address, taxId, number, refunded = false, part = false, pdf, amount, when, rows, footer, back, backLabel }) {
   return (
     <div className="pt-cols">
       <section className="pt-card pt-receipt pt-slip" aria-labelledby="receipt-h">
@@ -314,7 +314,7 @@ function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount,
               {taxId && <small>Tax ID {taxId}</small>}
             </span>
           </div>
-          <span className={`pt-slip-stamp ${refunded ? 'refunded' : ''}`}><Icon name={refunded ? 'refund' : 'check'} size={14} />{refunded ? 'Refunded' : 'Paid'}</span>
+          <span className={`pt-slip-stamp ${refunded ? 'refunded' : part ? 'part' : ''}`}><Icon name={refunded ? 'refund' : part ? 'clock' : 'check'} size={14} />{refunded ? 'Refunded' : part ? 'Part paid' : 'Paid'}</span>
         </div>
         <div className="pt-slip-amount">
           <h2 id="receipt-h" className="pt-slip-no">Receipt {number}</h2>
@@ -330,10 +330,9 @@ function ReceiptSlip({ clinic, address, taxId, number, refunded = false, amount,
       </section>
       <div className="pt-side no-print">
       <div className="pt-slip-actions">
-        <button type="button" className="btn primary" onClick={() => window.print()}><Icon name="download" size={16} />Download PDF</button>
+        <a className="btn primary" href={`${BASE}/api/portal${pdf}`} download><Icon name="download" size={16} />Download PDF</a>
         <Link className="btn" to={back}>{backLabel}</Link>
       </div>
-      <p className="muted small pt-center pt-slip-tip">Download PDF opens your browser’s print window: choose “Save as PDF” to keep a copy.</p>
       </div>
     </div>
   );
@@ -374,6 +373,7 @@ function DepositReceipt() {
           taxId={more.find((l) => l?.startsWith('Tax ID'))?.slice(7)}
           number={title.replace(/^Receipt /, '')}
           refunded={Boolean(value('Refunded'))}
+          pdf={`/payments/${id}/receipt?format=pdf`}
           amount={amt ? money(Number(amt[2]), amt[1]) : value('Amount')}
           when={value('Paid') && `Paid on ${paid ? `${longDate(`${paid[3]}-${paid[2]}-${paid[1]}`)}, ${paid[4]}` : value('Paid')}`}
           rows={[['For', 'Booking deposit'], ...pairs.filter(([l]) => l !== 'Amount' && l !== 'Paid')]}
@@ -409,6 +409,8 @@ function Receipt() {
           address={r.clinic.address}
           taxId={r.clinic.taxId}
           number={r.number}
+          part={r.balance > 0}
+          pdf={`/receipts/${id}/pdf`}
           amount={money(r.amount, r.currency)}
           when={`Paid on ${longDate(r.date)}, ${r.time}`}
           rows={[

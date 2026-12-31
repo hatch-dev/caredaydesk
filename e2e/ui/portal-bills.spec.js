@@ -111,7 +111,7 @@ test('see the family’s bills, pay the balance online, open the receipt, accept
   await expect(page.getByRole('heading', { name: /^Receipt RCP-/ })).toBeVisible();
   await expect(page.getByText('INV-1057 · ₹900')).toBeVisible();
   await expect(page.getByText('Paid in full')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toBeVisible();
   await shot(page, 'p09-receipt.png');
   await page.getByRole('link', { name: 'Back', exact: true }).click();
 

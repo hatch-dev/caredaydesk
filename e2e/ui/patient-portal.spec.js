@@ -336,7 +336,7 @@ test('book with a deposit: declined, then paid; then add a family member', async
   await expect(page.locator('.pt-facts')).toContainText('Deposit paid');
   await page.getByRole('link', { name: 'Receipt' }).click();
   await expect(page.getByRole('heading', { name: /^Receipt RCP-/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toBeVisible();
 
   await page.goto('/my/profile');
   await expect(page.getByRole('heading', { name: 'Priya Sharma' })).toBeVisible();

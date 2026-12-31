@@ -16,6 +16,7 @@ import {
   updateFamily, GENDERS,
 } from '../services/patientAccount.js';
 import { bills, decidePlan, exportRecords, payBalance, portalPlan, portalReceipt, sharedDocument, sharedLetter, sharedResult, signedForm, visitSummary } from '../services/portalBills.js';
+import { depositReceiptPdf, portalReceiptPdf } from '../services/receiptPdf.js';
 import { sendDocument } from '../lib/documentStore.js';
 import { declineOffer } from '../services/waitlist.js';
 import { payLink, payPage } from '../services/payLinks.js';
@@ -218,9 +219,11 @@ router.post('/payments/:id/checkout', requirePatient, async (req, res) => {
 router.get('/payments/:id', requirePatient, async (req, res) => {
   res.json({ payment: await paymentState(req.params.id, req.patient) });
 });
+const sendPdf = (res, f) => sendDocument(res, { file_name: f.filename, mime: f.contentType }, f.content, true);
 router.get('/payments/:id/receipt', requirePatient, async (req, res) => {
+  if (req.query.format === 'pdf') return sendPdf(res, await depositReceiptPdf(req.patient, req.params.id));
   const text = await receipt(req.params.id, req.patient);
-  if (req.query.format === 'json') return res.json({ lines: text.split('\n') }); // the printable page (PP-23)
+  if (req.query.format === 'json') return res.json({ lines: text.split('\n') }); // the page in the portal (PP-23)
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.send(text);
 });
@@ -234,6 +237,9 @@ router.post('/bills/pay', requirePatient, async (req, res) => {
 });
 router.get('/receipts/:id', requirePatient, async (req, res) => {
   res.json(await portalReceipt(req.patient, req.params.id));
+});
+router.get('/receipts/:id/pdf', requirePatient, async (req, res) => {
+  sendPdf(res, await portalReceiptPdf(req.patient, req.params.id));
 });
 router.get('/plans/:id', requirePatient, async (req, res) => {
   res.json(await portalPlan(req.patient, req.params.id));
