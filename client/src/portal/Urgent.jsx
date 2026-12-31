@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
-import { FieldErr, MobileField, money, portal, PortalPage, rememberHold, Skeleton, StepHead, usePatient, usePortal } from './kit.jsx';
+import { CareField, FieldErr, MobileField, money, portal, PortalPage, rememberHold, Skeleton, StepHead, usePatient, usePortal } from './kit.jsx';
 
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
 
@@ -23,7 +23,7 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
   const { me } = usePatient();
   const navigate = useNavigate();
   const [step, setStep] = useState('problem'); // problem → danger (a danger sign) → options
-  const [v, setV] = useState({ problem: '', description: '', pain: null, flags: [], name: '', mobile: '' });
+  const [v, setV] = useState({ care: '', problem: '', description: '', pain: null, flags: [], name: '', mobile: '' });
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -39,14 +39,15 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
   const go = (to) => { setStep(to); setFailure(null); window.scrollTo(0, 0); };
   const next = (e) => {
     e.preventDefault();
-    const bad = { ...(v.problem ? {} : { problem: 'Choose what the problem is' }), ...(v.pain == null ? { pain: 'Choose how bad the pain is' } : {}) };
+    const bad = { ...(data.care.length && !v.care ? { care: 'Choose the kind of care you need' } : {}), ...(v.problem ? {} : { problem: 'Choose what the problem is' }), ...(v.pain == null ? { pain: 'Choose how bad the pain is' } : {}) };
     setErrors(bad);
     if (Object.keys(bad).length) {
-      document.getElementById(bad.problem ? 'u-problem' : 'u-pain')?.scrollIntoView({ block: 'center' });
+      document.getElementById(bad.care ? 'care' : bad.problem ? 'u-problem' : 'u-pain')?.scrollIntoView({ block: 'center' });
       return;
     }
     go(v.flags.length ? 'danger' : 'options');
   };
+  const times = data.care.length ? data.care.find((k) => k.key === v.care)?.times ?? [] : data.times;
   // What the clinic reads with the booking.
   const signs = data.flags.filter((f) => v.flags.includes(f.key)).map((f) => f.label);
   const reason = [signs.length > 0 && `Danger signs: ${signs.join('; ')}`, v.problem, `pain ${v.pain}/10`, v.description.trim()].filter(Boolean).join(' · ').slice(0, 1000);
@@ -54,7 +55,7 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
     setBusy(time);
     setFailure(null);
     try {
-      const r = await portal(`/c/${slug}/holds`, { method: 'POST', body: { serviceId: data.serviceId, practitionerId: 'any', date: data.today, time, reason } });
+      const r = await portal(`/c/${slug}/holds`, { method: 'POST', body: { serviceId: data.serviceId, practitionerId: 'any', care: v.care || undefined, date: data.today, time, reason } });
       rememberHold(r.hold.id, r.holdToken);
       navigate(`/book/hold/${r.hold.id}`);
     } catch (err) {
@@ -73,7 +74,7 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
       navigate(`/book/urgent/${r.token}`);
     } catch (err) {
       setErrors(err.fields ?? {});
-      if (!err.fields) setFailure(err);
+      if (err.fields?.care) { reload(); go('problem'); } else if (!err.fields) setFailure(err);
       setBusy(null);
     }
   };
@@ -94,15 +95,15 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
   if (step === 'options') {
     return (
       <>
-        <StepHead eyebrow="Emergency booking" title={data.times.length ? 'Choose a time today' : 'No emergency time left today'} text={data.times.length ? 'Pick an emergency time, or ask the clinic to call you.' : 'Ask the clinic to call you, or look at the next days.'} />
+        <StepHead eyebrow="Emergency booking" title={times.length ? 'Choose a time today' : 'No emergency time left today'} text={times.length ? 'Pick an emergency time, or ask the clinic to call you.' : 'Ask the clinic to call you, or look at the next days.'} />
         <section className="pt-card pt-emer">
           <SafetyLine number={data.emergencyNumber} />
-          {data.times.length > 0 && (
+          {times.length > 0 && (
             <div className="pt-time-grid" role="group" aria-label="Emergency times today">
-              {data.times.map((t) => <button key={t} type="button" className="pt-time" disabled={!!busy} onClick={() => book(t)}>{t}</button>)}
+              {times.map((t) => <button key={t} type="button" className="pt-time" disabled={!!busy} onClick={() => book(t)}>{t}</button>)}
             </div>
           )}
-          <Link className="btn pt-icon-btn" to={`/book/${slug}/${data.serviceId}/time?with=any&need=${encodeURIComponent(reason)}`}><Icon name="calendar" size={16} />Emergency times on other days</Link>
+          <Link className="btn pt-icon-btn" to={`/book/${slug}/${data.serviceId}/time?with=any${v.care ? `&care=${encodeURIComponent(v.care)}` : ''}&need=${encodeURIComponent(reason)}`}><Icon name="calendar" size={16} />Emergency times on other days</Link>
           {failure && <p className="alert error" role="alert">{failure.message}</p>}
         </section>
         <form className="pt-card mt-16" onSubmit={ask} noValidate>
@@ -131,6 +132,7 @@ export function UrgentFlow({ slug, clinic, emergency, onRegular }) {
           <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="calendarCheck" size={18} /></span><dt>Emergency times</dt><dd>{emergency.times}</dd></div>
           {emergency.price != null && <div><span className="pt-emer-fact-ic" aria-hidden="true"><Icon name="card" size={18} /></span><dt>Fee</dt><dd>{money(emergency.price, clinic.currency)}</dd></div>}
         </dl>
+        <CareField options={data.care} value={v.care} onChange={(x) => set('care', x)} error={errors.care} />
         <fieldset id="u-problem" className="field plain-fieldset">
           <legend className="field-legend">Problem <span className="req" aria-hidden="true">*</span></legend>
           <div className="chips pt-problems">

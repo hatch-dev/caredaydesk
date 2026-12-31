@@ -5872,6 +5872,11 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .pt-problems .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .pt-problems .chip.on { border-color: var(--pt-teal); background: var(--primary-soft); color: var(--pt-teal); font-weight: 600; box-shadow: 0 0 0 1px var(--pt-teal); }
 .pt-problems .chip:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* The kind of care needed (emergency and "Others"), online and at the desk. */
+.pt-care { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.pt-care .chip.on { border-color: var(--pt-teal, var(--primary)); color: var(--pt-teal, var(--primary)); box-shadow: 0 0 0 1px var(--pt-teal, var(--primary)); }
+:is(.pt-card, .card):not(.pt-emer) > #care { padding: 0; margin: 14px 0 0; min-width: 0; }
+#care .field-legend { padding: 0; }
 .pt-pain button.mid { background: #fff8ee; }
 .pt-pain button.high { background: #fff3f5; }
 .pt-pain-ends { display: flex; justify-content: space-between; margin: 0; font-size: 12.5px; color: var(--text-muted); }

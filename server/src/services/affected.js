@@ -15,7 +15,7 @@ const isUuid = (id) => /^[0-9a-f-]{36}$/i.test(String(id));
 const lockClinic = (t, clinicId) => t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking:${clinicId}`]);
 
 const UPCOMING = `
-  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.extra_service_ids, a.practitioner_id, s.kind AS service_kind, p.name AS patient, coalesce(a.service_label, s.name) AS service,
+  SELECT a.id, a.ref, a.starts_at, a.ends_at, a.busy_until, a.service_id, a.extra_service_ids, a.practitioner_id, a.care_specialty, s.kind AS service_kind, p.name AS patient, coalesce(a.service_label, s.name) AS service,
          coalesce(u.display_name, u.name) AS practitioner
     FROM appointments a JOIN clinic_services s ON s.id = a.service_id JOIN clinic_users u ON u.id = a.practitioner_id
     LEFT JOIN patients p ON p.id = a.patient_id
@@ -43,8 +43,8 @@ function freeFor(data, p, r) {
   return !data.appointments.some((a) => a.id !== r.id && a.practitioner_id === p.id && a.start < until && a.until > start);
 }
 
-/** Who else can do it: every service of the visit; an emergency or "Others" visit is not in anyone's list of services. */
-const colleagues = (data, r) => offering(data, { id: r.service_id, kind: r.service_kind, ids: [r.service_id, ...(r.extra_service_ids ?? [])] }).filter((p) => p.id !== r.practitioner_id);
+/** Who else can do it: every service of the visit; an emergency or "Others" visit goes by the kind of care it needs. */
+const colleagues = (data, r) => offering(data, { id: r.service_id, kind: r.service_kind, care: r.care_specialty, ids: [r.service_id, ...(r.extra_service_ids ?? [])] }).filter((p) => p.id !== r.practitioner_id);
 
 async function withData(clinic, rows, db) {
   const today = clinicNow(clinic).date;

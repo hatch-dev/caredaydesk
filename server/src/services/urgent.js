@@ -10,8 +10,9 @@ import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, parse, validationError } from '../lib/http.js';
 import { checkPhone } from '../lib/phone.js';
 import { addDays, dayKeyOf, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
+import { specialtyInfo } from '../catalog.js';
 import { WORLD_COUNTRY_BY_CODE } from '../worldCountries.js';
-import { assignPractitioner, clinicNow, freeRoom, loadBookingData, offering, sessionsOn, termsNow, timesOn } from './availability.js';
+import { assignPractitioner, careChoices, clinicNow, freeRoom, loadBookingData, offering, requireCare, sessionsOn, termsNow, timesOn } from './availability.js';
 import { clashes, limitOf, manageScope, mayTouch, whenOf } from './desk.js';
 import { queueMessage, sendForAppointment } from './messages.js';
 import { notify } from './notifications.js';
@@ -55,9 +56,12 @@ export async function urgentInfo(clinic) {
   const today = clinicNow(clinic).date;
   const service = await emergencyService(clinic.id);
   const data = await loadBookingData(clinic, today, today);
-  const times = service?.online_booking ? timesOn(data, service, today).times.filter((t) => t.free).map((t) => t.time) : [];
+  const care = careChoices(data, service);
+  const free = (key) => (service?.online_booking ? timesOn(data, { ...service, care: key }, today).times.filter((t) => t.free).map((t) => t.time) : []);
   return {
-    emergencyNumber: emergencyNumberOf(clinic), problems: PROBLEMS, flags: RED_FLAGS, today, times, serviceId: service?.id ?? null,
+    emergencyNumber: emergencyNumberOf(clinic), problems: PROBLEMS, flags: RED_FLAGS, today, serviceId: service?.id ?? null,
+    // The kind of care needed, with the times of each; none to choose: `times`.
+    care: care.map((k) => ({ ...k, times: free(k.key) })), times: care.length ? [] : free(null),
     durationMin: service?.duration_min ?? null, price: service?.price == null ? null : Number(service.price),
     callback: callbackLabel(clinic, await callbackDue(clinic)),
   };
@@ -91,6 +95,7 @@ const callbackLabel = (clinic, at) => {
 
 const requestSchema = z.object({
   problem: z.enum(PROBLEMS, { error: 'Choose what the problem is' }),
+  care: z.string().max(60).default(''),
   description: z.string().trim().max(500, 'Use at most 500 characters').default(''),
   pain: z.number({ error: 'Choose how bad the pain is' }).int().min(0).max(10),
   flags: z.array(z.enum(RED_FLAGS.map((f) => f.key))).default([]),
@@ -110,6 +115,10 @@ export async function requestCallback(clinic, account, body, ip) {
     [clinic.id, checked.phone],
   )).rows[0];
   if (open) throw new HttpError(409, 'ALREADY_ASKED', `The clinic already has your request and will call ${callbackLabel(clinic, open.due_at)}. If you can’t wait, call ${clinic.phone}.`);
+  const today = clinicNow(clinic).date;
+  const kinds = careChoices(await loadBookingData(clinic, today, today), await emergencyService(clinic.id));
+  const care = kinds.find((k) => k.key === v.care)?.key ?? null;
+  if (kinds.length && !care) throw validationError({ care: 'Choose the kind of care you need' });
   const token = randomToken(24);
   const due = await callbackDue(clinic);
   await tx(async (t) => {
@@ -118,9 +127,9 @@ export async function requestCallback(clinic, account, body, ip) {
       ? (await t.query(`SELECT id FROM patients WHERE account_id = $1 AND removed_at IS NULL AND lower(btrim(name)) = lower($2) ORDER BY relation <> 'self' LIMIT 1`, [account.id, v.name])).rows[0]?.id
       : null;
     const id = (await t.query(
-      `INSERT INTO urgent_requests (clinic_id, token_hash, account_id, patient_id, name, mobile, problem, description, pain, red_flags, due_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-      [clinic.id, sha256(token), account?.id ?? null, self ?? null, v.name, checked.phone, v.problem, v.description, v.pain, v.flags, due],
+      `INSERT INTO urgent_requests (clinic_id, token_hash, account_id, patient_id, name, mobile, problem, description, pain, red_flags, due_at, care_specialty)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [clinic.id, sha256(token), account?.id ?? null, self ?? null, v.name, checked.phone, v.problem, v.description, v.pain, v.flags, due, care],
     )).rows[0].id;
     await audit({ actorType: account ? 'patient' : 'system', actorId: account?.id ?? null, action: 'urgent.requested', clinicId: clinic.id, targetType: 'urgent_request', targetId: id, ip, meta: { pain: v.pain, flags: v.flags.length } }, t);
     await notify(t, clinic.id, await whoMay(t, clinic.id, 'appointments.manage'), {
@@ -152,7 +161,7 @@ export async function requestStatus(token) {
 
 // ---------------------------------------------------------------- the desk's side
 const rowOf = (clinic, r) => ({
-  id: r.id, name: r.name, mobile: r.mobile, problem: r.problem, description: r.description, pain: r.pain,
+  id: r.id, name: r.name, mobile: r.mobile, care: r.care_specialty, careLabel: r.care_specialty ? specialtyInfo(r.care_specialty).label : null, problem: r.problem, description: r.description, pain: r.pain,
   flags: r.red_flags.map((k) => FLAG_LABEL[k] ?? k), status: r.status, patientId: r.patient_id,
   waitingMin: Math.max(0, Math.floor((Date.now() - new Date(r.created_at)) / 60_000)),
   callBy: callbackLabel(clinic, r.due_at), overdue: r.status === 'waiting' && new Date(r.due_at) < new Date(),
@@ -182,8 +191,10 @@ export async function urgentDesk(clinic, user, { request, patient } = {}) {
   const now = clinicNow(clinic);
   const service = await emergencyService(clinic.id);
   const data = await loadBookingData(clinic, now.date, now.date, undefined, { desk: true });
-  const who = data.practitioners.filter((p) => mayTouch(limit, p.id));
-  const free = service ? timesOn(data, service, now.date, { notice: 0 }).times.filter((t) => t.free && t.who.some((id) => mayTouch(limit, id))) : [];
+  data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+  const who = data.practitioners;
+  const care = careChoices(data, service);
+  const free = (key) => (service ? timesOn(data, { ...service, care: key }, now.date, { notice: 0 }).times.filter((t) => t.free).map((t) => t.time) : []);
   // The patient: chosen, from the account, or those with the same mobile number.
   let chosen = null;
   const id = isUuid(patient) ? patient : r?.patient_id;
@@ -194,10 +205,10 @@ export async function urgentDesk(clinic, user, { request, patient } = {}) {
     patient: chosen, matches,
     emergencyNumber: emergencyNumberOf(clinic),
     now: localParts(Date.now(), clinic.timezone || 'UTC').time,
-    slots: free.map((t) => t.time),
+    care: care.map((k) => ({ ...k, slots: free(k.key) })), slots: care.length ? [] : free(null),
     services: (await query(`SELECT id, name, duration_min, kind FROM clinic_services WHERE clinic_id = $1 AND is_active AND kind <> 'other' ORDER BY kind <> 'emergency', lower(name)`, [clinic.id])).rows
       .map((s) => ({ id: s.id, name: s.name, durationMin: s.duration_min, kind: s.kind })),
-    practitioners: who.map((p) => ({ id: p.id, name: p.display_name || p.name, serviceIds: p.service_ids ?? [], working: sessionsOn(data, p, now.date).length > 0 })),
+    practitioners: who.map((p) => ({ id: p.id, name: p.display_name || p.name, serviceIds: p.service_ids ?? [], specialties: p.specialties ?? [], working: sessionsOn(data, p, now.date).length > 0 })),
     canSqueeze: maySqueeze(user),
     canRegister: user.permissions?.['patients.edit'] === true,
   };
@@ -266,7 +277,7 @@ const openRequest = async (t, clinic, id) => {
 };
 
 /**
- * POST /urgent/book { requestId?, patientId, mode: 'slot' | 'squeeze', time, practitionerId, serviceId, here, tell, note }
+ * POST /urgent/book { requestId?, patientId, mode: 'slot' | 'squeeze', time, care, practitionerId, serviceId, here, tell, note }
  * slot: one of today's emergency times. squeeze: now or at a time today, on top of what is booked; the patients it
  * delays are told, and the audit trail keeps who did it and who was delayed.
  */
@@ -290,12 +301,15 @@ export async function bookUrgent({ clinic, user, ip }, body) {
       delays = await delaysOf(clinic, s.p.id, s.start, s.until, t);
       x = { service: s.service, practitionerId: s.p.id, practitioner: s.p.display_name || s.p.name, start: s.start, resources, tell: body?.tell !== false };
     } else {
-      const service = await emergencyService(clinic.id);
-      if (!service) throw new HttpError(409, 'NO_URGENT', 'Emergency booking is turned off in Booking rules.');
+      const found = await emergencyService(clinic.id);
+      if (!found) throw new HttpError(409, 'NO_URGENT', 'Emergency booking is turned off in Booking rules.');
+      const service = { ...found, care: String(body?.care || request?.care_specialty || '') || null };
       const date = clinicNow(clinic).date;
       const data = await loadBookingData(clinic, date, date, t, { desk: true });
+      data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
+      requireCare(data, service);
       const entry = timesOn(data, service, date, { notice: 0 }).times.find((e) => e.time === body?.time);
-      const who = entry?.free ? entry.who.filter((id) => mayTouch(limit, id)) : [];
+      const who = entry?.free ? entry.who : [];
       if (!who.length) throw new HttpError(409, 'TAKEN', 'That emergency time isn’t free any more. Choose another.');
       const practitionerId = assignPractitioner(data, date, { ...entry, who });
       const p = offering(data, service).find((y) => y.id === practitionerId);
@@ -307,13 +321,13 @@ export async function bookUrgent({ clinic, user, ip }, body) {
     const reason = request ? [signs.length && `Danger signs: ${signs.join('; ')}`, request.problem, `pain ${request.pain}/10`, request.description].filter(Boolean).join(' · ').slice(0, 1000) : note;
     const a = (await t.query(
       `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until, resource_ids, status,
-                                 confirmed_at, arrived_at, price, deposit, source, booked_by, desk_note, reason, terms, overlap_ok, urgent)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, 0, $14, $15, $16, $17, $18, $19, true) RETURNING *`,
+                                 confirmed_at, arrived_at, price, deposit, source, booked_by, desk_note, reason, terms, overlap_ok, urgent, care_specialty)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, 0, $14, $15, $16, $17, $18, $19, true, $20) RETURNING *`,
       [
         clinic.id, patient.account_id ?? null, patient.id, x.service.id, x.practitionerId, squeeze, new Date(x.start), ends, new Date(ends.getTime() + x.service.buffer_min * 60_000),
         // At the desk the note is what the problem is; with a request it is the desk's own remark next to the patient's words.
         x.resources, here ? 'arrived' : 'confirmed', here ? new Date() : null, x.service.price, here ? 'walk_in' : 'desk', user.id, request ? note : null, reason,
-        JSON.stringify(termsNow(clinic)), overlap,
+        JSON.stringify(termsNow(clinic)), overlap, x.service.care ?? null,
       ],
     )).rows[0];
     await settleWaitlist(t, a);

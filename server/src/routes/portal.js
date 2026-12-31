@@ -70,20 +70,20 @@ router.get('/c/:slug/services', async (req, res) => {
 
 router.get('/c/:slug/services/:serviceId/practitioners', async (req, res) => {
   const c = await published(req);
-  res.json(await servicePractitioners(c, await serviceFor(c, req.params.serviceId)));
+  res.json(await servicePractitioners(c, await serviceFor(c, req.params.serviceId, req.query.care)));
 });
 
 const skipsOf = (req) => ownSkips({ holdId: req.query.hold, rescheduleOf: req.query.reschedule }, holdToken(req), req.patient);
 
 router.get('/c/:slug/services/:serviceId/days', async (req, res) => {
   const c = await published(req);
-  const s = await serviceFor(c, req.params.serviceId);
+  const s = await serviceFor(c, req.params.serviceId, req.query.care);
   res.json(await serviceDays(c, s, req.query.practitioner, req.query.from, { skip: await skipsOf(req) }));
 });
 
 router.get('/c/:slug/services/:serviceId/times', async (req, res) => {
   const c = await published(req);
-  const s = await serviceFor(c, req.params.serviceId);
+  const s = await serviceFor(c, req.params.serviceId, req.query.care);
   res.json(await serviceTimes(c, s, req.query.practitioner, req.query.date, { skip: await skipsOf(req) }));
 });
 

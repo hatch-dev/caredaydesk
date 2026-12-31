@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import { ErrorBox, Field, Loading, Modal } from '../../components/ui.jsx';
+import { CareField } from '../../portal/kit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { AlertChips, patientLine, usePatientSearch } from './deskKit.jsx';
 
@@ -78,7 +79,8 @@ function PatientCard({ data, request, pick }) {
 function Squeeze({ data, busy, onBook, errors }) {
   const { api } = useClinic();
   const working = data.practitioners.filter((p) => p.working);
-  const [practitionerId, setPractitioner] = useState((working[0] ?? data.practitioners[0])?.id ?? '');
+  const right = (p) => !data.request?.care || p.specialties.includes(data.request.care); // the kind of care they asked for
+  const [practitionerId, setPractitioner] = useState((working.find(right) ?? data.practitioners.find(right) ?? working[0] ?? data.practitioners[0])?.id ?? '');
   const offered = data.services.filter((s) => s.kind === 'emergency' || data.practitioners.find((p) => p.id === practitionerId)?.serviceIds.includes(s.id));
   const [picked, setService] = useState('');
   const serviceId = offered.some((s) => s.id === picked) ? picked : offered[0]?.id ?? '';
@@ -159,6 +161,7 @@ export default function UrgentVisit() {
   if (params.get('request')) qs.set('request', params.get('request'));
   if (params.get('patient')) qs.set('patient', params.get('patient'));
   const { data, error, reload } = useClinicData(`/urgent?${qs}`);
+  const [picked, setCare] = useState('');
   const [dialog, setDialog] = useState(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
@@ -166,6 +169,9 @@ export default function UrgentVisit() {
   if (!data) return <Loading />;
   const r = data.request;
   const open = !r || ['waiting', 'called'].includes(r.status);
+  const care = picked || (data.care.some((k) => k.key === r?.care) ? r.care : '');
+  const slots = data.care.length ? data.care.find((k) => k.key === care)?.slots ?? [] : data.slots;
+  const anySlots = slots.length > 0 || data.care.some((k) => k.slots.length > 0);
   const pick = (id) => setParams({ ...(r ? { request: r.id } : {}), ...(id ? { patient: id } : {}) }, { replace: true });
   const done = (notice) => navigate(to('today'), { state: { notice } });
   const handle = (action) => async (reason) => {
@@ -201,18 +207,20 @@ export default function UrgentVisit() {
       <div className={r ? 'urgent-grid' : ''}>
         <div className="urgent-main">
           {open && <PatientCard key={r?.id ?? 'walk-in'} data={data} request={r} pick={pick} />}
-          {open && data.slots.length > 0 && (
+          {open && anySlots && (
             <section className="card" aria-labelledby="u-slots">
               <h2 id="u-slots">Emergency times free today</h2>
+              <CareField options={data.care} value={care} onChange={setCare} label="What kind of care do they need?" />
+              {care && !slots.length && <p className="muted small mt-12">No emergency time is free today for this.</p>}
               <div className="urgent-slots mt-12">
-                {data.slots.map((t) => <button key={t} type="button" className="btn" disabled={busy || !data.patient} onClick={() => book({ mode: 'slot', time: t })} aria-label={`Book ${t}`}>{t}</button>)}
+                {slots.map((t) => <button key={t} type="button" className="btn" disabled={busy || !data.patient} onClick={() => book({ mode: 'slot', time: t, care: care || undefined })} aria-label={`Book ${t}`}>{t}</button>)}
               </div>
               {!data.patient && <p className="muted small mt-8">Choose the patient first.</p>}
             </section>
           )}
           {open && (data.canSqueeze
             ? <Squeeze data={data} busy={busy} onBook={book} errors={failure?.fields ?? {}} />
-            : <p className="muted small">{data.slots.length ? 'To' : 'No emergency time is free today. To'} squeeze someone in, ask a manager: your role doesn’t include it.</p>)}
+            : <p className="muted small">{anySlots ? 'To' : 'No emergency time is free today. To'} squeeze someone in, ask a manager: your role doesn’t include it.</p>)}
         </div>
         {r && (
           <aside className="card urgent-req" aria-labelledby="u-request">
@@ -220,6 +228,7 @@ export default function UrgentVisit() {
             <p className="muted small">Asked {r.waitingMin} min ago · {r.status === 'called' ? `called at ${r.calledAt}` : `call back ${r.callBy}`}</p>
             {r.overdue && <span className="badge error">Call back overdue</span>}
             <dl className="kv left mt-12">
+              {r.careLabel && <><dt>Care needed</dt><dd>{r.careLabel}</dd></>}
               <dt>Problem</dt><dd>{r.problem}</dd>
               <dt>Pain</dt><dd>{r.pain}/10</dd>
               {r.description && <><dt>Details</dt><dd>{r.description}</dd></>}

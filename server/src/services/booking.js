@@ -10,7 +10,7 @@ import { query, tx } from '../db.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { addDays, localParts, zonedInstant } from '../lib/zonedTime.js';
-import { assignPractitioner, clinicNow, depositFor, loadBookingData, rulesOf, termsNow, termsOf, timesOn } from './availability.js';
+import { assignPractitioner, clinicNow, depositFor, loadBookingData, requireCare, rulesOf, termsNow, termsOf, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { invoicingOf, nextNumber } from './taxInvoices.js';
 import { sendBalanceReceipts, settleBalance } from './portalBills.js';
@@ -69,7 +69,7 @@ export async function placeHold(slug, body, account) {
     checkReschedule(clinic, original);
   }
   // Several services in one visit come as "id,id"; a moved booking keeps all of its own.
-  const service = await serviceFor(clinic, original ? [original.service_id, ...(original.extra_service_ids ?? [])].join(',') : body?.serviceId);
+  const service = await serviceFor(clinic, original ? [original.service_id, ...(original.extra_service_ids ?? [])].join(',') : body?.serviceId, original ? null : body?.care);
   const date = String(body?.date ?? '');
   const time = String(body?.time ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw validationError({ time: 'Choose a time' });
@@ -90,6 +90,7 @@ export async function placeHold(slug, body, account) {
     const data = await loadBookingData(clinic, date, date, t);
     const chosen = original ? (original.chose_practitioner ? original.practitioner_id : null) : body?.practitionerId;
     const p = practitionerFor(data, service, original ? original.practitioner_id : chosen);
+    if (!p) requireCare(data, service);
     const entry = timesOn(data, service, date, { practitionerId: p?.id, skip: original ? [original.id] : [] }).times.find((x) => x.time === time);
     if (!entry?.free) throw new HttpError(409, 'TAKEN', 'Someone else just took that time. Choose another.');
     const practitionerId = p?.id ?? assignPractitioner(data, date, entry);
@@ -99,8 +100,8 @@ export async function placeHold(slug, body, account) {
     return (
       await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
-                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label, reason, terms, urgent)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
+                                   resource_ids, status, hold_expires_at, hold_token_hash, price, deposit, rescheduled_from, extra_service_ids, service_label, reason, terms, urgent, care_specialty)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'held', now() + make_interval(mins => $11), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *`,
         [
           clinic.id, account?.id ?? null, original?.patient_id ?? null, service.id, practitionerId, original ? original.chose_practitioner : !!p,
           starts, ends, busy, entry.resources[practitionerId] ?? [], rules.checkoutHoldMinutes, sha256(token),
@@ -109,6 +110,7 @@ export async function placeHold(slug, body, account) {
           !original && service.kind !== 'regular' ? String(body?.reason ?? '').trim().slice(0, 1000) || null : original?.reason ?? null,
           original ? original.terms : termsNow(clinic),
           original ? original.urgent : service.kind === 'emergency',
+          original ? original.care_specialty : service.care ?? null,
         ],
       )
     ).rows[0];
@@ -171,6 +173,7 @@ async function holdJson(a, clinic) {
     service: extra.service,
     // regular | emergency | other: the last two ask what the problem is.
     kind: extra.kind,
+    care: a.care_specialty,
     reason: a.reason ?? '',
     durationMin: Math.round((new Date(a.ends_at) - new Date(a.starts_at)) / 60_000),
     // "Any available" stays that until the booking is confirmed; then the assigned practitioner is shown.

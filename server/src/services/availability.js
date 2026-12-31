@@ -2,7 +2,9 @@
 // clinic's holidays and shorter days, the room and equipment a service needs, buffers, the minimum notice, and every
 // confirmed appointment or live hold. Nothing here writes; holds are placed in booking.js under a clinic lock, which
 // checks the slot again with this code.
+import { describeSpecialties } from '../catalog.js';
 import { pool } from '../db.js';
+import { HttpError } from '../lib/http.js';
 import { addDays, dayKeyOf, hhmm, localParts, mins, zonedInstant } from '../lib/zonedTime.js';
 
 // A02.6 Booking rules (see bookingRules.js), with these defaults until the clinic saves its own.
@@ -209,7 +211,7 @@ export function freeRoom(data, date, start, until, skip = []) {
 /** Practitioners patients can book for a service. */
 // Emergency visits: the practitioners the owner chose (none chosen: anyone). "Others": anyone. Several services need
 // someone who offers them all.
-export const offering = (data, service) => {
+const takers = (data, service) => {
   if (service.kind === 'emergency') {
     const only = data.clinic?.settings?.emergency?.practitionerIds ?? [];
     return only.length ? data.practitioners.filter((p) => only.includes(p.id)) : data.practitioners;
@@ -218,6 +220,25 @@ export const offering = (data, service) => {
   const ids = service.ids ?? [service.id];
   return data.practitioners.filter((p) => ids.every((id) => (p.service_ids ?? []).includes(id)));
 };
+/** Those practitioners; with `service.care` (the kind of care an emergency or "Others" visit needs), only of that kind. */
+export const offering = (data, service) => takers(data, service).filter((p) => !service.care || (p.specialties ?? []).includes(service.care));
+
+/**
+ * The kinds of care to choose from for an emergency or "Others" visit: [{ key, label }]. None when it makes no
+ * difference who takes it (one kind only, or everyone does them all).
+ */
+export function careChoices(data, service) {
+  if (!service?.kind || service.kind === 'regular') return [];
+  const who = takers(data, service);
+  const kinds = describeSpecialties([...new Set(who.flatMap((p) => p.specialties ?? []))]);
+  if (kinds.length < 2 || who.every((p) => kinds.every((k) => (p.specialties ?? []).includes(k.key)))) return [];
+  return kinds.map(({ key, label }) => ({ key, label }));
+}
+/** "Any available" can't be given to just anyone: the kind of care must be known. */
+export function requireCare(data, service) {
+  const kinds = careChoices(data, service);
+  if (kinds.length && !kinds.some((k) => k.key === service.care)) throw new HttpError(422, 'CARE_NEEDED', 'Choose the kind of care that is needed first.');
+}
 
 /**
  * The parts of a session (in minutes) a service may use: an emergency visit only inside the clinic's emergency times,

@@ -9,7 +9,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import Icon from '../../components/Icon.jsx';
 import TagInput from '../../components/TagInput.jsx';
 import { ErrorBox } from '../../components/ui.jsx';
-import { ChoiceCard, FieldErr, HoldTimer, PractitionerMark, Skeleton, SpecialtyTabs, StepBar, StepHead, Summary, dateLabel, toneOf } from '../../portal/kit.jsx';
+import { CareField, ChoiceCard, FieldErr, HoldTimer, PractitionerMark, Skeleton, SpecialtyTabs, StepBar, StepHead, Summary, dateLabel, toneOf } from '../../portal/kit.jsx';
 import { useClinic, useClinicData } from '../session.jsx';
 import { AlertChips, formatMoney, patientLine, usePatientSearch } from './deskKit.jsx';
 
@@ -111,18 +111,21 @@ function PatientStep({ patient, onPick, error, registerTo }) {
 }
 
 /** "Others" and emergency: what it's for is written first, as the visit needs it. */
-function NeedCard({ title, label, placeholder, hint, start, onNext, onCancel, cancelLabel }) {
+function NeedCard({ title, label, placeholder, hint, start, kinds, startCare, onNext, onCancel, cancelLabel }) {
   const [text, setText] = useState(start);
+  const [care, setCare] = useState(startCare);
+  const ready = !!text.trim() && (!kinds.length || kinds.some((k) => k.key === care));
   return (
-    <form className="pt-card" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onNext(text.trim()); }}>
+    <form className="pt-card" onSubmit={(e) => { e.preventDefault(); if (ready) onNext(text.trim(), kinds.length ? care : ''); }}>
       <b>{title}</b>
       <div className="field mt-8">
         <label htmlFor="book-need">{label}</label>
         <input id="book-need" className="input" maxLength={300} autoFocus placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
         <span className="hint">{hint}</span>
       </div>
+      <CareField options={kinds} value={care} onChange={setCare} label="What kind of care do they need?" />
       <div className="row mt-12">
-        <button type="submit" className="btn primary" disabled={!text.trim()}>Continue</button>
+        <button type="submit" className="btn primary" disabled={!ready}>Continue</button>
         <button type="button" className="btn" onClick={onCancel}>{cancelLabel}</button>
       </div>
     </form>
@@ -133,11 +136,13 @@ function NeedCard({ title, label, placeholder, hint, start, onNext, onCancel, ca
  * The portal's service step. With emergency booking on: a regular or an emergency booking first. Regular: tick one or
  * more services (a click anywhere on the card ticks it), then Continue; or "Others", with the service they want.
  */
-function ServiceStep({ form, type, onType, serviceIds, reason, onPick, error }) {
+function ServiceStep({ form, type, onType, serviceIds, reason, care, anyone, onPick, error }) {
   const { services, currency } = form;
   const regular = services.filter((s) => s.kind === 'regular');
   const emergency = services.find((s) => s.kind === 'emergency');
   const other = services.find((s) => s.kind === 'other');
+  // Asked only for "any available": a practitioner already chosen on the calendar sees the patient.
+  const kindsOf = (s) => (anyone ? s.care : []);
   const wasOther = other && serviceIds[0] === other.id;
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('');
@@ -173,7 +178,7 @@ function ServiceStep({ form, type, onType, serviceIds, reason, onPick, error }) 
         <NeedCard
           title={`${emergency.name} · ${emergency.durationMin} min`} label="What’s the emergency?" placeholder="e.g. severe toothache since last night, swelling"
           hint={[form.emergencyTimes && `Emergency times: ${form.emergencyTimes}.`, emergency.price != null && `${formatMoney(emergency.price, currency)}.`].filter(Boolean).join(' ')}
-          start={serviceIds[0] === emergency.id ? reason : ''} onNext={(need) => onPick([emergency.id], need)} onCancel={() => onType('regular')} cancelLabel="Choose a regular booking"
+          start={serviceIds[0] === emergency.id ? reason : ''} kinds={kindsOf(emergency)} startCare={care} onNext={(need, kind) => onPick([emergency.id], need, kind)} onCancel={() => onType('regular')} cancelLabel="Choose a regular booking"
         />
       </>
     );
@@ -236,7 +241,7 @@ function ServiceStep({ form, type, onType, serviceIds, reason, onPick, error }) 
             <NeedCard
               title="Others" label="Which service do they need?" placeholder="e.g. braces consultation"
               hint={`Books a ${other.durationMin} min visit for it${other.price != null ? ` (${formatMoney(other.price, currency)})` : ''}.`}
-              start={wasOther ? reason : ''} onNext={(need) => onPick([other.id], need)} onCancel={() => setWriting(false)} cancelLabel="Cancel"
+              start={wasOther ? reason : ''} kinds={kindsOf(other)} startCare={care} onNext={(need, kind) => onPick([other.id], need, kind)} onCancel={() => setWriting(false)} cancelLabel="Cancel"
             />
           ) : (
             <ChoiceCard onClick={() => { setPicked([]); setWriting(true); }}>
@@ -430,6 +435,7 @@ function BookFlow({ form, params }) {
   // One service, or several in one visit; the server takes them as "id,id".
   const [serviceIds, setServiceIds] = useState(() => (original ? original.serviceIds : form.services.some((s) => s.id === params.get('service')) ? [params.get('service')] : []));
   const serviceId = serviceIds.join(',');
+  const [care, setCare] = useState(original?.care ?? ''); // the kind of care an emergency or "Others" visit needs
   const [practitionerId, setPractitionerId] = useState(params.get('practitioner') ?? original?.practitionerId ?? 'any');
   // Dropped on the calendar (FD-08), or a free time clicked there: the practitioner is chosen already, and the time.
   const fromCalendar = useRef(Boolean(params.get('practitioner')));
@@ -477,7 +483,7 @@ function BookFlow({ form, params }) {
     return () => { if (holdId.current) { letGo(holdId.current); rememberHeld(null); } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const pickKey = [serviceId, practitionerId, date, time].join('|');
+  const pickKey = [serviceId, care, practitionerId, date, time].join('|');
   const held = hold?.key === pickKey ? hold : null;
 
   // ---- the step: in the browser's history, but never past what is still missing
@@ -509,7 +515,7 @@ function BookFlow({ form, params }) {
 
   // ---- free times
   const skip = original ? `&skip=${original.id}` : '';
-  const mine = hold ? `&hold=${hold.id}` : '';
+  const mine = `${hold ? `&hold=${hold.id}` : ''}${care ? `&care=${encodeURIComponent(care)}` : ''}`;
   const who = usePicked(serviceId && step === 'practitioner' ? `/desk/practitioners?serviceId=${serviceId}${skip}${mine}` : null);
   const days = usePicked(serviceId && !walkIn && step === 'time' ? `/desk/days?serviceId=${serviceId}&practitionerId=${practitionerId}&from=${from}${skip}${mine}` : null, true);
   const times = usePicked(serviceId && !walkIn && step === 'time' && date ? `/desk/times?${new URLSearchParams({ serviceId, practitionerId, date })}${skip}${mine}` : null);
@@ -538,8 +544,9 @@ function BookFlow({ form, params }) {
 
   // ---- picking
   const pickPatient = (p) => { setPatient(p); clear('patientId'); setWaitMsg(null); if (held) go('details'); else next('patient'); };
-  const pickService = (ids, need) => {
+  const pickService = (ids, need, kind = '') => {
     setServiceIds(ids);
+    setCare(kind);
     clear('serviceId');
     setWaitMsg(null);
     if (need) setReason(need);
@@ -548,7 +555,7 @@ function BookFlow({ form, params }) {
     if (practitionerId !== 'any' && !keeps) { setPractitionerId('any'); fromCalendar.current = false; }
     next('service', keeps ? practitionerId : 'any', ids);
   };
-  const pickPractitioner = (id) => { setPractitionerId(id); clear('practitionerId'); setWaitMsg(null); fromCalendar.current = false; go(steps[steps.indexOf('practitioner') + 1]); };
+  const pickPractitioner = (id) => { setPractitionerId(id); clear('practitionerId'); setWaitMsg(null); fromCalendar.current = false; if (id === 'any' && special && !care && service.care?.length) goService(); else go(steps[steps.indexOf('practitioner') + 1]); };
   const switchMode = (m) => {
     if (m === 'walk_in' && hold) { letGo(hold.id); keepHold(null); }
     setEnded(null);
@@ -559,7 +566,7 @@ function BookFlow({ form, params }) {
     setBusy(true);
     setFailure(null);
     try {
-      const { hold: h } = await api('/desk/hold', { method: 'POST', body: { serviceId, practitionerId, date, time, rescheduleOf: original?.id, replaceHoldId: hold?.id } });
+      const { hold: h } = await api('/desk/hold', { method: 'POST', body: { serviceId, care, practitionerId, date, time, rescheduleOf: original?.id, replaceHoldId: hold?.id } });
       keepHold({ ...h, key: pickKey, until: Date.now() + h.secondsLeft * 1000 });
       setEnded(null);
       setDropNote(null);
@@ -606,7 +613,7 @@ function BookFlow({ form, params }) {
       const r = await api('/appointments', {
         method: 'POST',
         body: {
-          patientId: patient.id, serviceId, practitionerId, mode: walkIn ? 'walk_in' : 'scheduled', date, time, holdId: held?.id ?? null,
+          patientId: patient.id, serviceId, care, practitionerId, mode: walkIn ? 'walk_in' : 'scheduled', date, time, holdId: held?.id ?? null,
           ...(original ? { rescheduleOf: original.id, rescheduleReason: moveReason } : { reason, allergies, conditions }), note, notify,
           repeat: n > 1 ? { everyWeeks: Number(everyWeeks), count: n } : null, depositAmount: askDeposit && canAskDeposit ? deposit : null,
         },
@@ -731,7 +738,7 @@ function BookFlow({ form, params }) {
         <PatientStep patient={patient} onPick={pickPatient} error={errors.patientId} registerTo={user.permissions?.['patients.edit'] ? to(`patients/new?then=book&with=${encodeURIComponent(keep())}`) : null} />
       )}
       {step === 'service' && (
-        <ServiceStep key={type} form={form} type={type} onType={(t) => go('service', { type: t })} serviceIds={serviceIds} reason={reason} onPick={pickService} error={errors.serviceId} />
+        <ServiceStep key={type} form={form} type={type} onType={(t) => go('service', { type: t })} serviceIds={serviceIds} reason={reason} care={care} anyone={practitionerId === 'any'} onPick={pickService} error={errors.serviceId} />
       )}
       {step === 'practitioner' && <PractitionerStep who={who} practitionerId={practitionerId} onPick={pickPractitioner} error={errors.practitionerId} walkIn={walkIn} />}
 

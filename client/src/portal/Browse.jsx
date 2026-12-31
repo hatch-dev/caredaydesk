@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import Icon from '../components/Icon.jsx';
 import { ErrorBox } from '../components/ui.jsx';
 import { UrgentFlow } from './Urgent.jsx';
-import { ChoiceCard, dateLabel, FieldErr, holdTokenOf, lastClinicSlug, MobileField, money, portal, PortalPage, PractitionerMark, rememberClinic, rememberCountry, rememberHold, Skeleton, SpecialtyTabs, StepHead, Summary, usePatient, usePortal } from './kit.jsx';
+import { CareField, ChoiceCard, dateLabel, FieldErr, holdTokenOf, lastClinicSlug, MobileField, money, portal, PortalPage, PractitionerMark, rememberClinic, rememberCountry, rememberHold, Skeleton, SpecialtyTabs, StepHead, Summary, usePatient, usePortal } from './kit.jsx';
 
 const tel = (phone) => `tel:${String(phone ?? '').replace(/[^+0-9]/g, '')}`;
 /**
@@ -61,6 +61,7 @@ export function ChooseService() {
   const [tab, setTab] = useState('');
   const [picked, setPicked] = useState([]);
   const [need, setNeed] = useState(null);
+  const [care, setCare] = useState('');
   const navigate = useNavigate();
   if (error && ['NOT_PUBLISHED', 'CLINIC_NOT_FOUND'].includes(error.code)) return <ClosedForBooking error={error} slug={slug} />;
   const clinic = data?.clinic;
@@ -84,6 +85,7 @@ export function ChooseService() {
   const toggle = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   const chosen = picked.map((id) => regular.find((s) => s.id === id)).filter(Boolean);
   const minutes = chosen.reduce((n, s) => n + s.durationMin, 0);
+  const needReady = !!need?.trim() && (!other?.care.length || other.care.some((k) => k.key === care));
   const choose = (t) => setParams(t ? { type: t } : {});
   return (
     <PortalPage
@@ -186,15 +188,16 @@ export function ChooseService() {
                   {other.price != null && <span className="pt-price">{money(other.price, clinic.currency)}</span>}
                 </ChoiceCard>
               ) : (
-                <form className="pt-card" onSubmit={(e) => { e.preventDefault(); if (need.trim()) navigate(`/book/${slug}/${other.id}/time?with=any&need=${encodeURIComponent(need.trim())}`); }}>
+                <form className="pt-card" onSubmit={(e) => { e.preventDefault(); if (needReady) navigate(`/book/${slug}/${other.id}/time?with=any${other.care.length ? `&care=${encodeURIComponent(care)}` : ''}&need=${encodeURIComponent(need.trim())}`); }}>
                   <b>Others</b>
                   <div className="field mt-8">
                     <label htmlFor="other-need">Which service do you need?</label>
                     <input id="other-need" className="input" maxLength={300} autoFocus placeholder="e.g. braces consultation" value={need} onChange={(e) => setNeed(e.target.value)} />
                     <span className="hint">The clinic books a {other.durationMin} min visit for it{other.price != null ? ` (${money(other.price, clinic.currency)})` : ''}.</span>
                   </div>
+                  <CareField options={other.care} value={care} onChange={setCare} />
                   <div className="row mt-12">
-                    <button type="submit" className="btn primary" disabled={!need.trim()}>Continue</button>
+                    <button type="submit" className="btn primary" disabled={!needReady}>Continue</button>
                     <button type="button" className="btn" onClick={() => setNeed(null)}>Cancel</button>
                   </div>
                 </form>
@@ -222,16 +225,21 @@ export function ChooseService() {
   );
 }
 
+/** What an emergency or "Others" booking carries from step to step: the kind of care and the patient's words. */
+const carried = (params) => new URLSearchParams(['care', 'need'].filter((k) => params.get(k)).map((k) => [k, params.get(k)])).toString();
+
 /** Step 3 (P03): any available, or a chosen practitioner. */
 export function ChoosePractitioner() {
   const { slug, serviceId } = useParams();
+  const [params] = useSearchParams();
+  const keep = carried(params); // an "Others" visit: what it is for
   const clinicData = useClinic(slug);
-  const { data, error, reload } = usePortal(`/c/${slug}/services/${serviceId}/practitioners`);
+  const { data, error, reload } = usePortal(`/c/${slug}/services/${serviceId}/practitioners?${keep}`);
   const navigate = useNavigate();
   const clinic = clinicData.data?.clinic;
   const err = error ?? clinicData.error;
   if (err && ['NOT_PUBLISHED', 'CLINIC_NOT_FOUND'].includes(err.code)) return <ClosedForBooking error={err} slug={slug} />;
-  const pick = (id) => navigate(`/book/${slug}/${serviceId}/time?with=${id}`);
+  const pick = (id) => navigate(`/book/${slug}/${serviceId}/time?with=${id}${keep && `&${keep}`}`);
   return (
     <PortalPage
       title="Choose practitioner"
@@ -303,14 +311,16 @@ export function PickTime() {
   const holdId = params.get('hold');
   const reschedule = params.get('reschedule');
   const need = params.get('need');
+  const care = params.get('care') ?? '';
+  const careQuery = care ? `&care=${encodeURIComponent(care)}` : '';
   const { me } = usePatient();
   const navigate = useNavigate();
   const clinicData = useClinic(slug);
-  const who = usePortal(`/c/${slug}/services/${serviceId}/practitioners`);
+  const who = usePortal(`/c/${slug}/services/${serviceId}/practitioners?${careQuery.slice(1)}`);
   const mine = usePortal(reschedule ? '/bookings' : null);
   const moving = mine.data?.upcoming?.find((b) => b.id === reschedule);
   const [from, setFrom] = useState('');
-  const extra = `${holdId ? `&hold=${holdId}` : ''}${reschedule ? `&reschedule=${reschedule}` : ''}`;
+  const extra = `${holdId ? `&hold=${holdId}` : ''}${reschedule ? `&reschedule=${reschedule}` : ''}${careQuery}`;
   const days = usePortal(`/c/${slug}/services/${serviceId}/days?practitioner=${withId}&from=${from}${extra}`, { hold: holdId });
   const [date, setDate] = useState(null);
   const [time, setTime] = useState(null);
@@ -341,7 +351,7 @@ export function PickTime() {
     setBusy(true);
     setHoldError(null);
     try {
-      const body = { serviceId, practitionerId: withId, date, time, replaceHoldId: holdId || undefined, holdToken: holdTokenOf(holdId) || undefined, rescheduleOf: reschedule || undefined, reason: need || undefined };
+      const body = { serviceId, practitionerId: withId, date, time, replaceHoldId: holdId || undefined, holdToken: holdTokenOf(holdId) || undefined, rescheduleOf: reschedule || undefined, reason: need || undefined, care: care || undefined };
       const r = await portal(`/c/${slug}/holds`, { method: 'POST', body });
       rememberHold(r.hold.id, r.holdToken);
       // The phone's back button returns here with the held time: it stays free for them, and a new choice replaces it.
@@ -383,7 +393,7 @@ export function PickTime() {
             reschedule && moving && { label: 'Current time', value: moving.when },
             { label: 'Clinic', value: [clinic.name, clinic.area].filter(Boolean).join(', ') },
             { label: 'Service', value: `${service.name} · ${service.durationMin} min`, to: reschedule ? null : `/book/${slug}` },
-            { label: 'Practitioner', value: reschedule ? moving?.practitioner ?? practitioner?.name ?? 'Any available' : practitioner?.name ?? 'Any available', to: emergency || reschedule ? null : `/book/${slug}/${serviceId}` },
+            { label: 'Practitioner', value: reschedule ? moving?.practitioner ?? practitioner?.name ?? 'Any available' : practitioner?.name ?? ['Any available', service.care].filter(Boolean).join(' · '), to: emergency || reschedule ? null : `/book/${slug}/${serviceId}?${carried(params)}` },
             time && { label: reschedule ? 'New time' : 'Time', value: `${dateLabel(date)}, ${time}` },
           ]}
         />

@@ -11,7 +11,7 @@ import { clock, dateLabel, FieldErr, HoldTimer, instantLabel, MobileField, money
 
 const initialsOf = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
-const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceIds}/time?with=${h.practitionerId ?? 'any'}${extra}`;
+const timePath = (h, extra = '') => `/book/${h.clinic.slug}/${h.serviceIds}/time?with=${h.practitionerId ?? 'any'}${h.care ? `&care=${encodeURIComponent(h.care)}` : ''}${extra}`;
 
 /** /book/hold/:id: whichever step the held time is at. */
 export function HoldPage() {
@@ -51,7 +51,7 @@ function HoldSummary({ hold, locked = false }) {
       rows={[
         { label: 'Clinic', value: [hold.clinic.name, hold.clinic.area].filter(Boolean).join(', ') },
         { label: 'Service', value: `${hold.service} · ${hold.durationMin} min`, onChange: locked ? undefined : release(`/book/${hold.clinic.slug}`) },
-        { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: locked ? undefined : release(`/book/${hold.clinic.slug}/${hold.serviceIds}`) },
+        { label: 'Practitioner', value: hold.practitioner ?? 'Any available', onChange: locked ? undefined : release(`/book/${hold.clinic.slug}/${hold.serviceIds}${hold.care ? `?care=${encodeURIComponent(hold.care)}` : ''}`) },
         { label: 'Time', value: hold.when, to: locked ? undefined : timePath(hold, `&hold=${hold.id}`) },
         ...(hold.patient ? [{ label: 'Patient', value: hold.patient }] : []),
       ]}

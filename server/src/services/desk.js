@@ -14,7 +14,7 @@ import { uploadUrl } from '../config.js';
 import { specialtyInfo } from '../catalog.js';
 import { policyText } from './bookingRules.js';
 import { emergencyTimesText } from './specialBookings.js';
-import { assignPractitioner, clinicNow, combineServices, clinicalRecordsOn, depositFor, freeRoom, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
+import { assignPractitioner, careChoices, clinicNow, combineServices, clinicalRecordsOn, depositFor, freeRoom, leaveOn, loadBookingData, nextFree, offering, requireCare, rulesOf, sessionsOn, termsNow, termsOf, timesOn } from './availability.js';
 import { initials, titleOf, whenLabel } from './portal.js';
 import { formsDueFor } from './clinicForms.js';
 import { messageSettings, queueMessage, sendForAppointment, sendIntakeRequest } from './messages.js';
@@ -69,7 +69,7 @@ async function deskServices(clinic) {
  * The service booked: one id, or several in one visit ("id,id", up to 5, as in the portal: see combineServices).
  * A booking moved with several services (`extraIds`) keeps all of them, even one no longer offered.
  */
-async function deskService(clinic, id, extraIds = []) {
+async function deskService(clinic, id, extraIds = [], care = null) {
   const ids = String(id ?? '').split(',').filter(Boolean);
   if (!ids.length || !ids.every(isUuid)) throw validationError({ serviceId: 'Choose a service' });
   if (ids.length > 5 || new Set(ids).size !== ids.length) throw validationError({ serviceId: 'Choose up to 5 different services' });
@@ -82,12 +82,15 @@ async function deskService(clinic, id, extraIds = []) {
     const kept = (await query('SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2', [more, clinic.id])).rows;
     list.push(...more.map((x) => kept.find((r) => r.id === x)).filter(Boolean));
   }
+  if (care && list.length === 1 && (list[0].kind ?? 'regular') !== 'regular') return { ...list[0], care: String(care) };
   return list.length === 1 ? list[0] : combineServices(list);
 }
+/** Whoever the desk names sees the patient; the kind of care only limits "any available". */
+const namedFor = (service, p) => (p ? { ...service, care: null } : service);
 /** A practitioner who offers the service ('any' / empty: null). */
 function deskPractitioner(data, service, id) {
   if (!id || id === 'any') return null;
-  const p = offering(data, service).find((x) => x.id === id);
+  const p = offering(data, { ...service, care: null }).find((x) => x.id === id);
   if (!p) throw validationError({ practitionerId: 'Choose a practitioner who offers this service' });
   return p;
 }
@@ -138,7 +141,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     original = {
       id: a.id, ref: a.ref, serviceId: a.service_id, serviceIds: [a.service_id, ...(a.extra_service_ids ?? [])], service: a.service_label ?? s?.name ?? '', practitionerId: a.practitioner_id, date: w.date, time: w.time, when: w.label,
       durationMin: Math.round((new Date(a.ends_at) - new Date(a.starts_at)) / 60_000),
-      note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: termsOf(clinic, a).freeCancellationHours,
+      care: a.care_specialty ?? '', note: a.desk_note ?? '', insideCutoff: insideCutoff(clinic, a), mayMoveLate: mayMoveLate(user), freeCancellationHours: termsOf(clinic, a).freeCancellationHours,
       series: a.series_of ? `${a.series_no} of ${a.series_of}` : null,
     };
   }
@@ -146,7 +149,7 @@ export async function bookForm(clinic, user, { patientId, rescheduleOf } = {}) {
     today,
     patient,
     original,
-    services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'regular', specialty: s.specialty ? specialtyInfo(s.specialty).label : 'Other', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), deposit: depositFor(rules, s), practitioners: offering(data, s).length })),
+    services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'regular', specialty: s.specialty ? specialtyInfo(s.specialty).label : 'Other', durationMin: s.duration_min, bufferMin: s.buffer_min, price: money(s.price), deposit: depositFor(rules, s), practitioners: offering(data, s).length, care: careChoices(data, s) })),
     emergencyTimes: emergencyTimesText(clinic),
     timezone: clinic.timezone || 'UTC',
     rules: { holdMinutes: rules.checkoutHoldMinutes, policy: policyText(rules) },
@@ -221,7 +224,7 @@ export const roomNames = (data, ids) => (ids ?? []).map((id) => data.rooms.get(i
 /** The service of a desk booking; moving a booking (skip) takes all of its services. */
 async function bookedService(clinic, q) {
   const moving = isUuid(q.skip) ? (await query('SELECT extra_service_ids FROM appointments WHERE id = $1 AND clinic_id = $2', [q.skip, clinic.id])).rows[0] : null;
-  return deskService(clinic, q.serviceId, moving?.extra_service_ids ?? []);
+  return deskService(clinic, q.serviceId, moving?.extra_service_ids ?? [], q.care);
 }
 const partOf = (time) => (mins(time) < 12 * 60 ? 'Morning' : mins(time) < 17 * 60 ? 'Afternoon' : 'Evening');
 const DESK_AHEAD = 30; // days searched for a practitioner's next free time
@@ -241,8 +244,8 @@ export async function deskPractitioners(clinic, user, q) {
   const any = nextFree(data, service, today, DESK_AHEAD, opts);
   return {
     any: any ? whenLabel(clinic, any) : null,
-    practitioners: offering(data, service).map((p) => {
-      const next = nextFree(data, service, today, DESK_AHEAD, { ...opts, practitionerId: p.id });
+    practitioners: offering(data, { ...service, care: null }).map((p) => {
+      const next = nextFree(data, namedFor(service, p), today, DESK_AHEAD, { ...opts, practitionerId: p.id });
       const name = practitionerName(p);
       return {
         id: p.id, name, initials: initials(name), photoUrl: p.photo_path ? uploadUrl(p.photo_path) : null, title: titleOf(p),
@@ -266,7 +269,7 @@ export async function deskDays(clinic, user, q) {
   const days = [];
   for (let i = 0; i < 14; i++) {
     const date = addDays(start, i);
-    const r = timesOn(data, service, date, { practitionerId: p?.id, skip, notice: 0 });
+    const r = timesOn(data, namedFor(service, p), date, { practitionerId: p?.id, skip, notice: 0 });
     const free = r.times.filter((t) => t.free).length;
     days.push({ date, status: r.closed === 'holiday' ? 'holiday' : r.closed ? 'closed' : free ? 'open' : 'full', free, holiday: r.holiday });
   }
@@ -285,7 +288,7 @@ export async function deskTimes(clinic, user, q) {
   const p = deskPractitioner(data, service, q.practitionerId);
   const skip = await ownSkips(clinic, user, q);
   const today = clinicNow(clinic);
-  const r = timesOn(data, service, date, { practitionerId: p?.id, skip, notice: 0 });
+  const r = timesOn(data, namedFor(service, p), date, { practitionerId: p?.id, skip, notice: 0 });
   const times = r.times
     .filter((t) => date > today.date || (date === today.date && mins(t.time) >= today.minutes))
     .map((t) => {
@@ -297,7 +300,7 @@ export async function deskTimes(clinic, user, q) {
   let series = null;
   if (count > 1 && TIME.test(String(q.time ?? ''))) {
     const first = times.find((t) => t.time === q.time && t.free);
-    if (first) series = planSeries(data, service, first.practitionerId, { date, time: q.time }, everyDays, count, skip).map((v) => ({ ...v, label: seriesLabel(v) }));
+    if (first) series = planSeries(data, namedFor(service, p), first.practitionerId, { date, time: q.time }, everyDays, count, skip).map((v) => ({ ...v, label: seriesLabel(v) }));
   }
   return { date, closed: r.closed, holiday: r.holiday, times, series };
 }
@@ -329,7 +332,7 @@ export async function holdTime({ clinic, user }, body) {
   const limit = await limitOf(user, manageScope(user));
   const q = body ?? {};
   const original = q.rescheduleOf ? await movable(clinic, user, limit, q.rescheduleOf) : null;
-  const service = await deskService(clinic, original ? original.service_id : q.serviceId, original?.extra_service_ids ?? []);
+  const service = await deskService(clinic, original ? original.service_id : q.serviceId, original?.extra_service_ids ?? [], original ? original.care_specialty : q.care);
   checkFuture(clinic, q.date, q.time);
   const minutes = rulesOf(clinic).checkoutHoldMinutes;
   const { row, data } = await tx(async (t) => {
@@ -339,7 +342,8 @@ export async function holdTime({ clinic, user }, body) {
     const loaded = await loadDesk(clinic, q.date, q.date, t);
     loaded.practitioners = loaded.practitioners.filter((p) => mayTouch(limit, p.id));
     const p = deskPractitioner(loaded, service, q.practitionerId);
-    const entry = timesOn(loaded, service, q.date, { practitionerId: p?.id, skip: original ? [original.id] : [], notice: 0 }).times.find((x) => x.time === q.time);
+    if (!p && !original) requireCare(loaded, service);
+    const entry = timesOn(loaded, namedFor(service, p), q.date, { practitionerId: p?.id, skip: original ? [original.id] : [], notice: 0 }).times.find((x) => x.time === q.time);
     if (!entry?.free) throw new HttpError(409, 'TAKEN', 'Someone else just took that time. Choose another.');
     const who = p?.id ?? assignPractitioner(loaded, q.date, entry);
     const starts = zonedInstant(q.date, q.time, loaded.tz);
@@ -391,6 +395,7 @@ async function addAlerts(t, clinic, patient, intake) {
 const bookSchema = z.object({
   patientId: z.string({ error: 'Choose the patient' }).refine(isUuid, 'Choose the patient'),
   serviceId: z.string({ error: 'Choose a service' }).min(1, 'Choose a service'),
+  care: z.string().max(60).default(''), // the kind of care an emergency or "Others" visit needs
   practitionerId: z.string().default('any'),
   mode: z.enum(['scheduled', 'walk_in']).default('scheduled'),
   date: z.string().default(''),
@@ -472,7 +477,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     v.mode = 'scheduled';
     v.repeat = null;
   }
-  const service = await deskService(clinic, original ? original.service_id : v.serviceId, original?.extra_service_ids ?? []);
+  const service = await deskService(clinic, original ? original.service_id : v.serviceId, original?.extra_service_ids ?? [], original ? original.care_specialty : v.care);
   if (!original && !v.reason && service.kind && service.kind !== 'regular') {
     throw validationError({ reason: service.kind === 'emergency' ? 'Write what the emergency is' : 'Write the service they need' });
   }
@@ -503,6 +508,7 @@ export async function bookAppointment({ clinic, user, ip }, body) {
     const data = await loadDesk(clinic, v.date, addDays(v.date, everyDays * (count - 1) + 14), t);
     data.practitioners = data.practitioners.filter((p) => mayTouch(limit, p.id));
     const p = deskPractitioner(data, service, v.practitionerId);
+    if (!p && !original) requireCare(data, service);
     const skip = original ? [original.id] : [];
     let visits;
     if (v.mode === 'walk_in') {
@@ -513,12 +519,12 @@ export async function bookAppointment({ clinic, user, ip }, body) {
         visits[0].resources = freeRoom(data, today.date, from, from + (service.duration_min + service.buffer_min) * 60_000) ?? [];
       }
     } else {
-      const entry = timesOn(data, service, v.date, { practitionerId: p?.id, skip, notice: 0 }).times.find((x) => x.time === v.time);
+      const entry = timesOn(data, namedFor(service, p), v.date, { practitionerId: p?.id, skip, notice: 0 }).times.find((x) => x.time === v.time);
       if (!entry?.free) throw new HttpError(409, 'TAKEN', 'That time isn’t free any more. Choose another.');
       // "Any available" keeps the practitioner shown with the held time.
       const kept = held && entry.who.includes(held.practitioner_id) && held.starts_at.getTime() === zonedInstant(v.date, v.time, data.tz).getTime() ? held.practitioner_id : null;
       const who = p?.id ?? kept ?? assignPractitioner(data, v.date, entry);
-      const plan = count > 1 ? planSeries(data, service, who, { date: v.date, time: v.time }, everyDays, count, skip) : [{ no: 1, date: v.date, time: v.time, resources: entry.resources[who] ?? [] }];
+      const plan = count > 1 ? planSeries(data, namedFor(service, p), who, { date: v.date, time: v.time }, everyDays, count, skip) : [{ no: 1, date: v.date, time: v.time, resources: entry.resources[who] ?? [] }];
       visits = plan.filter((x) => !x.failed).map((x) => ({ ...x, practitionerId: who, start: zonedInstant(x.date, x.time, data.tz) }));
     }
     const seriesId = visits.length > 1 ? crypto.randomUUID() : original?.series_id ?? null;
@@ -532,8 +538,8 @@ export async function bookAppointment({ clinic, user, ip }, body) {
       out.push((await t.query(
         `INSERT INTO appointments (clinic_id, account_id, patient_id, service_id, practitioner_id, chose_practitioner, starts_at, ends_at, busy_until,
                                    resource_ids, status, confirmed_at, arrived_at, price, deposit, source, booked_by, desk_note, series_id, series_no, series_of,
-                                   rescheduled_from, reschedules, extra_service_ids, service_label, reason, terms, overlap_ok, urgent, intake)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING *`,
+                                   rescheduled_from, reschedules, extra_service_ids, service_label, reason, terms, overlap_ok, urgent, intake, care_specialty)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30) RETURNING *`,
         [
           clinic.id, account, patient.id, service.id, x.practitionerId, original ? original.chose_practitioner : !!p, x.start, ends, busy,
           x.resources, walk ? 'arrived' : 'confirmed', walk ? new Date() : null, service.price, original ? original.deposit : 0,
@@ -543,6 +549,8 @@ export async function bookAppointment({ clinic, user, ip }, body) {
           // A booking keeps the cancellation rules it was made under, also when it is moved.
           JSON.stringify(original?.terms ?? termsNow(clinic)), overlap, original?.urgent ?? service.kind === 'emergency',
           original?.intake || intake ? JSON.stringify(original?.intake ?? intake) : null,
+          // Given to someone of another kind on purpose: no longer kept.
+          service.care && data.practitioners.find((y) => y.id === x.practitionerId)?.specialties?.includes(service.care) ? service.care : null,
         ],
       )).rows[0]);
     }

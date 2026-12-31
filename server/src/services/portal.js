@@ -5,7 +5,7 @@ import { query } from '../db.js';
 import { SPECIALTIES, isCustomSpecialty, specialtyInfo } from '../catalog.js';
 import { HttpError } from '../lib/http.js';
 import { addDays, dayKeyOf, localParts, mins } from '../lib/zonedTime.js';
-import { clinicNow, combineServices, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
+import { careChoices, clinicNow, combineServices, depositFor, leaveOn, loadBookingData, nextFree, offering, rulesOf, sessionsOn, timesOn } from './availability.js';
 import { policyText } from './bookingRules.js';
 import { emergencyTimesText } from './specialBookings.js';
 import { OFFERED } from '../lib/offered.js';
@@ -157,14 +157,15 @@ export async function clinicServices(c) {
   // The emergency visit comes with the clinic's emergency times; without any it can't be booked.
   return services.map((s) => {
     const json = serviceJson(s, offering(data, s).length, rules);
+    if (s.kind !== 'regular') json.care = careChoices(data, s);
     if (s.kind !== 'emergency') return json;
     const times = emergencyTimesText(c);
     return { ...json, times, online: json.online && !!times };
   });
 }
 
-/** One service, or several in one visit ("id,id"): see combineServices. */
-export async function serviceFor(c, id) {
+/** One service, or several in one visit ("id,id"): see combineServices. `care`: the kind of care an emergency or "Others" visit needs. */
+export async function serviceFor(c, id, care = null) {
   const ids = String(id ?? '').split(',');
   const ok = ids.length <= 5 && new Set(ids).size === ids.length && ids.every((x) => /^[0-9a-f-]{36}$/i.test(x));
   const rows = ok ? (await query(`SELECT * FROM clinic_services WHERE id = ANY($1) AND clinic_id = $2 AND is_active AND ${OFFERED()}`, [ids, c.id])).rows : [];
@@ -173,6 +174,7 @@ export async function serviceFor(c, id) {
   const off = list.find((s) => !s.online_booking);
   if (off) throw new HttpError(409, 'NOT_ONLINE', `${off.name} is booked by the clinic. Call ${c.phone} to book.`);
   if (list.length > 1 && list.some((s) => s.kind !== 'regular')) throw new HttpError(422, 'NOT_COMBINED', 'Book an emergency or “Others” visit on its own.');
+  if (care && list[0].kind !== 'regular') return { ...list[0], care: String(care) };
   return combineServices(list);
 }
 
@@ -184,7 +186,7 @@ export async function servicePractitioners(c, service) {
   const who = offering(data, service);
   const any = nextFree(data, service, today, ahead);
   return {
-    service: serviceJson(service, who.length, rulesOf(c)),
+    service: { ...serviceJson(service, who.length, rulesOf(c)), care: service.care ? specialtyInfo(service.care).label : null },
     any: any ? whenLabel(c, any) : null,
     aheadDays: ahead,
     practitioners: who.map((p) => {

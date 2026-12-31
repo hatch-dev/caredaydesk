@@ -534,6 +534,23 @@ export function ChoiceCard({ onClick, disabled, children, selected, label, press
   );
 }
 
+/**
+ * The kind of care an emergency or "Others" visit needs, so it goes to the right kind of practitioner. Nothing to ask
+ * (one kind only): not shown.
+ */
+export function CareField({ options, value, onChange, error, label = 'What kind of care do you need?' }) {
+  if (!options?.length) return null;
+  return (
+    <fieldset id="care" className="field plain-fieldset">
+      <legend className="field-legend">{label} <span className="req" aria-hidden="true">*</span></legend>
+      <div className="chips pt-problems pt-care">
+        {options.map((k) => <label key={k.key} className={`chip ${value === k.key ? 'on' : ''}`}><input type="radio" name="care" checked={value === k.key} onChange={() => onChange(k.key)} />{k.label}</label>)}
+      </div>
+      <FieldErr msg={error} />
+    </fieldset>
+  );
+}
+
 export function FieldErr({ msg, id }) {
   return msg ? <span className="error" id={id}>{msg}</span> : null;
 }
