@@ -28,7 +28,8 @@
 .vd-stars input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .vd-stars label:has(input:focus-visible) { outline: 2px solid var(--pt-teal, var(--primary)); border-radius: 8px; }
 .vd-stars b { margin-left: 8px; }
-.pt-records-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.pt-records-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.pt-records-head .pt-card-h.pt-section-h { margin: 0; }
 .pt-letter { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .pm-split { grid-template-columns: minmax(0, 1fr); } }
 .ph-ask { margin: 12px 0 0; }

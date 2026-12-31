@@ -277,8 +277,8 @@ function Hours({ data, onLeave, onOutside }) {
             <div className="staff-card-head">
               <h2 id="leave-title">Leave and date changes</h2>
               <div className="head-actions">
-                {asks && <Link className="btn sm primary" to={to('my-hr?tab=leave')}>Ask for leave</Link>}
                 <button type="button" className="btn sm" onClick={() => setDialog({})}><Icon name="plus" size={14} /> {asks ? 'Change hours on a date' : 'Add leave or change a date'}</button>
+                {asks && <Link className="btn sm primary" to={to('my-hr?tab=leave')}>Ask for leave</Link>}
               </div>
             </div>
             {data.leave.length ? (

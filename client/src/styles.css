@@ -1693,6 +1693,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 .staff-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .staff-card-head + .staff-card-sub { margin-top: 4px; }
 .staff-card-head + .staff-facts, .staff-card-head + p { margin-top: 12px; }
+.staff-card-head + .table-wrap { margin-top: 14px; }
 .role-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 18px 0 0; padding: 0; border: 0; }
 .role-choices legend { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .role-choices .req { color: var(--danger); margin-left: 2px; }
@@ -1781,7 +1782,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-siz
 @media (max-width: 480px) { .leave-kinds { grid-template-columns: 1fr; } }
 .field-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
 .leave-session + .leave-session { margin-top: 8px; }
-.leave-table td { vertical-align: top; }
+.leave-table td { vertical-align: middle; }
 
 /* Visually hidden labels in a scrolling table stay inside it (else they widen the page on phones). */
 .table-wrap { position: relative; }
@@ -2684,7 +2685,7 @@ html.pt-root::-webkit-scrollbar { display: none; }
 .pt-booking.has-offer { border-color: rgba(21, 128, 61, 0.35); }
 .pt-booking.has-offer::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #4ade80, #15803d); }
 .pt-offer { display: block; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #e6f6eb; color: #14532d; }
-.pt-section-h { margin-bottom: 12px; }
+.pt-card-h.pt-section-h { margin-bottom: 12px; }
 .pt-empty-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 18px; text-align: center; }
 .pt-empty-card p { margin: 0; }
 .pt-ic.lg { width: 48px; height: 48px; border-radius: 14px; }
@@ -5818,6 +5819,7 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
   .week.compact .week-session:not(:nth-last-child(1 of .week-session)) { max-width: 100%; margin-right: 38px; }
   .staff-card-head { flex-wrap: wrap; }
   .staff-card-head .head-actions { width: 100%; }
+  .staff-card-head .head-actions .btn { flex: 1 1 auto; justify-content: center; }
   .hours-layout > *, .staff-form-page > * { min-width: 0; }
   .staff-bar .btn { flex: 1 0 auto; }
   .staff-bar > p { flex-basis: 100%; }
