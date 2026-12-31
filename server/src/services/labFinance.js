@@ -13,6 +13,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError, validationError } from '../lib/http.js';
 import { can, deny, isDay, isUuid, missing, nextNo, numberOf, perm, r2, requireModule, textOf } from '../lib/records.js';
 import { addDays } from '../lib/zonedTime.js';
+import { EXPENSE_STATUS, addLabExpense, dropLabExpense } from './expenses.js';
 import { letterhead } from './letters.js';
 import { clinicToday } from './staff.js';
 import { invoicingOf } from './taxInvoices.js';
@@ -133,12 +134,13 @@ async function chargedTests(clinic) {
 const mayPay = (user) => can(user, 'lab.finance') && perm(user, 'finance.expenses') === 'all';
 const payoutJson = (p) => ({
   id: p.id, number: p.number, amount: Number(p.amount), paidOn: p.day, methodLabel: PAYOUT_METHODS[p.method], reference: p.reference, note: p.note, by: p.by_name,
+  expense: p.expense_no ? { number: p.expense_no, status: p.expense_status, statusLabel: EXPENSE_STATUS[p.expense_status] } : null,
   removed: p.removed_at != null, removedBy: p.removed_name, removeReason: p.remove_reason,
 });
 async function payoutsOf(clinic) {
   const { rows } = await query(
-    `SELECT p.*, to_char(p.paid_on, 'YYYY-MM-DD') AS day, u.name AS by_name, r.name AS removed_name
-       FROM lab_payouts p LEFT JOIN clinic_users u ON u.id = p.created_by LEFT JOIN clinic_users r ON r.id = p.removed_by
+    `SELECT p.*, to_char(p.paid_on, 'YYYY-MM-DD') AS day, u.name AS by_name, r.name AS removed_name, e.number AS expense_no, e.status AS expense_status
+       FROM lab_payouts p LEFT JOIN clinic_users u ON u.id = p.created_by LEFT JOIN clinic_users r ON r.id = p.removed_by LEFT JOIN expenses e ON e.id = p.expense_id
       WHERE p.clinic_id = $1 ORDER BY p.paid_on DESC, p.created_at DESC`,
     [clinic.id],
   );
@@ -177,7 +179,9 @@ export async function recordPayout(ctx, body) {
       [clinic.id, await nextNo(t, clinic, 'lab_payout', 'LP'), amount, paidOn, method, reference, note, user.id],
     );
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'lab.payout_recorded', clinicId: clinic.id, targetType: 'lab_payout', targetId: p.id, ip, meta: { number: p.number, amount, reference } }, t);
-    return p;
+    const expense = await addLabExpense(t, ctx, { number: p.number, amount, paidOn, methodLabel: PAYOUT_METHODS[method], reference, note });
+    if (expense) await t.query('UPDATE lab_payouts SET expense_id = $2 WHERE id = $1', [p.id, expense.id]);
+    return { ...p, expense: expense && { number: expense.number, status: expense.status } };
   });
 }
 
@@ -195,6 +199,7 @@ export async function removePayout(ctx, id, body) {
     if (p.removed_at) throw new HttpError(409, 'WRONG_STATUS', 'This payment was already removed. Refresh the page.');
     await t.query('UPDATE lab_payouts SET removed_at = now(), removed_by = $2, remove_reason = $3 WHERE id = $1', [p.id, user.id, reason]);
     await audit({ actorType: 'clinic_user', actorId: user.id, action: 'lab.payout_removed', clinicId: clinic.id, targetType: 'lab_payout', targetId: p.id, ip, meta: { number: p.number, amount: Number(p.amount), note: reason } }, t);
+    if (p.expense_id) await dropLabExpense(t, ctx, p.expense_id, `${p.number} was removed: ${reason}`);
     return { ok: true };
   });
 }
@@ -217,7 +222,8 @@ export async function labFinance(clinic, user, q = {}) {
   return {
     range, rows: list, totals: { count: list.length, ...sumsOf(list), notBilled: r2(notBilled.reduce((s, r) => s + r.amount, 0)), notBilledCount: notBilled.length },
     tests: [...groups.values()].map((g) => ({ test: g.test, count: g.rows.length, ...sumsOf(g.rows) })).sort((a, b) => b.amount - a.amount || a.test.localeCompare(b.test)),
-    payouts, paidToLab: paidTo(payouts), balance: balanceOf(every, allPayouts), canPay: mayPay(user), payoutMethods: Object.entries(PAYOUT_METHODS).map(([key, label]) => ({ key, label })),
+    // Whether it is approved as an expense is for whoever records them, not for the lab.
+    payouts: mayPay(user) ? payouts : payouts.map((p) => ({ ...p, expense: null })), paidToLab: paidTo(payouts), balance: balanceOf(every, allPayouts), canPay: mayPay(user), payoutMethods: Object.entries(PAYOUT_METHODS).map(([key, label]) => ({ key, label })),
     letterhead: head, opensOrders: perm(user, 'lab.orders') === 'full' || can(user, 'lab.verify') || can(user, 'clinical.view'),
   };
 }

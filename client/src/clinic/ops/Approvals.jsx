@@ -33,7 +33,7 @@ export default function Approvals() {
   };
   const buttons = (kind, x) => (x.canDecide ? (
     <span className="op-row-actions">
-      {kind === 'expense' && <button type="button" className="btn sm" onClick={() => setAsk({ action: 'clarify', item: x, kind })} aria-label={`Ask about ${x.number}`}>Ask</button>}
+      {kind === 'expense' && !x.labPayout && <button type="button" className="btn sm" onClick={() => setAsk({ action: 'clarify', item: x, kind })} aria-label={`Ask about ${x.number}`}>Ask</button>}
       <button type="button" className="btn sm" onClick={() => setAsk({ action: 'reject', item: x, kind })} aria-label={`Reject ${x.number}`}>Reject</button>
       <button type="button" className="btn sm primary" disabled={!!act.busy} onClick={() => approve(kind, x)} aria-label={`Approve ${x.number}`}>{act.busy === `ok:${x.id}` ? '…' : 'Approve'}</button>
     </span>

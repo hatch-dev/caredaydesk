@@ -118,6 +118,22 @@ test('each test’s charge, payments and what the lab is due', async () => {
   expect(r.balance).toEqual({ earned: 650, paid: 650, owed: 0, most: 0 });
   expect(r).toMatchObject({ canPay: false, paidToLab: 650 });
   expect((await report('finance')).canPay).toBe(true);
+  // Each is an expense too: the owner's counts at once, anyone else's waits for approval.
+  const spending = async () => ok(await who.owner.get(at('/expenses')));
+  const summary = async () => ok(await who.owner.get(at('/finance/summary')));
+  let ex = (await spending()).expenses;
+  expect(ex).toHaveLength(2);
+  const [first] = r.payouts.filter((p) => p.methodLabel !== 'Cash');
+  expect(first.expense).toBeNull(); // not shown to the lab
+  const byFinance = ex.find((x) => x.amount === 250);
+  expect(byFinance).toMatchObject({ category: 'Lab and outside services', vendor: 'Laboratory', status: 'submitted', method: 'Cash', canEdit: false, spentOn: r.range.today });
+  const changed = (await who.finance.put(at(`/expenses/${byFinance.id}`), { category: 'Other', vendor: 'X', amount: 1, spentOn: r.range.today })).error;
+  expect(changed.code).toBe('LAB_PAYMENT');
+  expect((await who.owner.post(at(`/expenses/${byFinance.id}/decide`), { action: 'clarify', note: 'Why?' })).error.code).toBe('LAB_PAYMENT');
+  const counted = both[1].status === 201 ? 400 : 0;
+  expect((await summary()).expenses).toBe(counted);
+  ok(await who.owner.post(at(`/expenses/${byFinance.id}/decide`), { action: 'approve' }));
+  expect(await summary()).toMatchObject({ expenses: counted + 250, waiting: { total: 400 - counted } });
   expect((await payout('owner', { amount: 1 })).error.fields.amount).toBe('The lab isn’t due anything more');
   // One entered by mistake: a reason is needed, once, and the balance comes back.
   const cash = r.payouts.find((p) => p.methodLabel === 'Cash');
@@ -128,6 +144,9 @@ test('each test’s charge, payments and what the lab is due', async () => {
   expect((await remove('finance', 'Entered twice')).status).toBe(409);
   r = await report();
   expect(r.balance).toMatchObject({ paid: 400, owed: 250 });
+  ex = (await spending()).expenses.find((x) => x.id === byFinance.id);
+  expect(ex).toMatchObject({ status: 'rejected', decisionNote: `${cash.number} was removed: Entered twice` });
+  expect((await summary()).expenses).toBe(counted);
   expect(r.payouts.find((p) => p.id === cash.id)).toMatchObject({ removed: true, removeReason: 'Entered twice' });
   expect((await report('lab', '?period=last'))).toMatchObject({ payouts: [], paidToLab: 0, balance: { paid: 400, owed: 250 } });
 

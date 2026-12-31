@@ -16,7 +16,7 @@ function PayoutForm({ data, onClose, onDone }) {
   const save = async (e) => {
     e.preventDefault();
     const r = await act.run('save', '/lab/finance/payouts', f);
-    if (r) onDone(`${r.number} is recorded: ${money(Number(f.amount))} paid to the lab.`);
+    if (r) onDone(`${r.number} is recorded: ${money(Number(f.amount))} paid to the lab.${r.expense ? ` It is in Expenses as ${r.expense.number}${r.expense.status === 'submitted' ? ', waiting for approval' : ''}.` : ''}`);
   };
   const box = (k) => ({ id: `lp-${k}`, className: 'input', value: f[k], 'aria-invalid': !!act.errors[k] || undefined, onChange: (e) => set(k, e.target.value) });
   return (
@@ -64,7 +64,7 @@ export default function LabPayouts({ data, reload }) {
                 <td className="lf-day">{shortDay(p.paidOn)}</td>
                 <td>{p.methodLabel}{p.reference && <span className="muted small block">{p.reference}</span>}</td>
                 <td>{p.by ?? '—'}{p.removed && p.removedBy && <span className="muted small block">Removed by {p.removedBy}</span>}</td>
-                <td className="num"><b className="lp-amt">{money(p.amount)}</b></td>
+                <td className="num"><b className="lp-amt">{money(p.amount)}</b>{p.expense && !p.removed && <span className="muted small block">{p.expense.number} · {p.expense.statusLabel}</span>}</td>
                 {data.canPay && <td className="num">{!p.removed && <button type="button" className="btn sm" aria-label={`Remove ${p.number}`} onClick={() => setRemoving(p)}>Remove</button>}</td>}
               </tr>
             ))}
@@ -73,7 +73,7 @@ export default function LabPayouts({ data, reload }) {
       )}
       {adding && <PayoutForm data={data} onClose={() => setAdding(false)} onDone={done} />}
       {removing && (
-        <Ask title={`Remove ${removing.number}?`} text={`${money(removing.amount)} goes back to what the lab is still to be paid. The entry stays in the list, crossed out.`} label="Reason" placeholder="e.g. Entered twice" button="Remove payment" danger onClose={() => setRemoving(null)}
+        <Ask title={`Remove ${removing.number}?`} text={`${money(removing.amount)} goes back to what the lab is still to be paid. The entry stays in the list, crossed out.${removing.expense ? ` ${removing.expense.number} stops counting in Expenses.` : ''}`} label="Reason" placeholder="e.g. Entered twice" button="Remove payment" danger onClose={() => setRemoving(null)}
           onSend={async (reason) => { await api(`/lab/finance/payouts/${removing.id}/remove`, { method: 'POST', body: { reason } }); await done(`${removing.number} is removed.`); }} />
       )}
     </section>

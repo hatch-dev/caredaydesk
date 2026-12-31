@@ -2,6 +2,7 @@
 // summary. finance.expenses: "submit" records and sees one's own, "all" sees everyone's; finance.approve decides.
 // Nobody decides on their own expense except the owner. Only approved expenses count in the summary, which compares
 // them with money collected: a cash view, not the clinic's profit.
+// A payment to the lab (labFinance.js) adds its own expense. That one is changed only through Lab finance.
 import { query, tx } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { discardDocument, readDocument, scanDocument, sniffDocument, storeDocument } from '../lib/documentStore.js';
@@ -27,13 +28,15 @@ const seesAll = (user) => level(user) === 'all' || mayApprove(user);
 const log = (db, { clinic, user, ip }, action, e, meta = {}) =>
   audit({ actorType: 'clinic_user', actorId: user.id, action, clinicId: clinic.id, targetType: 'expense', targetId: e.id, ip, meta: { number: e.number, ...meta } }, db);
 
-const SELECT = `SELECT e.*, coalesce(s.display_name, s.name) AS submitted_name, coalesce(d.display_name, d.name) AS decided_name FROM expenses e
+const SELECT = `SELECT e.*, coalesce(s.display_name, s.name) AS submitted_name, coalesce(d.display_name, d.name) AS decided_name, lp.number AS lab_payout FROM expenses e
+  LEFT JOIN lab_payouts lp ON lp.expense_id = e.id
   LEFT JOIN clinic_users s ON s.id = e.submitted_by LEFT JOIN clinic_users d ON d.id = e.decided_by`;
 const json = (e, user) => ({
   id: e.id, number: e.number, category: e.category, vendor: e.vendor, description: e.description, amount: Number(e.amount), tax: Number(e.tax), spentOn: e.spent_on, method: e.method,
   status: e.status, statusLabel: EXPENSE_STATUS[e.status], submittedBy: e.submitted_name, submittedAt: e.submitted_at, decidedBy: e.decided_name, decidedAt: e.decided_at, decisionNote: e.decision_note,
   file: e.file ? { name: e.file.fileName, size: e.file.size } : null,
-  canEdit: ['submitted', 'clarify'].includes(e.status) && (e.submitted_by === user.id || level(user) === 'all'), canDecide: e.status === 'submitted' && mayApprove(user) && !ownApproval(user, e.submitted_by),
+  labPayout: e.lab_payout ?? null,
+  canEdit: !e.lab_payout && ['submitted', 'clarify'].includes(e.status) && (e.submitted_by === user.id || level(user) === 'all'), canDecide: e.status === 'submitted' && mayApprove(user) && !ownApproval(user, e.submitted_by),
 });
 
 /** GET /expenses?status=&category=&from=&to=&q=. The totals follow the dates and category, not the status picked. */
@@ -90,6 +93,7 @@ export async function saveExpense(ctx, id, body) {
     const v = [body.category, vendor, description, amount, tax, spentOn, method];
     if (id) {
       const old = await load(t, clinic, user, id, true);
+      if (old.lab_payout) throw new HttpError(409, 'LAB_PAYMENT', `This is the payment ${old.lab_payout} to the lab. Change it in Lab finance.`);
       if (!json(old, user).canEdit) throw new HttpError(409, 'WRONG_STATUS', `This expense is ${EXPENSE_STATUS[old.status].toLowerCase()}, so it can’t be changed.`);
       e = (await t.query(`UPDATE expenses SET category = $2, vendor = $3, description = $4, amount = $5, tax = $6, spent_on = $7, method = $8, status = 'submitted', updated_at = now() WHERE id = $1 RETURNING *`, [id, ...v])).rows[0];
       await log(t, ctx, 'expense.updated', e, { from: Number(old.amount), amount, vendor });
@@ -106,6 +110,29 @@ export async function saveExpense(ctx, id, body) {
   });
 }
 
+/** The expense of a payment to the lab, inside its transaction. Approved at once only for someone who may approve their own. */
+export async function addLabExpense(t, ctx, { number, amount, paidOn, methodLabel, reference, note }) {
+  const { clinic, user } = ctx;
+  if (!moduleOn(clinic, 'expenses')) return null;
+  const approved = mayApprove(user) && !ownApproval(user, user.id);
+  const { rows: [e] } = await t.query(
+    `INSERT INTO expenses (clinic_id, number, category, vendor, description, amount, spent_on, method, submitted_by, status, decided_by, decided_at)
+     VALUES ($1, $2, 'Lab and outside services', 'Laboratory', $3, $4, $5, $6, $7, $8, $9, CASE WHEN $9::uuid IS NULL THEN NULL ELSE now() END) RETURNING *`,
+    [clinic.id, await nextNo(t, clinic, 'expense', 'EXP'), [`Payment ${number}`, reference, note].filter(Boolean).join(' · '), amount, paidOn, methodLabel, user.id, approved ? 'approved' : 'submitted', approved ? user.id : null],
+  );
+  await log(t, ctx, 'expense.submitted', e, { amount, vendor: e.vendor, category: e.category });
+  if (!approved) {
+    const who = await staffWho(clinic.id, (s) => s['finance.approve'] === true, t);
+    await notify(t, clinic.id, who, { kind: 'approval', title: `Expense ${e.number} to approve`, body: `${e.vendor} · ${e.category}`, path: 'approvals' }, user.id);
+  }
+  return { id: e.id, number: e.number, status: e.status };
+}
+/** The payment to the lab was removed: its expense stops counting, and says why. */
+export async function dropLabExpense(t, ctx, id, note) {
+  const { rows: [e] } = await t.query(`UPDATE expenses SET status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3, updated_at = now() WHERE id = $1 AND status <> 'rejected' RETURNING *`, [id, ctx.user.id, note]);
+  if (e) await log(t, ctx, 'expense.rejected', e, { amount: Number(e.amount), vendor: e.vendor, note });
+}
+
 /** POST /expenses/:id/decide { action: approve | reject | clarify, note }. */
 export async function decideExpense(ctx, id, body) {
   const { clinic, user } = ctx;
@@ -119,9 +146,10 @@ export async function decideExpense(ctx, id, body) {
     const e = await load(t, clinic, user, id, true);
     if (e.status !== 'submitted') throw new HttpError(409, 'WRONG_STATUS', 'This expense isn’t waiting for approval any more. Refresh the page.');
     if (ownApproval(user, e.submitted_by)) throw new HttpError(403, 'OWN_REQUEST', 'You submitted this expense, so someone else approves it.');
+    if (e.lab_payout && to === 'clarify') throw new HttpError(409, 'LAB_PAYMENT', 'A payment to the lab is approved or rejected.');
     await t.query('UPDATE expenses SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4, updated_at = now() WHERE id = $1', [e.id, to, user.id, note]);
     await log(t, ctx, `expense.${to}`, e, { amount: Number(e.amount), vendor: e.vendor, ...(note ? { note } : {}) });
-    await notify(t, clinic.id, [e.submitted_by], { kind: 'approval', title: to === 'clarify' ? `Question about expense ${e.number}` : `Expense ${e.number} was ${to}`, body: note || e.vendor, path: 'expenses' }, user.id);
+    await notify(t, clinic.id, [e.submitted_by], { kind: 'approval', title: to === 'clarify' ? `Question about expense ${e.number}` : `Expense ${e.number} was ${to}`, body: note || e.vendor, path: e.lab_payout ? 'lab/finance' : 'expenses' }, user.id);
     return { ok: true, status: to };
   });
 }
