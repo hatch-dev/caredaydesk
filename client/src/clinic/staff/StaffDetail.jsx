@@ -275,15 +275,15 @@ export default function StaffDetail() {
                       : `Sent ${fmtDate(s.invite.sentAt)}${s.invitedBy ? ` by ${s.invitedBy}` : ''} · works until ${fmtDate(s.invite.expiresAt)}`
                     : 'No open invite. Resend it so they can set up their account.'}
                 </Fact>
-                <Fact label="2-step sign-in">Set up when they accept the invite</Fact>
+                {user.asksForCode && <Fact label="2-step sign-in">Set up when they accept the invite</Fact>}
               </dl>
             ) : (
               <dl className="staff-facts">
-                <Fact label="2-step sign-in">
+                {user.asksForCode && <Fact label="2-step sign-in">
                   {s.twoStep
                     ? 'On · authenticator app'
                     : s.twoStepRequired ? <span className="warn-text">Off · their role requires it, so they set it up at their next sign-in</span> : 'Off'}
-                </Fact>
+                </Fact>}
                 <Fact label="Last sign-in">{s.lastLoginAt ? [fmtSeen(s.lastLoginAt), s.device].filter(Boolean).join(' · ') : 'Not yet'}</Fact>
                 {s.status === 'active' && <Fact label="Signed in now">{s.signedInDevices ? `On ${s.signedInDevices === 1 ? '1 device' : `${s.signedInDevices} devices`}` : 'Not signed in'}</Fact>}
                 {s.activatedAt && <Fact label="Joined">{fmtDate(s.activatedAt)}{s.invitedBy ? ` · invited by ${s.invitedBy}` : ''}</Fact>}

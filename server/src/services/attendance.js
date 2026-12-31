@@ -326,6 +326,8 @@ export async function todayList(clinic, user) {
     const d = current(clinic, cal, p, today, by.get(p.id));
     const r = readDay(clinic, d, d.entries);
     const over = since.get(p.id);
+    // The day attendance is turned on isn't counted for anyone, but who is expected and not in is still said.
+    if (r.status === 'not_counted' && countedOf(p)) Object.assign(r, { status: 'not_in', statusLabel: LABEL.not_in });
     return { person: { id: p.id, name: p.name, role: roleOf(p) }, ...r, ...(over ? { status: 'working', statusLabel: LABEL.working, openSince: over.in_at, away: r.away || over.in_away === true, overdue: false, sinceYesterday: true } : {}) };
   });
   const order = ['working', 'not_in', 'no_check_out', 'present', 'leave', 'not_counted', 'holiday', 'off'];

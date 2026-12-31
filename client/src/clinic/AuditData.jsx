@@ -160,7 +160,7 @@ function Handle({ request, onClose, onDone }) {
 }
 
 function Settings({ data, reload }) {
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const meta = useClinicMeta();
   const initial = { idleMinutes: data.security.idleMinutes, clinicalYears: data.retention.clinicalYears, financialYears: data.retention.financialYears };
   const [form, setForm] = useState(initial);
@@ -196,9 +196,11 @@ function Settings({ data, reload }) {
       <div className="data-cards mt-16">
         <section className="card" aria-labelledby="sec-title">
           <h2 id="sec-title">Security</h2>
-          <p className="small mt-8"><strong>2-step sign-in required:</strong> {required.join(', ') || 'no roles'}.</p>
-          {optional.length > 0 && <p className="small"><strong>Optional:</strong> {optional.join(', ')}.</p>}
-          <p className="small"><Link to={to('staff/roles')}>Change in Staff &amp; roles</Link></p>
+          {user.asksForCode && <>
+            <p className="small mt-8"><strong>2-step sign-in required:</strong> {required.join(', ') || 'no roles'}.</p>
+            {optional.length > 0 && <p className="small"><strong>Optional:</strong> {optional.join(', ')}.</p>}
+            <p className="small"><Link to={to('staff/roles')}>Change in Staff &amp; roles</Link></p>
+          </>}
           <div className="field mt-12">
             <label htmlFor="idle">Sign out after inactivity</label>
             <select id="idle" className="input" value={form.idleMinutes} disabled={!can} onChange={set('idleMinutes')}>

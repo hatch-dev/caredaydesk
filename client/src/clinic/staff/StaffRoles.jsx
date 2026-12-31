@@ -24,7 +24,7 @@ function Notice({ notice, onDismiss }) {
 
 // ---------------------------------------------------------------- A03.8 the roles list
 export function RolesList() {
-  const { to } = useClinic();
+  const { to, user } = useClinic();
   const location = useLocation();
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData('/staff/roles');
@@ -39,7 +39,7 @@ export function RolesList() {
       <div className="card flush">
         <ListTable className="compact roles-list">
           <thead>
-            <tr><th>Role</th><th>People</th><th>2-step sign-in</th><th><span className="sr-only">Action</span></th></tr>
+            <tr><th>Role</th><th>People</th>{user.asksForCode && <th>2-step sign-in</th>}<th><span className="sr-only">Action</span></th></tr>
           </thead>
           <tbody>
             {data.roles.map((r) => (
@@ -53,7 +53,7 @@ export function RolesList() {
                   {r.description && <div className="meta">{r.description}</div>}
                 </td>
                 <td>{r.people}</td>
-                <td>{r.require2fa ? 'Required' : 'Optional'}</td>
+                {user.asksForCode && <td>{r.require2fa ? 'Required' : 'Optional'}</td>}
                 <td className="staff-action act">
                   {r.key === 'owner' ? (
                     <span className="muted small">Can’t edit</span>
@@ -143,6 +143,8 @@ function PermissionControl({ item, value, saved, limit, disabled, onChange }) {
 }
 
 function RoleSettings({ role, values, set, errors, disabled }) {
+  const { user } = useClinic();
+  if (!role.custom && !user.asksForCode) return null;
   return (
     <section className="card role-card" aria-labelledby="role-about">
       <h2 id="role-about">About this role</h2>
@@ -157,13 +159,13 @@ function RoleSettings({ role, values, set, errors, disabled }) {
         </div>
       )}
       <div className="staff-checks">
-        <label className={`check${disabled || role.require2faLocked ? ' disabled' : ''}`}>
+        {user.asksForCode && <label className={`check${disabled || role.require2faLocked ? ' disabled' : ''}`}>
           <input type="checkbox" checked={values.require2fa} disabled={disabled || role.require2faLocked} onChange={(e) => set('require2fa', e.target.checked)} />
           <span>
             <span className="title">Require 2-step sign-in</span>
             <span className="desc">{role.require2faLocked ? 'Always on for roles that run the clinic.' : 'Off lets each person choose when they set up their account.'}</span>
           </span>
-        </label>
+        </label>}
         {role.custom && (
           <label className={`check${disabled ? ' disabled' : ''}`}>
             <input type="checkbox" checked={values.bookable} disabled={disabled} onChange={(e) => set('bookable', e.target.checked)} />
@@ -360,7 +362,7 @@ export function RoleEditor() {
 
 // ---------------------------------------------------------------- A03.10 create a custom role
 export function CreateRole() {
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData('/staff/roles');
   const [v, setV] = useState({ name: '', description: '', copyFrom: 'reception', require2fa: true, bookable: false });
@@ -413,10 +415,10 @@ export function CreateRole() {
             <input id="new-role-desc" className="input" value={v.description} maxLength={120} onChange={(e) => set('description', noLeadingSpace(e.target.value))} placeholder="e.g. Invoices, payments and collections" />
           </Field>
           <div className="staff-checks">
-            <label className="check">
+            {user.asksForCode && <label className="check">
               <input type="checkbox" checked={v.require2fa} onChange={(e) => set('require2fa', e.target.checked)} />
               <span className="title">Require 2-step sign-in</span>
-            </label>
+            </label>}
             <label className="check">
               <input type="checkbox" checked={v.bookable} onChange={(e) => set('bookable', e.target.checked)} />
               <span><span className="title">People with this role can be booked by patients</span><span className="desc">They get a practitioner profile and use a practitioner seat.</span></span>

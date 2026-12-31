@@ -11,15 +11,15 @@ import { PASSWORD_RULES, passwordOk as meetsRules } from '../passwordRules.js';
 import { ClinicAuthHead, ClinicBrand } from '../clinic/ClinicSignIn.jsx';
 
 /** Left panel: where this page sits in getting the clinic going; `at` is the current step (0: this page). */
-function Journey({ clinic, staff, at = 0 }) {
+function Journey({ clinic, staff, at = 0, twoStepOff }) {
   const steps = staff
     ? [
-        ['Secure your account', 'A password and, for most roles, an authenticator app.'],
-        ['Sign in', 'At your clinic’s own address, with your email, password and a code from the app.'],
+        ['Secure your account', twoStepOff ? 'Choose your own password.' : 'A password and, for most roles, an authenticator app.'],
+        ['Sign in', twoStepOff ? 'At your clinic’s own address, with your email and password.' : 'At your clinic’s own address, with your email, password and a code from the app.'],
         ['Start your day', 'Your menu shows what your role uses at the clinic.'],
       ]
     : [
-        ['Secure your account', 'A password and an authenticator app.'],
+        ['Secure your account', twoStepOff ? 'Choose your own password.' : 'A password and an authenticator app.'],
         ['Set up the clinic', 'A checklist walks you through hours, rooms, prices and schedules.'],
         ['Invite your team', 'Managers, reception, practitioners and nurses, each with their own sign-in.'],
       ];
@@ -110,7 +110,7 @@ function ConfirmMobile({ token, invite, onDone }) {
   };
   const staff = !['owner', 'admin'].includes(invite.user.role);
   return (
-    <AuthPage variant="clinic" onSubmit={verify} aside={<Journey clinic={invite.clinic} staff={staff} />}>
+    <AuthPage variant="clinic" onSubmit={verify} aside={<Journey twoStepOff={invite.twoStepOff} clinic={invite.clinic} staff={staff} />}>
       <ClinicAuthHead clinic={invite.clinic} kicker={kickerOf(invite.user.role)} title="Confirm your mobile">
         Hi {invite.user.name}. We'll text a code to {invite.mobile.masked}, the number your invite was sent with.
       </ClinicAuthHead>
@@ -221,11 +221,11 @@ export default function AcceptInvite() {
   const staff = !['owner', 'admin'].includes(invite?.user.role);
   if (finished) {
     return (
-      <AuthPage variant="clinic" aside={<Journey clinic={invite.clinic} staff={staff} at={1} />}>
+      <AuthPage variant="clinic" aside={<Journey twoStepOff={invite.twoStepOff} clinic={invite.clinic} staff={staff} at={1} />}>
         <ClinicAuthHead clinic={invite.clinic} kicker={kickerOf(invite.user.role)} title="You're all set">
           Your account is ready. Bookmark your staff sign-in page; it's where you sign in from now on.
         </ClinicAuthHead>
-        {!result.twoStep && <p className="auth-muted-note center">You sign in with your email and password. If your clinic later requires 2-step sign-in, you’ll set it up when you sign in.</p>}
+        {!result.twoStep && <p className="auth-muted-note center">You sign in with your email and password.{!invite.twoStepOff && ' If your clinic later requires 2-step sign-in, you’ll set it up when you sign in.'}</p>}
         {/* Breaks only after a slash, so the address stays readable when it wraps. */}
         <div className="auth-url invite-url">{result.signInUrl.split('/').map((part, i, all) => <span key={i}>{part}{i < all.length - 1 && <>/<wbr /></>}</span>)}</div>
         <a href={result.signInUrl} className="btn primary auth-submit">
@@ -242,7 +242,7 @@ export default function AcceptInvite() {
 
   if (result) {
     return (
-      <AuthPage variant="clinic" aside={<Journey clinic={invite.clinic} staff={staff} />}>
+      <AuthPage variant="clinic" aside={<Journey twoStepOff={invite.twoStepOff} clinic={invite.clinic} staff={staff} />}>
         <ClinicBrand clinic={invite.clinic} kicker={kickerOf(invite.user.role)} />
         <BackupCodes codes={result.backupCodes} onDone={() => setFinished(true)} doneLabel="Finish" />
       </AuthPage>
@@ -263,7 +263,7 @@ export default function AcceptInvite() {
     3: codeOk ? "Next you'll save backup codes for a lost phone." : 'To finish, enter the 6-digit code from the app.',
   }[step];
   return (
-    <AuthPage variant="clinic" wide onSubmit={submit} aside={<Journey clinic={clinic} staff={!role} />}>
+    <AuthPage variant="clinic" wide onSubmit={submit} aside={<Journey twoStepOff={invite.twoStepOff} clinic={clinic} staff={!role} />}>
       <ClinicAuthHead clinic={clinic} kicker={kickerOf(user.role)} title="Set up your account">
         {step === 1 && (
           <span className="invite-lead">

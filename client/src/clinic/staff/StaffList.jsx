@@ -88,7 +88,7 @@ function ResendButton({ s, onSent }) {
 }
 
 export default function StaffList() {
-  const { to } = useClinic();
+  const { to, user } = useClinic();
   const location = useLocation();
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData('/staff');
@@ -136,7 +136,7 @@ export default function StaffList() {
       <div className="card flush">
         <ListTable className="compact staff-table">
           <thead>
-            <tr><th>Name</th><th>Role</th><th>2-step</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Action</span></th></tr>
+            <tr><th>Name</th><th>Role</th>{user.asksForCode && <th>2-step</th>}<th>Last sign-in</th><th>Status</th><th><span className="sr-only">Action</span></th></tr>
           </thead>
           <tbody>
             {rows.map((s) => (
@@ -154,7 +154,7 @@ export default function StaffList() {
                   {s.roleLabel}
                   {s.isPractitioner && s.practitionerLabel && <div className="meta">{s.practitionerLabel}</div>}
                 </td>
-                <td>{s.status === 'invited' ? <span className="meta">—</span> : s.twoStep ? <span className="badge ok">On</span> : <span className="badge muted">Off</span>}</td>
+                {user.asksForCode && <td>{s.status === 'invited' ? <span className="meta">—</span> : s.twoStep ? <span className="badge ok">On</span> : <span className="badge muted">Off</span>}</td>}
                 <td className="meta">{lastSeen(s.lastLoginAt)}</td>
                 <td><StatusBadge s={s} /></td>
                 <td className="staff-action act">

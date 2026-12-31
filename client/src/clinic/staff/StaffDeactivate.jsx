@@ -11,7 +11,7 @@ import UpcomingAppointments from './UpcomingAppointments.jsx';
 
 export default function StaffDeactivate() {
   const { id } = useParams();
-  const { api, to } = useClinic();
+  const { api, to, user } = useClinic();
   const navigate = useNavigate();
   const { data, error, reload } = useClinicData(`/staff/${id}`);
   const [reason, setReason] = useState('');
@@ -55,7 +55,7 @@ export default function StaffDeactivate() {
     setBusy(true);
     try {
       const r = await api(`/staff/${s.id}/deactivate`, { method: 'POST', body: { reason, note: note.trim() } });
-      const extra = r.changed.includes('Password and 2-step sign-in cleared') ? ' Their password and 2-step sign-in were cleared.' : '';
+      const extra = r.changed.includes('Password and 2-step sign-in cleared') ? ` Their password ${user.asksForCode ? 'and 2-step sign-in were' : 'was'} cleared.` : '';
       navigate(to(`staff/${s.id}`), { state: { notice: `${s.name} was deactivated and signed out.${extra}` } });
     } catch (err) {
       setErrors(err.fields ?? {});
@@ -84,7 +84,7 @@ export default function StaffDeactivate() {
 
         <section className="card role-card mt-16" aria-labelledby="reason-title">
           <h2 id="reason-title" className="sr-only">Reason</h2>
-          <Field label="Reason *" htmlFor="deactivate-reason" error={errors.reason} hint="A security concern also clears their password and 2-step sign-in.">
+          <Field label="Reason *" htmlFor="deactivate-reason" error={errors.reason} hint={`A security concern also clears their password${user.asksForCode ? ' and 2-step sign-in' : ''}.`}>
             <select id="deactivate-reason" className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
               <option value="">Choose a reason</option>
               {deactivationReasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}

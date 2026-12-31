@@ -121,7 +121,7 @@ export function ClinicResetPassword() {
   return (
     <ClinicAuthPage clinic={info.clinic} onSubmit={submit}>
       <ClinicAuthHead clinic={info.clinic} kicker="Password reset" title="Choose a new password">
-        After this you sign in with the new password and, as before, the code from your authenticator app.
+        After this you sign in with the new password.
       </ClinicAuthHead>
       <AuthAlert>{error && !error.fields?.password ? error.message : null}</AuthAlert>
       <AuthInput
