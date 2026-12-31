@@ -43,11 +43,13 @@ async function logMessage({ clinicId, channel, recipient, template, status, erro
   ).catch((e) => console.error('[messaging] could not write message_log', e.message)))?.rows?.[0]?.id;
 }
 
-function writeToOutbox(channel, to, content) {
+function writeToOutbox(channel, to, content, attachments = []) {
   fs.mkdirSync(outboxDir, { recursive: true });
   const safeTo = to.replace(/[^a-z0-9@.+-]/gi, '_');
-  const file = path.join(outboxDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${channel}-${safeTo}.txt`);
-  fs.writeFileSync(file, `To: ${to}\n\n${content}\n`);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const file = path.join(outboxDir, `${stamp}-${channel}-${safeTo}.txt`);
+  fs.writeFileSync(file, `To: ${to}\n\n${content}\n${attachments.map((a) => `\nAttached: ${a.filename}\n`).join('')}`);
+  for (const a of attachments) fs.writeFileSync(path.join(outboxDir, `${stamp}-attached-${a.filename}`), a.content);
   console.log(`[dev ${channel}] to ${to} -> ${path.relative(SERVER_ROOT, file)}`);
 }
 
@@ -65,15 +67,15 @@ async function sendWithRetry(message) {
 }
 
 /** Returns { status: 'sent' | 'logged' | 'failed', error? } and never throws. */
-export async function sendEmail({ to, subject, text, html, clinicId = null, template, ...more }) {
+export async function sendEmail({ to, subject, text, html, attachments = [], clinicId = null, template, ...more }) {
   const log = (status, error) => logMessage({ clinicId, channel: 'email', recipient: to, template, status, error, subject, body: text, ...more });
   try {
     if (transporter) {
-      await sendWithRetry({ from: config.mailFrom, to, subject, text, html });
+      await sendWithRetry({ from: config.mailFrom, to, subject, text, html, attachments });
       return { status: 'sent', id: await log('sent') };
     }
     if (config.isProd) throw new Error('Email is not configured (SMTP_HOST is empty).');
-    writeToOutbox('email', to, `Subject: ${subject}\n\n${text}`);
+    writeToOutbox('email', to, `Subject: ${subject}\n\n${text}`, attachments);
     return { status: 'logged', id: await log('logged') };
   } catch (err) {
     console.error(`[email] to ${to} failed:`, err.message);

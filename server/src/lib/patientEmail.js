@@ -67,10 +67,10 @@ function detailsOf(key, v) {
 /**
  * @param {object} clinic  the clinics row (display_name, phone)
  * @param {string} key     the message (MESSAGES key), or anything else for a message sent again
- * @param {{ text: string, subject: string, vars?: object }} m
+ * @param {{ text: string, subject: string, vars?: object, note?: string }} m
  * @returns {string} the HTML
  */
-export function patientEmailHtml(clinic, key, { text, subject, vars = {} }) {
+export function patientEmailHtml(clinic, key, { text, subject, vars = {}, note }) {
   const [heading, buttonLabel, tone] = LOOK[key] ?? [subject || `Message from ${clinic.display_name}`, null];
   const url = [vars.plan_link, vars.manage_link].find(isUrl);
   const button = url && buttonLabel ? { label: buttonLabel, url } : undefined;
@@ -84,6 +84,7 @@ export function patientEmailHtml(clinic, key, { text, subject, vars = {} }) {
     paragraphs: body.split(/\n+/).map((t) => t.trim()).filter(Boolean),
     button,
     details: detailsOf(key, vars),
+    note,
     sender: [clinic.display_name, clinic.phone].filter(Boolean).join(' · '),
     footer: 'You’re getting this because you have a booking or an account with this clinic.',
     text,

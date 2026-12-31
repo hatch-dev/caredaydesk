@@ -309,7 +309,13 @@ function channelsFor(s, key, to) {
 
 async function deliver(clinic, channel, to, { text, subject, vars }, extra) {
   const base = { to: addressOf(to, channel), clinicId: clinic.id, patientId: to.id, ...extra };
-  if (channel === 'email') return sendEmail({ ...base, subject, text, html: patientEmailHtml(clinic, extra.template, { text, subject, vars }) });
+  if (channel === 'email') {
+    // A receipt goes with its PDF, also when the message is sent again. Loaded here, as receiptPdf.js needs visits.js, which needs this file.
+    const attachments = extra.template === 'receipt'
+      ? await (await import('./receiptPdf.js')).receiptFiles(clinic.id, to.id, vars?.receipt_number ?? `${subject} ${text}`) : [];
+    const note = attachments.length ? 'Your receipt is attached to this email as a PDF.' : undefined;
+    return sendEmail({ ...base, subject, text, attachments, html: patientEmailHtml(clinic, extra.template, { text, subject, vars, note }) });
+  }
   return channel === 'sms' ? sendSms({ ...base, body: text }) : sendWhatsApp({ ...base, body: text });
 }
 
