@@ -6069,14 +6069,28 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 /* ---------------------------------------------------------------- My profile, notifications, search results, calendar month and agenda */
 .sidebar-who a { color: inherit; text-decoration: none; }
 .sidebar-who a:hover b, .sidebar-who a:focus-visible b { text-decoration: underline; }
-.op-me { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; }
+.op-me { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; }
+.op-me-side { display: grid; gap: 16px; min-width: 0; }
 .op-me .rec-card { margin: 0; }
-.op-me .kv { display: block; }
+.op-me-who { display: flex; align-items: center; gap: 16px; }
+.op-me-who > div { min-width: 0; display: grid; gap: 6px; justify-items: start; }
+.op-me-who h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.op-me-who .pk-avatar { width: 64px; height: 64px; font-size: 21px; }
+.op-me-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px 24px; margin: 18px 0 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.op-me-facts dt { font-size: 13px; color: var(--text-muted); }
+.op-me-facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
 .op-me form { display: grid; gap: 14px; justify-items: start; }
 .op-me form > * { width: 100%; margin: 0; }
 .op-me form > .btn { width: auto; }
-.op-me-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--border); }
-.op-me-row dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.op-me .op-me-mobile { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.op-me-mobile > .btn { height: 44px; margin-top: 26px !important; }
+@media (max-width: 520px) { .op-me .op-me-mobile { grid-template-columns: minmax(0, 1fr); } .op-me-mobile > .btn { margin-top: 0 !important; justify-self: start; } }
+.op-me .auth-rules { margin: 0; }
+.op-pass { position: relative; display: block; }
+.op-pass .input { padding-right: 48px; }
+.op-pass button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--text-soft); cursor: pointer; }
+.op-pass button:hover { color: var(--text); background: var(--surface-muted); }
+.op-pass button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .op-notes { list-style: none; margin: 0; padding: 0; }
 .op-notes li + li { border-top: 1px solid var(--border); }
 .op-notes a { display: flex; justify-content: space-between; gap: 16px; padding: 12px 16px; color: var(--text); text-decoration: none; }
